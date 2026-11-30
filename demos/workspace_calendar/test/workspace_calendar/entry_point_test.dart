@@ -4,7 +4,7 @@ library;
 
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
-import 'package:workspace_calendar/workspace_calendar_example.dart';
+import 'package:workspace_calendar/workspace_calendar.dart';
 import 'package:workspace_calendar/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 

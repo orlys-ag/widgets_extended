@@ -25,9 +25,9 @@ import 'package:widgets_extended/calendar/views/week_strip.dart'
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart'
     show parseIsoDate;
 import 'package:widgets_extended/widgets_extended.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_item.dart';
-import 'package:workspace_calendar/workspace_calendar/item_form.dart';
-import 'package:workspace_calendar/workspace_calendar/schedule_section.dart';
+import 'package:workspace_calendar/src/calendar_item.dart';
+import 'package:workspace_calendar/src/item_form.dart';
+import 'package:workspace_calendar/src/schedule_section.dart';
 
 /// The form's text field labelled [label].
 Finder fieldFinder(String label) {

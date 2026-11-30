@@ -59,7 +59,9 @@
 ///
 /// The sheet's time zone part picks the zone among the device's and those
 /// the user added in the sheet's manage mode, which its Manage chip turns
-/// on. The zone picked is the store's, which every view then draws on, the
+/// on, from the zones of the loaded zone database, which the calendar
+/// loads when it opens where its host has loaded none. The zone picked is
+/// the store's, which every view then draws on, the
 /// item form writes and reads its times on, and the history lock judges
 /// on. The store reads [WorkspaceCalendarExample.readAhead] days on each
 /// side of the range it shows, so a change of zone finds the shown days
@@ -73,17 +75,19 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:timezone/data/latest_all.dart' as tz_all;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/widgets_extended.dart';
 
-import 'workspace_calendar/calendar_api.dart';
-import 'workspace_calendar/calendar_api_source.dart';
-import 'workspace_calendar/calendar_item.dart';
-import 'workspace_calendar/calendar_settings.dart';
-import 'workspace_calendar/harbor_theme.dart';
-import 'workspace_calendar/item_builders.dart';
-import 'workspace_calendar/item_form.dart';
-import 'workspace_calendar/mock_calendar_api.dart';
-import 'workspace_calendar/settings_sheet.dart';
+import 'calendar_api.dart';
+import 'calendar_api_source.dart';
+import 'calendar_item.dart';
+import 'calendar_settings.dart';
+import 'harbor_theme.dart';
+import 'item_builders.dart';
+import 'item_form.dart';
+import 'mock_calendar_api.dart';
+import 'settings_sheet.dart';
 
 /// The calendar under its own Harbor theme, whatever the host's theme.
 class WorkspaceCalendarExample extends StatelessWidget {
@@ -240,6 +244,12 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
   @override
   void initState() {
     super.initState();
+    // The settings sheet lists the zones of the loaded database. A load
+    // replaces the host's database and sets `tz.local` to UTC, so it runs
+    // only where the host has loaded none.
+    if (tz.timeZoneDatabase.locations.isEmpty) {
+      tz_all.initializeTimeZones();
+    }
     _setApiOverlaps(_settings);
     _store = CachingCalendarStore<ItemPayload>(
       dataSource: CalendarApiSource(_api),

@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
-import 'package:workspace_calendar/workspace_calendar/mock_calendar_api.dart';
+import 'package:workspace_calendar/src/mock_calendar_api.dart';
 
 import 'calendar_harness.dart';
 

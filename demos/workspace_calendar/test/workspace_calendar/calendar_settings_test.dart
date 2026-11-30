@@ -3,9 +3,9 @@
 library;
 
 import 'package:widgets_extended/widgets_extended.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_item.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_schema.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_settings.dart';
+import 'package:workspace_calendar/src/calendar_item.dart';
+import 'package:workspace_calendar/src/calendar_schema.dart';
+import 'package:workspace_calendar/src/calendar_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'midnight_days.dart';

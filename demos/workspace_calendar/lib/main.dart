@@ -2,13 +2,10 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:timezone/data/latest_all.dart' as tz;
 
-import 'workspace_calendar_example.dart';
+import 'workspace_calendar.dart';
 
 void main() {
-  // The zones the time zone sheet lists and a store draws on.
-  tz.initializeTimeZones();
   runApp(const WorkspaceCalendarApp());
 }
 

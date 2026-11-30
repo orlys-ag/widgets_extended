@@ -6,10 +6,10 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_item.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_schema.dart';
-import 'package:workspace_calendar/workspace_calendar/harbor_theme.dart';
-import 'package:workspace_calendar/workspace_calendar/item_builders.dart';
+import 'package:workspace_calendar/src/calendar_item.dart';
+import 'package:workspace_calendar/src/calendar_schema.dart';
+import 'package:workspace_calendar/src/harbor_theme.dart';
+import 'package:workspace_calendar/src/item_builders.dart';
 
 const String title = "Review";
 

@@ -14,14 +14,14 @@ import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/month_board.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_api.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_item.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_schema.dart';
-import 'package:workspace_calendar/workspace_calendar/harbor_theme.dart';
-import 'package:workspace_calendar/workspace_calendar/item_builders.dart';
-import 'package:workspace_calendar/workspace_calendar/mock_calendar_api.dart';
-import 'package:workspace_calendar/workspace_calendar/settings_sheet.dart';
-import 'package:workspace_calendar/workspace_calendar_example.dart';
+import 'package:workspace_calendar/src/calendar_api.dart';
+import 'package:workspace_calendar/src/calendar_item.dart';
+import 'package:workspace_calendar/src/calendar_schema.dart';
+import 'package:workspace_calendar/src/harbor_theme.dart';
+import 'package:workspace_calendar/src/item_builders.dart';
+import 'package:workspace_calendar/src/mock_calendar_api.dart';
+import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:workspace_calendar/src/workspace_calendar_example.dart';
 
 import 'calendar_harness.dart';
 
