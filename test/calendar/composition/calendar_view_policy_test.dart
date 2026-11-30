@@ -185,6 +185,7 @@ class Host {
                 return time;
               },
               editable: editable.value,
+              showsAgendaGapRows: true,
               editPolicy: policy.value,
               today: today,
               cardBuilder: (context, entry, details) {

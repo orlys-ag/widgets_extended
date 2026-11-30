@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:widgets_extended/calendar/views/day_cell.dart';
+import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/time_picker.dart'
     show
@@ -276,14 +277,17 @@ void main() {
     );
     expect(find.byKey(hiddenCountKey), findsNothing);
 
-    // The rows lie in the days' columns, under the header and the add
-    // button's room above the grid's bottom edge.
+    // The rows lie in the days' columns, under the header, the room over
+    // the empty all-day strip and the strip's row, rows 1 and 2, and the
+    // add button's room above the grid's bottom edge.
     final grid = gridViewport(tester);
     final box = grid.localToGlobal(Offset.zero) & grid.size;
     final header = tester.getRect(headerFinder(wednesday));
     final top = tester.getRect(find.byKey(hiddenAboveKey(wednesday)));
     final bottom = tester.getRect(find.byKey(hiddenBelowKey(wednesday)));
-    expect(top.top, near(header.bottom));
+    final strip = cellRect(tester, 2, colOf(2));
+    expect(strip.top, near(header.bottom + labelRoom(tester)));
+    expect(top.top, near(strip.bottom));
     expect(top.left, near(header.left));
     expect(top.width, near(header.width));
     expect(bottom.bottom, near(box.bottom - addButtonRoom));
@@ -309,7 +313,7 @@ void main() {
 
   testWidgets("H5 a hold on the last slot creates up to the end of the "
       "hours", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await pickHours(tester, 8, 18);
 
@@ -332,13 +336,7 @@ void main() {
       api,
       taskJson("Early", today, 7 * 60, 9 * 60),
     );
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
     await pickHours(tester, 8, 18);
     await tester.tap(blockFinder(early));
@@ -401,12 +399,16 @@ void main() {
     await pickMode(tester, "Week");
     await pickHours(tester, 8, 18);
 
+    // The slots share the grid's height less the 40 px header, the room
+    // over the empty all-day strip, the strip's row, the rooms above and
+    // below the slots and the add button's room.
     final grid = gridViewport(tester);
     final room = labelRoom(tester);
+    final strip = cellRect(tester, 2, 1).height;
     final bottom = grid.localToGlobal(Offset(0.0, grid.size.height)).dy;
     expect(
       cellRect(tester, officeRow(8 * 60), 1).height,
-      near((grid.size.height - 40.0 - 2 * room - addButtonRoom) / 40),
+      near((grid.size.height - 40.0 - 3 * room - strip - addButtonRoom) / 40),
     );
     expect(
       cellRect(tester, officeRow(17 * 60 + 45), 1).bottom,
@@ -419,19 +421,19 @@ void main() {
   ) async {
     await pumpCalendar(tester);
     await pickMode(tester, "Week");
+    // 08:00's line is the top of the scrolled hours, under the room over
+    // the empty all-day strip, the strip's row and the room above the
+    // slots, which stay frozen under the header.
     final header = cellRect(tester, 0, 1).bottom;
     final room = labelRoom(tester);
-    final slot = cellRect(tester, rowOf(8 * 60), 1).height;
-    expect(cellRect(tester, rowOf(8 * 60), 1).top, near(header + room));
+    final strip = cellRect(tester, 2, 1).height;
+    final top = header + room + strip + room;
+    expect(cellRect(tester, rowOf(8 * 60), 1).top, near(top));
 
-    // The time at the top edge, the room's share of a slot before 08:00,
-    // stays there, so the room above 08:00's line grows with the slots.
+    // The time at the top edge, 08:00, stays there.
     await setLeastSizes(tester, slotHeight: 32.0);
     expect(cellRect(tester, rowOf(8 * 60), 1).height, near(32.0));
-    expect(
-      cellRect(tester, rowOf(8 * 60), 1).top,
-      near(header + room * 32.0 / slot),
-    );
+    expect(cellRect(tester, rowOf(8 * 60), 1).top, near(top));
   });
 
   testWidgets("Z4 a grid opens at the hours' start when they begin after "
@@ -442,10 +444,17 @@ void main() {
     await pickMode(tester, "Week");
 
     // The seed's items before 12:00 put the 24 px row counting them in
-    // the place of the room above the first slot.
+    // the place of the room above the first slot, under the room over the
+    // empty all-day strip and the strip's row.
     final header = cellRect(tester, 0, 1).bottom;
-    expect(cellRect(tester, 2, 1).height, near(32.0));
-    expect(cellRect(tester, 2, 1).top, near(header + 24.0));
+    final strip = cellRect(tester, 2, 1).height;
+    final first = rowOf(12 * 60);
+    expect(first, 4);
+    expect(cellRect(tester, first, 1).height, near(32.0));
+    expect(
+      cellRect(tester, first, 1).top,
+      near(header + labelRoom(tester) + strip + 24.0),
+    );
   });
 
   testWidgets("H7 hours as long as the last relabel the gutter of a week "
@@ -462,9 +471,11 @@ void main() {
     expect(gutterLabelFinder("08:00"), findsOneWidget);
 
     await pickHours(tester, 9, 19);
+    // The day header, the room over the empty all-day strip, the strip's
+    // row, the room above the slots, 40 slots and the room below them.
     final grid = gridViewport(tester);
-    expect(grid.rectOfCell(42, 1), isNotNull);
-    expect(grid.rectOfCell(43, 1), isNull);
+    expect(grid.rectOfCell(44, 1), isNotNull);
+    expect(grid.rectOfCell(45, 1), isNull);
     expect(gutterLabelFinder("19:00"), findsOneWidget);
     expect(gutterLabelFinder("08:00"), findsNothing);
     semantics.dispose();
@@ -566,7 +577,6 @@ void main() {
       );
       await pumpCalendar(
         tester,
-        editing: true,
         api: api,
         size: tall,
         readAhead: 0,
@@ -605,7 +615,6 @@ void main() {
     );
     await pumpCalendar(
       tester,
-      editing: true,
       api: api,
       size: tall,
       readAhead: 0,
@@ -676,13 +685,7 @@ void main() {
       api,
       taskJson("Nine", today, 9 * 60, 10 * 60),
     );
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
     await tester.tap(blockFinder(nine));
     await tester.pumpAndSettle();
@@ -948,12 +951,25 @@ void main() {
     );
   });
 
-  testWidgets("E1 the calendar opens out of edit mode, and the settings "
-      "sheet holds the time zone, the days, the slot length, the hours and "
-      "the overlap switch, with no divider, edit mode, least sizes, history "
-      "lock or Month layout", (tester) async {
+  testWidgets("E1 the calendar opens editable, with no edit mode toggle "
+      "and no gap rows in Agenda, and the settings sheet holds the time "
+      "zone, the days, the slot length, the hours and the overlap switch, "
+      "with no divider, edit mode, least sizes, history lock or Month "
+      "layout", (tester) async {
     await pumpCalendar(tester);
-    expect(tester.widget<IconButton>(editToggleFinder()).isSelected, isFalse);
+    expect(
+      tester
+          .widget<CalendarView<ItemPayload>>(
+            find.byType(CalendarView<ItemPayload>),
+          )
+          .editable,
+      isTrue,
+    );
+    expect(find.byTooltip("Edit mode"), findsNothing);
+    // Setup sanity: Agenda shows today, whose first item starts after the
+    // start of its hours.
+    expect(find.byKey(dayListHeaderKey(today)), findsOneWidget);
+    expect(find.byKey(dayListGapKey(today, 0)), findsNothing);
     await openSettings(tester);
     expect(find.text("Edit mode"), findsNothing);
     expect(find.textContaining("Time zone"), findsOneWidget);
@@ -993,16 +1009,16 @@ void main() {
     await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final grid = gridViewport(tester);
-    expect(grid.rectOfCell(2 + 96, 1), isNotNull);
+    expect(grid.rectOfCell(4 + 96, 1), isNotNull);
     await openSettings(tester);
     await chooseSlotLength(tester, 30);
     expect(slotLengthButtons(tester).selected, <int>{30});
     await closeSettings(tester);
-    // The day header, the room above the slots, 48 slots and the room
-    // below them.
-    expect(grid.rectOfCell(2 + 47, 1), isNotNull);
-    expect(grid.rectOfCell(2 + 48, 1), isNotNull);
-    expect(grid.rectOfCell(2 + 49, 1), isNull);
+    // The day header, the room over the empty all-day strip, the strip's
+    // row, the room above the slots, 48 slots and the room below them.
+    expect(grid.rectOfCell(4 + 47, 1), isNotNull);
+    expect(grid.rectOfCell(4 + 48, 1), isNotNull);
+    expect(grid.rectOfCell(4 + 49, 1), isNull);
     expect(
       tester
           .widget<TimedGrid<ItemPayload>>(find.byType(TimedGrid<ItemPayload>))
@@ -1082,7 +1098,7 @@ void main() {
 
   testWidgets("OS4 after each flip of the sheet's overlap switch the "
       "calendar's edit policy is the one its settings give", (tester) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Week");
     CalendarEditPolicy<ItemPayload>? shownPolicy() {
       return tester
@@ -1092,7 +1108,7 @@ void main() {
           .editPolicy;
     }
 
-    var settings = const CalendarSettings(editing: true);
+    var settings = const CalendarSettings();
     expect(shownPolicy(), settings.editPolicy);
     await openSettings(tester);
     Future<void> flip(Key key, CalendarSettings next) async {

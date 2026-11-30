@@ -79,15 +79,16 @@ CalendarViewKind calendarOpeningView(
 ///   fling of the list selects each day it brings to the top, its header
 ///   sticking while its entries scroll under it. An entry wholly outside
 ///   the store's hours shows only in a count on a notice banner. A line
-///   marks the current time over the rows of the clock's day. In edit mode
-///   the list marks each gap in the hours with a dashed row whose button
-///   reports a create through [onCreateRange], marking the row until the
-///   create's future completes or a later create moves the mark, and each
-///   card's builder receives the [CalendarCardDetails.onEdit] and
-///   [CalendarCardDetails.onDelete]
+///   marks the current time over the rows of the clock's day. Where
+///   [editable], each card's builder receives the
+///   [CalendarCardDetails.onEdit] and [CalendarCardDetails.onDelete]
 ///   [editPolicy] allows ([CalendarEditPolicy.mayEdit],
-///   [CalendarEditPolicy.mayDelete]), which report through [onEditRequest] and
-///   [onDeleteRequest]; the default card offers neither. A
+///   [CalendarEditPolicy.mayDelete]), which report through [onEditRequest]
+///   and [onDeleteRequest], the default card offering neither; and where
+///   [showsAgendaGapRows] too, the list marks each gap in the hours with a
+///   dashed row whose button reports a create through [onCreateRange],
+///   marking the row until the create's future completes or a later create
+///   moves the mark. A
 ///   drag of the list folds the month into the week of the selected day,
 ///   and the pull tab under the card folds or unfolds it as far as a drag
 ///   on it moves, a tap on it switching; a downward drag on the folded
@@ -106,7 +107,7 @@ CalendarViewKind calendarOpeningView(
 ///   part in, the weeks laid out as [monthLayout] says. A
 ///   tap on a chip reports the entry, and a tap anywhere else on a day
 ///   opens that day in Day where [views] lists Day, and otherwise selects
-///   it. In edit mode a long press on a day reports a create through
+///   it. Where [editable], a long press on a day reports a create through
 ///   [onCreateRange] at the day's first slot from the earliest start
 ///   [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) that no
 ///   entry shares, or, where [CalendarEditPolicy.allowsOverlaps] is false
@@ -135,8 +136,8 @@ CalendarViewKind calendarOpeningView(
 /// minutes, and an all-day entry as a bar across those days in a strip
 /// above the hours, and Agenda lists it under each day it covers with that
 /// day's part of it. In Week and Day a tap on a block or a bar, and in
-/// Month on a chip, reports the stored entry through [onEntryTap]. In edit
-/// mode, which [editable] turns on, Week's and Day's blocks move, keeping
+/// Month on a chip, reports the stored entry through [onEntryTap]. Where
+/// [editable], Week's and Day's blocks move, keeping
 /// the entry's length and its kind, and resize, a bar dropped on a slot
 /// makes its entry a timed one, an hour long there, and a block dropped on
 /// a day of the strip makes its entry all-day on that day; in Week bars
@@ -150,9 +151,9 @@ CalendarViewKind calendarOpeningView(
 /// the slots, across days too, or over the strip's empty days an all-day
 /// range of them, and one let go where it began reports that slot or day;
 /// the range stays marked until its future completes.
-/// Out of edit mode the calendar is read-only. In
-/// edit mode [editPolicy] limits what the gestures change and where a new
-/// entry may start ([CalendarEditPolicy]). A pinch of two
+/// Where [editable] is false the calendar is read-only. Where it is true
+/// [editPolicy] limits what the gestures change and where a new entry may
+/// start ([CalendarEditPolicy]). A pinch of two
 /// fingers on Week's, Day's or Month's grid sets the controller's zoom
 /// sizes. A selected day is always on a weekday [weekdays] shows. Every
 /// view rings today's number.
@@ -170,12 +171,11 @@ CalendarViewKind calendarOpeningView(
 /// day is not the shown day nearest today, which it selects, or the card
 /// or the strip has moved off the selected day, which it brings back; the
 /// month picker alone does not show it, and a tap closes the picker. Its
-/// edit mode toggle, where [onEditableChanged] is given, reports the
-/// opposite of [editable], and its view button, the icon of the view shown,
-/// opens the view menu. [headerBuilder] builds the header in place of the built-in
-/// one, and [showsHeader] false builds none, nor in Week and Month the
-/// header's card. The built-in header puts a transparent [Material] above
-/// itself where none is above. Its view menu reads the
+/// view button, the icon of the view shown, opens the view menu.
+/// [headerBuilder] builds the header in place of the built-in one, and
+/// [showsHeader] false builds none, nor in Week and Month the header's
+/// card. The built-in header puts a transparent [Material] above itself
+/// where none is above. Its view menu reads the
 /// [MaterialLocalizations] of `material_ui` above the calendar; where the
 /// app gives none, as one on `package:flutter/material.dart`, whose
 /// localizations are types apart, gives none, the calendar puts in the US
@@ -246,7 +246,7 @@ class CalendarView<T> extends StatefulWidget {
     this.controller,
     this.views = CalendarViewKind.values,
     this.editable = false,
-    this.onEditableChanged,
+    this.showsAgendaGapRows = false,
     this.editPolicy,
     this.weekdays = CalendarWeekdaySet.all,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
@@ -295,21 +295,21 @@ class CalendarView<T> extends StatefulWidget {
   /// one, the built-in header has no view button.
   final List<CalendarViewKind> views;
 
-  /// Whether the calendar is in edit mode: Week's and Day's blocks move
+  /// Whether the calendar takes edits: Week's and Day's blocks move
   /// and resize, a create gesture reports through [onCreateRange], and
   /// Agenda's card builder receives the edit and delete requests, as
-  /// [editPolicy] allows. Out of it the calendar reads [editPolicy]'s
+  /// [editPolicy] allows. False, the default, makes the calendar
+  /// read-only, and the calendar then reads [editPolicy]'s
   /// [CalendarEditPolicy.dayLimit] and [CalendarEditPolicy.allowsOverlaps]
   /// when it takes a policy, and asks it nothing else.
   final bool editable;
 
-  /// A tap on the built-in header's edit mode toggle, with the mode it
-  /// asks for, the opposite of [editable], which the host shows by setting
-  /// [editable]; null builds no toggle. A custom header receives it as
-  /// [CalendarHeaderDetails.onEditableChanged].
-  final ValueChanged<bool>? onEditableChanged;
+  /// Whether an [editable] Agenda marks each gap in the hours that no
+  /// entry covers with a dashed row, whose add button reports a create
+  /// through [onCreateRange]; false, the default, marks none.
+  final bool showsAgendaGapRows;
 
-  /// What may change in edit mode, and where a new entry may start
+  /// What may change where [editable], and where a new entry may start
   /// ([CalendarEditPolicy]): Week's and Day's moves, resizes and creates,
   /// Agenda's edit and delete requests and add buttons, Month's long
   /// press, and a tap's [CalendarEntryTapDetails.editable]; null for an
@@ -324,7 +324,7 @@ class CalendarView<T> extends StatefulWidget {
   /// release requests or reports. A move keeps the days an entry covers,
   /// except where it crosses a midnight, and no limit applies to it. A
   /// policy whose limit is under 1 throws an [ArgumentError] from the
-  /// build, in every build, in every view and out of edit mode too.
+  /// build, in every build, in every view and where not [editable] too.
   ///
   /// Its [CalendarEditPolicy.allowsOverlaps] decides whether Week's and
   /// Day's moves, resizes and creates may give an entry times another
@@ -430,7 +430,7 @@ class CalendarView<T> extends StatefulWidget {
   /// nothing.
   final ValueChanged<CalendarEntryTapDetails<T>>? onEntryTap;
 
-  /// A create the calendar's gestures picked, in edit mode, as a
+  /// A create the calendar's gestures picked, where [editable], as a
   /// [CalendarCreateDetails]: its range, the range a gesture picked in Week
   /// or Day, a gap's first free slot in Agenda, the add button's, and a
   /// day's first free slot in Month, a long press's; where its mark is on
@@ -445,7 +445,7 @@ class CalendarView<T> extends StatefulWidget {
   /// not caught: a host that handles one passes a function that does.
   final Future<void> Function(CalendarCreateDetails details)? onCreateRange;
 
-  /// A move or a resize the gestures landed in Week or Day, in edit mode,
+  /// A move or a resize the gestures landed in Week or Day, where [editable],
   /// whose entry shows at the requested times, pending, until the future
   /// completes; the host writes it, or another entry in its place, to
   /// [store] ([CalendarStore.requestMove]), or lets it go. Null writes it
@@ -468,7 +468,7 @@ class CalendarView<T> extends StatefulWidget {
   /// reports nothing. The calendar deletes nothing itself.
   final ValueChanged<CalendarEntry<T>>? onDeleteRequest;
 
-  /// Month's long press, in edit mode, on a day where the earliest start
+  /// Month's long press, where [editable], on a day where the earliest start
   /// [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) leaves no
   /// slot of the store's hours whose start and end the day's clock both
   /// read, as where the clock skips the start or the end of each; null
@@ -1527,8 +1527,6 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       onClosePicker: _closeMonthPicker,
       onToday: _goToToday,
       canGoToToday: _canGoToToday,
-      editable: widget.editable,
-      onEditableChanged: widget.onEditableChanged,
     );
   }
 
@@ -1626,6 +1624,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
               hours: _hours,
               slotMinutes: widget.slotMinutes,
               editable: widget.editable,
+              showsGapRows: widget.showsAgendaGapRows,
               editPolicy: _policy,
               selectedDay: _day,
               now: _now,

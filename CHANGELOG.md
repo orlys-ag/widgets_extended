@@ -13,14 +13,16 @@ calendar reads a `CalendarStore`, such as a `MemoryCalendarStore` of
 the host's entries or a `CachingCalendarStore` that reads by days and
 writes through the host's `CalendarDataSource`, applies a stream of
 `CalendarSourceChange`s, and reads changed days again on `invalidate` and
-`refresh`. In edit mode (`editable`) Week's and Day's blocks move and
+`refresh`. Where `editable` is true, Week's and Day's blocks move and
 resize and the views' gestures pick ranges to create, reported through
 `onCreateRange` (as a `CalendarCreateDetails`) and `onMoveRequest` (or,
 where that is null, written through the store's `requestMove`), as an
 `editPolicy` allows
 (`HistoryLockPolicy`, `NoOverlapsPolicy`, `DayLimitPolicy`, combined by
 `CalendarEditPolicy.all`); a host's card builder requests edits and
-deletes through `onEditRequest` and `onDeleteRequest`. A
+deletes through `onEditRequest` and `onDeleteRequest`; and where
+`showsAgendaGapRows` is true too, Agenda marks each gap in the hours that
+no entry covers with a dashed row whose add button reports a create. A
 `CalendarThemeData`, given through a `CalendarTheme` or a
 `CalendarThemeExtension`, holds every colour, text style, motion and icon
 the views draw; builders replace the blocks, chips, cards, add buttons and
@@ -147,7 +149,7 @@ with English defaults: `timePickerHourLabel`, `timePickerMinuteLabel`,
 `timePickerClearLabel`, `timePickerHour` and `timePickerMinute`.
 - Added `CalendarController.createOn`, which reports a create on a day
 through `CalendarView.onCreateRange`, as Month's long press does, in any
-view and out of edit mode too: one slot, at the first free slot from the
+view and in a calendar that is not editable too: one slot, at the first free slot from the
 edit policy's earliest start, and on today from the current time, with the
 rect the host gives (such as its add button's) and no length chosen. On a
 day the store has not read, it asks the store to read the day (`retry` of
@@ -184,19 +186,15 @@ tap on it would change the day the calendar shows (the selected day is
 not the shown day nearest today on the store's zone clock, or the card or
 the strip has moved off the selected day; the month picker alone does not
 show it) and then closes the month picker and selects that day or brings
-the card or the strip back to it; and at the row's end,
-where `CalendarView.onEditableChanged` is given, an edit mode toggle that
-reports the opposite of `editable`, then the view button. The view menu's
+the card or the strip back to it; and at the row's end the view button. The view menu's
 "Agenda", "Day", "Week" or "Month" label with its arrow became that view
 button, the icon of the view shown, which a screen reader hears with the
 view's name and whose menu lists each view with its icon; with one view
 listed the header shows no view button, where it named the view. A custom
-header receives the new controls as `CalendarHeaderDetails.onToday`,
-`canGoToToday`, `editable` and `onEditableChanged`, and their words come
-from two new `CalendarLocalizations` members with English defaults,
-`todayTooltip` and `editModeTooltip`. The chevrons are 32-pixel circles
-around 24-pixel icons, like the Today button, the toggle and the view
-button, and the previous chevron's circle lies at the row's start: with
+header receives the new controls as `CalendarHeaderDetails.onToday` and
+`canGoToToday`, and their words come from a new `CalendarLocalizations`
+member with an English default, `todayTooltip`. The chevrons are 32-pixel
+circles around 24-pixel icons, like the Today button and the view button, and the previous chevron's circle lies at the row's start: with
 `CalendarDayPicker.daysToEdges` it spans the first column's day circles.
 - Added `CalendarHeaderDetails.canStepBack`, true by default: while it is
 false the built-in header draws its previous chevron disabled, at the
@@ -259,8 +257,8 @@ its `primary`, as Week's and Day's marked strip cells are.
 Week and Day draw an entry from the day's start, 01:00, from the 01:00 row,
 and a create, move or resize that lands in the skipped rows requests
 nothing, as one in any skipped hour does; an end at the 24:00 before it is
-the day's start; and in edit mode Agenda's add from the day's start is
-labelled at 01:00, where it creates. `CalendarDates.wallMinuteOf` reads
+the day's start; and Agenda's add from the day's start, where Agenda
+shows its gap rows, is labelled at 01:00, where it creates. `CalendarDates.wallMinuteOf` reads
 such a day's start at the minute its clock starts,
 `CalendarDates.timeAtWallMinute` answers null for its minute 0, and the new
 `CalendarDates.endWallMinuteOf` and `CalendarDates.endAtWallMinute` read a
@@ -340,7 +338,7 @@ that day whatever row the bar's top reaches, the room above the strip or
 the margin under it included, and one let go over a day's header or above
 the grid moves to that day.
 - In Week and Day, the time at the top of the hours stays where it shows as
-the rows above them change: when edit mode gives the empty strip its row
+the rows above them change: when `editable` gives the empty strip its row
 or takes it, a store's write or a read adds or removes strip rows, the
 strip expands or collapses, or a row counting the entries before the
 hours comes or goes; and when the slot length or the hours change, a time
@@ -353,10 +351,10 @@ feedback, or, with a mouse, a stylus or a trackpad, once it moves more than
 it clears the selection, as a press of a mouse, a stylus or a trackpad off
 the blocks that moves no more than those 4 pixels does. Month's long press
 on a day gives the same feedback.
-- In Week and Day, leaving edit mode ends the gestures that edit: a move or
-a resize under way writes nothing, a create range under way reports
-nothing, and a press in edit mode that has not started a create range
-starts none.
+- In Week and Day, a calendar that stops being editable ends the gestures
+that edit: a move or a resize under way writes nothing, a create range
+under way reports nothing, and a press made while it was editable that
+has not started a create range starts none.
 - In Agenda, a day selected while a drag or a fling scrolls the list is
 revealed at the list's top and stays selected, rather than giving way to
 the day the scroll shows.

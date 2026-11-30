@@ -57,19 +57,19 @@ CalendarEntry<String> entryOf(
 
 /// [dayListRowsOf] of [store]'s entries on [day], each entry's row as its
 /// id, its piece's minutes and whether it is all-day, each gap as its
-/// start and end.
+/// start and end where [gaps].
 List<Object> rowsOf(
   CalendarStore<String> store,
   DateTime day, {
   CalendarDayHours hours = CalendarDayHours.allDay,
-  bool editable = false,
+  bool gaps = false,
 }) {
   return <Object>[
     for (final row in dayListRowsOf(
       day,
       store.entriesOn(day),
       hours,
-      editable: editable,
+      gaps: gaps,
     ))
       switch (row) {
         DayListEntry(:final entry, :final start, :final end, :final allDay) => (
@@ -96,7 +96,8 @@ MemoryCalendarStore<String> storeOf(List<CalendarEntry<String>> entries) {
 }
 
 /// Pumps the day list over [store] on [day], with [editPolicy] and slots of
-/// [slotMinutes], in edit mode unless not [editable], at the time [time],
+/// [slotMinutes], editable and with gap rows unless not [editable], at
+/// the time [time],
 /// or [day]'s 09:00 where null; [cards] records the details each card is
 /// built with, [creates] each create an add button reports, and an add
 /// button reads "add" and its minute. Returns the list's clock.
@@ -128,6 +129,7 @@ Future<ValueNotifier<CalendarNow>> pumpList(
         hours: CalendarDayHours.allDay,
         slotMinutes: slotMinutes,
         editable: editable,
+        showsGapRows: editable,
         editPolicy: editPolicy,
         selectedDay: day,
         now: now,
@@ -210,7 +212,7 @@ void main() {
       ("late", 0, 60, false),
       ("talk", 540, 600, false),
     ]);
-    expect(rowsOf(store, monday, editable: true), <Object>[
+    expect(rowsOf(store, monday, gaps: true), <Object>[
       ("trip", 0, 1440, true),
       ("all-day", 0, 1440, true),
       ("late", 0, 60, false),
@@ -248,7 +250,7 @@ void main() {
       entryOf("first", at(tuesday, 9), at(tuesday, 9, 50)),
       entryOf("second", at(tuesday, 10), at(tuesday, 11)),
     ]);
-    expect(rowsOf(store, tuesday, editable: true), <Object>[
+    expect(rowsOf(store, tuesday, gaps: true), <Object>[
       (0, 540),
       ("first", 540, 590, false),
       (590, 600),
@@ -362,7 +364,7 @@ void main() {
           secondHalfPastOne.subtract(const Duration(minutes: 15)),
         ),
       ]);
-      expect(rowsOf(store, day, editable: true), <Object>[
+      expect(rowsOf(store, day, gaps: true), <Object>[
         (0, 30),
         ("spans", 30, 150, false),
         ("folds", 90, 135, false),
@@ -410,7 +412,7 @@ void main() {
         final store = storeOf(<CalendarEntry<String>>[
           entryOf("early", day, at(day, 2)),
         ]);
-        expect(rowsOf(store, day, editable: true), <Object>[
+        expect(rowsOf(store, day, gaps: true), <Object>[
           (0, 60),
           ("early", 60, 120, false),
           (120, 1440),
@@ -511,7 +513,7 @@ void main() {
         final day = longDayStart;
         expectRepeatedMidnight(day);
         final store = storeOf(passes());
-        expect(rowsOf(store, day, editable: true), <Object>[
+        expect(rowsOf(store, day, gaps: true), <Object>[
           (0, 40),
           ("Y", 40, 50, false),
           (50, 10),
@@ -646,7 +648,7 @@ void main() {
           ),
         ]);
         expect(
-          rowsOf(store, day, hours: CalendarDayHours(30, 1440), editable: true),
+          rowsOf(store, day, hours: CalendarDayHours(30, 1440), gaps: true),
           <Object>[(30, 60), ("X", 10, 40, false), (40, 1440)],
         );
       });
@@ -665,7 +667,7 @@ void main() {
             laterMidnight.add(const Duration(minutes: 30)),
           ),
         ]);
-        expect(rowsOf(store, day, editable: true), <Object>[
+        expect(rowsOf(store, day, gaps: true), <Object>[
           ("A", 0, 30, false),
           (30, 45),
           ("B", 45, 60, false),
@@ -718,7 +720,7 @@ void main() {
           ),
         ]);
         // Setup sanity: the gap between them reads 23:20 to 23:30.
-        expect(rowsOf(store, day, editable: true), <Object>[
+        expect(rowsOf(store, day, gaps: true), <Object>[
           (0, 1390),
           ("first", 1390, 1400, false),
           (1400, 1410),
@@ -854,7 +856,7 @@ void main() {
         // 00:30 to 01:00 NST of Nov 7.
         entryOf("late", inStJohns(4, 0), inStJohns(4, 30)),
       ]);
-      expect(rowsOf(store, nov6, editable: true), <Object>[
+      expect(rowsOf(store, nov6, gaps: true), <Object>[
         (0, 1320),
         ("first", 1320, 1410, false),
         (1410, 1395),
@@ -863,7 +865,7 @@ void main() {
         ("across", 1430, 1440, false),
       ]);
       expect(
-        rowsOf(store, CalendarDates.addDays(nov6, 1), editable: true),
+        rowsOf(store, CalendarDates.addDays(nov6, 1), gaps: true),
         <Object>[
           (0, 1),
           ("across", 0, 15, false),

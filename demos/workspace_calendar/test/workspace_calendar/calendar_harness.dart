@@ -10,7 +10,7 @@ import 'dart:ui' as ui;
 import 'package:widgets_extended/calendar/composition/calendar_card.dart'
     show calendarPullTabKey;
 import 'package:widgets_extended/calendar/composition/calendar_header.dart'
-    show calendarEditToggleKey, calendarTodayButtonKey, calendarViewButtonKey;
+    show calendarTodayButtonKey, calendarViewButtonKey;
 import 'package:workspace_calendar/src/settings_sheet.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
@@ -307,14 +307,12 @@ DateTime endOfJson(Map<String, Object?> item) {
 }
 
 /// The app [pumpCalendar] pumps: the calendar over [api], given [today]
-/// and [clock], opening in edit mode when [editing], its views drawing
-/// with [builders], its store reading [readAhead] days on each side of
-/// the range it shows.
+/// and [clock], its views drawing with [builders], its store reading
+/// [readAhead] days on each side of the range it shows.
 Widget calendarApp({
   required MockCalendarApi api,
   DateTime? today,
   DateTime Function()? clock,
-  bool editing = false,
   CalendarSettings settings = harnessSettings,
   ItemBuilders builders = harborItemBuilders,
   int readAhead = 2,
@@ -322,26 +320,14 @@ Widget calendarApp({
   return MaterialApp(
     // The M3 ink sparkle shader cannot load under the test binding.
     theme: ThemeData(splashFactory: NoSplash.splashFactory),
-    // Out of edit mode the calendar is given no edit mode, so it opens on
-    // its own default.
-    home: editing
-        ? WorkspaceCalendarExample(
-            today: today,
-            api: api,
-            clock: clock,
-            editing: true,
-            settings: settings,
-            builders: builders,
-            readAhead: readAhead,
-          )
-        : WorkspaceCalendarExample(
-            today: today,
-            api: api,
-            clock: clock,
-            settings: settings,
-            builders: builders,
-            readAhead: readAhead,
-          ),
+    home: WorkspaceCalendarExample(
+      today: today,
+      api: api,
+      clock: clock,
+      settings: settings,
+      builders: builders,
+      readAhead: readAhead,
+    ),
   );
 }
 
@@ -350,16 +336,14 @@ Widget calendarApp({
 /// reading the time from [clock], by default the real clock, and lets its
 /// first read complete. Returns the mock. With [pinsToday] false the
 /// calendar is given no day, so it opens on the day [clock] reads and
-/// marks that day as today. With [editing] it opens in edit mode. Its
-/// views draw with [builders], and its store reads [readAhead] days on
-/// each side of the range it shows.
+/// marks that day as today. Its views draw with [builders], and its store
+/// reads [readAhead] days on each side of the range it shows.
 Future<MockCalendarApi> pumpCalendar(
   WidgetTester tester, {
   MockCalendarApi? api,
   Size size = const Size(390.0, 844.0),
   DateTime Function()? clock,
   bool pinsToday = true,
-  bool editing = false,
   CalendarSettings settings = harnessSettings,
   ItemBuilders builders = harborItemBuilders,
   int readAhead = 2,
@@ -373,7 +357,6 @@ Future<MockCalendarApi> pumpCalendar(
       api: mock,
       today: pinsToday ? today : null,
       clock: clock,
-      editing: editing,
       settings: settings,
       builders: builders,
       readAhead: readAhead,
@@ -401,18 +384,6 @@ Future<void> closeSettings(WidgetTester tester) async {
   final view = tester.view;
   final width = view.physicalSize.width / view.devicePixelRatio;
   await tester.tapAt(Offset(width / 2.0, 20.0));
-  await tester.pumpAndSettle();
-}
-
-/// The calendar header's edit mode toggle.
-Finder editToggleFinder() {
-  return find.byKey(calendarEditToggleKey);
-}
-
-/// Taps the calendar header's edit mode toggle, and lets the calendar
-/// settle.
-Future<void> toggleEditMode(WidgetTester tester) async {
-  await tester.tap(editToggleFinder());
   await tester.pumpAndSettle();
 }
 

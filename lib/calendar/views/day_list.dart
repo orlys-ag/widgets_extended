@@ -2,9 +2,9 @@
 /// sticks at the list's top while its block scrolls under it: the day's
 /// items beside their start times and lengths, a yellow banner counting
 /// those wholly before the calendar's hours and one counting those wholly
-/// after them, in edit mode a dashed row for each gap in the hours that no
-/// item covers, with a button that adds an item there, and on the clock's
-/// day a marker of the current time.
+/// after them, where the list asks for them a dashed row for each gap in
+/// the hours that no item covers, with a button that adds an item there,
+/// and on the clock's day a marker of the current time.
 library;
 
 import 'dart:async';
@@ -703,7 +703,7 @@ final class DayListFailed extends DayListRow {
 /// inside [hours] has no row: a [DayListHidden] after the all-day rows counts
 /// those before the hours, and one last those after them, as the timed
 /// grid counts the pieces it has no block for. Each other timed entry has
-/// its row, and where [editable], one gap row for each run of time whose
+/// its row, and where [gaps], one gap row for each run of time whose
 /// clock reads inside [hours] that no timed entry covers, an entry covering
 /// the time from its start to before its end, before the row that ends the
 /// run or after the last one. So entries that touch have no gap between
@@ -715,7 +715,7 @@ List<DayListRow> dayListRowsOf<T>(
   DateTime day,
   List<CalendarShownEntry<T>> entries,
   CalendarDayHours hours, {
-  required bool editable,
+  required bool gaps,
 }) {
   final allDay = <DayListRow>[];
   final rows = <DayListRow>[];
@@ -758,7 +758,7 @@ List<DayListRow> dayListRowsOf<T>(
     // An entry with no row still covers its time, which a run of the
     // hours holds where the clock reads part of it twice.
     final start = clock.startOf(calendarEntry.start);
-    if (editable && start > covered) {
+    if (gaps && start > covered) {
       addGapsTo(start);
     }
     covered = math.max(covered, clock.endOf(calendarEntry.end));
@@ -772,7 +772,7 @@ List<DayListRow> dayListRowsOf<T>(
     }
     rows.add(DayListEntry<T>(day, entry, piece.start, piece.end, false));
   }
-  if (editable) {
+  if (gaps) {
     addGapsTo(runs.last.end);
   }
   return <DayListRow>[
@@ -800,9 +800,10 @@ List<DayListRow> dayListRowsOf<T>(
 /// [CalendarEntryReader.readFailed], unread or read and changed since, what
 /// [failureBuilder] draws in place of its rows, with a retry that reads the
 /// shown days again. Times read in [hourLabelFormat].
-/// Unless [editable], the list has no dashed rows and hands the card
-/// builder no Edit or Delete, so a day without items shows its header
-/// alone, and asks [editPolicy] nothing. In edit mode a card is handed
+/// Unless [editable] and [showsGapRows], the list has no dashed rows, so a
+/// day without items shows its header alone. Unless [editable], it hands
+/// the card builder no Edit or Delete, and asks [editPolicy] nothing.
+/// Where [editable] a card is handed
 /// Edit only where [editPolicy] lets its item be edited
 /// ([CalendarEditPolicy.mayEdit]), and Delete only where it lets it be
 /// deleted ([CalendarEditPolicy.mayDelete]), and a dashed row's button
@@ -861,6 +862,7 @@ class DayList<T> extends StatefulWidget {
     required this.hours,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
     required this.editable,
+    this.showsGapRows = false,
     this.editPolicy,
     required this.selectedDay,
     required this.now,
@@ -894,11 +896,16 @@ class DayList<T> extends StatefulWidget {
   /// midnight ([CalendarEarliestStart.firstSlotMinute]).
   final int slotMinutes;
 
-  /// Whether the calendar is in edit mode, where the list has its dashed
-  /// rows and hands each card the Edit and Delete [editPolicy] allows.
+  /// Whether the calendar takes edits, where the list hands each card the
+  /// Edit and Delete [editPolicy] allows, and has its dashed rows where
+  /// [showsGapRows] too.
   final bool editable;
 
-  /// What the cards and the gap rows may offer in edit mode
+  /// Whether an [editable] list marks each gap in [hours] that no item
+  /// covers with a dashed row whose add button reports [onCreateRange].
+  final bool showsGapRows;
+
+  /// What the cards and the gap rows may offer where [editable]
   /// ([CalendarEditPolicy]); null for an [UnrestrictedEditPolicy]. The
   /// rows read it as they build.
   final CalendarEditPolicy<T>? editPolicy;
@@ -1429,7 +1436,7 @@ class _DayListState<T> extends State<DayList<T>> {
       day,
       widget.store.entriesOn(day),
       widget.hours,
-      editable: widget.editable,
+      gaps: _showsGaps,
     );
     for (final row in rows) {
       if (row is DayListGap) {
@@ -1584,8 +1591,13 @@ class _DayListState<T> extends State<DayList<T>> {
       day,
       store.entriesOn(day),
       widget.hours,
-      editable: widget.editable,
+      gaps: _showsGaps,
     );
+  }
+
+  /// Whether the days' rows hold the dashed gap rows.
+  bool get _showsGaps {
+    return widget.editable && widget.showsGapRows;
   }
 
   /// Scrolls [day]'s header to the list's top, animating over the theme's
@@ -1951,7 +1963,8 @@ class _DayListState<T> extends State<DayList<T>> {
         made.hourLabelFormat == current.hourLabelFormat &&
         made.hours == current.hours &&
         made.slotMinutes == current.slotMinutes &&
-        made.editable == current.editable;
+        made.editable == current.editable &&
+        made.showsGapRows == current.showsGapRows;
   }
 
   /// Hands the rows the time and the policy a build took: silently where
@@ -2413,7 +2426,7 @@ class _DayListState<T> extends State<DayList<T>> {
         ),
         Expanded(
           // Built again at a new minute only where the card gains or loses
-          // its Edit or its Delete; out of edit mode it asks nothing.
+          // its Edit or its Delete; where not editable it asks nothing.
           child: AnswerBuilder<({bool edits, bool deletes})>(
             listenables: editable
                 ? <Listenable>[_calendarNow]

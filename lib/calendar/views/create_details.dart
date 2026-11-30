@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../scheduling/scheduling.dart';
 
-/// A create a calendar's gesture picked in edit mode: the [range] of time,
+/// A create an editable calendar's gesture picked: the [range] of time,
 /// the [globalRect] the create's mark covers on screen when it is
 /// reported, and whether the user chose the range's length
 /// ([userChoseLength]).

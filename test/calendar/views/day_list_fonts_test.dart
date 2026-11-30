@@ -90,6 +90,7 @@ class Agenda {
       hourLabelFormat: format,
       hours: store.hours,
       editable: true,
+      showsGapRows: true,
       selectedDay: tuesday,
       now: now,
       onTopDay: (day) {},

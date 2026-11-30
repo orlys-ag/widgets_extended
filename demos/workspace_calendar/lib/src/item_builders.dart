@@ -1,6 +1,6 @@
-/// The demo's builders: what the calendar's views draw for its items, the
-/// day list's add button and the loading and failure states, in Harbor's
-/// look, and the bundle the composition hands them to the views in.
+/// The demo's builders: what the calendar's views draw for its items and
+/// the loading and failure states, in Harbor's look, and the bundle the
+/// composition hands them to the views in.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +20,6 @@ class ItemBuilders {
     this.chip,
     this.card,
     this.cardExtent,
-    this.addButton,
     this.loading,
     this.failure,
   });
@@ -39,9 +38,6 @@ class ItemBuilders {
   /// Agenda predicts a card it has not built by.
   final double Function(ShownItem entry)? cardExtent;
 
-  /// The add button of each of Agenda's gaps.
-  final CalendarAddButtonBuilder? addButton;
-
   /// What each view shows while its days are read.
   final CalendarLoadingBuilder? loading;
 
@@ -55,7 +51,6 @@ const ItemBuilders harborItemBuilders = ItemBuilders(
   chip: harborChipBuilder,
   card: harborCardBuilder,
   cardExtent: ItemCard.extentOf,
-  addButton: harborAddButtonBuilder,
   loading: harborLoadingBuilder,
   failure: harborFailureBuilder,
 );
@@ -92,14 +87,6 @@ Widget harborCardBuilder(
     startsAt: details.startsAt,
     endsAt: details.endsAt,
   );
-}
-
-/// A [HarborAddButton] of [details].
-Widget harborAddButtonBuilder(
-  BuildContext context,
-  CalendarAddButtonDetails details,
-) {
-  return HarborAddButton(details: details);
 }
 
 /// The label of [entry]'s type, which names its kind to a screen reader on
@@ -184,9 +171,6 @@ class _HarborStyles {
         color: theme.textMuted,
         semanticLabel: itemActionsLabel,
       ),
-      addIcon = SizedBox.expand(
-        child: Icon(theme.addEntryIcon, size: 16.0, color: theme.primary),
-      ),
       message = theme.messageStyle.copyWith(color: theme.error);
 
   /// The styles of [theme]: those made for it before, or for a theme `==`
@@ -244,9 +228,6 @@ class _HarborStyles {
   final BoxDecoration topStrip;
   final BoxDecoration bottomStrip;
   final Widget menuIcon;
-
-  /// A [HarborAddButton]'s plus, filling the button.
-  final Widget addIcon;
 
   /// A failed read's sentence.
   final TextStyle message;
@@ -853,34 +834,6 @@ class ItemCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// A gap's round add button, filling the square the list gives it: a plus
-/// in the primary colour on the primary tint, with ink, which calls
-/// [CalendarAddButtonDetails.onPressed] for a press.
-class HarborAddButton extends StatelessWidget {
-  const HarborAddButton({super.key, required this.details});
-
-  final CalendarAddButtonDetails details;
-
-  @override
-  StatelessElement createElement() {
-    return _HarborElement(this);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final styles = _HarborStyles.of(context);
-    return Material(
-      color: styles.theme.primaryTint,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: details.onPressed,
-        child: styles.addIcon,
       ),
     );
   }

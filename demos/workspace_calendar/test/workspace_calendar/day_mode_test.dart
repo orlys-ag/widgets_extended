@@ -176,7 +176,7 @@ Future<void> pumpGrid(
                 return shown.requestMove(request.requested);
               }).then<void>((_) {}, onError: (Object error) {});
             },
-            editable: settings.editing,
+            editable: true,
             editPolicy: settings.editPolicy,
             weekdays: settings.weekdays,
             hours: settings.hours,
@@ -199,7 +199,7 @@ void main() {
   ) async {
     // The default phone size, which scrolls far enough to show 08:00 at
     // the top.
-    final api = await pumpCalendar(tester, editing: true, readAhead: 0);
+    final api = await pumpCalendar(tester, readAhead: 0);
     final requests = api.requests.length;
     await pickMode(tester, "Day");
 
@@ -254,7 +254,7 @@ void main() {
   testWidgets("D2 a hold and a range drag create on the shown day", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Day");
 
     await tester.longPressAt(centerOf(tester, dayRowOf(16 * 60)));
@@ -302,7 +302,7 @@ void main() {
     );
     final retreat =
         (await listAll(tester, api, today, today)).single["id"]! as String;
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     await pickMode(tester, "Day");
 
     // The item shows its Tuesday piece across the day's column, from the
@@ -335,7 +335,7 @@ void main() {
 
   testWidgets("D4 a drop onto another item's time lands at the nearest "
       "free time", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Day");
 
     // 12:00 to 13:00 lies inside "Design new UX flow for Michael", which
@@ -447,11 +447,18 @@ void main() {
   });
 
   testWidgets("D7 Day's grid has no day header and no corner count: its "
-      "slots start at its top; Week keeps its header", (tester) async {
+      "empty all-day strip starts at its top, over its slots; Week keeps "
+      "its header", (tester) async {
     await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Day");
     var grid = gridViewport(tester);
-    expect(grid.scrolledRegion.top, 0.0);
+    // Row 0 is the room over the strip, row 1 the strip's row and row 2
+    // the room above the slots, the three frozen over the hours.
+    final room = labelRoom(tester);
+    final strip = grid.rectOfCell(1, dayColumn)!.height;
+    expect(grid.rectOfCell(0, dayColumn)!.top, 0.0);
+    expect(grid.rectOfCell(2, dayColumn)!.height, near(room));
+    expect(grid.scrolledRegion.top, near(2 * room + strip));
     expect(find.byKey(hiddenCountKey), findsNothing);
 
     // Hours of 08:00 to 14:00 leave "Brainstorm with the team", 14:00 to
@@ -462,18 +469,21 @@ void main() {
     expect(blockFinder(brainstormId), findsNothing);
     expect(find.byKey(dayHeaderKey(today)), findsNothing);
     expect(find.byKey(hiddenCountKey), findsNothing);
-    // The slots share the grid's height less the room above, the row
-    // below and the add button's room under it.
+    // The slots share the grid's height less the strip and the rooms
+    // around it, the row below and the add button's room under it.
     expect(
-      grid.rectOfCell(24, dayColumn)!.bottom,
+      grid.rectOfCell(dayRowOf(13 * 60 + 45), dayColumn)!.bottom,
       near(grid.size.height - 24.0 - addButtonRoom),
     );
-    expect(grid.rectOfCell(1, dayColumn)!.top, near(labelRoom(tester)));
+    expect(
+      grid.rectOfCell(dayRowOf(8 * 60), dayColumn)!.top,
+      near(2 * room + strip),
+    );
 
     await pickMode(tester, "Week");
     grid = gridViewport(tester);
     expect(headerFinder(today), findsOneWidget);
-    expect(grid.scrolledRegion.top, 40.0);
+    expect(grid.scrolledRegion.top, near(40.0 + 2 * room + strip));
   });
 
   testWidgets("D9 Day's first slot takes a hold and a drop, a drag's label "
@@ -482,7 +492,6 @@ void main() {
   ) async {
     final api = await pumpCalendar(
       tester,
-      editing: true,
       size: tall,
       clock: () {
         return DateTime(2026, 4, 21, 10, 30);
@@ -583,19 +592,21 @@ void main() {
     await pickMode(tester, "Day");
     await setHours(tester, 8, 20);
     final grid = gridViewport(tester);
-    // The room, the 48 slots and the room fit the grid, so every row shows.
-    expect(grid.firstVisibleRow, 0);
-    expect(grid.lastVisibleRow, 49);
-    final gutterRight = grid.visibleCellRect(1, 0).right;
+    // The room over the empty all-day strip, the strip's row and the room
+    // above the slots, frozen, then the 48 slots and the room below them
+    // fit the grid, so every row shows.
+    expect(grid.firstVisibleRow, 3);
+    expect(grid.lastVisibleRow, 51);
+    final gutterRight = grid.visibleCellRect(3, 0).right;
 
-    // 08:00 to 19:00 on the top lines of rows 1 to 45, then 20:00 on the
+    // 08:00 to 19:00 on the top lines of rows 3 to 47, then 20:00 on the
     // last slot's bottom line, each line 1 px tall in the pixel row above
     // its edge.
     final labels = paintGridForeground(tester).paragraphs;
     expect(labels, hasLength(13));
     for (var hour = 0; hour < 12; hour++) {
       final label = labels[hour];
-      final line = grid.rectOfCell(1 + hour * 4, dayColumn)!.top - 0.5;
+      final line = grid.rectOfCell(3 + hour * 4, dayColumn)!.top - 0.5;
       expect(
         label.offset.dy + label.paragraph.height / 2,
         moreOrLessEquals(line, epsilon: 0.25),
@@ -611,7 +622,7 @@ void main() {
     expect(
       end.offset.dy + end.paragraph.height / 2,
       moreOrLessEquals(
-        grid.rectOfCell(48, dayColumn)!.bottom - 0.5,
+        grid.rectOfCell(50, dayColumn)!.bottom - 0.5,
         epsilon: 0.25,
       ),
     );
@@ -619,23 +630,36 @@ void main() {
       end.offset.dx + end.paragraph.maxIntrinsicWidth,
       near(gutterRight - 6.0),
     );
-    // The first and the last lie inside the grid, 2 px from its top and
-    // from the add button's room above its bottom, but for the half pixel
-    // their lines lie above their edges.
-    expect(labels.first.offset.dy, moreOrLessEquals(1.5, epsilon: 0.25));
+    // The first and the last lie inside the grid, 2 px from the strip's
+    // row and from the add button's room above its bottom, but for the
+    // half pixel their lines lie above their edges.
+    expect(
+      labels.first.offset.dy,
+      moreOrLessEquals(
+        grid.rectOfCell(1, dayColumn)!.bottom + 1.5,
+        epsilon: 0.25,
+      ),
+    );
     expect(
       end.offset.dy + end.paragraph.height,
       moreOrLessEquals(grid.size.height - addButtonRoom - 2.5, epsilon: 0.25),
     );
-    // Clipped to the gutter, from the top of the scrolled region to its
-    // bottom.
+    // Clipped to the gutter, from half a label and the half pixel of its
+    // line above the top of the scrolled region, beside the frozen room
+    // over it, to the region's bottom.
     final region = grid.scrolledRegion;
+    final half = labelRoom(tester) - 2.0;
     expect(
       (Canvas canvas) {
         grid.foreground!.paint(canvas, grid);
       },
       paints..clipRect(
-        rect: Rect.fromLTRB(0.0, region.top, gutterRight, region.bottom),
+        rect: Rect.fromLTRB(
+          0.0,
+          region.top - half - 0.5,
+          gutterRight,
+          region.bottom,
+        ),
       ),
     );
 
@@ -667,7 +691,10 @@ void main() {
     position.jumpTo(0.0);
     await tester.pump();
     final first = paintGridForeground(tester).paragraphs.first.paragraph;
-    expect(grid.rectOfCell(0, 1)!.height, near(first.height / 2 + 2.0));
+    expect(
+      grid.rectOfCell(dayRowOf(0) - 1, 1)!.height,
+      near(first.height / 2 + 2.0),
+    );
     final nineRow = dayRowOf(9 * 60);
     final nine = grid.rectOfCell(nineRow, 1)!;
     expect(nine.height, near(4.0));
@@ -692,15 +719,18 @@ void main() {
     expect(ink.dy, greaterThan(grid.localToGlobal(nine.bottomLeft).dy));
     expect(await pixelAt(tester, ink), HarborColors.textSecondary.toARGB32());
 
-    // With 09:00's slot scrolled to 1 px above the grid, its row does not
-    // show, and the lower half of its label still does.
+    // With 09:00's slot scrolled to 1 px above the hours' region, under
+    // the frozen all-day strip, its row does not show, and the lower half
+    // of its label still does.
+    final regionTop = grid.scrolledRegion.top;
     final above = nine.height + 1.0;
-    position.jumpTo(position.pixels + nine.top + above);
+    position.jumpTo(position.pixels + nine.top - regionTop + above);
     await tester.pump();
     expect(grid.firstVisibleRow, nineRow + 1);
     expect(
       paintGridForeground(tester).paragraphs.where((label) {
-        return (label.offset.dy - (-above - 0.5 - half)).abs() < 0.25;
+        return (label.offset.dy - (regionTop - above - 0.5 - half)).abs() <
+            0.25;
       }),
       hasLength(1),
     );
@@ -709,7 +739,7 @@ void main() {
     // the upper half of its label still does.
     final noonRow = dayRowOf(12 * 60);
     final height = grid.size.height;
-    final noonTop = -above + (noonRow - nineRow) * nine.height;
+    final noonTop = regionTop - above + (noonRow - nineRow) * nine.height;
     position.jumpTo(position.pixels + noonTop - (height + 3.0));
     await tester.pump();
     expect(grid.lastVisibleRow, noonRow - 1);
@@ -731,13 +761,15 @@ void main() {
       harnessSettings.copyWith(hours: CalendarDayHours(510, 720)),
     );
     final grid = gridViewport(tester);
-    expect(grid.lastVisibleRow, 15);
+    // The room over the empty all-day strip, the strip's row and the room
+    // above the slots, the 14 slots and the room below them.
+    expect(grid.lastVisibleRow, 17);
     final labels = paintGridForeground(tester).paragraphs;
-    // 08:30 on row 1, 09:00, 10:00 and 11:00 on rows 3, 7 and 11, then
+    // 08:30 on row 3, 09:00, 10:00 and 11:00 on rows 5, 9 and 13, then
     // 12:00 on the last slot's bottom line, each line 1 px tall in the
     // pixel row above its edge.
     expect(labels, hasLength(5));
-    for (final (index, row) in <int>[1, 3, 7, 11].indexed) {
+    for (final (index, row) in <int>[3, 5, 9, 13].indexed) {
       final label = labels[index];
       expect(
         label.offset.dy + label.paragraph.height / 2,
@@ -758,7 +790,7 @@ void main() {
     final scaled = paintGridForeground(tester).paragraphs.first.paragraph;
     expect(scaled.height, near(1.4 * height));
     // The room above the first slot grows with them.
-    expect(grid.rectOfCell(0, 1)!.height, near(scaled.height / 2 + 2.0));
+    expect(grid.rectOfCell(2, 1)!.height, near(scaled.height / 2 + 2.0));
     semantics.dispose();
   });
 
@@ -770,15 +802,16 @@ void main() {
     );
     await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Day");
-    // Row 0 is the room above 08:00, rows 1 to 24 the slots, and row 25
-    // the room below 14:00.
+    // Rows 0 and 1 are the room over the empty all-day strip and the
+    // strip's row, row 2 the room above 08:00, rows 3 to 26 the slots, and
+    // row 27 the room below 14:00.
     await setHours(tester, 8, 14);
     final grid = gridViewport(tester);
 
-    await tester.longPressAt(cellRect(tester, 0, dayColumn).center);
+    await tester.longPressAt(cellRect(tester, 2, dayColumn).center);
     await tester.pumpAndSettle();
     expect(find.text("New item"), findsNothing);
-    await tester.longPressAt(cellRect(tester, 25, dayColumn).center);
+    await tester.longPressAt(cellRect(tester, 27, dayColumn).center);
     await tester.pumpAndSettle();
     expect(find.text("New item"), findsNothing);
 
@@ -792,7 +825,7 @@ void main() {
       Offset(late.center.dx, late.bottom - 3.0),
       kind: PointerDeviceKind.mouse,
     );
-    await gesture.moveBy(Offset(0.0, cellRect(tester, 25, dayColumn).height));
+    await gesture.moveBy(Offset(0.0, cellRect(tester, 27, dayColumn).height));
     await tester.pump();
     await gesture.up();
     await tester.pumpAndSettle();
@@ -806,8 +839,8 @@ void main() {
     );
 
     // The body's fills and lines run across the slots alone.
-    final firstTop = grid.rectOfCell(1, dayColumn)!.top;
-    final lastBottom = grid.rectOfCell(24, dayColumn)!.bottom;
+    final firstTop = grid.rectOfCell(3, dayColumn)!.top;
+    final lastBottom = grid.rectOfCell(26, dayColumn)!.bottom;
     final canvas = paintGridBackground(tester);
     final tint = canvas.fillsOf(HarborColors.primaryTint).single;
     expect(tint.top, near(firstTop));
@@ -816,9 +849,15 @@ void main() {
       for (final line in canvas.lines)
         if (line.from!.dy == line.to!.dy) line.from!.dy,
     ];
-    expect(rows, hasLength(25));
+    // The first slot's top line is the rule the frozen room above draws
+    // along the region's top edge, so the body draws the other slots'
+    // and the last slot's bottom line.
+    expect(rows, hasLength(24));
     // Each 1 px line lies in the pixel row above its row's top.
-    expect(rows.first, moreOrLessEquals(firstTop - 0.5, epsilon: 0.25));
+    expect(
+      rows.first,
+      moreOrLessEquals(grid.rectOfCell(4, dayColumn)!.top - 0.5, epsilon: 0.25),
+    );
     expect(rows.last, moreOrLessEquals(lastBottom - 0.5, epsilon: 0.25));
     for (final line in canvas.lines) {
       if (line.from!.dx == line.to!.dx) {
@@ -841,7 +880,11 @@ void main() {
     await setHours(tester, 8, 14);
     expect(
       nowLine(tester).from!.dy,
-      near(gridViewport(tester).rectOfCell(24, dayColumn)!.bottom),
+      near(
+        gridViewport(
+          tester,
+        ).rectOfCell(dayRowOf(13 * 60 + 45), dayColumn)!.bottom,
+      ),
     );
   });
 
@@ -967,22 +1010,23 @@ void main() {
     final fill = tester.widget<DecoratedBox>(above).decoration;
     expect((fill as BoxDecoration).color, HarborColors.notice);
 
-    // The rows are the grid's first and last, right of the hour gutter,
-    // in the place of the room above and below the slots, so they meet
-    // the slots: row 1 is 08:00's slot and row 24 13:45's. The row below
-    // keeps the add button's room under it.
+    // The row above lies under the room over the empty all-day strip and
+    // the strip's row, rows 0 and 1, and the row below is the grid's last,
+    // each right of the hour gutter, in the place of the room above and
+    // below the slots, so they meet the slots: row 3 is 08:00's slot and
+    // row 26 13:45's. The row below keeps the add button's room under it.
     final grid = gridViewport(tester);
     final box = grid.localToGlobal(Offset.zero) & grid.size;
     final gutter = grid.frozenInsetOf(Axis.horizontal);
     final top = tester.getRect(above);
     final bottom = tester.getRect(below);
-    expect(top.top, near(box.top));
+    expect(top.top, near(cellRect(tester, 1, dayColumn).bottom));
     expect(top.left, near(box.left + gutter));
     expect(top.right, near(box.right));
     expect(bottom.bottom, near(box.bottom - addButtonRoom));
     expect(bottom.left, near(box.left + gutter));
-    expect(cellRect(tester, 1, dayColumn).top, near(top.bottom));
-    expect(cellRect(tester, 24, dayColumn).bottom, near(bottom.top));
+    expect(cellRect(tester, 3, dayColumn).top, near(top.bottom));
+    expect(cellRect(tester, 26, dayColumn).bottom, near(bottom.top));
 
     // AM/PM names the hours to a screen reader as the gutter does.
     await openSettings(tester);
@@ -1025,17 +1069,25 @@ void main() {
     final region = grid.scrolledRegion;
     final half = labelRoom(tester) - 2.0;
     // Each label's clip, in the order the labels paint, the first slot's
-    // first.
+    // first: those in the gutter, past which the all-day strip's shadow
+    // has its own.
     List<Rect> clips() {
-      return paintGridForeground(tester).clips;
+      return paintGridForeground(tester).clips.where((clip) {
+        return clip.right == grid.frozenInsetOf(Axis.horizontal);
+      }).toList();
     }
 
-    // At the top 08:00's line is the region's top edge, drawn in the pixel
-    // row above it, so its label, centred on it, may reach half its height
-    // and that half pixel above the edge, beside the row there, and half
-    // its height less that half pixel below the bottom edge, past which
-    // the end's label reaches.
-    expect(region.top, 24.0);
+    // At the top 08:00's line is the region's top edge, under the room
+    // over the empty all-day strip, the strip's row and the 24 px row
+    // counting the items before the hours, drawn in the pixel row above
+    // it, so its label, centred on it, may reach half its height and that
+    // half pixel above the edge, beside the row there, and half its height
+    // less that half pixel below the bottom edge, past which the end's
+    // label reaches.
+    expect(
+      region.top,
+      near(labelRoom(tester) + grid.rectOfCell(1, dayColumn)!.height + 24.0),
+    );
     expect(region.bottom, grid.size.height - 24.0 - addButtonRoom);
     expect(
       clips().first.top,
@@ -1118,12 +1170,7 @@ void main() {
     store.addListener(() {
       heard.add((store.storedEntry("item-1"), store.isPending("item-1")));
     });
-    await pumpGrid(
-      tester,
-      const CalendarSettings(editing: true),
-      size: tall,
-      store: store,
-    );
+    await pumpGrid(tester, const CalendarSettings(), size: tall, store: store);
 
     final noon = cellRect(tester, dayRowOf(12 * 60), dayColumn);
     await moveBlock(tester, blockFinder("item-1"), noon.topLeft);

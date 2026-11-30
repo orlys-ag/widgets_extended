@@ -1,7 +1,7 @@
-/// The add button floating over the calendar: in every view, in edit mode
-/// and out of it, it opens the create flow on the selected day, in Agenda
-/// the day a tap on the calendar card or a drag of the list selects, after
-/// the current time on today, and on a day still being read once its items
+/// The add button floating over the calendar: in every view it opens the
+/// create flow on the selected day, in Agenda the day a tap on the
+/// calendar card or a drag of the list selects, after the current time on
+/// today, and on a day still being read once its items
 /// are; on a day the history lock holds it says no new item can start
 /// there, and on one whose items fail to be read that they could not be
 /// read; and the calendar keeps its last week clear of it.
@@ -9,8 +9,6 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:widgets_extended/calendar/composition/calendar_header.dart'
-    show calendarEditToggleKey;
 import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/month_board.dart';
@@ -55,20 +53,16 @@ Future<void> expectCreateOn(
 }
 
 void main() {
-  testWidgets("A1 the add button shows in every view, out of edit mode and "
-      "in it", (tester) async {
+  testWidgets("A1 the add button shows in every view", (tester) async {
     await pumpCalendar(tester, clock: elevenOhSeven);
     for (final mode in <String>["Agenda", "Day", "Week", "Month"]) {
       await pickMode(tester, mode);
       expect(addButton(), findsOneWidget, reason: mode);
     }
-    await tester.tap(find.byKey(calendarEditToggleKey));
-    await tester.pumpAndSettle();
-    expect(addButton(), findsOneWidget);
   });
 
-  testWidgets("A2 in Agenda, out of edit mode, the button creates on the day "
-      "a tap on the calendar card selects, from the start of its hours on a "
+  testWidgets("A2 in Agenda the button creates on the day a tap on the "
+      "calendar card selects, from the start of its hours on a "
       "later day", (tester) async {
     await pumpCalendar(tester, clock: elevenOhSeven);
     await tester.tap(find.byKey(dayCellKey(DateTime(2026, 4, 23))));
@@ -116,7 +110,7 @@ void main() {
 
   testWidgets("A3 in Week the button creates on the selected day, from the "
       "start of its hours on a later day", (tester) async {
-    await pumpCalendar(tester, clock: elevenOhSeven, editing: true);
+    await pumpCalendar(tester, clock: elevenOhSeven);
     await pickMode(tester, "Week");
     await tester.tap(find.byKey(dayHeaderKey(DateTime(2026, 4, 24))));
     await tester.pumpAndSettle();

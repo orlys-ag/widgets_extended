@@ -68,7 +68,6 @@ void main() {
   testWidgets("F1 reads cover the visible range", (tester) async {
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
       readAhead: 0,
     );
@@ -135,7 +134,13 @@ void main() {
     await tester.pump(latency);
     await tester.pumpAndSettle();
     expect(find.text("Sunday, June 21"), findsOneWidget);
-    expect(find.byKey(dayListGapKey(DateTime(2026, 6, 21), 0)), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(dayListHeaderKey(DateTime(2026, 6, 21))),
+        matching: find.text("No items"),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(dayFinder(DateTime(2026, 6, 4)));
     await tester.pumpAndSettle();
     expect(
@@ -169,7 +174,7 @@ void main() {
       api,
       taskJson("Planning", DateTime(2026, 5, 2), 600, 660),
     );
-    await pumpCalendar(tester, editing: true, api: api);
+    await pumpCalendar(tester, api: api);
 
     await selectNextMonth(tester);
     await revealFrames(tester);
@@ -182,6 +187,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(hasItems(tester, DateTime(2026, 5, 2)), isTrue);
     expect(hasItems(tester, DateTime(2026, 5, 21)), isTrue);
+    // The list's read of the unread weeks of the days it mounts is still
+    // in flight here.
+    await tester.pump(latency);
   });
 
   testWidgets("F3 an unread week shows the overlay", (tester) async {

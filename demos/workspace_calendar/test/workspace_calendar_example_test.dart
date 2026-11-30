@@ -148,7 +148,7 @@ void main() {
   testWidgets("E2 tapping a day selects it and lists its items", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
 
     await tapAndSettle(tester, dayFinder(2026, 4, 27));
     expect(find.text("Monday, April 27"), findsOneWidget);
@@ -166,7 +166,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(dayListGapKey(DateTime(2026, 4, 25), 0)), findsOneWidget);
     expect(
       tester.getSemantics(dayFinder(2026, 4, 25)).label,
       startsWith("Saturday, April 25"),
@@ -575,9 +574,7 @@ void main() {
 
   testWidgets("E18 the app bar has no actions, so no More menu, zone "
       "button, Today button or Add, and the calendar's header holds the "
-      "Today button, the edit mode toggle and the settings button", (
-    tester,
-  ) async {
+      "Today button and the settings button", (tester) async {
     await pumpCalendar(tester);
     final bar = find.byType(AppBar);
     final calendar = find.byType(CalendarView<ItemPayload>);
@@ -593,10 +590,6 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: calendar, matching: editToggleFinder()),
-      findsOneWidget,
-    );
-    expect(
       find.descendant(
         of: calendar,
         matching: find.byTooltip("Calendar settings"),
@@ -606,48 +599,6 @@ void main() {
     expect(find.byTooltip("Calendar settings bar"), findsNothing);
     expect(find.byIcon(Icons.settings), findsNothing);
     expect(find.byTooltip("Add"), findsNothing);
-  });
-
-  testWidgets("E19 the header's edit mode toggle turns edit mode on and "
-      "off, which a screen reader hears as its selected state", (tester) async {
-    final semantics = tester.ensureSemantics();
-    await pumpCalendar(tester);
-    bool editing() {
-      return tester
-          .widget<CalendarView<ItemPayload>>(
-            find.byType(CalendarView<ItemPayload>),
-          )
-          .editable;
-    }
-
-    final gap = find.byKey(dayListGapKey(today, 0));
-    expect(editing(), isFalse);
-    expect(gap, findsNothing);
-    expect(
-      tester.getSemantics(editToggleFinder()),
-      isSemantics(
-        tooltip: "Edit mode",
-        isButton: true,
-        hasSelectedState: true,
-        isSelected: false,
-      ),
-    );
-    await toggleEditMode(tester);
-    expect(editing(), isTrue);
-    expect(gap, findsOneWidget);
-    expect(
-      tester.getSemantics(editToggleFinder()),
-      isSemantics(
-        tooltip: "Edit mode",
-        isButton: true,
-        hasSelectedState: true,
-        isSelected: true,
-      ),
-    );
-    await toggleEditMode(tester);
-    expect(editing(), isFalse);
-    expect(gap, findsNothing);
-    semantics.dispose();
   });
 
   for (final width in <double>[390.0, 320.0]) {

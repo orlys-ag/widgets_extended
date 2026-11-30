@@ -172,6 +172,7 @@ class ListHost {
                 hours: hours,
                 slotMinutes: slotMinutes,
                 editable: editable,
+                showsGapRows: editable,
                 editPolicy: policy,
                 selectedDay: selectedDay,
                 now: now,

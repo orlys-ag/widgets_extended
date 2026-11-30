@@ -630,7 +630,10 @@ resize, and a create gesture reports a `CalendarCreateDetails` through
 is reported (`globalRect`, in global logical pixels), and whether the user
 chose the range's length (`userChoseLength`), as a drag in Week or Day
 does. Each view marks a create until that function's future completes:
-Week and Day the range, Agenda the gap's row and Month the day. A move or
+Week and Day the range, Agenda the gap's row and Month the day. Agenda
+has those gap rows, each gap in the hours that no entry covers marked
+with a dashed row whose add button reports a create, only with
+`showsAgendaGapRows: true` too. A move or
 a resize goes to `onMoveRequest`, or, where that is null, straight
 to the store's `requestMove`. A tap on an entry in Week, Day or Month
 reports through `onEntryTap`, and a card builder of yours that calls

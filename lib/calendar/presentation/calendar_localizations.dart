@@ -305,11 +305,6 @@ abstract base class CalendarLocalizations {
     return "Today";
   }
 
-  /// The tooltip of the header's edit mode toggle: "Edit mode".
-  String get editModeTooltip {
-    return "Edit mode";
-  }
-
   /// The header of the time picker's hour column, which a screen reader
   /// hears as the column's name: "Hour".
   String get timePickerHourLabel {
