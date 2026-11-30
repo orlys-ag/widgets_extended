@@ -98,7 +98,6 @@ void main() {
     const latency = Duration(seconds: 1);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
       readAhead: 0,
     );
@@ -151,7 +150,7 @@ void main() {
                 "its card out where it was and in where it goes"
           : "L2 a confirmed delete animates the card out",
       (tester) async {
-        final api = await pumpCalendar(tester, editing: true);
+        final api = await pumpCalendar(tester);
         await tester.tap(dayFinder(DateTime(2026, 4, 22)));
         await tester.pumpAndSettle();
         final standupTop = tester.getRect(cardFinder(standupId)).top;
@@ -254,7 +253,7 @@ void main() {
   });
 
   testWidgets("L4 a failed delete returns the card", (tester) async {
-    final api = await pumpCalendar(tester, editing: true);
+    final api = await pumpCalendar(tester);
     api.failurePolicy = (request) {
       return request.method == CalendarMethod.delete
           ? "Deleting failed."
@@ -289,16 +288,14 @@ void main() {
   });
 
   testWidgets("L7 a card sits right of its start time over a chip of its "
-      "length behind an hourglass, and shows no time itself, and a gap "
-      "between the items is a dashed row at its start, all in the hour label "
-      "format", (tester) async {
-    await pumpCalendar(tester, editing: true);
+      "length behind an hourglass, and shows no time itself, the start time "
+      "in the hour label format", (tester) async {
+    await pumpCalendar(tester);
     await tester.tap(dayFinder(DateTime(2026, 4, 22)));
     await tester.pumpAndSettle();
     final time = find.byKey(dayListTimeKey(standupId));
     final card = cardFinder(standupId);
     final chip = find.byKey(dayListDurationKey(standupId));
-    final gap = find.byKey(dayListGapKey(DateTime(2026, 4, 22), 10 * 60));
     Finder inside(Finder of, String text) {
       return find.descendant(of: of, matching: find.text(text));
     }
@@ -326,23 +323,12 @@ void main() {
       find.descendant(of: card, matching: find.textContaining(":")),
       findsNothing,
     );
-    expect(inside(gap, "10:00"), findsOneWidget);
-    // The dashed line, before the add button's paint.
-    expect(
-      tester.renderObject(
-        find.descendant(of: gap, matching: find.byType(CustomPaint)).first,
-      ),
-      paints
-        ..line(color: HarborColors.outline)
-        ..line(color: HarborColors.outline),
-    );
 
     await openSettings(tester);
     await tester.tap(find.byKey(hourLabelFormatKey));
     await tester.pumpAndSettle();
     await closeSettings(tester);
     expect(inside(time, "9:30 AM"), findsOneWidget);
-    expect(inside(gap, "10 AM"), findsOneWidget);
   });
 
   testWidgets("L8 the header of the day at the list's top sticks there while "
@@ -447,126 +433,35 @@ void main() {
     expect(headerTop(tester, today), 0.0);
   });
 
-  testWidgets("L13 a gap's add button opens the create flow on the gap's "
-      "first slot, and an empty day's on the hours' first slot", (
-    tester,
-  ) async {
-    final day = DateTime(2026, 4, 22);
-    final api = MockCalendarApi(
-      seed: <Map<String, Object?>>[
-        taskJson("First", day, 9 * 60, 10 * 60),
-        taskJson("Second", day, 10 * 60 + 30, 11 * 60 + 15),
-      ],
-      latency: harnessLatency,
-    );
-    // Tall enough that the floating add button, over the list's bottom
-    // right corner, leaves every gap row this test taps clear.
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: const Size(390.0, 1400.0),
-    );
-    await tester.tap(dayFinder(day));
-    await tester.pumpAndSettle();
-    Future<void> addFrom(Finder row) async {
-      final add = find.descendant(of: row, matching: find.byIcon(Icons.add));
-      expect(
-        tester
-            .getRect(add)
-            .overlaps(tester.getRect(find.byType(FloatingActionButton))),
-        isFalse,
-      );
-      await tester.tap(add);
-      await tester.pumpAndSettle();
-      expect(find.text("New item"), findsOneWidget);
-      await tester.tap(find.text("Task").last);
-      await tester.pumpAndSettle();
-    }
-
-    await addFrom(find.byKey(dayListGapKey(day, 10 * 60)));
-    expectFormDays("2026-04-22", 1);
-    expect(timeFieldShows("Start time", "10:00"), findsOneWidget);
-    expect(timeFieldShows("End time", "10:15"), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, "Cancel"));
-    await tester.pumpAndSettle();
-
-    // The gap after the last item, to the end of the day.
-    await addFrom(find.byKey(dayListGapKey(day, 11 * 60 + 15)));
-    expect(timeFieldShows("Start time", "11:15"), findsOneWidget);
-    expect(timeFieldShows("End time", "11:30"), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, "Cancel"));
-    await tester.pumpAndSettle();
-
-    // A day without items: one gap across the hours.
-    await addFrom(find.byKey(dayListGapKey(DateTime(2026, 4, 23), 0)));
-    expectFormDays("2026-04-23", 1);
-    expect(timeFieldShows("Start time", "00:00"), findsOneWidget);
-    expect(timeFieldShows("End time", "00:15"), findsOneWidget);
-  });
-
-  testWidgets("L14 the gap rows follow the calendar's hours as the "
-      "settings change them", (tester) async {
-    final day = DateTime(2026, 4, 22);
-    await pumpCalendar(tester, editing: true);
-    await tester.tap(dayFinder(day));
-    await tester.pumpAndSettle();
-    expect(find.byKey(dayListGapKey(day, 0)), findsOneWidget);
-    expect(find.byKey(dayListGapKey(day, 8 * 60)), findsNothing);
-
-    await openSettings(tester);
-    tester.widget<RangeSlider>(find.byKey(hoursSliderKey)).onChanged!(
-      const RangeValues(8.0, 18.0),
-    );
-    await tester.pumpAndSettle();
-    await closeSettings(tester);
-    expect(find.byKey(dayListGapKey(day, 0)), findsNothing);
-    expect(find.byKey(dayListGapKey(day, 8 * 60)), findsOneWidget);
-  });
-
-  testWidgets("L15 out of edit mode the list has no dashed rows and the "
-      "cards no menu, so a day without items shows its header alone, and "
-      "edit mode turned on adds them, the cards keeping their height", (
-    tester,
-  ) async {
+  testWidgets("L15 the list has no dashed rows and each card its menu, so "
+      "a day without items shows its header alone", (tester) async {
     final day = DateTime(2026, 4, 22);
     final empty = DateTime(2026, 4, 25);
     await pumpCalendar(tester);
     await tester.tap(dayFinder(day));
     await tester.pumpAndSettle();
-    final card = cardFinder(standupId);
     final menu = find.descendant(
-      of: card,
+      of: cardFinder(standupId),
       matching: find.bySemanticsLabel("Item actions"),
     );
-    final height = tester.getSize(card).height;
     expect(find.byKey(dayListGapKey(day, 10 * 60)), findsNothing);
-    expect(menu, findsNothing);
+    expect(menu, findsOneWidget);
 
     await tester.tap(dayFinder(empty));
     await tester.pumpAndSettle();
     // Setup sanity: the day shows.
     expect(find.byKey(dayListHeaderKey(empty)), findsOneWidget);
     expect(find.byKey(dayListGapKey(empty, 0)), findsNothing);
-
-    await toggleEditMode(tester);
-    expect(find.byKey(dayListGapKey(empty, 0)), findsOneWidget);
-    await tester.tap(dayFinder(day));
-    await tester.pumpAndSettle();
-    expect(menu, findsOneWidget);
-    expect(tester.getSize(card).height, height);
   });
 
-  testWidgets("L16 the time column ends the start time, the chip and a gap "
-      "row's label a gap short of the card and the dashed line", (
-    tester,
-  ) async {
+  testWidgets("L16 the time column ends the start time and the chip a gap "
+      "short of the card", (tester) async {
     // Half-size text, so the test font's wide glyphs leave the times room
     // in their column to align by.
     tester.platformDispatcher.textScaleFactorTestValue = 0.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final day = DateTime(2026, 4, 22);
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await tester.tap(dayFinder(day));
     await tester.pumpAndSettle();
     final time = find.byKey(dayListTimeKey(standupId));
@@ -581,17 +476,6 @@ void main() {
     expect(
       tester.getRect(find.byKey(dayListDurationKey(standupId))).right,
       moreOrLessEquals(end),
-    );
-
-    final gap = find.byKey(dayListGapKey(day, 10 * 60));
-    final line = tester.getRect(
-      find.descendant(of: gap, matching: find.byType(CustomPaint)).first,
-    );
-    expect(
-      tester
-          .getRect(find.descendant(of: gap, matching: find.text("10:00")))
-          .right,
-      moreOrLessEquals(line.left - dayListTimeGap),
     );
   });
 
@@ -729,36 +613,6 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets("L20 in edit mode a day without items shows one gap row "
-      "across the hours, named by their start in the hour format, and only "
-      "its header says it has no items", (tester) async {
-    final empty = DateTime(2026, 4, 25);
-    await pumpCalendar(tester, editing: true);
-    await tester.tap(dayFinder(empty));
-    await tester.pumpAndSettle();
-    Finder labelOf(int start, String label) {
-      return find.descendant(
-        of: find.byKey(dayListGapKey(empty, start)),
-        matching: find.text(label),
-      );
-    }
-
-    expect(labelOf(0, "00:00"), findsOneWidget);
-    expect(labelOf(0, "No items"), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byKey(dayListHeaderKey(empty)),
-        matching: find.text("No items"),
-      ),
-      findsOneWidget,
-    );
-
-    await pickHours(tester, 8, 18);
-    expect(labelOf(8 * 60, "08:00"), findsOneWidget);
-    await flipHourFormat(tester);
-    expect(labelOf(8 * 60, "8 AM"), findsOneWidget);
-  });
-
   testWidgets("L21 a red line marks the clock's time over its day's rows, "
       "from the cards to the list's right edge: across a running item's "
       "card as far as the item has run, in the gap under the last row "
@@ -865,7 +719,7 @@ void main() {
       "14 px type on a row as tall as its compact menu button, 40 px", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await tester.tap(dayFinder(DateTime(2026, 4, 22)));
     await tester.pumpAndSettle();
     final card = cardFinder(standupId);
@@ -1113,7 +967,6 @@ void main() {
     const latency = Duration(seconds: 1);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
     );
     api.failurePolicy = (request) {

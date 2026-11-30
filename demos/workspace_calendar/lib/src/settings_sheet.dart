@@ -886,9 +886,8 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
         },
       ),
       const _Note(
-        "In edit mode, items can be moved, resized and added over "
-        "other items' times, and show side by side. Off, they keep "
-        "to free time.",
+        "Items can be moved, resized and added over other items' "
+        "times, and show side by side. Off, they keep to free time.",
       ),
     ];
   }

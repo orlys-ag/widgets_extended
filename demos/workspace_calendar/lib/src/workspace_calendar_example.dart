@@ -12,15 +12,16 @@
 ///
 /// The calendar's header holds, beside the month's title, the Today button,
 /// which shows while a tap on it would change what the calendar shows and
-/// brings it to today on the clock of the chosen zone, the edit mode
-/// toggle, the view button, and at the row's end the settings button. The
-/// calendar opens on Agenda, out of edit mode unless it is given it. Out of
-/// edit mode the calendar is read-only, so nothing is moved or resized, and
-/// nothing is created but through the add button, and a tap on an item
-/// opens its form read-only.
+/// brings it to today on the clock of the chosen zone, the view button,
+/// and at the row's end the settings button. The calendar opens on Agenda,
+/// and is always editable: Week's and Day's items move and resize, a hold
+/// on an empty slot or on a day in Month, or a mouse drag across slots,
+/// creates, and Agenda's cards offer Edit and Delete, as the settings'
+/// edit policy allows. Agenda marks no gap between items with a row of
+/// its own.
 ///
 /// The add button floats over the calendar's bottom right corner in every
-/// view, in edit mode and out of it, and opens the create flow on one slot
+/// view, and opens the create flow on one slot
 /// of the selected day, in Agenda the day a tap on the calendar card or a
 /// drag of the list selects: at the first slot from the start the
 /// settings' edit policy gives the day, after the current time on today,
@@ -41,19 +42,18 @@
 /// [CalendarController].
 ///
 /// The settings the calendar opens on ([WorkspaceCalendarExample.settings])
-/// hold the history lock and Month's layout, which the sheet does not
-/// offer. The lock, off unless they turn it on, in edit mode keeps the
-/// past as it is: no item before today, or with
-/// [CalendarSettings.lockEarlierToday] before now, is moved, resized,
-/// edited or deleted, nor does an item move, resize or get created there,
-/// and an item in progress changes only its end. A create with no time
-/// left after the lock on its day says so.
+/// hold the history lock and Month's layout, which the sheet does not offer.
+/// The lock, off unless they turn it on, keeps the past as it is: no item
+/// before today, or with [CalendarSettings.lockEarlierToday] before now, is
+/// moved, resized, edited or deleted, nor does an item move, resize or get
+/// created there, and an item in progress changes only its end. A create with
+/// no time left after the lock on its day says so.
 ///
-/// The sheet's overlap switch lets items overlap: in edit mode Week's and
-/// Day's moves, resizes and creates then go over other items' times, the
-/// items sharing a time side by side, and a [MockCalendarApi] stores them.
-/// Off, the gestures keep to free time and the mock API refuses an item
-/// whose new times share time with another.
+/// The sheet's overlap switch lets items overlap: Week's and Day's moves,
+/// resizes and creates then go over other items' times, the items sharing a
+/// time side by side, and a [MockCalendarApi] stores them. Off, the gestures
+/// keep to free time and the mock API refuses an item whose new times share
+/// time with another.
 ///
 /// The sheet's time zone part picks the zone among the device's and those
 /// the user added in the sheet's manage mode, which its Manage chip turns
@@ -65,8 +65,8 @@
 /// side of the range it shows, so a change of zone finds the shown days
 /// read.
 ///
-/// A tap on an item opens its form, which edits it in edit mode unless the
-/// history lock holds it locked, and otherwise shows it read-only; a create
+/// A tap on an item opens its form, which edits it unless the history
+/// lock holds it locked, and otherwise shows it read-only; a create
 /// the calendar's gestures pick opens the create flow over the range
 /// picked; Agenda's Edit opens the form, and its Delete asks before it
 /// deletes. A write that fails says why.
@@ -94,7 +94,6 @@ class WorkspaceCalendarExample extends StatelessWidget {
     this.today,
     this.api,
     this.clock,
-    this.editing = false,
     this.settings = const CalendarSettings(),
     this.calendarTheme,
     this.builders = harborItemBuilders,
@@ -116,12 +115,8 @@ class WorkspaceCalendarExample extends StatelessWidget {
   /// minute. Null reads [DateTime.now].
   final DateTime Function()? clock;
 
-  /// Whether the calendar opens in edit mode, which the header's edit mode
-  /// toggle then turns on and off.
-  final bool editing;
-
-  /// The settings the calendar opens on, but for edit mode, which
-  /// [editing] gives; the settings sheet then changes those it offers. The
+  /// The settings the calendar opens on; the settings sheet then changes
+  /// those it offers. The
   /// history lock and Month's layout, which it does not offer, keep the
   /// values these give.
   final CalendarSettings settings;
@@ -168,7 +163,6 @@ class WorkspaceCalendarExample extends StatelessWidget {
           today: today,
           api: api,
           clock: clock ?? DateTime.now,
-          editing: editing,
           settings: settings,
           builders: builders,
           readAhead: readAhead,
@@ -183,7 +177,6 @@ class _WorkspaceCalendar extends StatefulWidget {
     required this.today,
     required this.api,
     required this.clock,
-    required this.editing,
     required this.settings,
     required this.builders,
     required this.readAhead,
@@ -192,7 +185,6 @@ class _WorkspaceCalendar extends StatefulWidget {
   final DateTime? today;
   final CalendarApi? api;
   final DateTime Function() clock;
-  final bool editing;
   final CalendarSettings settings;
   final ItemBuilders builders;
   final int readAhead;
@@ -234,10 +226,8 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
   bool _showsMonth = false;
 
   /// What the settings sheet last chose, and before it chooses, the
-  /// defaults with the edit mode the calendar was given.
-  late CalendarSettings _settings = widget.settings.copyWith(
-    editing: widget.editing,
-  );
+  /// settings the calendar was given.
+  late CalendarSettings _settings = widget.settings;
 
   @override
   void initState() {
@@ -361,20 +351,14 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
     );
   }
 
-  /// Applies what the settings sheet or the header's edit mode toggle
-  /// chose; the calendar itself moves a selected day new weekdays hide to
-  /// the nearest shown one.
+  /// Applies what the settings sheet chose; the calendar itself moves a
+  /// selected day new weekdays hide to the nearest shown one.
   void _applySettings(CalendarSettings settings) {
     setState(() {
       _settings = settings;
     });
     _setApiOverlaps(settings);
     _store.hours = settings.hours;
-  }
-
-  /// The header's edit mode toggle.
-  void _setEditing(bool editing) {
-    _applySettings(_settings.copyWith(editing: editing));
   }
 
   /// Shows [message] in a snack bar, which comes in and leaves as a
@@ -405,8 +389,8 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
   }
 
   /// The form of the tapped item: editable where the calendar reports it
-  /// so, in edit mode with the settings' edit policy letting the item be
-  /// edited, and read-only otherwise.
+  /// so, the settings' edit policy letting the item be edited, and
+  /// read-only otherwise.
   void _openEntry(CalendarEntryTapDetails<ItemPayload> details) {
     final id = details.entry.id!;
     if (details.editable) {
@@ -502,8 +486,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
             child: CalendarView<ItemPayload>(
               store: _store,
               controller: _controller,
-              editable: _settings.editing,
-              onEditableChanged: _setEditing,
+              editable: true,
               headerBuilder: _buildHeader,
               editPolicy: _settings.editPolicy,
               weekdays: _settings.weekdays,
@@ -516,7 +499,6 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
               chipBuilder: widget.builders.chip,
               cardBuilder: widget.builders.card,
               cardExtentOf: widget.builders.cardExtent,
-              addButtonBuilder: widget.builders.addButton,
               loadingBuilder: widget.builders.loading,
               failureBuilder: widget.builders.failure,
               // Whatever the builders, a chip names its item's type.

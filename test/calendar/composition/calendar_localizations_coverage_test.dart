@@ -350,11 +350,6 @@ final class _Marked extends DefaultCalendarLocalizations {
   }
 
   @override
-  String get editModeTooltip {
-    return bracketed(super.editModeTooltip);
-  }
-
-  @override
   String get timePickerHourLabel {
     return bracketed(super.timePickerHourLabel);
   }
@@ -506,8 +501,7 @@ Widget app(Widget home, {required bool marked}) {
 }
 
 /// Pumps an editable calendar on [store] and [controller], Monday to
-/// Friday, with the header's edit mode toggle, under [app], and settles
-/// it.
+/// Friday, with Agenda's gap rows, under [app], and settles it.
 Future<void> pumpCalendar(
   WidgetTester tester, {
   required CalendarStore<String> store,
@@ -520,7 +514,7 @@ Future<void> pumpCalendar(
         store: store,
         controller: controller,
         editable: true,
-        onEditableChanged: (editable) {},
+        showsAgendaGapRows: true,
         weekdays: CalendarWeekdaySet.workweek,
         clock: fixedClock,
         entryKindOf: (entry) {

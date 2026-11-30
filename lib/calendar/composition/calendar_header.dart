@@ -63,8 +63,6 @@ final class CalendarHeaderDetails {
     required this.onClosePicker,
     this.onToday,
     this.canGoToToday = false,
-    this.editable = false,
-    this.onEditableChanged,
     this.canStepBack = true,
   });
 
@@ -124,24 +122,11 @@ final class CalendarHeaderDetails {
   /// store's zone, or the calendar card or the week strip has moved off
   /// the selected day. The month picker alone does not make it true.
   final bool canGoToToday;
-
-  /// Whether the calendar is in edit mode (`CalendarView.editable`).
-  final bool editable;
-
-  /// Reports a toggle of edit mode with the mode asked for, the opposite
-  /// of [editable] (`CalendarView.onEditableChanged`); null where the
-  /// host takes none.
-  final ValueChanged<bool>? onEditableChanged;
 }
 
 /// The key of the built-in header's Today button.
 const ValueKey<String> calendarTodayButtonKey = ValueKey<String>(
   "calendar-today",
-);
-
-/// The key of the built-in header's edit mode toggle.
-const ValueKey<String> calendarEditToggleKey = ValueKey<String>(
-  "calendar-edit-toggle",
 );
 
 /// The key of the built-in header's view button.
@@ -159,16 +144,12 @@ typedef CalendarHeaderBuilder =
 /// [CalendarHeaderDetails.day]'s month and year, or the month picker's year
 /// while it shows, and opens or closes the picker when tapped; then, where
 /// [CalendarHeaderDetails.onToday] is given, the Today button, a calendar
-/// icon that calls it. At its end: where
-/// [CalendarHeaderDetails.onEditableChanged] is given, the edit mode
-/// toggle, a pencil, filled and tinted while
-/// [CalendarHeaderDetails.editable] is true, which reports the opposite
-/// mode; then, 4 px on, where [CalendarHeaderDetails.views] lists more
-/// than one view, the view button, the icon of the view shown, which a
-/// screen reader hears named, and which opens a menu of the views, each
-/// with its icon and name. The chevrons are 32 px circles around 24 px
-/// icons, the previous chevron's circle lying at the row's start; the Today
-/// button, the toggle and the view button are 32 px circles around 22 px
+/// icon that calls it. At its end, where [CalendarHeaderDetails.views]
+/// lists more than one view: the view button, the icon of the view shown,
+/// which a screen reader hears named, and which opens a menu of the views,
+/// each with its icon and name. The chevrons are 32 px circles around
+/// 24 px icons, the previous chevron's circle lying at the row's start;
+/// the Today button and the view button are 32 px circles around 22 px
 /// icons. The title gives up width, scaling down, only where the row is too
 /// narrow for the rest. While [CalendarHeaderDetails.canStepBack] is false
 /// the previous chevron draws at the theme's
@@ -194,8 +175,8 @@ class CalendarHeader extends StatelessWidget {
 
   final CalendarHeaderDetails details;
 
-  /// What lies at the row's end, after the edit mode toggle and the view
-  /// button, 4 logical pixels after whichever of them shows, and centred on
+  /// What lies at the row's end, 4 logical pixels after the view button
+  /// where it shows, and centred on
   /// the row, at its own width, at most the rest of the row's, or, as a
   /// [Flexible] or an [Expanded], at its flex's part of the row beside
   /// the rest, whose flex is 1, as in a [Row], and within the share
@@ -244,9 +225,8 @@ class CalendarHeader extends StatelessWidget {
     shape: WidgetStatePropertyAll<OutlinedBorder>(CircleBorder()),
   );
 
-  /// The style of the Today button, the edit mode toggle and the view
-  /// button: a [_circle] circle around a 22 px icon, in a tap target as
-  /// tall as the chevrons'.
+  /// The style of the Today button and the view button: a [_circle]
+  /// circle around a 22 px icon, in a tap target as tall as the chevrons'.
   static const ButtonStyle _roundButton = ButtonStyle(
     visualDensity: VisualDensity.compact,
     fixedSize: WidgetStatePropertyAll<Size>(Size.square(_circle)),
@@ -355,7 +335,6 @@ class CalendarHeader extends StatelessWidget {
     final year = details.pickerYear;
     final day = details.day;
     final onToday = details.onToday;
-    final onEditableChanged = details.onEditableChanged;
     final picksView = details.views.length > 1;
     final trailing = this.trailing;
     final buttons = Row(
@@ -418,31 +397,6 @@ class CalendarHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (onEditableChanged != null)
-          IconButton(
-            key: calendarEditToggleKey,
-            isSelected: details.editable,
-            icon: const Icon(Icons.edit_outlined),
-            selectedIcon: const Icon(Icons.edit),
-            tooltip: strings.editModeTooltip,
-            style: _roundButton.copyWith(
-              foregroundColor: WidgetStateProperty.fromMap(
-                <WidgetStatesConstraint, Color>{
-                  WidgetState.selected: theme.primary,
-                  WidgetState.any: theme.text,
-                },
-              ),
-              backgroundColor:
-                  WidgetStateProperty.fromMap(<WidgetStatesConstraint, Color>{
-                    WidgetState.selected: theme.primaryTint,
-                    WidgetState.any: Colors.transparent,
-                  }),
-            ),
-            onPressed: () {
-              onEditableChanged(!details.editable);
-            },
-          ),
-        if (onEditableChanged != null && picksView) const SizedBox(width: 4.0),
         if (picksView)
           // One node, so a screen reader hears the view shown with the
           // button's tooltip.
@@ -487,7 +441,7 @@ class CalendarHeader extends StatelessWidget {
       ],
     );
     final row = CalendarHeaderRow(
-      gap: onEditableChanged != null || picksView ? 4.0 : 0.0,
+      gap: picksView ? 4.0 : 0.0,
       lead: buttons,
       trailing: trailing,
     );

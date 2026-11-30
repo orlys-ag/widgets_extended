@@ -140,15 +140,6 @@ Color? glyphColorIn(WidgetTester tester, Finder button) {
   return tester.widget<RichText>(glyph).text.style!.color;
 }
 
-/// The fill of the button [button]: its [Material]'s colour.
-Color? fillOf(WidgetTester tester, Finder button) {
-  return tester
-      .widget<Material>(
-        find.descendant(of: button, matching: find.byType(Material)).first,
-      )
-      .color;
-}
-
 /// The theme the header draws in.
 CalendarThemeData headerTheme(WidgetTester tester) {
   return CalendarTheme.of(tester.element(find.byType(CalendarHeader)));
@@ -168,18 +159,11 @@ void main() {
   testWidgets("HD1 the header is one row: the Today button, a calendar icon "
       "in the colour of the header's other icons, right after the next "
       "chevron, and at the "
-      "row's end the edit mode toggle, then 4 px on the view button, with "
-      "the row's free width between them and the Today button, which keeps "
-      "its size while hidden", (tester) async {
+      "row's end the view button, with the row's free width between it and "
+      "the Today button, which keeps its size while hidden", (tester) async {
     usePhoneView(tester);
     await tester.pumpWidget(
-      app(
-        CalendarView<String>(
-          store: store,
-          clock: fixedClock,
-          onEditableChanged: (editable) {},
-        ),
-      ),
+      app(CalendarView<String>(store: store, clock: fixedClock)),
     );
     await tester.pumpAndSettle();
     final header = tester.getRect(find.byType(CalendarHeader));
@@ -190,16 +174,14 @@ void main() {
       ),
     );
     final hidden = tester.getRect(todayButton);
-    final edit = tester.getRect(find.byKey(calendarEditToggleKey));
     final view = tester.getRect(find.byKey(calendarViewButtonKey));
     // Setup sanity: the calendar opened on today, so Today is hidden.
     expect(isSelected(tester, tuesday), isTrue);
     expect(todayShows(tester), isFalse);
     expect(hidden.left, next.right);
     expect(view.right, header.right);
-    expect(view.left - edit.right, 4.0);
-    expect(edit.left, greaterThan(hidden.right));
-    for (final rect in <Rect>[hidden, edit, view]) {
+    expect(view.left, greaterThan(hidden.right));
+    for (final rect in <Rect>[hidden, view]) {
       expect(rect.center.dy, next.center.dy);
     }
 
@@ -208,7 +190,6 @@ void main() {
     expect(tester.getRect(todayButton), hidden);
     expect(iconIn(tester, todayButton), Icons.today_outlined);
     expect(glyphColorIn(tester, todayButton), headerTheme(tester).text);
-    // Edit mode is off, so the toggle draws in its unselected colour.
     for (final other in <Finder>[
       find.ancestor(
         of: find.byIcon(Icons.chevron_left),
@@ -218,7 +199,6 @@ void main() {
         of: find.byIcon(Icons.chevron_right),
         matching: find.byType(IconButton),
       ),
-      find.byKey(calendarEditToggleKey),
       find.byKey(calendarViewButtonKey),
     ]) {
       expect(
@@ -458,71 +438,6 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets("HD8 the edit mode toggle: none without onEditableChanged; "
-      "with it an outlined pencil in the text colour out of edit mode and a "
-      "filled one in the primary colour on the primary tint in it, which a "
-      "screen reader hears as a button selected or not; a tap reports the "
-      "opposite mode", (tester) async {
-    final semantics = tester.ensureSemantics();
-    final toggle = find.byKey(calendarEditToggleKey);
-    final reported = <bool>[];
-    Widget calendar({required bool editable, required bool reports}) {
-      return app(
-        CalendarView<String>(
-          store: store,
-          clock: fixedClock,
-          editable: editable,
-          onEditableChanged: reports ? reported.add : null,
-        ),
-      );
-    }
-
-    await tester.pumpWidget(calendar(editable: false, reports: false));
-    await tester.pumpAndSettle();
-    expect(toggle, findsNothing);
-    expect(find.byTooltip("Edit mode"), findsNothing);
-
-    await tester.pumpWidget(calendar(editable: false, reports: true));
-    await tester.pumpAndSettle();
-    final theme = headerTheme(tester);
-    expect(iconIn(tester, toggle), Icons.edit_outlined);
-    expect(glyphColorIn(tester, toggle), theme.text);
-    expect(fillOf(tester, toggle), Colors.transparent);
-    expect(
-      tester.getSemantics(toggle),
-      isSemantics(
-        tooltip: "Edit mode",
-        isButton: true,
-        hasSelectedState: true,
-        isSelected: false,
-      ),
-    );
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(reported, <bool>[true]);
-    // The host set nothing, so the mode stands.
-    expect(iconIn(tester, toggle), Icons.edit_outlined);
-
-    await tester.pumpWidget(calendar(editable: true, reports: true));
-    await tester.pumpAndSettle();
-    expect(iconIn(tester, toggle), Icons.edit);
-    expect(glyphColorIn(tester, toggle), theme.primary);
-    expect(fillOf(tester, toggle), theme.primaryTint);
-    expect(
-      tester.getSemantics(toggle),
-      isSemantics(
-        tooltip: "Edit mode",
-        isButton: true,
-        hasSelectedState: true,
-        isSelected: true,
-      ),
-    );
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(reported, <bool>[true, false]);
-    semantics.dispose();
-  });
-
   testWidgets("HD9 the view button shows the icon of the view shown, which a "
       "screen reader hears named after the button's tooltip, and its menu "
       "lists each view with its icon and name; a pick changes the icon", (
@@ -578,11 +493,10 @@ void main() {
   });
 
   testWidgets("HD10 a custom header receives the Today action and whether it "
-      "would change anything, edit mode and its report; its Today action "
-      "brings the calendar to today", (tester) async {
+      "would change anything; its Today action brings the calendar to "
+      "today", (tester) async {
     final controller = CalendarController();
     addTearDown(controller.dispose);
-    void report(bool editable) {}
     late CalendarHeaderDetails details;
     await tester.pumpWidget(
       app(
@@ -590,8 +504,6 @@ void main() {
           store: store,
           controller: controller,
           clock: fixedClock,
-          editable: true,
-          onEditableChanged: report,
           headerBuilder: (context, given) {
             details = given;
             return const SizedBox(height: 40.0);
@@ -602,8 +514,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(details.onToday, isNotNull);
     expect(details.canGoToToday, isFalse);
-    expect(details.editable, isTrue);
-    expect(details.onEditableChanged, same(report));
 
     await tapDay(tester, wednesday);
     expect(details.canGoToToday, isTrue);
@@ -648,31 +558,20 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets("HD12 the Today button, the edit mode toggle and the view "
-      "button are 32 px circles around 22 px icons, the toggle's fill a "
-      "circle too, and the chevrons keep their 24 px icons", (tester) async {
+  testWidgets("HD12 the Today button and the view button are 32 px circles "
+      "around 22 px icons, and the chevrons keep their 24 px icons", (
+    tester,
+  ) async {
     usePhoneView(tester);
     await tester.pumpWidget(
-      app(
-        CalendarView<String>(
-          store: store,
-          clock: fixedClock,
-          editable: true,
-          onEditableChanged: (editable) {},
-        ),
-      ),
+      app(CalendarView<String>(store: store, clock: fixedClock)),
     );
     await tester.pumpAndSettle();
     await tapDay(tester, wednesday);
-    // Setup sanity: Today shows, and the toggle is selected.
+    // Setup sanity: Today shows.
     expect(todayShows(tester), isTrue);
-    expect(
-      tester.widget<IconButton>(find.byKey(calendarEditToggleKey)).isSelected,
-      isTrue,
-    );
     for (final button in <Finder>[
       todayButton,
-      find.byKey(calendarEditToggleKey),
       find.byKey(calendarViewButtonKey),
     ]) {
       final ink = find

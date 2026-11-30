@@ -121,7 +121,7 @@ void main() {
 
   testWidgets("M2 the item form and the settings sheet come in and leave as "
       "a surface", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await openBrainstorm(tester);
     final form =
         routeOf(tester, find.byType(BottomSheet))
@@ -143,7 +143,7 @@ void main() {
   testWidgets("M3 the delete dialog comes in on the surface's in curve and "
       "leaves on its out curve, over the surface's out duration both ways, "
       "since its route has one duration", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await openBrainstorm(tester);
     await tester.tap(find.widgetWithText(TextButton, "Delete"));
     await tester.pumpAndSettle();
@@ -173,13 +173,7 @@ void main() {
       "over 200 ms", (tester) async {
     final api = MockCalendarApi(latency: harnessLatency);
     await createBeforePump(tester, api, taskJson("Moved", today, 600, 660));
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
     final items = await listAll(tester, api, today, today);
     final moved = blockFinder(
@@ -207,7 +201,7 @@ void main() {
 
   testWidgets("M5 Agenda's card menus, the week start menu and a zone chip's "
       "remove button run quick", (tester) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     final menus = cardMenus(tester).toList();
     // Setup sanity: Agenda shows cards with menus.
     expect(menus, isNotEmpty);
@@ -282,7 +276,7 @@ void main() {
       "menus and the settings sheet's parts run none", (tester) async {
     disableAnimations(tester);
     final api = MockCalendarApi.seeded(today, latency: harnessLatency);
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     expect(
       CalendarTheme.of(
         tester.element(find.byType(CalendarView<ItemPayload>)),
@@ -411,7 +405,7 @@ void main() {
   testWidgets("M9 a failed delete's snack bar from the item form comes in "
       "over 400 ms and leaves over 200 ms", (tester) async {
     final api = MockCalendarApi.seeded(today, latency: harnessLatency);
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     await openBrainstorm(tester);
     api.failurePolicy = (request) {
       return request.method == CalendarMethod.delete

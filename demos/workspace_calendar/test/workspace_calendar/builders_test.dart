@@ -59,18 +59,12 @@ typedef ChipCall = ({ShownItem entry, CalendarChipDetails details});
 /// One call of a card builder.
 typedef CardCall = ({ShownItem entry, CalendarCardDetails details});
 
-/// The name an add button's mark and count go by: its day and minute.
-String addNameOf(CalendarAddButtonDetails details) {
-  return "${isoDate(details.day)}@${details.startMinute}";
-}
-
 /// Builders that mark what they draw: each returns a [ColoredBox] keyed by
 /// [markKey], kept in [marks], and records its arguments.
 class MarkingBuilders {
   final List<BlockCall> blocks = <BlockCall>[];
   final List<ChipCall> chips = <ChipCall>[];
   final List<CardCall> cards = <CardCall>[];
-  final List<CalendarAddButtonDetails> adds = <CalendarAddButtonDetails>[];
   final List<CalendarLoadingState> loadings = <CalendarLoadingState>[];
   final List<CalendarFailureState> failures = <CalendarFailureState>[];
 
@@ -81,7 +75,6 @@ class MarkingBuilders {
     block: block,
     chip: chip,
     card: card,
-    addButton: addButton,
     loading: loading,
     failure: failure,
   );
@@ -120,11 +113,6 @@ class MarkingBuilders {
   ) {
     cards.add((entry: entry, details: details));
     return _mark("card", entry.id);
-  }
-
-  Widget addButton(BuildContext context, CalendarAddButtonDetails details) {
-    adds.add(details);
-    return _mark("add", addNameOf(details));
   }
 
   Widget loading(BuildContext context, CalendarLoadingState state) {
@@ -177,14 +165,12 @@ class CountingBuilders {
   final Map<String, int> blockCalls = <String, int>{};
   final Map<String, int> chipCalls = <String, int>{};
   final Map<String, int> cardCalls = <String, int>{};
-  final Map<String, int> addCalls = <String, int>{};
 
   late final ItemBuilders builders = ItemBuilders(
     block: block,
     chip: chip,
     card: card,
     cardExtent: ItemCard.extentOf,
-    addButton: addButton,
     loading: harborLoadingBuilder,
     failure: harborFailureBuilder,
   );
@@ -198,21 +184,8 @@ class CountingBuilders {
     return harborCardBuilder(context, entry, details);
   }
 
-  Widget addButton(BuildContext context, CalendarAddButtonDetails details) {
-    addCalls.update(
-      addNameOf(details),
-      (count) => count + 1,
-      ifAbsent: () => 1,
-    );
-    return harborAddButtonBuilder(context, details);
-  }
-
   int get cards {
     return cardCalls.values.fold(0, (sum, count) => sum + count);
-  }
-
-  int get adds {
-    return addCalls.values.fold(0, (sum, count) => sum + count);
   }
 
   Widget chip(
@@ -245,7 +218,6 @@ class CountingBuilders {
     blockCalls.clear();
     chipCalls.clear();
     cardCalls.clear();
-    addCalls.clear();
   }
 }
 
@@ -333,7 +305,6 @@ Widget themedApp(
       today: today,
       api: api,
       clock: nineOClock,
-      editing: true,
       settings: harnessSettings,
       calendarTheme: theme,
       builders: builders,
@@ -395,14 +366,6 @@ double listOffset(WidgetTester tester) {
       .pixels;
 }
 
-/// The label nodes of the add buttons under [of].
-Finder addLabelsUnder(Finder of) {
-  return find.descendant(
-    of: of,
-    matching: find.bySemanticsLabel(RegExp("^Add an item at ")),
-  );
-}
-
 /// The list requests [api] has had.
 int listCalls(MockCalendarApi api) {
   return api.requests.where((request) {
@@ -428,14 +391,12 @@ final List<Map<String, Object?>> lockSeed = <Map<String, Object?>>[
   taskJson("Later", today, 14 * 60, 15 * 60),
 ];
 
-/// The calendar over [lockSeed] with [builders], in edit mode when
-/// [editing], its clock reading [clock], and where [editing] the history
-/// lock on to now.
+/// The calendar over [lockSeed] with [builders], its clock reading
+/// [clock], and the history lock on to now.
 Future<MockCalendarApi> pumpLocked(
   WidgetTester tester,
   ItemBuilders builders, {
   DateTime Function() clock = midMorning,
-  bool editing = true,
   int readAhead = 2,
 }) async {
   final api = MockCalendarApi(seed: lockSeed, latency: harnessLatency);
@@ -443,11 +404,7 @@ Future<MockCalendarApi> pumpLocked(
     tester,
     api: api,
     size: const Size(390.0, 1400.0),
-    editing: editing,
-    settings: harnessSettings.copyWith(
-      lockPast: editing,
-      lockEarlierToday: editing,
-    ),
+    settings: harnessSettings.copyWith(lockPast: true, lockEarlierToday: true),
     clock: clock,
     builders: builders,
     readAhead: readAhead,
@@ -466,7 +423,6 @@ Future<MockCalendarApi> stepToUnread(
 }) async {
   final api = await pumpCalendar(
     tester,
-    editing: true,
     clock: nineOClock,
     size: size,
     api: MockCalendarApi.seeded(today, latency: second),
@@ -617,7 +573,6 @@ void main() {
     final marks = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: MockCalendarApi.seeded(today, latency: second),
       builders: marks.builders,
@@ -668,7 +623,6 @@ void main() {
             as String;
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: cutApi,
       builders: cut.builders,
@@ -690,7 +644,6 @@ void main() {
     final marks = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: MockCalendarApi.seeded(today, latency: second),
       builders: marks.builders,
@@ -996,7 +949,6 @@ void main() {
     final counts = CountingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: counts.builders,
       readAhead: 0,
@@ -1020,7 +972,6 @@ void main() {
     expect(counts.blockCalls.keys, <String>[brainstormId]);
     expect(counts.chips, 0);
     expect(counts.cards, 0);
-    expect(counts.adds, 0);
     counts.clear();
 
     // A scroll of the grid.
@@ -1032,7 +983,6 @@ void main() {
     expect(counts.blocks, 0);
     expect(counts.chips, 0);
     expect(counts.cards, 0);
-    expect(counts.adds, 0);
     counts.clear();
 
     // A pinch up and down the slots.
@@ -1054,7 +1004,6 @@ void main() {
     expect(counts.blocks, lessThanOrEqualTo(42));
     expect(counts.chips, 0);
     expect(counts.cards, 0);
-    expect(counts.adds, 0);
     var stayed = 0;
     for (final entry in kept.entries) {
       final id = entry.key.substring("block-".length, entry.key.indexOf("@"));
@@ -1078,7 +1027,6 @@ void main() {
     final a = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: a.builders,
       readAhead: 0,
@@ -1093,7 +1041,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: b.builders,
         readAhead: 0,
       ),
@@ -1126,7 +1073,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: c.builders,
         readAhead: 0,
       ),
@@ -1157,7 +1103,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: d.builders,
         readAhead: 0,
       ),
@@ -1183,7 +1128,6 @@ void main() {
       "box, whatever its builder paints", (tester) async {
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: ItemBuilders(
         block: (context, entry, details) {
@@ -1225,7 +1169,6 @@ void main() {
     final marks = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: marks.builders,
     );
@@ -1236,7 +1179,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: ItemBuilders(
           block: (context, entry, details) {
             if (entry.id == brainstormId) {
@@ -1274,7 +1216,6 @@ void main() {
       "layer alone, and nothing under the grid builds", (tester) async {
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: MockCalendarApi.seeded(today, latency: second),
       builders: const ItemBuilders(),
@@ -1376,7 +1317,6 @@ void main() {
     final marks = MarkingBuilders();
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: MockCalendarApi.seeded(today, latency: second),
       builders: marks.builders,
@@ -1415,7 +1355,6 @@ void main() {
     final marks = MarkingBuilders();
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       size: const Size(1200.0, 1600.0),
       api: MockCalendarApi.seeded(today, latency: second),
@@ -1612,7 +1551,6 @@ void main() {
     expect(counts.chips, lessThanOrEqualTo(3));
     expect(counts.blocks, 0);
     expect(counts.cards, 0);
-    expect(counts.adds, 0);
     counts.clear();
 
     final vertical = gridViewport(tester).verticalPosition!;
@@ -1623,14 +1561,12 @@ void main() {
     expect(counts.chips, 0);
     expect(counts.blocks, 0);
     expect(counts.cards, 0);
-    expect(counts.adds, 0);
   });
 
   testWidgets("BM6 new builders reach a chip while it exits", (tester) async {
     final a = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: a.builders,
     );
@@ -1655,7 +1591,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: b.builders,
       ),
     );
@@ -1669,12 +1604,7 @@ void main() {
   testWidgets("BM7 a sync that leaves a bar as it was calls no chip builder "
       "for it", (tester) async {
     final counts = CountingBuilders();
-    await pumpCalendar(
-      tester,
-      editing: true,
-      clock: nineOClock,
-      builders: counts.builders,
-    );
+    await pumpCalendar(tester, clock: nineOClock, builders: counts.builders);
     await pickMode(tester, "Month");
     final kept = barSlots(tester).keys.where((key) {
       return barIdOf(key) != brainstormId;
@@ -1702,12 +1632,11 @@ void main() {
     expect(stayed, greaterThan(4));
   });
 
-  testWidgets("BA1 Agenda draws each card and add button through its "
-      "builder, the pending state and the strips included", (tester) async {
+  testWidgets("BA1 Agenda draws each card through its builder, the pending "
+      "state and the strips included", (tester) async {
     final marks = MarkingBuilders();
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: MockCalendarApi.seeded(today, latency: second),
       builders: marks.builders,
@@ -1718,25 +1647,6 @@ void main() {
       final id = card.key.substring("card-".length);
       expect(marks.marked(tester, card.value, "card", id), isTrue, reason: id);
     }
-    var gapsWithButton = 0;
-    for (final gap in keyedSlots("day-list-gap-").values) {
-      final adds = find.descendant(
-        of: gap,
-        matching: find.byWidgetPredicate((widget) {
-          final key = widget.key;
-          return key is ValueKey<String> &&
-              key.value.startsWith("mark-add-") &&
-              marks.marks.contains(widget);
-        }),
-      );
-      if (addLabelsUnder(gap).evaluate().isEmpty) {
-        expect(adds, findsNothing);
-      } else {
-        gapsWithButton++;
-        expect(adds, findsOneWidget);
-      }
-    }
-    expect(gapsWithButton, greaterThan(2));
 
     marks.lastCard(brainstormId).details.onDelete!();
     await tester.pumpAndSettle();
@@ -1765,7 +1675,6 @@ void main() {
             as String;
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       api: cutApi,
       builders: cut.builders,
@@ -1896,7 +1805,6 @@ void main() {
   ) async {
     await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: const ItemBuilders(),
     );
@@ -1937,45 +1845,6 @@ void main() {
       }),
       hasLength(1),
     );
-    var labels = 0;
-    for (final gap in keyedSlots("day-list-gap-").values) {
-      expect(
-        find.descendant(of: gap, matching: find.byType(InkWell)),
-        findsNothing,
-      );
-      for (final label in addLabelsUnder(gap).evaluate()) {
-        labels++;
-        final circles = tester
-            .widgetList<DecoratedBox>(
-              find.descendant(
-                of: find.byWidget(label.widget),
-                matching: find.byType(DecoratedBox),
-              ),
-            )
-            .where((box) {
-              final decoration = box.decoration;
-              return decoration is BoxDecoration &&
-                  decoration.shape == BoxShape.circle &&
-                  decoration.color == harborCalendarTheme.primaryTint;
-            })
-            .toList();
-        expect(circles, hasLength(1));
-        expect(
-          tester
-              .widgetList<Icon>(
-                find.descendant(
-                  of: find.byWidget(circles.single),
-                  matching: find.byType(Icon),
-                ),
-              )
-              .single
-              .icon,
-          harborCalendarTheme.addEntryIcon,
-        );
-      }
-    }
-    expect(labels, greaterThan(0));
-
     await tester.pumpWidget(const SizedBox());
     final api = await stepToUnread(tester, const ItemBuilders());
     final loadings = keyedSlots("day-list-loading-");
@@ -2006,10 +1875,8 @@ void main() {
     await pumpFor(tester, second);
   });
 
-  testWidgets("BA4 a card is handed Edit and Delete as the history lock and "
-      "edit mode allow, each requesting its action for its own entry", (
-    tester,
-  ) async {
+  testWidgets("BA4 a card is handed Edit and Delete as the history lock "
+      "allows, each requesting its action for its own entry", (tester) async {
     final marks = MarkingBuilders();
     final api = await pumpLocked(tester, marks.builders, readAhead: 0);
     final ended = marks.lastCard(endedId).details;
@@ -2046,19 +1913,10 @@ void main() {
     );
     await tester.pump(harnessLatency);
     await tester.pumpAndSettle();
-
-    await tester.pumpWidget(const SizedBox());
-    final viewing = MarkingBuilders();
-    await pumpLocked(tester, viewing.builders, editing: false, readAhead: 0);
-    expect(viewing.cards.length, greaterThan(4));
-    for (final call in viewing.cards) {
-      expect(call.details.onEdit, isNull, reason: call.entry.id);
-      expect(call.details.onDelete, isNull, reason: call.entry.id);
-    }
   });
 
-  testWidgets("BA5 the add button and the card menu are heard by their "
-      "labels, with no tooltip under the list", (tester) async {
+  testWidgets("BA5 the card menu is heard by its label, with no tooltip "
+      "under the list", (tester) async {
     await pumpLocked(
       tester,
       harborItemBuilders,
@@ -2066,12 +1924,6 @@ void main() {
         return DateTime(2026, 4, 21, 9, 37);
       },
     );
-    final add = find.descendant(
-      of: find.byKey(dayListGapKey(today, 9 * 60)),
-      matching: find.bySemanticsLabel("Add an item at 09:45"),
-    );
-    expect(add, findsOneWidget);
-    expect(tester.getSemantics(add), isSemantics(hasTapAction: true));
     final menu = find.descendant(
       of: find.byKey(entryCardKey(laterId)),
       matching: find.bySemanticsLabel(itemActionsLabel),
@@ -2081,7 +1933,6 @@ void main() {
       tester.getSemantics(menu),
       isSemantics(isButton: true, hasTapAction: true),
     );
-    expect(find.byTooltip("Add an item at 09:45"), findsNothing);
     expect(find.byTooltip(itemActionsLabel), findsNothing);
     expect(
       find.descendant(of: agenda, matching: find.byType(RawTooltip)),
@@ -2111,44 +1962,12 @@ void main() {
     expect(find.text("Delete"), findsOneWidget);
     await tester.tapAt(const Offset(10.0, 10.0));
     await tester.pumpAndSettle();
-
-    await tester.pumpWidget(const SizedBox());
-    await pumpCalendar(
-      tester,
-      editing: true,
-      clock: nineOClock,
-      api: MockCalendarApi(latency: harnessLatency),
-      builders: const ItemBuilders(),
-    );
-    final labels = addLabelsUnder(agenda);
-    expect(labels.evaluate().length, greaterThan(0));
-    for (final element in labels.evaluate()) {
-      final node = tester.getSemantics(find.byWidget(element.widget));
-      expect(node.label, startsWith("Add an item at "));
-      expect(node.label.contains("\n"), isFalse, reason: node.label);
-      expect(node, isSemantics(hasTapAction: true));
-    }
-    expect(
-      find.descendant(of: agenda, matching: find.byType(Tooltip)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: agenda, matching: find.byType(RawTooltip)),
-      findsNothing,
-    );
   });
 
-  testWidgets("BA6 a scroll of Agenda calls the card and add button "
-      "builders no more often than the base built cards and add buttons", (
-    tester,
-  ) async {
+  testWidgets("BA6 a scroll of Agenda calls the card builder no more often "
+      "than the base built cards", (tester) async {
     final counts = CountingBuilders();
-    await pumpCalendar(
-      tester,
-      editing: true,
-      clock: nineOClock,
-      builders: counts.builders,
-    );
+    await pumpCalendar(tester, clock: nineOClock, builders: counts.builders);
     expect(counts.cards, greaterThan(4));
     counts.clear();
     final before = listOffset(tester);
@@ -2157,7 +1976,6 @@ void main() {
     expect(listOffset(tester) - before, greaterThan(300.0));
     expect(counts.cards, greaterThan(0));
     expect(counts.cards, lessThanOrEqualTo(18));
-    expect(counts.adds, lessThanOrEqualTo(24));
     expect(counts.blocks, 0);
     expect(counts.chips, 0);
   });
@@ -2168,7 +1986,6 @@ void main() {
     final a = MarkingBuilders();
     final api = await pumpCalendar(
       tester,
-      editing: true,
       clock: nineOClock,
       builders: a.builders,
     );
@@ -2178,7 +1995,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: b.builders,
       ),
     );
@@ -2207,7 +2023,6 @@ void main() {
         api: api,
         today: today,
         clock: nineOClock,
-        editing: true,
         builders: c.builders,
       ),
     );
@@ -2233,7 +2048,6 @@ void main() {
           cardExtent: (entry) {
             return extent;
           },
-          addButton: harborAddButtonBuilder,
           loading: harborLoadingBuilder,
           failure: harborFailureBuilder,
         ),

@@ -288,11 +288,17 @@ void main() {
       find.descendant(of: blockFinder(standupId), matching: find.text("To do")),
       findsNothing,
     );
-    // 08:00's line sits the room for its label below the header.
+    // 08:00's line is the top of the scrolled hours, under the room for
+    // its label, which the empty all-day strip keeps frozen under the
+    // header.
     final grid = gridViewport(tester);
     expect(
+      grid.rectOfCell(rowOf(0) - 1, 1)!.bottom,
+      near(grid.scrolledRegion.top),
+    );
+    expect(
       grid.rectOfCell(rowOf(8 * 60), 1)!.top,
-      near(grid.scrolledRegion.top + labelRoom(tester)),
+      near(grid.scrolledRegion.top),
     );
 
     await tester.tap(find.byTooltip("Next week"));
@@ -344,7 +350,6 @@ void main() {
     const latency = Duration(seconds: 1);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
       readAhead: 0,
     );
@@ -425,7 +430,7 @@ void main() {
   testWidgets("W3 a range across empty cells creates its continuous range", (
     tester,
   ) async {
-    final api = await pumpCalendar(tester, editing: true, readAhead: 0);
+    final api = await pumpCalendar(tester, readAhead: 0);
     await pickMode(tester, "Week");
     final saturday = colOf(5);
     final sunday = colOf(6);
@@ -629,7 +634,7 @@ void main() {
 
   testWidgets("W3 a second press while a range runs starts nothing of its "
       "own", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, readAhead: 0);
+    final api = await pumpCalendar(tester, readAhead: 0);
     await pickMode(tester, "Week");
     final saturday = colOf(5);
     final sunday = colOf(6);
@@ -683,7 +688,7 @@ void main() {
   });
 
   testWidgets("W4 the form validates before sending", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, readAhead: 0);
+    final api = await pumpCalendar(tester, readAhead: 0);
     await pickMode(tester, "Week");
     final requests = api.requests.length;
 
@@ -735,7 +740,6 @@ void main() {
     const latency = Duration(seconds: 2);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
       readAhead: 0,
     );
@@ -838,13 +842,7 @@ void main() {
       taskJson("Weekend", DateTime(2026, 4, 25), 15 * 60, 16 * 60, dayCount: 2),
     );
     final weekend = await idOn(tester, api, DateTime(2026, 4, 25), "Weekend");
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
     final requests = api.requests.length;
     final saturday = blockFinder(weekend, DateTime(2026, 4, 25));
@@ -882,7 +880,6 @@ void main() {
     const latency = Duration(seconds: 1);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
       readAhead: 0,
     );
@@ -973,7 +970,7 @@ void main() {
   testWidgets("W8 Agenda and Week have one floating add button", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     expect(find.byType(FloatingActionButton), findsOneWidget);
 
     await pickMode(tester, "Week");
@@ -985,7 +982,6 @@ void main() {
     const latency = Duration(seconds: 2);
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: latency),
     );
     await pickMode(tester, "Week");
@@ -1118,7 +1114,7 @@ void main() {
   });
 
   testWidgets("W11 a new week does not animate", (tester) async {
-    final api = await pumpCalendar(tester, editing: true);
+    final api = await pumpCalendar(tester);
     await pickMode(tester, "Week");
     final enterExit = gridAnimationStyle(
       tester,
@@ -1217,7 +1213,6 @@ void main() {
       "item", (tester) async {
     final api = await pumpCalendar(
       tester,
-      editing: true,
       api: MockCalendarApi.seeded(today, latency: const Duration(seconds: 1)),
       readAhead: 0,
     );
@@ -1266,7 +1261,7 @@ void main() {
   });
 
   testWidgets("W13 API errors show in the form", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
 
     await createAt(tester, rowOf(18 * 60), colOf(0), "Task");
@@ -1327,7 +1322,7 @@ void main() {
 
   testWidgets("W14 the resize strips, and no shared time", (tester) async {
     final api = MockCalendarApi.seeded(today, latency: harnessLatency);
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     await pickMode(tester, "Week");
 
     final board = tester.widget<Board<GridKey, GridShape<ItemPayload>>>(
@@ -1391,7 +1386,7 @@ void main() {
   });
 
   testWidgets("W15 a range drag lays nothing out", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final viewport = gridViewport(tester);
     final row = rowOf(18 * 60);
@@ -1529,7 +1524,7 @@ void main() {
   });
 
   testWidgets("W17 the form maps each field kind", (tester) async {
-    final api = await pumpCalendar(tester, editing: true);
+    final api = await pumpCalendar(tester);
     await pickMode(tester, "Week");
     final wednesday = DateTime(2026, 4, 22);
 
@@ -1742,13 +1737,7 @@ void main() {
     );
     final summit = await idOn(tester, api, DateTime(2026, 4, 25), "Summit");
     final planning = await idOn(tester, api, monday, "Weekly planning");
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
 
     // Tuesday 10:30 lies inside "Design new UX flow for Michael", 10:00 to
@@ -1825,7 +1814,7 @@ void main() {
   testWidgets("W20 a resize dragged onto another item stops at its edge", (
     tester,
   ) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final slot = cellRect(tester, rowOf(9 * 60), colOf(0)).height;
 
@@ -1879,7 +1868,7 @@ void main() {
       DateTime(2026, 4, 25),
       "Long haul",
     );
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     await pickMode(tester, "Week");
     final viewport = gridViewport(tester);
     final slot = cellRect(tester, rowOf(9 * 60), colOf(0)).height;
@@ -1997,10 +1986,16 @@ void main() {
       },
     );
     await pickMode(tester, "Week");
+    // 12:00's line is the top of the scrolled hours, under the room for
+    // its label, which the empty all-day strip keeps frozen.
     final viewport = gridViewport(tester);
     expect(
+      viewport.rectOfCell(rowOf(0) - 1, colOf(1))!.bottom,
+      near(viewport.scrolledRegion.top),
+    );
+    expect(
       viewport.rectOfCell(rowOf(12 * 60), colOf(1))!.top,
-      near(viewport.scrolledRegion.top + labelRoom(tester)),
+      near(viewport.scrolledRegion.top),
     );
 
     List<CanvasRecord> nowLines() {
@@ -2032,7 +2027,7 @@ void main() {
   testWidgets("W23 the top strip drags the start, and stops at an item", (
     tester,
   ) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final slot = cellRect(tester, rowOf(9 * 60), colOf(0)).height;
 
@@ -2090,7 +2085,7 @@ void main() {
 
   testWidgets("W24 a drop as near a day either way takes the side the "
       "item leans toward", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
 
     /// Drops the brainstorm by its centre so its top-left corner lands on
@@ -2167,7 +2162,7 @@ void main() {
     addTearDown(() {
       messenger.setMockMethodCallHandler(SystemChannels.platform, null);
     });
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     expect(haptics, isEmpty);
 
@@ -2199,7 +2194,7 @@ void main() {
 
   testWidgets("W27 a lifted block casts a shadow that eases in over Harbor's "
       "standard motion, 300 ms on its standard curve", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
 
     /// The built-in [CalendarThemeData.liftedBlockShadows] at the share of
@@ -2245,7 +2240,7 @@ void main() {
   testWidgets("W28 a move leaves its block behind at 0.66 opacity", (
     tester,
   ) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
 
     final rect = tester.getRect(blockFinder(brainstormId));
@@ -2285,7 +2280,7 @@ void main() {
 
   testWidgets("W30 a block that is not selected has no resize strips, even "
       "in edit mode", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final before = tester.getRect(blockFinder(brainstormId));
     await dragBottomStrip(tester, brainstormId);
@@ -2294,7 +2289,7 @@ void main() {
 
   testWidgets("W31 a touch drag from the edge of a block that is not "
       "selected scrolls the grid, even in edit mode", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final before = tester.getRect(blockFinder(brainstormId));
     await tester.dragFrom(
@@ -2308,29 +2303,10 @@ void main() {
     );
   });
 
-  testWidgets("W32 edit mode turned off clears the selection, and out of it "
-      "a long press neither moves nor selects a block", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
-    await pickMode(tester, "Week");
-    await selectBlock(tester, brainstormId);
-    // Setup sanity: the block is selected.
-    expect(find.byKey(blockHandlesKey(brainstormId)), findsOneWidget);
-    await toggleEditMode(tester);
-    expect(find.byKey(blockHandlesKey(brainstormId)), findsNothing);
-
-    final before = tester.getRect(blockFinder(brainstormId));
-    final saturday = cellRect(tester, rowOf(14 * 60), colOf(5));
-    await moveBlock(tester, blockFinder(brainstormId), saturday.topLeft);
-    // Past the mock's answer, which a write would wait for.
-    await tester.pumpAndSettle();
-    expect(tester.getRect(blockFinder(brainstormId)), before);
-    expect(find.byKey(blockHandlesKey(brainstormId)), findsNothing);
-  });
-
   testWidgets("W33 in edit mode a long press selects a block, whose "
       "handles then resize it, and a tap on it keeps the selection while a "
       "tap elsewhere clears it", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final handles = find.byKey(blockHandlesKey(brainstormId));
     final block = blockFinder(brainstormId);
@@ -2382,27 +2358,18 @@ void main() {
     expect(handles, findsNothing);
   });
 
-  testWidgets("W34 out of edit mode a hold or a mouse drag on an empty slot "
-      "creates nothing", (tester) async {
-    await pumpCalendar(tester);
-    await pickMode(tester, "Week");
-    await holdCell(tester, rowOf(14 * 60), colOf(5));
-    expect(find.text("New item"), findsNothing);
-
-    final gesture = await tester.startGesture(
-      centerOf(tester, rowOf(14 * 60), colOf(5)),
-      kind: PointerDeviceKind.mouse,
+  testWidgets("W35 under the history lock a tap on a past block opens its "
+      "form read-only, with Close its one action", (tester) async {
+    // Thursday, so the seed's Tuesday and Wednesday items are past days.
+    await pumpCalendar(
+      tester,
+      size: tall,
+      pinsToday: false,
+      clock: () {
+        return DateTime(2026, 4, 23, 12, 0);
+      },
+      settings: harnessSettings.copyWith(lockPast: true),
     );
-    await gesture.moveTo(centerOf(tester, rowOf(14 * 60 + 45), colOf(6)));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text("New item"), findsNothing);
-  });
-
-  testWidgets("W35 out of edit mode a tap on a block opens its form "
-      "read-only, with Close its one action", (tester) async {
-    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await tester.tap(blockFinder(brainstormId));
     await tester.pumpAndSettle();
@@ -2475,26 +2442,11 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets("W36 out of edit mode a press and hold on an empty slot, "
-      "then a drag, creates nothing", (tester) async {
-    await pumpCalendar(tester);
-    await pickMode(tester, "Week");
-    final gesture = await tester.startGesture(
-      centerOf(tester, rowOf(14 * 60), colOf(5)),
-    );
-    await tester.pump(const Duration(milliseconds: 600));
-    await gesture.moveTo(centerOf(tester, rowOf(14 * 60 + 45), colOf(6)));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text("New item"), findsNothing);
-  });
-
   testWidgets("W37 a long press on another block moves the selection to "
       "it, and a week step that takes the block off the grid clears it", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await selectBlock(tester, brainstormId);
     await selectBlock(tester, standupId);
@@ -2513,7 +2465,7 @@ void main() {
 
   testWidgets("W38 a selected block's grips are pills filled with the "
       "primary colour, each centred on its top or bottom edge", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await selectBlock(tester, brainstormId);
     final block = tester.getRect(blockFinder(brainstormId));
@@ -2557,7 +2509,7 @@ void main() {
       "there keeps the selection, and a press further out scrolls", (
     tester,
   ) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await selectBlock(tester, brainstormId);
     final block = blockFinder(brainstormId);
@@ -2627,7 +2579,7 @@ void main() {
 
   testWidgets("W40 once the selection moves to another block, a press just "
       "outside that block resizes it", (tester) async {
-    final api = await pumpCalendar(tester, editing: true, size: tall);
+    final api = await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     await selectBlock(tester, brainstormId);
     await selectBlock(tester, standupId);
@@ -2650,7 +2602,7 @@ void main() {
   testWidgets("W41 in edit mode a mouse hold on an empty slot, or a touch "
       "hold let go where it began, marks the one slot it creates until the "
       "create flow closes", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
+    await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
 
     /// The rects the background edges in the primary colour.
@@ -2702,7 +2654,7 @@ void main() {
       "far past it the finger jumps, in time order across the days", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Week");
 
     /// Holds a touch on [from] in [fromWeekday]'s column, jumps it to each
@@ -2805,7 +2757,7 @@ void main() {
     );
     final moved = await idOn(tester, api, today, "Moved");
     final occupant = await idOn(tester, api, wednesday, "Occupant");
-    await pumpCalendar(tester, editing: true, api: api, size: tall);
+    await pumpCalendar(tester, api: api, size: tall);
     await pickMode(tester, "Week");
 
     /// Flips the settings sheet's overlap switch and closes the sheet.
@@ -2859,13 +2811,7 @@ void main() {
     final api = MockCalendarApi(latency: harnessLatency);
     await createBeforePump(tester, api, taskJson("Moved", today, 600, 660));
     final moved = await idOn(tester, api, today, "Moved");
-    await pumpCalendar(
-      tester,
-      editing: true,
-      api: api,
-      size: tall,
-      readAhead: 0,
-    );
+    await pumpCalendar(tester, api: api, size: tall, readAhead: 0);
     await pickMode(tester, "Week");
     api.failurePolicy = (request) {
       return request.method == CalendarMethod.update ? "Moving failed." : null;
@@ -2941,7 +2887,6 @@ void main() {
     // while the test runs.
     final api = await pumpCalendar(
       tester,
-      editing: true,
       size: tall,
       clock: () {
         return DateTime(2026, 4, 21, 8);

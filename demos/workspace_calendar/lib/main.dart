@@ -23,7 +23,6 @@ class WorkspaceCalendarApp extends StatelessWidget {
 
   // access calendar from within workspace; Luisa has started some designs
   //
-  // remove edit toggle; make behavior = always on
   // card colors: based on lookups that have associated colors
   //  will have picker to select lookup field (which determines color)
   //

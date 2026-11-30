@@ -332,7 +332,7 @@ base class CalendarController extends ChangeNotifier {
 
   /// Reports a create on [day] through the bound calendar's
   /// [CalendarView.onCreateRange], as a long press on a day in Month
-  /// reports one, whatever its view and in edit mode or out of it: one
+  /// reports one, whatever its view and whether it is editable or not: one
   /// slot, at the first slot from the earliest start its
   /// [CalendarView.editPolicy] gives [day]
   /// ([CalendarEditPolicy.earliestStartOn]) that no entry the store shows

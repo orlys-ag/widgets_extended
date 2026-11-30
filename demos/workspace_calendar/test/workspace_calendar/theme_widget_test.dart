@@ -64,7 +64,6 @@ Future<void> pumpUnderHostTheme(WidgetTester tester) async {
         return CalendarTheme(data: CalendarThemeData(), child: child!);
       },
       home: WorkspaceCalendarExample(
-        editing: true,
         today: today,
         api: api,
         settings: harnessSettings,
@@ -89,7 +88,6 @@ void main() {
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         ),
         home: WorkspaceCalendarExample(
-          editing: true,
           today: today,
           api: api,
           settings: harnessSettings,
@@ -201,8 +199,8 @@ void main() {
       textColorOf(
         tester,
         find.descendant(
-          of: find.byKey(dayListGapKey(DateTime(2026, 4, 25), 0)),
-          matching: find.text("00:00"),
+          of: find.byKey(dayListHeaderKey(DateTime(2026, 4, 25))),
+          matching: find.text("No items"),
         ),
       ),
       HarborColors.textMuted,

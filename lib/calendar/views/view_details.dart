@@ -8,7 +8,7 @@ import '../../scheduling/scheduling.dart';
 
 /// A tap on an entry: the [entry] as the reader stores it
 /// ([CalendarEntryReader.storedEntry]), and whether it is [editable], the
-/// view in edit mode and its edit policy letting it be edited
+/// view editable and its edit policy letting it be edited
 /// ([CalendarEditPolicy.mayEdit]).
 @immutable
 final class CalendarEntryTapDetails<T> {
@@ -18,8 +18,8 @@ final class CalendarEntryTapDetails<T> {
   /// The stored entry, without a pending move's requested time.
   final CalendarEntry<T> entry;
 
-  /// Whether a host's form may change the entry: the view is in edit mode
-  /// and its edit policy lets the entry be edited
+  /// Whether a host's form may change the entry: the view is editable and
+  /// its edit policy lets the entry be edited
   /// ([CalendarEditPolicy.mayEdit]).
   final bool editable;
 }

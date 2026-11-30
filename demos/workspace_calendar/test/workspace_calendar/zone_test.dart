@@ -162,7 +162,6 @@ Future<({String id, MockCalendarApi api})> createAtNine(
   final api = await pumpCalendar(
     tester,
     api: MockCalendarApi(latency: harnessLatency),
-    editing: true,
     clock: noonClock,
     size: tall,
   );
@@ -558,7 +557,6 @@ void main() {
       final api = await pumpCalendar(
         tester,
         api: MockCalendarApi(latency: harnessLatency),
-        editing: true,
         clock: noonClock,
         size: tall,
       );
@@ -632,7 +630,6 @@ void main() {
       final lockApi = await pumpCalendar(
         tester,
         api: MockCalendarApi(latency: harnessLatency),
-        editing: true,
         settings: const CalendarSettings(
           lockPast: true,
           lockEarlierToday: true,

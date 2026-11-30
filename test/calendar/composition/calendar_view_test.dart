@@ -1327,6 +1327,7 @@ void main() {
           controller: controller,
           clock: fixedClock,
           editable: true,
+          showsAgendaGapRows: true,
           editPolicy: const HistoryLockPolicy<String>(),
           cardBuilder: card,
           cardExtentOf: cardExtent,
@@ -2806,6 +2807,7 @@ void main() {
           controller: controller,
           clock: fixedClock,
           editable: true,
+          showsAgendaGapRows: true,
           onCreateRange: recorder.call,
         ),
       ),
@@ -3113,6 +3115,7 @@ void main() {
           controller: controller,
           clock: fixedClock,
           editable: true,
+          showsAgendaGapRows: true,
           onCreateRange: recorder.call,
         ),
       ),
@@ -3576,6 +3579,7 @@ void main() {
             controller: controller,
             clock: fixedClock,
             editable: true,
+            showsAgendaGapRows: true,
             onCreateRange: (details) {
               return answer();
             },
@@ -3681,6 +3685,7 @@ void main() {
             controller: controller,
             clock: fixedClock,
             editable: true,
+            showsAgendaGapRows: true,
             cardBuilder: (context, entry, details) {
               cards++;
               return Text(entry.entry.title);
@@ -3749,6 +3754,7 @@ void main() {
             controller: controller,
             clock: fixedClock,
             editable: true,
+            showsAgendaGapRows: true,
             onCreateRange: (details) {
               return a.future;
             },
@@ -5038,5 +5044,91 @@ void main() {
       memory.dispose();
       controller.dispose();
     }
+  });
+
+  testWidgets("CV75 an editable Agenda hands each card its Edit and Delete, "
+      "and marks no gap in the hours with a row", (tester) async {
+    useTallView(tester);
+    final memory = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        entryOf("standup", tuesday, 13 * 60, 14 * 60),
+      ],
+    );
+    addTearDown(memory.dispose);
+    final handed = <({bool edit, bool delete})>[];
+    Widget card(
+      BuildContext context,
+      CalendarShownEntry<String> entry,
+      CalendarCardDetails details,
+    ) {
+      handed.add((
+        edit: details.onEdit != null,
+        delete: details.onDelete != null,
+      ));
+      return const SizedBox(height: 56.0);
+    }
+
+    double cardExtent(CalendarShownEntry<String> entry) {
+      return 56.0;
+    }
+
+    await tester.pumpWidget(
+      app(
+        CalendarView<String>(
+          store: memory,
+          clock: fixedClock,
+          editable: true,
+          cardBuilder: card,
+          cardExtentOf: cardExtent,
+          onCreateRange: (details) async {},
+          onEditRequest: (entry) {},
+          onDeleteRequest: (entry) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Setup sanity: Agenda shows Tuesday, the clock's day, and its card.
+    expect(find.byKey(dayListHeaderKey(tuesday)), findsOneWidget);
+    expect(handed, isNotEmpty);
+    expect(handed.last, (edit: true, delete: true));
+    expect(find.byKey(dayListGapKey(tuesday, 0)), findsNothing);
+    expect(find.byKey(dayListGapKey(tuesday, 14 * 60)), findsNothing);
+  });
+
+  testWidgets("CV76 a new showsAgendaGapRows adds an editable Agenda's gap "
+      "rows, and takes them away again", (tester) async {
+    useTallView(tester);
+    final memory = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        entryOf("standup", tuesday, 13 * 60, 14 * 60),
+      ],
+    );
+    addTearDown(memory.dispose);
+    Widget calendar({required bool gaps}) {
+      return app(
+        CalendarView<String>(
+          store: memory,
+          clock: fixedClock,
+          editable: true,
+          showsAgendaGapRows: gaps,
+          onCreateRange: (details) async {},
+        ),
+      );
+    }
+
+    final gap = find.byKey(dayListGapKey(tuesday, 0));
+    await tester.pumpWidget(calendar(gaps: false));
+    await tester.pumpAndSettle();
+    // Setup sanity: Agenda shows Tuesday, the clock's day.
+    expect(find.byKey(dayListHeaderKey(tuesday)), findsOneWidget);
+    expect(gap, findsNothing);
+
+    await tester.pumpWidget(calendar(gaps: true));
+    await tester.pumpAndSettle();
+    expect(gap, findsOneWidget);
+
+    await tester.pumpWidget(calendar(gaps: false));
+    await tester.pumpAndSettle();
+    expect(gap, findsNothing);
   });
 }

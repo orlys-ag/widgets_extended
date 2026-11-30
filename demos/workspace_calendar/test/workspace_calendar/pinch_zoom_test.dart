@@ -174,7 +174,7 @@ void main() {
 
   testWidgets("Z3 two fingers dragged together do not scroll Week, and one "
       "finger scrolls it again after", (tester) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Week");
     final vertical = gridViewport(tester).verticalPosition!;
     final pixels = vertical.pixels;
@@ -267,7 +267,7 @@ void main() {
       "or day when it lifts, and creates nothing when it is held", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Month");
     final day = DateTime(2026, 4, 15);
     final before = monthDayRect(tester, day);
@@ -294,7 +294,7 @@ void main() {
   testWidgets("Z6 in Week no pinch starts while a block is lifted", (
     tester,
   ) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Week");
     final slot = slotRect(tester, 11 * 60, 1).height;
     final block = tester.getRect(blockFinder(uxFlowId)).center;
@@ -313,7 +313,7 @@ void main() {
 
   testWidgets("Z7 in Week a finger that pinched keeps a selected block "
       "selected when it lifts off it", (tester) async {
-    await pumpCalendar(tester, editing: true);
+    await pumpCalendar(tester);
     await pickMode(tester, "Week");
     await selectBlock(tester, brainstormId);
     // Setup sanity: the long press selected the block.

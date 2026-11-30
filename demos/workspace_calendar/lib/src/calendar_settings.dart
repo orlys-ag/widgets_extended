@@ -1,12 +1,11 @@
-/// What the calendar's settings choose: whether it is in edit mode, how far
-/// the history lock keeps the past as it is, whether items may overlap, and
-/// so the calendar's edit policy, the weekdays it shows and the
-/// one its weeks start on, the hours it shows
-/// and schedules in and the length of its slots, how the timed grid labels
-/// its hours, and how Month fits its weeks. Beside them: the field errors,
-/// keyed as `validateItemJson` keys them, of an item outside the calendar's
-/// hours, [hoursErrorsOf]; and the names of Month's layouts in the
-/// settings sheet, [MonthLayoutLabel].
+/// What the calendar's settings choose: how far the history lock keeps the past
+/// as it is, whether items may overlap, and so the calendar's edit policy, the
+/// weekdays it shows and the one its weeks start on, the hours it shows and
+/// schedules in and the length of its slots, how the timed grid labels its
+/// hours, and how Month fits its weeks. Beside them: the field errors, keyed as
+/// `validateItemJson` keys them, of an item outside the calendar's hours,
+/// [hoursErrorsOf]; and the names of Month's layouts in the settings sheet,
+/// [MonthLayoutLabel].
 library;
 
 import 'package:flutter/foundation.dart';
@@ -45,18 +44,16 @@ Map<String, String> hoursErrorsOf(
   };
 }
 
-/// The calendar's settings: whether it is in [editing] mode, whether the
-/// history lock holds past days, [lockPast], and earlier today too,
-/// [lockEarlierToday], whether items may share time, [allowsOverlaps], the
-/// [weekdays] it shows and the one its weeks start on, the [hours] it shows
-/// and schedules in, the [slotMinutes] of its slots, the [hourLabelFormat]
-/// the timed grid labels them in, and Month's [monthLayout]. The settings
-/// sheet chooses the weekdays, the slot length, the hours, their labels
-/// and the overlaps, and the header's toggle edit mode.
+/// The calendar's settings: whether the history lock holds past days,
+/// [lockPast], and earlier today too, [lockEarlierToday], whether items may
+/// share time, [allowsOverlaps], the [weekdays] it shows and the one its weeks
+/// start on, the [hours] it shows and schedules in, the [slotMinutes] of its
+/// slots, the [hourLabelFormat] the timed grid labels them in, and Month's
+/// [monthLayout]. The settings sheet chooses the weekdays, the slot length, the
+/// hours, their labels and the overlaps.
 @immutable
 class CalendarSettings {
   const CalendarSettings({
-    this.editing = false,
     this.lockPast = false,
     this.lockEarlierToday = false,
     this.allowsOverlaps = false,
@@ -66,11 +63,6 @@ class CalendarSettings {
     this.hourLabelFormat = CalendarHourLabelFormat.twelveHour,
     this.monthLayout = CalendarMonthLayout.fitScreen,
   });
-
-  /// Whether the calendar's items can be moved, resized, created, edited
-  /// and deleted. Out of edit mode the calendar is read-only, and a tap on
-  /// an item opens its form read-only.
-  final bool editing;
 
   /// Whether the items before today, and the time before it, are kept as
   /// they are: no item there is moved, resized, edited or deleted, nor
@@ -84,7 +76,7 @@ class CalendarSettings {
   /// time after now. Without [lockPast] it holds nothing.
   final bool lockEarlierToday;
 
-  /// Whether items may share time: in edit mode Week's and Day's moves,
+  /// Whether items may share time: Week's and Day's moves,
   /// resizes and creates go over other items' times, and the API stores
   /// items that share time. Off, they keep to free time, and the API
   /// refuses an item whose new times share time with another.
@@ -128,7 +120,6 @@ class CalendarSettings {
   }
 
   CalendarSettings copyWith({
-    bool? editing,
     bool? lockPast,
     bool? lockEarlierToday,
     bool? allowsOverlaps,
@@ -139,7 +130,6 @@ class CalendarSettings {
     CalendarMonthLayout? monthLayout,
   }) {
     return CalendarSettings(
-      editing: editing ?? this.editing,
       lockPast: lockPast ?? this.lockPast,
       lockEarlierToday: lockEarlierToday ?? this.lockEarlierToday,
       allowsOverlaps: allowsOverlaps ?? this.allowsOverlaps,
@@ -164,7 +154,6 @@ class CalendarSettings {
   @override
   bool operator ==(Object other) {
     return other is CalendarSettings &&
-        other.editing == editing &&
         other.lockPast == lockPast &&
         other.lockEarlierToday == lockEarlierToday &&
         other.allowsOverlaps == allowsOverlaps &&
@@ -178,7 +167,6 @@ class CalendarSettings {
   @override
   int get hashCode {
     return Object.hash(
-      editing,
       lockPast,
       lockEarlierToday,
       allowsOverlaps,
@@ -192,7 +180,7 @@ class CalendarSettings {
 
   @override
   String toString() {
-    return "CalendarSettings(${editing ? "editing" : "viewing"}, "
+    return "CalendarSettings("
         "${lockPast ? "past locked${lockEarlierToday ? " to now" : ""}, " : ""}"
         "${allowsOverlaps ? "overlaps allowed, " : ""}"
         "$weekdays, $hours, $slotMinutes-minute slots, "

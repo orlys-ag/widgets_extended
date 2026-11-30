@@ -433,7 +433,6 @@ Widget themedApp(
     // The M3 ink sparkle shader cannot load under the test binding.
     theme: ThemeData(splashFactory: NoSplash.splashFactory),
     home: WorkspaceCalendarExample(
-      editing: true,
       today: today,
       clock: clockAtNineThirty,
       api: api,
@@ -1019,19 +1018,16 @@ void expectListMotion(WidgetTester tester, Duration duration, Curve curve) {
   }
 }
 
+/// The Agenda row holding [key], which grows in or shrinks away.
+Finder rowHolding(Key key) {
+  return find
+      .ancestor(of: find.byKey(key), matching: find.byType(SizeTransition))
+      .first;
+}
+
 /// The size factor of the row under [key] as it grows in or shrinks away.
 double sizeFactorOf(WidgetTester tester, Key key) {
-  return tester
-      .widget<SizeTransition>(
-        find
-            .ancestor(
-              of: find.byKey(key),
-              matching: find.byType(SizeTransition),
-            )
-            .first,
-      )
-      .sizeFactor
-      .value;
+  return tester.widget<SizeTransition>(rowHolding(key)).sizeFactor.value;
 }
 
 /// Taps [day]'s cell in Agenda's month, or in its strip where the month is
@@ -1755,21 +1751,20 @@ void main() {
     probe("Sunday");
     expectListMotion(tester, const Duration(milliseconds: 900), Curves.linear);
 
-    // A gap row coming in on new hours grows on A's motion.
-    await revealDay(tester, april(21));
+    // Thursday's 05:00 item coming into new hours grows its row on A's
+    // motion.
+    await revealDay(tester, april(23));
     await openSettings(tester);
-    setHours(tester, 7, 18);
+    setHours(tester, 5, 18);
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
-    expect(
-      sizeFactorOf(tester, dayListGapKey(april(21), 7 * 60)),
-      moreOrLessEquals(0.5),
-    );
+    expect(sizeFactorOf(tester, entryCardKey("item-4")), moreOrLessEquals(0.5));
     await tester.pumpAndSettle();
     setHours(tester, 8, 18);
     await tester.pumpAndSettle();
     await closeSettings(tester);
+    await revealDay(tester, april(21));
 
     // A reveal from rest scrolls on A's motion: linear, its two middle
     // quarters each a quarter of the way, and done at 900 ms.
@@ -1800,6 +1795,8 @@ void main() {
       findsWidgets,
     );
     probe("a failed read");
+    // The list draws the outline and the add icon only on its gap rows,
+    // which the demo does not show.
     expect(
       fields,
       containsAll(<String>[
@@ -1808,12 +1805,13 @@ void main() {
         "primary",
         "onPrimary",
         "error",
-        "outline",
         "notice",
         "noticeOutline",
         "onNotice",
         "surface",
-        ...iconNames,
+        ...iconNames.where((name) {
+          return name != "addEntryIcon";
+        }),
         "badgeStyle",
         "noticeStyle",
         "messageStyle",
@@ -1886,32 +1884,32 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // A gap row growing in on new hours draws B from the frame that
-    // installs it, and runs on to its end.
+    // Thursday's 05:00 item's row growing in on new hours draws B from the
+    // frame that installs it, and runs on to its end.
     await installTheme(tester, api, sentinelA);
     await tester.pumpAndSettle();
-    await revealDay(tester, april(21));
+    await revealDay(tester, april(23));
     await openSettings(tester);
-    setHours(tester, 7, 18);
+    setHours(tester, 5, 18);
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    final gap = dayListGapKey(april(21), 7 * 60);
-    expect(sizeFactorOf(tester, gap), inExclusiveRange(0.0, 1.0));
+    final card = entryCardKey("item-4");
+    expect(sizeFactorOf(tester, card), inExclusiveRange(0.0, 1.0));
     await installTheme(tester, api, sentinelB);
     final time = tester.widget<Text>(
-      find.descendant(of: find.byKey(gap), matching: find.byType(Text)),
+      textIn(find.byKey(dayListTimeKey("item-4")), "05:00"),
     );
     expect(time.style!.letterSpacing, tagOf(22, 40));
-    expect(time.style!.color, sentinelB.textMuted);
+    expect(time.style!.color, sentinelB.textSecondary);
     expectOnly(
-      drawnUnder(tester, <Finder>[find.byKey(gap)]),
+      drawnUnder(tester, <Finder>[rowHolding(card)]),
       sentinelB,
       forbidden: <CalendarThemeData>[sentinelA],
       reason: "entering row",
     );
     await tester.pumpAndSettle();
-    expect(sizeFactorOf(tester, gap), 1.0);
+    expect(sizeFactorOf(tester, card), 1.0);
     expect(tester.takeException(), isNull);
   });
 
@@ -2378,30 +2376,52 @@ void main() {
     await installTheme(tester, api, sentinelA);
     await tester.pumpAndSettle();
 
-    // Agenda's dashed line, around a rebuild of its rows.
+    // Agenda's current-time line, around a rebuild of today's rows.
     await pickMode(tester, "Agenda");
-    Paint dashed() {
+    Paint nowLine() {
       final paint = tester.widget<CustomPaint>(
         find.byWidgetPredicate((widget) {
           return widget is CustomPaint &&
-              widget.painter.runtimeType.toString() == "_DashedLinePainter";
+              widget.painter.runtimeType.toString() == "_NowLinePainter";
         }).first,
       );
       final canvas = RecordingCanvas();
-      paint.painter!.paint(canvas, const Size(40.0, 24.0));
+      paint.painter!.paint(canvas, const Size(40.0, 8.0));
       return canvas.lines.first.paint;
     }
 
-    final dash = dashed();
-    expect(dash.color.toARGB32(), sentinelA.outline.toARGB32());
-    storeOf(tester).requestDelete("item-13");
+    final listNow = nowLine();
+    expect(listNow.color.toARGB32(), sentinelA.error.toARGB32());
+    // A write in flight on today, whose block holds the line, builds its
+    // rows again.
+    final planning = storeOf(tester).entriesOn(april(21)).firstWhere((shown) {
+      return shown.entry.id == "item-1";
+    }).entry;
+    final planningCard = tester.element(find.byKey(entryCardKey("item-1")));
+    final planningWidget = planningCard.widget;
+    storeOf(tester).requestMove(planning);
     await tester.pump();
-    expect(identical(dashed(), dash), isTrue);
+    // Setup sanity: today's rows were built again, mounting nothing.
+    expect(
+      identical(
+        tester.element(find.byKey(entryCardKey("item-1"))),
+        planningCard,
+      ),
+      isTrue,
+    );
+    expect(
+      identical(
+        tester.element(find.byKey(entryCardKey("item-1"))).widget,
+        planningWidget,
+      ),
+      isFalse,
+    );
+    expect(identical(nowLine(), listNow), isTrue);
     await tester.pumpAndSettle();
     await installTheme(tester, api, sentinelB);
-    final dashB = dashed();
-    expect(identical(dashB, dash), isFalse);
-    expect(dashB.color.toARGB32(), sentinelB.outline.toARGB32());
+    final listNowB = nowLine();
+    expect(identical(listNowB, listNow), isFalse);
+    expect(listNowB.color.toARGB32(), sentinelB.error.toARGB32());
   });
 
   testWidgets("C8 the first hour label's paragraph is kept across a rebuild "
@@ -2536,13 +2556,12 @@ void main() {
     }
 
     final widgets = prepared();
-    // Setup sanity: the prepared widgets include the current-time line and
-    // a gap's dashed line.
+    // Setup sanity: the prepared widgets include the current-time line.
     expect(
       widgets.whereType<Expanded>().map((line) {
         return line.child.runtimeType;
       }).toSet(),
-      <Type>{CustomPaint, SizedBox},
+      <Type>{SizedBox},
     );
     final card = tester.element(find.byKey(entryCardKey("item-2")));
     final cardWidget = card.widget;
@@ -2742,13 +2761,6 @@ void main() {
       theme,
       "noticeStyle",
       theme.onNotice,
-    );
-    expectText(
-      tester,
-      textIn(find.byKey(dayListGapKey(april(23), 8 * 60)), "08:00"),
-      theme,
-      "agendaTimeStyle",
-      theme.textMuted,
     );
     await revealDay(tester, april(21));
     expectText(
@@ -3130,22 +3142,6 @@ void main() {
       theme.surface,
       "menu",
     );
-    final gap = find.byKey(dayListGapKey(april(21), 10 * 60));
-    expectColour(lineColourOf(tester, gap), theme.outline, "dashed line");
-    expectColour(
-      tester
-          .widget<Material>(
-            find.descendant(of: gap, matching: find.byType(Material)),
-          )
-          .color!,
-      theme.primaryTint,
-      "add button",
-    );
-    expectColour(
-      iconColourOf(tester, gap, theme.addEntryIcon),
-      theme.primary,
-      "plus",
-    );
     await revealDay(tester, april(22));
     expectColour(
       decorationOf(tester, find.byKey(itemCardStartsAtKey("item-2"))).color!,
@@ -3463,7 +3459,8 @@ void main() {
       ...styleNames,
     };
     expect(every, hasLength(52));
-    expect(every.difference(fields), isEmpty);
+    // Only Agenda's gap rows draw the add icon, and the demo shows none.
+    expect(every.difference(fields), <String>{"addEntryIcon"});
   });
 
   testWidgets("C11 under A each animation runs 900 ms on a linear curve", (
@@ -3472,18 +3469,21 @@ void main() {
     final api = await pumpThemed(tester, sentinelA, readAhead: 0);
     expectListMotion(tester, const Duration(milliseconds: 900), Curves.linear);
 
-    // An Agenda row growing in.
+    // An Agenda row growing in: the banner counting Thursday's 05:00 item,
+    // which new hours leave out.
+    await revealDay(tester, april(23));
     await openSettings(tester);
     setHours(tester, 7, 23);
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(
-      sizeFactorOf(tester, dayListGapKey(april(21), 7 * 60)),
+      sizeFactorOf(tester, dayListHiddenKey(april(23), above: true)),
       moreOrLessEquals(0.5),
     );
     await tester.pumpAndSettle();
     await closeSettings(tester);
+    await revealDay(tester, april(21));
 
     // A reveal.
     final from = listOffset(tester);
@@ -3644,14 +3644,16 @@ void main() {
 
       switch (mode) {
         case "Agenda":
-          // A gap row coming in on new hours, on B's motion.
+          // The banner counting Thursday's 05:00 item coming in on new
+          // hours, on B's motion.
+          await revealDay(tester, april(23));
           await openSettings(tester);
           setHours(tester, 7, 23);
           await tester.pump();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           expect(
-            sizeFactorOf(tester, dayListGapKey(april(21), 7 * 60)),
+            sizeFactorOf(tester, dayListHiddenKey(april(23), above: true)),
             moreOrLessEquals(Curves.easeIn.transform(0.5)),
           );
           await tester.pumpAndSettle();
@@ -3771,21 +3773,23 @@ void main() {
     await installTheme(tester, api, sentinelA);
     await tester.pumpAndSettle();
 
-    // An Agenda row growing in under A runs on under B to its end.
+    // An Agenda row growing in under A, the banner counting Thursday's
+    // 05:00 item, which new hours leave out, runs on under B to its end.
     await pickMode(tester, "Agenda");
+    await revealDay(tester, april(23));
     await openSettings(tester);
     setHours(tester, 7, 23);
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    final gap = dayListGapKey(april(21), 7 * 60);
-    final grown = sizeFactorOf(tester, gap);
+    final banner = dayListHiddenKey(april(23), above: true);
+    final grown = sizeFactorOf(tester, banner);
     expect(grown, inExclusiveRange(0.0, 1.0));
     await installTheme(tester, api, sentinelB);
     await tester.pump(const Duration(milliseconds: 16));
-    expect(sizeFactorOf(tester, gap), greaterThan(grown));
+    expect(sizeFactorOf(tester, banner), greaterThan(grown));
     await tester.pumpAndSettle();
-    expect(sizeFactorOf(tester, gap), 1.0);
+    expect(sizeFactorOf(tester, banner), 1.0);
     expect(tester.takeException(), isNull);
   });
 
@@ -3853,13 +3857,16 @@ void main() {
     final still = sentinelA.copyWith(motionDuration: Duration.zero);
     final api = await pumpThemed(tester, still);
 
-    // An Agenda row coming in.
+    // An Agenda row coming in: the banner counting Thursday's 05:00 item,
+    // which new hours leave out.
+    await revealDay(tester, april(23));
     await openSettings(tester);
     setHours(tester, 7, 23);
     await tester.pump();
-    expect(sizeFactorOf(tester, dayListGapKey(april(21), 7 * 60)), 1.0);
+    expect(sizeFactorOf(tester, dayListHiddenKey(april(23), above: true)), 1.0);
     await tester.pumpAndSettle();
     await closeSettings(tester);
+    await revealDay(tester, april(21));
 
     // A reveal, which the frame of the tap starts after it.
     await tester.tap(cellOf(april(23)));

@@ -87,6 +87,7 @@ Future<List<CalendarCreateRange>> pumpCalendar(
           return now;
         },
         editable: true,
+        showsAgendaGapRows: true,
         editPolicy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
           if (lock)
             const HistoryLockPolicy<String>(lockEarlierToday: true)

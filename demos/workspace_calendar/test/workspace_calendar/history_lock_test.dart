@@ -19,10 +19,8 @@ import 'calendar_harness.dart';
 
 const Size tall = Size(390.0, 1400.0);
 
-final DateTime sunday = DateTime(2026, 4, 19);
 final DateTime monday = DateTime(2026, 4, 20);
 final DateTime wednesday = DateTime(2026, 4, 22);
-final DateTime thursday = DateTime(2026, 4, 23);
 
 /// 11:07 on [today]: after [endedId] ends, while [runningId] runs and
 /// before [laterId] starts.
@@ -81,7 +79,6 @@ Future<MockCalendarApi> pumpLocked(
     tester,
     api: api,
     size: tall,
-    editing: true,
     clock:
         clock ??
         () {
@@ -156,14 +153,6 @@ Future<List<String>> menuEntriesOf(WidgetTester tester, String id) async {
   await tester.tapAt(const Offset(10.0, 10.0));
   await tester.pumpAndSettle();
   return entries;
-}
-
-/// The add buttons of the Agenda row [key] names.
-Finder addButtonsOf(Key key) {
-  return find.descendant(
-    of: find.byKey(key),
-    matching: find.bySemanticsLabel(RegExp("^Add an item at ")),
-  );
 }
 
 void main() {
@@ -434,36 +423,11 @@ void main() {
   });
 
   testWidgets("K12 in Agenda an ended item's card has no menu, a running "
-      "one's has Edit alone and a later one's both, and no dashed row "
-      "before now, nor a past day's, has an add button", (tester) async {
+      "one's has Edit alone and a later one's both", (tester) async {
     await pumpLocked(tester);
     expect(menuOf(endedId), findsNothing);
     expect(await menuEntriesOf(tester, runningId), <String>["Edit"]);
     expect(await menuEntriesOf(tester, laterId), <String>["Edit", "Delete"]);
-    expect(addButtonsOf(dayListGapKey(today, 9 * 60)), findsNothing);
-    expect(addButtonsOf(dayListGapKey(today, 12 * 60)), findsOneWidget);
-
-    await tester.tap(find.byKey(dayCellKey(sunday)));
-    await tester.pumpAndSettle();
-    expect(addButtonsOf(dayListGapKey(sunday, 0)), findsNothing);
-    await tester.tap(find.byKey(dayCellKey(thursday)));
-    await tester.pumpAndSettle();
-    expect(addButtonsOf(dayListGapKey(thursday, 0)), findsOneWidget);
-  });
-
-  testWidgets("K13 in Agenda the add button of a gap now falls in adds from "
-      "the first slot after now", (tester) async {
-    await pumpLocked(
-      tester,
-      clock: () {
-        return DateTime(2026, 4, 21, 9, 37);
-      },
-    );
-    await tester.tap(find.bySemanticsLabel("Add an item at 09:45"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text("Task").last);
-    await tester.pumpAndSettle();
-    expect(timeFieldShows("Start time", "09:45"), findsOneWidget);
   });
 
   testWidgets("K14 as now passes an item's start, its Agenda card loses "
@@ -536,7 +500,6 @@ void main() {
         tester,
         api: api,
         size: tall,
-        editing: true,
         settings: harnessSettings.copyWith(
           lockPast: true,
           lockEarlierToday: true,

@@ -204,6 +204,7 @@ DayList<String> listOf(
     hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
     hours: CalendarDayHours.allDay,
     editable: true,
+    showsGapRows: true,
     selectedDay: tuesday,
     now: now,
     onTopDay: (day) {},

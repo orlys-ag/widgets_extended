@@ -1748,6 +1748,7 @@ void main() {
               controller: controller,
               clock: fixedClock,
               editable: true,
+              showsAgendaGapRows: true,
               onCreateRange: (details) {
                 creates.add(details.range);
                 return done.future;

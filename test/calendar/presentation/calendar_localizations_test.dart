@@ -427,7 +427,6 @@ void main() {
       expect(english.closeMonthsTooltip, "Close the months");
       expect(english.viewMenuTooltip, "Calendar view");
       expect(english.todayTooltip, "Today");
-      expect(english.editModeTooltip, "Edit mode");
       expect(english.showMonthLabel, "Show the month");
       expect(english.showWeekLabel, "Show the week");
     });

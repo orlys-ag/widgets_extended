@@ -151,22 +151,6 @@ void main() {
     });
   });
 
-  group("C10 CalendarSettings edit mode", () {
-    test("starts out of edit mode and takes part in copyWith and ==", () {
-      const settings = CalendarSettings();
-      expect(settings.editing, isFalse);
-      final editing = settings.copyWith(editing: true);
-      expect(editing.editing, isTrue);
-      expect(
-        editing.copyWith(hours: CalendarDayHours(8 * 60, 18 * 60)).editing,
-        isTrue,
-      );
-      expect(editing == settings, isFalse);
-      expect(editing == settings.copyWith(editing: true), isTrue);
-      expect(editing.hashCode == settings.hashCode, isFalse);
-    });
-  });
-
   group("OS3 CalendarSettings overlaps", () {
     test("start refused, take part in copyWith, == and hashCode, and leave "
         "the default's text as it is", () {
@@ -185,7 +169,7 @@ void main() {
       expect(allowing.hashCode == settings.hashCode, isFalse);
       expect(
         settings.toString(),
-        "CalendarSettings(viewing, "
+        "CalendarSettings("
         "CalendarWeekdaySet(Mo, Tu, We, Th, Fr, Sa, Su; from Mo), "
         "CalendarDayHours(00:00-24:00), 30-minute slots, twelveHour, "
         "fitScreen)",

@@ -321,7 +321,7 @@ final class CalendarChange<T> {
 /// policy's own final fields alone. An answer that throws is the host's
 /// error. A subclass with fields compares them in `==` and `hashCode`.
 ///
-/// The views ask it in edit mode only, and read [dayLimit] and
+/// The views ask it only where they are editable, and read [dayLimit] and
 /// [allowsOverlaps], and Week and Day [refusesEveryOverlap] where
 /// [allowsOverlaps] is false, each time they take a policy. They ask
 /// [mayOverlap] only where [allowsOverlaps] is false, and a per-pair ask

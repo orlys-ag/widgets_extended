@@ -46,20 +46,20 @@ ShownItem entryAt(String id, int start, int end) {
   );
 }
 
-/// [dayListRowsOf] of [entries] on April 22 in [hours], in edit mode
-/// unless not [editable], each item as its id, each gap as its start and
+/// [dayListRowsOf] of [entries] on April 22 in [hours], with gap rows
+/// unless not [gaps], each item as its id, each gap as its start and
 /// end, and each banner as "before" or "after" and its count.
 List<Object> rowsOf(
   List<ShownItem> entries, {
   CalendarDayHours hours = CalendarDayHours.allDay,
-  bool editable = true,
+  bool gaps = true,
 }) {
   return <Object>[
     for (final row in dayListRowsOf(
       DateTime(2026, 4, 22),
       entries,
       hours,
-      editable: editable,
+      gaps: gaps,
     ))
       switch (row) {
         DayListEntry(:final entry) => entry.id,
@@ -178,7 +178,7 @@ void main() {
       entryAt("e", 12 * 60, 13 * 60),
       entryAt("d", 18 * 60, 19 * 60),
     ];
-    expect(rowsOf(entries, hours: office, editable: false), <Object>[
+    expect(rowsOf(entries, hours: office, gaps: false), <Object>[
       ("before", 2),
       "c",
       "e",
@@ -195,7 +195,7 @@ void main() {
     expect(rowsOf(const <ShownItem>[], hours: office), <Object>[
       (8 * 60, 18 * 60),
     ]);
-    expect(rowsOf(const <ShownItem>[], editable: false), isEmpty);
+    expect(rowsOf(const <ShownItem>[], gaps: false), isEmpty);
   });
 
   testWidgets("BA10 a write that changes only an entry's payload runs its "
@@ -574,6 +574,7 @@ void main() {
             hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
             hours: CalendarDayHours.allDay,
             editable: true,
+            showsGapRows: true,
             selectedDay: dayOfNumberIn(CalendarDates.dayNumber(monday), ahead),
             now: now,
             onTopDay: (day) {},
