@@ -12,8 +12,8 @@ import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/week_strip.dart'
     show weekStripDayKey;
-import 'package:workspace_calendar/workspace_calendar/calendar_settings.dart';
-import 'package:workspace_calendar/workspace_calendar/mock_calendar_api.dart';
+import 'package:workspace_calendar/src/calendar_settings.dart';
+import 'package:workspace_calendar/src/mock_calendar_api.dart';
 
 import 'calendar_harness.dart';
 

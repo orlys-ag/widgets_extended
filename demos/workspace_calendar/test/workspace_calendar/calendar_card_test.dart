@@ -10,8 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/week_strip.dart';
-import 'package:workspace_calendar/workspace_calendar/calendar_item.dart';
-import 'package:workspace_calendar/workspace_calendar/mock_calendar_api.dart';
+import 'package:workspace_calendar/src/calendar_item.dart';
+import 'package:workspace_calendar/src/mock_calendar_api.dart';
 import 'package:widgets_extended/calendar/composition/calendar_card.dart';
 
 import 'calendar_harness.dart';
