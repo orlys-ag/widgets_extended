@@ -211,6 +211,15 @@ CalendarController calendarControllerOf(WidgetTester tester) {
       .controller!;
 }
 
+/// Whether the store the example gives its calendar has read [day] and
+/// shows items on it ([CalendarEntryReader.dayHasShownEntries]).
+bool dayHasItems(WidgetTester tester, DateTime day) {
+  return tester
+      .widget<CalendarView<ItemPayload>>(find.byType(CalendarView<ItemPayload>))
+      .store
+      .dayHasShownEntries(day);
+}
+
 /// Sets the calendar's least day width and least slot height, as a pinch
 /// on a grid does, and lets the calendar settle.
 Future<void> setLeastSizes(

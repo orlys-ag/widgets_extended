@@ -137,7 +137,7 @@ Future<void> slideStrip(WidgetTester tester, int days) async {
 
 void main() {
   testWidgets("WS1 the strip shows the selected day's week and marks the "
-      "selected day, today and the days with items", (tester) async {
+      "selected day and today", (tester) async {
     final semantics = tester.ensureSemantics();
     await pumpDay(tester);
 
@@ -146,17 +146,12 @@ void main() {
     expect(stripCell(tester, april(22)).isSelected, isFalse);
     expect(stripCell(tester, april(21)).isToday, isTrue);
     expect(stripCell(tester, april(23)).isToday, isFalse);
-    expect(stripCell(tester, april(21)).hasEntries, isTrue);
-    expect(stripCell(tester, april(23)).hasEntries, isTrue);
-    expect(stripCell(tester, april(22)).hasEntries, isFalse);
 
     final node = tester.getSemantics(stripDay(april(23)));
-    expect(node.label, "Thursday, April 23, has Task");
+    expect(node.label, "Thursday, April 23");
     expect(node.flagsCollection.isButton, isTrue);
     expect(node.flagsCollection.isSelected, Tristate.isFalse);
-    tester.semantics.tap(
-      find.semantics.byLabel("Thursday, April 23, has Task"),
-    );
+    tester.semantics.tap(find.semantics.byLabel("Thursday, April 23"));
     await tester.pumpAndSettle();
     expect(gridDay(tester), april(23));
     semantics.dispose();
@@ -188,20 +183,20 @@ void main() {
     expect(gridDay(tester), today);
     expect(stripCell(tester, april(28)).isSelected, isFalse);
     // April's grid, which the first read covered, runs to May 3, so the
-    // marker shows with no read.
-    expect(stripCell(tester, april(28)).hasEntries, isTrue);
+    // 28th's items are read with no new read.
+    expect(dayHasItems(tester, april(28)), isTrue);
     expect(listCalls(api), lists);
 
     // April 30 to May 6: the week of May 4 is not read yet, and is read
-    // whole, and its markers show once it answers.
+    // whole, and its items are read once it answers.
     await slideStrip(tester, 7);
     expect(stripDays(tester), run(april(30), 7));
     expect(listCalls(api), lists + 1);
     final read = api.requests.last;
     expect((read.first, read.last), (may(4), may(10)));
     await tester.pump(harnessLatency);
-    expect(stripCell(tester, may(5)).hasEntries, isTrue);
-    expect(stripCell(tester, may(6)).hasEntries, isFalse);
+    expect(dayHasItems(tester, may(5)), isTrue);
+    expect(dayHasItems(tester, may(6)), isFalse);
 
     // Day reads May 5's whole week, which the strip has read, so a tap on
     // May 5 shows it at once, and the strip stays where it is.
@@ -492,8 +487,7 @@ void main() {
 
   testWidgets("WS13 a day's name sits above its number on a circle, the "
       "selected one's in the primary colour and the others' in the "
-      "background grey, and a day with items wears a badge on the "
-      "circle's top right corner", (tester) async {
+      "background grey", (tester) async {
     await pumpDay(tester);
     Finder inDay(DateTime day, Finder finder) {
       return find.descendant(of: stripDay(day), matching: finder);
@@ -514,11 +508,6 @@ void main() {
     );
     expect(fillOf(april(21)), HarborColors.primary);
     expect(fillOf(april(22)), HarborColors.background);
-    expect(
-      tester.getRect(find.byKey(dayBadgeKey(april(23)))).topRight,
-      tester.getRect(circleOf(april(23))).topRight,
-    );
-    expect(find.byKey(dayBadgeKey(april(22))), findsNothing);
   });
 
   testWidgets("WS14 Today slides the strip back to the selected today from "

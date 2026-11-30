@@ -85,8 +85,8 @@ List<String> topRowShortNames(WidgetTester tester) {
   return <String>[for (final cell in cells) cell.name];
 }
 
-bool hasMarker(WidgetTester tester, int month, int day) {
-  return tester.widget<DayCell>(dayFinder(2026, month, day)).hasEntries;
+bool hasItems(WidgetTester tester, int month, int day) {
+  return dayHasItems(tester, DateTime(2026, month, day));
 }
 
 void main() {
@@ -139,10 +139,10 @@ void main() {
     expect(selected.isToday, isTrue);
     // Kept tasks sit at today + 6 and + 7, "Release notes incomplete" on Thursday,
     // and nothing on Saturday.
-    expect(hasMarker(tester, 4, 27), isTrue);
-    expect(hasMarker(tester, 4, 28), isTrue);
-    expect(hasMarker(tester, 4, 23), isTrue);
-    expect(hasMarker(tester, 4, 25), isFalse);
+    expect(hasItems(tester, 4, 27), isTrue);
+    expect(hasItems(tester, 4, 28), isTrue);
+    expect(hasItems(tester, 4, 23), isTrue);
+    expect(hasItems(tester, 4, 25), isFalse);
   });
 
   testWidgets("E2 tapping a day selects it and lists its items", (

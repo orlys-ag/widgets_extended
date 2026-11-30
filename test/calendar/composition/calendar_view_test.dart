@@ -30,7 +30,6 @@ import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
 import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/scheduling/policy/history_lock_policy.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
-import 'package:widgets_extended/calendar/presentation/calendar_day_badges.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_localizations.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_theme.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
@@ -2602,77 +2601,6 @@ void main() {
       creates.last,
       CalendarCreateRange(start: wednesday, end: at(wednesday, 0, 30)),
     );
-  });
-
-  testWidgets("CV41 the calendar card's month and its week strip mark the "
-      "kinds dayBadges gives, and the primary dot alone once it gives none", (
-    tester,
-  ) async {
-    const task = CalendarBadgeKind(color: Color(0xFF1F4E8C), label: "Task");
-    const meeting = CalendarBadgeKind(
-      color: Color(0xFF1F7A72),
-      label: "Meeting",
-    );
-    final dayBadges = CalendarDayBadges<String>(
-      kinds: const <CalendarBadgeKind>[task, meeting],
-      kindOf: (entry) {
-        return entry.id == "standup" ? meeting : task;
-      },
-    );
-    final store = MemoryCalendarStore<String>(
-      entries: <CalendarEntry<String>>[
-        entryOf("standup", thursday, 9 * 60, 10 * 60),
-        entryOf("review", thursday, 11 * 60, 12 * 60),
-      ],
-    );
-    addTearDown(store.dispose);
-    Future<void> pumpUnder(CalendarDayBadges<String>? badges) {
-      return tester.pumpWidget(
-        app(
-          CalendarView<String>(
-            store: store,
-            clock: fixedClock,
-            dayBadges: badges,
-          ),
-        ),
-      );
-    }
-
-    List<List<CalendarBadgeKind?>> thursdayIn(Finder strip) {
-      return <List<CalendarBadgeKind?>>[
-        for (final cell in tester.widgetList<DayCell>(
-          find.descendant(
-            of: strip,
-            matching: find.byWidgetPredicate((widget) {
-              return widget is DayCell && widget.day == thursday;
-            }),
-          ),
-        ))
-          cell.badges,
-      ];
-    }
-
-    await pumpUnder(dayBadges);
-    await tester.pumpAndSettle();
-    expect(
-      thursdayIn(find.byType(MonthStrip<String>)),
-      <List<CalendarBadgeKind?>>[
-        <CalendarBadgeKind?>[task, meeting],
-      ],
-    );
-
-    await tester.tap(find.byKey(calendarPullTabKey));
-    await tester.pumpAndSettle();
-    final week = find.byType(WeekStrip<String>);
-    expect(thursdayIn(week), <List<CalendarBadgeKind?>>[
-      <CalendarBadgeKind?>[task, meeting],
-    ]);
-
-    await pumpUnder(null);
-    await tester.pump();
-    expect(thursdayIn(week), <List<CalendarBadgeKind?>>[
-      <CalendarBadgeKind?>[null],
-    ]);
   });
 
   testWidgets("CV54 in Week and Day a create reports that the user chose its "

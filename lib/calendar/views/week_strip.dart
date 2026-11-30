@@ -6,7 +6,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_theme.dart';
 import 'day_cell.dart';
 import 'stale_days_ask.dart';
@@ -22,11 +21,10 @@ ValueKey<String> weekStripDayKey(DateTime day) {
 /// on [weekdays]' first weekday. Each is a [DayCell]
 /// as Agenda's folded month shows it: its weekday's abbreviation
 /// over its number on a circle, the selected day's in the primary colour,
-/// today's ringed, and badges on a day with items once the store has read
-/// it, one for each kind [dayBadges] gives its entries. The strip is as tall as a day ([stripCellHeight]), at any text
-/// size. A tap on a day reports [onSelectDay]. A day [isDayEnabled]
-/// refuses draws disabled and takes no tap, and with no [onSelectDay] no
-/// day takes one.
+/// and today's ringed. The strip is as tall as a day ([stripCellHeight]),
+/// at any text size. A tap on a day reports [onSelectDay]. A day
+/// [isDayEnabled] refuses draws disabled and takes no tap, and with no
+/// [onSelectDay] no day takes one.
 ///
 /// A horizontal drag slides the strip through the shown days, one after
 /// another across weeks and months, and selects nothing; a release comes
@@ -34,10 +32,9 @@ ValueKey<String> weekStripDayKey(DateTime day) {
 /// strip. While the strip moves other than to follow the selected day, it
 /// reports each day that comes to its middle through [onBrowse]; once it
 /// rests, and after the frame that gives it a new [store], it asks the
-/// store to read the shown days of the weeks of the days it shows, so
-/// their markers show, and Day, which reads
-/// a selected day's whole week, shows any of them at once on a tap. After
-/// the frame that the store reports stale days of those weeks
+/// store to read the shown days of the weeks of the days it shows, so Day,
+/// which reads a selected day's whole week, shows any of them at once on a
+/// tap. After the frame that the store reports stale days of those weeks
 /// ([CalendarEntryReader.addStaleDaysListener]), it reads again each run of
 /// them the store answers [CalendarEntryReader.isStale] for. A new
 /// [selectedDay] the strip does not show the middle of brings the strip,
@@ -66,7 +63,6 @@ class WeekStrip<T> extends StatefulWidget {
     this.recallDay,
     this.initialDay,
     this.initialMiddleDay,
-    this.dayBadges,
     this.isDayEnabled,
     this.browseFrom,
   });
@@ -105,10 +101,6 @@ class WeekStrip<T> extends StatefulWidget {
   /// and the rest from it on. Where it is not a shown day, the first shown
   /// day after it. Null opens the strip as [initialDay] says.
   final DateTime? initialMiddleDay;
-
-  /// The kinds of entry the days' badges mark; null for one primary dot
-  /// on a day with entries.
-  final CalendarDayBadges<T>? dayBadges;
 
   /// Whether a day may be picked, asked of each day's cell, a plain day
   /// (the local midnight of its date), as the cell builds; null takes
@@ -515,21 +507,13 @@ class _WeekStripState<T> extends State<WeekStrip<T>> {
           : () {
               widget.onSelectDay?.call(day);
             },
-      child: DayMarkerListener<T>(
-        store: widget.store,
+      child: DayCell(
         day: day,
-        badges: widget.dayBadges,
-        builder: (context, badges) {
-          return DayCell(
-            day: day,
-            inMonth: true,
-            isSelected: day == _selectedDay,
-            isToday: day == _today,
-            badges: badges,
-            collapse: kAlwaysCompleteAnimation,
-            enabled: enabled,
-          );
-        },
+        inMonth: true,
+        isSelected: day == _selectedDay,
+        isToday: day == _today,
+        collapse: kAlwaysCompleteAnimation,
+        enabled: enabled,
       ),
     );
   }

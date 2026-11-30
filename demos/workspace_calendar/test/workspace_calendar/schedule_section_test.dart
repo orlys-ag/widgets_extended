@@ -41,8 +41,6 @@ import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart'
     show HarborColors;
-import 'package:workspace_calendar/src/item_builders.dart'
-    show harborDayBadges;
 import 'package:workspace_calendar/src/item_form.dart';
 import 'package:workspace_calendar/src/schedule_section.dart';
 
@@ -5170,8 +5168,7 @@ void main() {
 
   testWidgets("IP15 the day picker under the Start row or the End row lies "
       "on the row's sides, folded and unfolded: the circles of its first and "
-      "last columns reach the row's left and right edges; and the badges of "
-      "a day in its last column draw whole", (tester) async {
+      "last columns reach the row's left and right edges", (tester) async {
     final sunday = DateTime(2026, 4, 26);
     final store = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
@@ -5198,7 +5195,6 @@ void main() {
         policy: const UnrestrictedEditPolicy<ItemPayload>(),
         now: wednesdayStart,
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
-        dayBadges: harborDayBadges,
       );
     });
     for (final date in <String>["Start date", "End date"]) {
@@ -5222,43 +5218,6 @@ void main() {
         moreOrLessEquals(right),
         reason: date,
       );
-      final badges = find
-          .descendant(
-            of: find.descendant(
-              of: picker,
-              matching: find.byKey(weekStripDayKey(sunday)),
-            ),
-            matching: find.byType(DecoratedBox),
-          )
-          .evaluate()
-          .map((element) {
-            return element.renderObject! as RenderBox;
-          })
-          .where((box) {
-            return box.size.width < 10.0;
-          })
-          .toList();
-      // Setup sanity: Sunday carries two badges, one of them past the
-      // row's right edge.
-      expect(badges, hasLength(2), reason: date);
-      expect(
-        badges.any((box) {
-          return box.localToGlobal(Offset(box.size.width, 0.0)).dx > right;
-        }),
-        isTrue,
-        reason: date,
-      );
-      for (final box in badges) {
-        expect(
-          paintedRectOf(box),
-          MatrixUtils.transformRect(
-            box.getTransformTo(null),
-            Offset.zero & box.size,
-          ),
-          reason: date,
-        );
-      }
-
       final pullTab = find.descendant(
         of: picker,
         matching: find.byKey(calendarPullTabKey),
@@ -6181,28 +6140,6 @@ Finder circleIn(Finder cell) {
               const BoxConstraints.tightFor(width: 32.0, height: 32.0);
     }),
   );
-}
-
-/// The part of [box] that the clips above it leave painted, in global
-/// coordinates.
-Rect paintedRectOf(RenderBox box) {
-  var painted = MatrixUtils.transformRect(
-    box.getTransformTo(null),
-    Offset.zero & box.size,
-  );
-  RenderObject child = box;
-  var parent = box.parent;
-  while (parent != null) {
-    final clip = parent.describeApproximatePaintClip(child);
-    if (clip != null) {
-      painted = painted.intersect(
-        MatrixUtils.transformRect(parent.getTransformTo(null), clip),
-      );
-    }
-    child = parent;
-    parent = parent.parent;
-  }
-  return painted;
 }
 
 /// An offset from UTC as the zone panel writes it: "UTC-04:00".

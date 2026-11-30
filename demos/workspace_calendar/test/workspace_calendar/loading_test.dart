@@ -1,6 +1,6 @@
 /// What the calendar shows while the range it shows is read: the list's
-/// progress indicator and error, the markers meanwhile, and the week
-/// grid's overlay.
+/// progress indicator and error, the days the store shows items on
+/// meanwhile, and the week grid's overlay.
 library;
 
 import 'package:workspace_calendar/src/calendar_api.dart';
@@ -36,8 +36,8 @@ double rowHeight(WidgetTester tester) {
   return tester.getSize(find.byType(DayCell).first).height;
 }
 
-bool hasMarker(WidgetTester tester, DateTime day) {
-  return tester.widget<DayCell>(dayFinder(day)).hasEntries;
+bool hasItems(WidgetTester tester, DateTime day) {
+  return dayHasItems(tester, day);
 }
 
 /// The week grid's overlay: what covers the grid while its week is not
@@ -161,7 +161,8 @@ void main() {
     expect(api.requests, hasLength(requests));
   });
 
-  testWidgets("F2 markers while the shown range loads", (tester) async {
+  testWidgets("F2 the days the store shows items on while the shown range "
+      "loads", (tester) async {
     final api = MockCalendarApi.seeded(today, latency: latency);
     await createBeforePump(
       tester,
@@ -174,13 +175,13 @@ void main() {
     await revealFrames(tester);
     expect(loading, findsOneWidget);
     // Read with April's grid, which ends on May 3, before May showed.
-    expect(hasMarker(tester, DateTime(2026, 5, 2)), isTrue);
+    expect(hasItems(tester, DateTime(2026, 5, 2)), isTrue);
     // Read with May, which the shown range waits on.
-    expect(hasMarker(tester, DateTime(2026, 5, 21)), isFalse);
+    expect(hasItems(tester, DateTime(2026, 5, 21)), isFalse);
     await tester.pump(latency);
     await tester.pumpAndSettle();
-    expect(hasMarker(tester, DateTime(2026, 5, 2)), isTrue);
-    expect(hasMarker(tester, DateTime(2026, 5, 21)), isTrue);
+    expect(hasItems(tester, DateTime(2026, 5, 2)), isTrue);
+    expect(hasItems(tester, DateTime(2026, 5, 21)), isTrue);
   });
 
   testWidgets("F3 an unread week shows the overlay", (tester) async {

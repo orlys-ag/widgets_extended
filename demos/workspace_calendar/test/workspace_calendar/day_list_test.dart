@@ -125,14 +125,11 @@ void main() {
     expect(blockFinder(brainstormId), findsNothing);
     await pickMode(tester, "Agenda");
 
-    // The last item of a day takes its marker with it, and the change
-    // rebuilds no other cell.
+    // The delete of a day's last item leaves the day with none, and the
+    // change rebuilds no other cell.
     await tester.tap(dayFinder(DateTime(2026, 4, 23)));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<DayCell>(dayFinder(DateTime(2026, 4, 23))).hasEntries,
-      isTrue,
-    );
+    expect(dayHasItems(tester, DateTime(2026, 4, 23)), isTrue);
     await cardAction(tester, releaseRiskId, "Delete");
     await tester.tap(find.widgetWithText(TextButton, "Delete"));
     await tester.pump();
@@ -140,10 +137,7 @@ void main() {
     final neighbour = tester.widget(dayFinder(DateTime(2026, 4, 22)));
     await tester.pump(latency);
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<DayCell>(dayFinder(DateTime(2026, 4, 23))).hasEntries,
-      isFalse,
-    );
+    expect(dayHasItems(tester, DateTime(2026, 4, 23)), isFalse);
     expect(
       identical(tester.widget(dayFinder(DateTime(2026, 4, 22))), neighbour),
       isTrue,
@@ -387,7 +381,7 @@ void main() {
     }
     final yesterday = DateTime(2026, 4, 20);
     bool yesterdayRead() {
-      return tester.widget<DayCell>(dayFinder(yesterday)).hasEntries;
+      return dayHasItems(tester, yesterday);
     }
 
     expect(headerTop(tester, today), 0.0);

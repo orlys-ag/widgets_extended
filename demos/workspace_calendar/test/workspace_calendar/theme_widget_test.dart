@@ -4,7 +4,6 @@
 library;
 
 import 'package:workspace_calendar/src/calendar_item.dart';
-import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
 import 'package:workspace_calendar/src/workspace_calendar_example.dart';
@@ -126,15 +125,7 @@ void main() {
       ),
       HarborColors.onPrimary,
     );
-    // Another day's marker is its risk's Harbor badge.
     final thursday = dayFinder(DateTime(2026, 4, 23));
-    final badge = tester.widget<DecoratedBox>(
-      find.byKey(dayBadgeKey(DateTime(2026, 4, 23))),
-    );
-    expect(
-      (badge.decoration as BoxDecoration).color,
-      harborTypeStyleOf(CalendarItemType.risk).edge,
-    );
 
     await tester.tap(thursday);
     await tester.pumpAndSettle();

@@ -402,25 +402,10 @@ void main() {
       );
     });
 
-    test("names a day's state, hints and badges, and Agenda's add", () {
+    test("names a day's state and hints, and Agenda's add", () {
       expect(english.today, "today");
       expect(english.openDayHint, "Opens the day");
       expect(english.createEntryHint, "create an item");
-      expect(
-        english.dayWithBadges(DateTime(2026, 4, 21), const <String?>[]),
-        "Tuesday, April 21",
-      );
-      expect(
-        english.dayWithBadges(DateTime(2026, 4, 21), const <String?>[null]),
-        "Tuesday, April 21, has items",
-      );
-      expect(
-        english.dayWithBadges(DateTime(2026, 4, 21), const <String?>[
-          "Work",
-          null,
-        ]),
-        "Tuesday, April 21, has Work, other items",
-      );
       expect(english.addEntryAt("09:00"), "Add an item at 09:00");
     });
 

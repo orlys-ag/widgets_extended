@@ -447,8 +447,8 @@ final class CalendarThemeData with Diagnosticable {
     fontWeight: FontWeight.w600,
   );
 
-  /// The accent: a selected day's fill and badge, Month's selected pill, the
-  /// month picker's selected pill, today's number and current month, the
+  /// The accent: a selected day's fill, Month's selected pill, the month
+  /// picker's selected pill, today's number and current month, the
   /// landing pill, the edge of the move and create marks, the selection
   /// outline and grips, the text and icon of the hidden-days pill and the
   /// duration chip, the add icon and the default add button's icon, the
@@ -468,8 +468,8 @@ final class CalendarThemeData with Diagnosticable {
   /// drawn at an alpha of 0.85.
   final Color background;
 
-  /// The timed grid's body, header and gutter cells, the ring of a grip and
-  /// of a badge, the entry card's menu, and the surface the time picker's
+  /// The timed grid's body, header and gutter cells, the ring of a grip,
+  /// the entry card's menu, and the surface the time picker's
   /// columns fade their top and bottom rows into; the default entries'
   /// tints blend into it.
   final Color surface;

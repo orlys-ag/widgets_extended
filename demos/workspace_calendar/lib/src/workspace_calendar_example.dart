@@ -8,9 +8,7 @@
 /// around today where no API is given. It draws its items with
 /// [harborItemBuilders], unless given others, in the Harbor theme,
 /// [harborCalendarTheme], and a screen reader hears each of Month's chips
-/// name its item's type. The days of Agenda's and Day's calendar card
-/// carry a dot for each type of item they have, in the type's Harbor
-/// colour ([harborDayBadges]).
+/// name its item's type.
 ///
 /// The calendar's header holds, beside the month's title, the Today button,
 /// which shows while a tap on it would change what the calendar shows and
@@ -420,7 +418,6 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
         now: _currentNow,
         hourLabelFormat: _settings.hourLabelFormat,
         slotMinutes: _settings.slotMinutes,
-        dayBadges: harborDayBadges,
         firstColumn: _settings.weekdays.firstColumn,
       );
     } else {
@@ -442,7 +439,6 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
       now: _currentNow,
       hourLabelFormat: _settings.hourLabelFormat,
       slotMinutes: _settings.slotMinutes,
-      dayBadges: harborDayBadges,
       firstColumn: _settings.weekdays.firstColumn,
     );
   }
@@ -456,7 +452,6 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
       now: _currentNow,
       hourLabelFormat: _settings.hourLabelFormat,
       slotMinutes: _settings.slotMinutes,
-      dayBadges: harborDayBadges,
       firstColumn: _settings.weekdays.firstColumn,
     );
   }
@@ -524,10 +519,8 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
               addButtonBuilder: widget.builders.addButton,
               loadingBuilder: widget.builders.loading,
               failureBuilder: widget.builders.failure,
-              // Whatever the builders, a chip names its item's type, and a
-              // day of the calendar card marks each type it has.
+              // Whatever the builders, a chip names its item's type.
               entryKindOf: harborEntryKind,
-              dayBadges: harborDayBadges,
               onEntryTap: _openEntry,
               onCreateRange: _openCreateFlow,
               onMoveRequest: _move,
