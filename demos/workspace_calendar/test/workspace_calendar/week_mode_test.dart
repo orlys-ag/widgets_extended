@@ -2932,57 +2932,8 @@ void main() {
     );
   });
 
-  testWidgets("W46 the form's day picker badges each day as the calendar's "
-      "card does", (tester) async {
-    await pumpCalendar(tester, editing: true, size: tall);
-    final brainstorm = today;
-    final empty = DateTime(2026, 4, 25);
-    List<CalendarBadgeKind?> calendarBadges(DateTime day) {
-      return tester
-          .widget<DayCell>(
-            find.descendant(
-              of: find.byKey(dayCellKey(day)),
-              matching: find.byType(DayCell),
-              matchRoot: true,
-            ),
-          )
-          .badges;
-    }
-
-    final badges = <DateTime, List<CalendarBadgeKind?>>{
-      for (final day in <DateTime>[brainstorm, empty]) day: calendarBadges(day),
-    };
-    // Setup sanity: Brainstorm's day carries badges, the other day none.
-    expect(badges[brainstorm], isNotEmpty);
-    expect(badges[empty], isEmpty);
-
-    await pickMode(tester, "Week");
-    await tester.tap(blockFinder(brainstormId));
-    await tester.pumpAndSettle();
-    // Setup sanity: the block's form opened, editable.
-    expect(find.text("Edit Task"), findsOneWidget);
-    await openDayPicker(tester, "Start date");
-    for (final day in badges.keys) {
-      expect(
-        tester
-            .widget<DayCell>(
-              find.descendant(
-                of: find.descendant(
-                  of: dayPickerFinder("Start date"),
-                  matching: find.byKey(weekStripDayKey(day)),
-                ),
-                matching: find.byType(DayCell),
-              ),
-            )
-            .badges,
-        badges[day],
-        reason: "$day",
-      );
-    }
-  });
-
   testWidgets("W47 the form's day picker browsed to weeks the calendar has "
-      "not read reads and badges them, and checks the schedule no more", (
+      "not read reads them, and checks the schedule no more", (
     tester,
   ) async {
     // A clock that stands at a whole minute, so the form's minute timer, which
@@ -3015,12 +2966,8 @@ void main() {
     }
     await tester.pumpAndSettle();
     final kickoff = DateTime(2026, 3, 17);
-    final kickoffCell = find.descendant(
-      of: picker,
-      matching: find.byKey(weekStripDayKey(kickoff)),
-    );
     // Setup sanity: the week row shows 2026-03-16 to 2026-03-22, which the
-    // picker read, and the seed's item of the 17th carries a badge.
+    // picker read, the seed's item of the 17th among it.
     expect(
       find
           .descendant(
@@ -3031,14 +2978,7 @@ void main() {
       findsOneWidget,
     );
     expect(api.requests.length, greaterThan(requests));
-    expect(
-      tester
-          .widget<DayCell>(
-            find.descendant(of: kickoffCell, matching: find.byType(DayCell)),
-          )
-          .badges,
-      isNotEmpty,
-    );
+    expect(dayHasItems(tester, kickoff), isTrue);
     expect(debugScheduleDayRangeAsks, 0);
     expect(formSchedule(tester), before);
     expect(formDateShows("Start date", "2026-04-21"), findsOneWidget);

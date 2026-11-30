@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_theme.dart';
 import 'day_cell.dart';
 import 'stale_days_ask.dart';
@@ -66,10 +65,8 @@ DateTime monthFoldDay(
 /// The months side by side, opening on [month], one at a time across the
 /// strip, each a grid of [weekdays]' columns and a row [rowHeight] tall for
 /// each of its weeks ([CalendarMonthGrid]), its days as [DayCell]s: the
-/// selected day's in the primary colour, today's ringed, and badges on a day
-/// with items once the store has read it, one for each kind [dayBadges] gives
-/// its entries. The cells before a month's first day
-/// and after its last are blank. A tap on a day reports [onSelectDay]. A
+/// selected day's in the primary colour and today's ringed. The cells
+/// before a month's first day and after its last are blank. A tap on a day reports [onSelectDay]. A
 /// day [isDayEnabled] refuses draws disabled and takes no tap, and with no
 /// [onSelectDay] no day takes one.
 ///
@@ -81,9 +78,9 @@ DateTime monthFoldDay(
 /// moves other than to follow [month], it reports through [onBrowse] the
 /// first day of the month at its middle each time a scroll brings a new
 /// one there, the last report naming the month it rests on; once it rests, it
-/// asks [store] to read the days of that month's grid, so their markers
-/// show, as it asks a new [store] after the frame that gives it, for the
-/// month it rests on or slides to. After the frame that the store reports
+/// asks [store] to read the days of that month's grid, so they are read
+/// before a view shows them, as it asks a new [store] after the frame that
+/// gives it, for the month it rests on or slides to. After the frame that the store reports
 /// stale days of that month's grid
 /// ([CalendarEntryReader.addStaleDaysListener]), it reads again each run of
 /// them the store answers [CalendarEntryReader.isStale] for. A new [month]
@@ -127,7 +124,6 @@ class MonthStrip<T> extends StatefulWidget {
     required this.onSelectDay,
     required this.onBrowse,
     this.snap = MonthStripSnap.nearest,
-    this.dayBadges,
     this.isDayEnabled,
     this.foldDay,
     this.browseFrom,
@@ -161,10 +157,6 @@ class MonthStrip<T> extends StatefulWidget {
   final ValueChanged<DateTime> onBrowse;
 
   final MonthStripSnap snap;
-
-  /// The kinds of entry the days' badges mark; null for one primary dot
-  /// on a day with entries.
-  final CalendarDayBadges<T>? dayBadges;
 
   /// Whether a day may be picked, asked of each day's cell, a plain day
   /// (the local midnight of its date), as the cell builds; null takes
@@ -684,14 +676,12 @@ class _MonthStripState<T> extends State<MonthStrip<T>> {
   Widget _buildDay(CalendarMonthGrid grid, DateTime day) {
     final enabled = widget.isDayEnabled?.call(day);
     if (!grid.contains(day)) {
-      return _NeighbourDay<T>(
-        store: widget.store,
+      return _NeighbourDay(
         day: day,
         isSelected: day == _selectedDay,
         isToday: day == _today,
         enabled: enabled,
         collapse: widget.collapse,
-        dayBadges: widget.dayBadges,
       );
     }
     return GestureDetector(
@@ -702,22 +692,14 @@ class _MonthStripState<T> extends State<MonthStrip<T>> {
               _focus.requestFocus();
               widget.onSelectDay?.call(day);
             },
-      child: DayMarkerListener<T>(
-        store: widget.store,
+      child: DayCell(
+        key: dayCellKey(day),
         day: day,
-        badges: widget.dayBadges,
-        builder: (context, badges) {
-          return DayCell(
-            key: dayCellKey(day),
-            day: day,
-            inMonth: true,
-            isSelected: day == _selectedDay,
-            isToday: day == _today,
-            badges: badges,
-            collapse: widget.collapse,
-            enabled: enabled,
-          );
-        },
+        inMonth: true,
+        isSelected: day == _selectedDay,
+        isToday: day == _today,
+        collapse: widget.collapse,
+        enabled: enabled,
       ),
     );
   }
@@ -727,18 +709,15 @@ class _MonthStripState<T> extends State<MonthStrip<T>> {
 /// nothing while [collapse] is 0, and otherwise its [DayCell], unkeyed,
 /// faded in by [collapse], taking no pointers, drawn disabled where
 /// [enabled] is false, as the week strip draws it.
-class _NeighbourDay<T> extends StatelessWidget {
+class _NeighbourDay extends StatelessWidget {
   const _NeighbourDay({
-    required this.store,
     required this.day,
     required this.isSelected,
     required this.isToday,
     required this.enabled,
     required this.collapse,
-    required this.dayBadges,
   });
 
-  final CalendarEntryReader<T> store;
   final DateTime day;
   final bool isSelected;
   final bool isToday;
@@ -747,28 +726,19 @@ class _NeighbourDay<T> extends StatelessWidget {
   final bool? enabled;
 
   final Animation<double> collapse;
-  final CalendarDayBadges<T>? dayBadges;
 
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: collapse,
-        child: DayMarkerListener<T>(
-          store: store,
+        child: DayCell(
           day: day,
-          badges: dayBadges,
-          builder: (context, badges) {
-            return DayCell(
-              day: day,
-              inMonth: false,
-              isSelected: isSelected,
-              isToday: isToday,
-              badges: badges,
-              collapse: collapse,
-              enabled: enabled,
-            );
-          },
+          inMonth: false,
+          isSelected: isSelected,
+          isToday: isToday,
+          collapse: collapse,
+          enabled: enabled,
         ),
         builder: (context, child) {
           final t = collapse.value;

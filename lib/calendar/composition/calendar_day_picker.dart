@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_localizations.dart';
 import '../presentation/calendar_theme.dart';
 import '../views/month_picker.dart';
@@ -44,13 +43,11 @@ import 'calendar_theme_extension.dart';
 /// [CalendarThemeData.disabledOpacity], and takes no tap; an arrow key onto
 /// it selects nothing. The chevrons, the strips and the month picker browse
 /// past [firstDay] and [lastDay], unless [browsesBeforeFirstDay] is false. A
-/// [value] the picker refuses still draws selected. With [store], a day with
-/// entries carries a badge for each kind [dayBadges] gives them, or the
-/// primary dot without [dayBadges], once the store has read the day; the
+/// [value] the picker refuses still draws selected. With [store], the
 /// picker asks the store to read the grid of the month it shows after its
-/// first frame, and after a build that gives it another store. Without
-/// [store] no day carries a badge. With a null [onChanged] the picker
-/// reports nothing and its days take no tap. A null [today] rings the date
+/// first frame, and after a build that gives it another store, so those
+/// days are read before a view shows them. With a null [onChanged] the
+/// picker reports nothing and its days take no tap. A null [today] rings the date
 /// the device's clock reads on [store]'s zone when the picker builds, so a
 /// picker open across midnight rings the new date at its next build; a host
 /// with a clock of its own gives [today]. Opening moves no focus into the
@@ -79,7 +76,6 @@ class CalendarDayPicker<T> extends StatefulWidget {
     this.isEnabled,
     this.firstColumn = 0,
     this.headerSelects = false,
-    this.dayBadges,
     this.daysToEdges = false,
     this.browsesBeforeFirstDay = true,
     this.initialView = const CalendarDayPickerView(),
@@ -102,8 +98,9 @@ class CalendarDayPicker<T> extends StatefulWidget {
   /// [store]'s zone; null makes the picker take no pick.
   final ValueChanged<DateTime>? onChanged;
 
-  /// The store, or any reader, whose entries badge the days; null for no
-  /// badges.
+  /// The store, or any reader, which the picker asks to read the days it
+  /// shows, and on whose zone's clock it reads its days and today; null
+  /// for no reads and the device's clock.
   final CalendarEntryReader<T>? store;
 
   /// The day the picker rings as today; null for the date the device's
@@ -143,17 +140,11 @@ class CalendarDayPicker<T> extends StatefulWidget {
   /// card only.
   final bool headerSelects;
 
-  /// The kinds of entry the days' badges mark; null for one primary dot on
-  /// a day with entries.
-  final CalendarDayBadges<T>? dayBadges;
-
   /// Whether the circles of the first and last columns reach the picker's
   /// sides: the picker pads no side, and its weekday names and days lie in
   /// columns spread wider than equal shares of its width, by up to half a
-  /// column less half a circle on each side. An edge column's badges then
-  /// draw up to 5 logical pixels past the picker's side, which a host that
-  /// clips the picker leaves room for. False, the default, pads each side
-  /// by 8 logical pixels and centres each circle in its column.
+  /// column less half a circle on each side. False, the default, pads each
+  /// side by 8 logical pixels and centres each circle in its column.
   final bool daysToEdges;
 
   /// Whether the picker browses to weeks and months before [firstDay]'s.
@@ -326,7 +317,7 @@ class _CalendarDayPickerState<T> extends State<CalendarDayPicker<T>>
   }
 
   /// Asks the store to read the days of the shown month's grid, after the
-  /// frame, as a read can notify the cells' listeners, which must not
+  /// frame, as a read can notify the store's listeners, which must not
   /// rebuild mid-build. Neither strip reads when its store changes, so a
   /// store given in a later build reads here.
   void _readShownMonthAfterFrame() {
@@ -579,7 +570,6 @@ class _CalendarDayPickerState<T> extends State<CalendarDayPicker<T>>
         ),
         buildPicker: _buildMonthPicker,
         onSelectDay: widget.onChanged == null ? null : _selectDay,
-        dayBadges: widget.dayBadges,
         isDayEnabled: asks ? _isDayEnabled : null,
         daysToEdges: widget.daysToEdges,
         browseFrom: _browseFrom,

@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_localizations.dart';
 import '../presentation/calendar_theme.dart';
 import '../views/time_picker.dart';
@@ -130,7 +129,6 @@ class CalendarDateTimePicker<T> extends StatefulWidget {
     this.lastDay,
     this.isDayEnabled,
     this.firstColumn = 0,
-    this.dayBadges,
     this.daysToEdges = false,
     this.browsesBeforeFirstDay = true,
     this.initialView = const CalendarDayPickerView(),
@@ -181,9 +179,9 @@ class CalendarDateTimePicker<T> extends StatefulWidget {
   /// [minute] is. Null makes the picker take no pick.
   final void Function(DateTime day, int? minute)? onChanged;
 
-  /// The store, or any reader, whose entries badge the days, and whose
-  /// zone's clock the day and the time are read on; null for no badges and
-  /// the device's clock.
+  /// The store, or any reader, which the day picker asks to read the days
+  /// it shows ([CalendarDayPicker.store]), and on whose zone's clock the
+  /// day and the time are read; null for no reads and the device's clock.
   final CalendarEntryReader<T>? store;
 
   /// The day the day picker rings as today, and against which the time
@@ -202,10 +200,6 @@ class CalendarDateTimePicker<T> extends StatefulWidget {
 
   /// The weekday column a week starts on, 0 for Monday to 6 for Sunday.
   final int firstColumn;
-
-  /// The kinds of entry the days' badges mark, as
-  /// [CalendarDayPicker.dayBadges].
-  final CalendarDayBadges<T>? dayBadges;
 
   /// Whether the circles of the day picker's first and last columns reach
   /// its sides, as [CalendarDayPicker.daysToEdges]; the time view's header
@@ -749,7 +743,6 @@ class _CalendarDateTimePickerState<T> extends State<CalendarDateTimePicker<T>>
       lastDay: widget.lastDay,
       isEnabled: widget.isDayEnabled,
       firstColumn: widget.firstColumn,
-      dayBadges: widget.dayBadges,
       daysToEdges: widget.daysToEdges,
       browsesBeforeFirstDay: widget.browsesBeforeFirstDay,
       initialView: widget.initialView,

@@ -182,11 +182,6 @@ abstract base class CalendarLocalizations {
   /// The hint of a Month day's long press, which creates an entry.
   String get createEntryHint;
 
-  /// What a screen reader hears for a day of the calendar card: its
-  /// [dayLabel], and the kinds of entry its dots mark, each a host's label,
-  /// or null for the dot of entries of no kind.
-  String dayWithBadges(DateTime day, List<String?> kinds);
-
   /// What a screen reader hears for Agenda's gap that adds an entry at
   /// [time].
   String addEntryAt(String time);
@@ -741,21 +736,6 @@ base class DefaultCalendarLocalizations extends CalendarLocalizations {
   @override
   String get createEntryHint {
     return "create an item";
-  }
-
-  /// "Tuesday, April 21", or with its kinds "Tuesday, April 21, has
-  /// Meetings, other items", where the dot of entries of no kind reads
-  /// "items" alone and "other items" beside kinds.
-  @override
-  String dayWithBadges(DateTime day, List<String?> kinds) {
-    if (kinds.isEmpty) {
-      return dayLabel(day);
-    }
-    final named = <String>[
-      for (final kind in kinds)
-        kind ?? (kinds.length == 1 ? "items" : "other items"),
-    ];
-    return "${dayLabel(day)}, has ${named.join(", ")}";
   }
 
   /// "Add an item at 09:00".

@@ -913,8 +913,9 @@ move the card unless `headerSelects`, which makes a folded chevron step
 and a month pick select a day as Agenda's do; its strips scroll as
 Agenda's. A day before `firstDay` or after `lastDay`, or one `isEnabled`
 refuses, draws disabled and takes no tap; `isEnabled` is asked of a day as
-its cell first builds, at most once per predicate and value. `store` and
-`dayBadges` badge the days with entries; its weeks start on `firstColumn`
+its cell first builds, at most once per predicate and value. It reads
+its days on the clock of `store`'s zone and asks `store` to read the
+month it shows; its weeks start on `firstColumn`
 and show all seven weekdays. With `daysToEdges` it pads no side and
 spreads its columns so that the circles of the first and last columns
 reach its sides, lining its days up with the fields above and below it.

@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_localizations.dart';
 import '../presentation/calendar_theme.dart';
 import '../views/day_cell.dart';
@@ -130,7 +129,6 @@ class CalendarCard<T> extends StatefulWidget {
     required this.header,
     required this.buildPicker,
     required this.onSelectDay,
-    this.dayBadges,
     this.isDayEnabled,
     this.daysToEdges = false,
     this.browseFrom,
@@ -158,10 +156,6 @@ class CalendarCard<T> extends StatefulWidget {
   /// Reports a day tapped, or in the month reached by an arrow key; null
   /// for a card whose days take no tap.
   final ValueChanged<DateTime>? onSelectDay;
-
-  /// The kinds of entry the days' badges mark, in the month and in the
-  /// week strip; null for one primary dot on a day with entries.
-  final CalendarDayBadges<T>? dayBadges;
 
   /// Whether a day may be picked, which both strips ask of each day's
   /// cell, a plain day, as it builds ([WeekStrip.isDayEnabled],
@@ -263,7 +257,6 @@ class _CalendarCardState<T> extends State<CalendarCard<T>> {
       initialMiddleDay: controller.stripMiddleDay,
       onSelectDay: widget.onSelectDay,
       onBrowse: controller.browseStrip,
-      dayBadges: widget.dayBadges,
       isDayEnabled: widget.isDayEnabled,
       browseFrom: from,
     );
@@ -335,7 +328,6 @@ class _CalendarCardState<T> extends State<CalendarCard<T>> {
       collapse: controller.collapse,
       onSelectDay: widget.onSelectDay,
       onBrowse: controller.browseMonth,
-      dayBadges: widget.dayBadges,
       isDayEnabled: widget.isDayEnabled,
       foldDay: controller.foldDay,
       browseFrom: from,
@@ -412,9 +404,8 @@ class _CalendarCardState<T> extends State<CalendarCard<T>> {
 /// column is `(width - dayCircleSize) / (columns - 1)` wide, never less
 /// than an equal share of the box, and the child, that many columns wide,
 /// is centred on the box, overhanging each side by half a column less half
-/// a circle. Past the box's sides it is clipped [dayBadgeReach] out, where
-/// an edge column's badges draw, so a slide shows no more of the columns
-/// beyond than that.
+/// a circle. It is clipped at the box's sides, so a slide shows none of
+/// the columns beyond them.
 class _EdgeDays extends StatelessWidget {
   const _EdgeDays({required this.columns, required this.child});
 
@@ -424,7 +415,7 @@ class _EdgeDays extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRect(
-      clipper: const _SideReach(),
+      clipper: const _Sides(),
       child: _Spread(columns: columns, child: child),
     );
   }
@@ -518,31 +509,25 @@ class _RenderSpread extends RenderShiftedBox {
   }
 }
 
-/// The box [dayBadgeReach] wider on each side, and as tall again above it
-/// and below it: a clip of the sides.
-class _SideReach extends CustomClipper<Rect> {
-  const _SideReach();
+/// The box, as tall again above it and below it: a clip of the sides.
+class _Sides extends CustomClipper<Rect> {
+  const _Sides();
 
   @override
   Rect getClip(Size size) {
-    return Rect.fromLTRB(
-      -dayBadgeReach,
-      -size.height,
-      size.width + dayBadgeReach,
-      size.height * 2.0,
-    );
+    return Rect.fromLTRB(0.0, -size.height, size.width, size.height * 2.0);
   }
 
   /// The clip itself, a rectangle, in place of the default box, so the
   /// semantics layer and [RenderObject.describeApproximatePaintClip] see
-  /// the badges past the sides.
+  /// it as it clips.
   @override
   Rect getApproximateClipRect(Size size) {
     return getClip(size);
   }
 
   @override
-  bool shouldReclip(_SideReach oldClipper) {
+  bool shouldReclip(_Sides oldClipper) {
     return false;
   }
 }

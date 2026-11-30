@@ -9,132 +9,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../scheduling/scheduling.dart';
-import '../presentation/calendar_day_badges.dart';
 import '../presentation/calendar_localizations.dart';
 import '../presentation/calendar_theme.dart';
 
 /// The key of the cell showing [day].
 ValueKey<String> dayCellKey(DateTime day) {
   return ValueKey<String>("day-${day.year}-${day.month}-${day.day}");
-}
-
-/// The badges of [day]'s circle: none where [store] shows no marker for
-/// it ([CalendarEntryReader.dayHasShownEntries]); otherwise, where [badges] is
-/// null, the primary dot alone, a null; and otherwise each kind of
-/// [badges] that [CalendarDayBadges.kindOf] answers for one of the day's
-/// shown entries, in [CalendarDayBadges.kinds]' order, then a null for the
-/// entries it answers null for.
-List<CalendarBadgeKind?> dayBadgesOf<T>(
-  CalendarEntryReader<T> store,
-  DateTime day,
-  CalendarDayBadges<T>? badges,
-) {
-  if (!store.dayHasShownEntries(day)) {
-    return const <CalendarBadgeKind?>[];
-  }
-  if (badges == null) {
-    return const <CalendarBadgeKind?>[null];
-  }
-  final kinds = badges.kinds;
-  final has = List<bool>.filled(kinds.length, false);
-  var other = false;
-  for (final shown in store.entriesOn(day)) {
-    final kind = badges.kindOf(shown.entry);
-    final index = kind == null ? -1 : kinds.indexOf(kind);
-    assert(
-      kind == null || index >= 0,
-      "The kind of ${shown.id}, $kind, is not one of the badges' kinds.",
-    );
-    if (index < 0) {
-      other = true;
-    } else {
-      has[index] = true;
-    }
-  }
-  return <CalendarBadgeKind?>[
-    for (var index = 0; index < kinds.length; index++)
-      if (has[index]) kinds[index],
-    if (other) null,
-  ];
-}
-
-/// Builds [builder] with the badges [store] gives [day] under [badges]
-/// ([dayBadgesOf]), and builds it again only when they change.
-///
-/// A store change reaches no cell of the month board, whose cell builder
-/// re-runs only when an axis or a cell's selection changes; this listener
-/// is how a cell follows the store, rebuilding only itself.
-class DayMarkerListener<T> extends StatefulWidget {
-  const DayMarkerListener({
-    super.key,
-    required this.store,
-    required this.day,
-    required this.builder,
-    this.badges,
-  });
-
-  final CalendarEntryReader<T> store;
-  final DateTime day;
-
-  /// The kinds the badges mark; null for the primary dot alone.
-  final CalendarDayBadges<T>? badges;
-
-  final Widget Function(BuildContext context, List<CalendarBadgeKind?> badges)
-  builder;
-
-  @override
-  State<DayMarkerListener<T>> createState() {
-    return _DayMarkerListenerState<T>();
-  }
-}
-
-class _DayMarkerListenerState<T> extends State<DayMarkerListener<T>> {
-  late List<CalendarBadgeKind?> _badges = _read();
-
-  List<CalendarBadgeKind?> _read() {
-    return dayBadgesOf(widget.store, widget.day, widget.badges);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    widget.store.addListener(_handleStore);
-  }
-
-  @override
-  void didUpdateWidget(DayMarkerListener<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.store != oldWidget.store) {
-      oldWidget.store.removeListener(_handleStore);
-      widget.store.addListener(_handleStore);
-    }
-    if (widget.store != oldWidget.store ||
-        widget.day != oldWidget.day ||
-        !identical(widget.badges, oldWidget.badges)) {
-      _badges = _read();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.store.removeListener(_handleStore);
-    super.dispose();
-  }
-
-  void _handleStore() {
-    final badges = _read();
-    if (listEquals(badges, _badges)) {
-      return;
-    }
-    setState(() {
-      _badges = badges;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return widget.builder(context, _badges);
-  }
 }
 
 /// The diameter of a [DayCell]'s circle.
@@ -361,60 +241,6 @@ double stripCellHeight(BuildContext context) {
   return line + stripLabelGap + dayCircleSize;
 }
 
-/// The diameter of a badge on a [DayCell]'s circle that carries one or
-/// two.
-const double _badgeSize = 9.0;
-
-/// The diameter of a badge on a [DayCell]'s circle that carries three or
-/// more, whose first lies near the circle's top, under the weekday name
-/// in the week strip, which a [_badgeSize] one there reaches.
-const double _smallBadgeSize = 7.0;
-
-/// The width of the ring around a [_badgeSize] badge, and around a
-/// [_smallBadgeSize] one.
-const double _badgeRim = 1.5;
-const double _smallBadgeRim = 1.0;
-
-/// The most a badge on a [DayCell]'s circle reaches past the circle's box
-/// on any side: [_badgeCentre] turns each badge's centre about the
-/// circle's centre at the distance of a lone badge's, and the badge's box,
-/// its rim inside it, is at most [_badgeSize] across.
-const double dayBadgeReach =
-    math.sqrt2 * (dayCircleSize / 2.0 - _badgeSize / 2.0) +
-    _badgeSize / 2.0 -
-    dayCircleSize / 2.0;
-
-/// The most badges a [DayCell]'s circle draws.
-const int _maxDrawnBadges = 4;
-
-/// The angle about a [DayCell]'s circle's centre from one badge's centre
-/// to the next: 30 degrees.
-const double _badgeStep = math.pi / 6.0;
-
-/// Where the centre of the badge at [index] of [count] lies in the box of
-/// a [DayCell]'s circle. A lone badge lies in the box's top right corner,
-/// its centre near the rim at 45 degrees; the others turn about the
-/// circle's centre from there by [_badgeStep] each, clockwise for the
-/// later ones, as many before it as after, whatever their size.
-Offset _badgeCentre(int index, int count) {
-  const half = dayCircleSize / 2.0;
-  // From the circle's centre to a lone badge's.
-  const dx = half - _badgeSize / 2.0;
-  const dy = _badgeSize / 2.0 - half;
-  final turn = (index - (count - 1) / 2.0) * _badgeStep;
-  final cos = math.cos(turn);
-  final sin = math.sin(turn);
-  return Offset(half + dx * cos - dy * sin, half + dx * sin + dy * cos);
-}
-
-/// The key of the badge at [index] of those on the circle of a [DayCell]
-/// for [day], counted along the rim from the first.
-ValueKey<String> dayBadgeKey(DateTime day, [int index = 0]) {
-  return ValueKey<String>(
-    "day-badge-${day.year}-${day.month}-${day.day}-$index",
-  );
-}
-
 /// What a [DayCell] and a [WeekdayHeader] draw with, made from one
 /// [CalendarThemeData] by [forTheme] and never changed.
 @immutable
@@ -526,16 +352,6 @@ class _DayCellStyles {
   final BoxDecoration circle;
   final BoxDecoration ring;
 
-  /// The dot of [kind], or the primary dot for null, ringed [rim] wide in
-  /// the surface colour.
-  BoxDecoration badgeOf(CalendarBadgeKind? kind, double rim) {
-    return BoxDecoration(
-      color: kind?.color ?? theme.primary,
-      shape: BoxShape.circle,
-      border: Border.all(color: theme.surface, width: rim),
-    );
-  }
-
   /// The style of an unmarked number [t] of the way through the fold, for a
   /// day of the shown month when [inMonth], and a disabled day's where not
   /// [enabled]: the prepared style itself at either end; between them
@@ -586,13 +402,10 @@ class _DayCellElement extends StatelessElement {
 }
 
 /// A day number on a circle: the background grey, the primary colour when
-/// selected, ringed when today, and with its [badges] when the day has
-/// items, in the [CalendarTheme] above it: up to four dots along the
-/// circle's rim, 30 degrees apart, about a lone dot's place at its top
-/// right corner, smaller where there are three or more. A screen reader
-/// hears the day with every badge's kind
-/// ([CalendarLocalizations.dayWithBadges]), and then, on today's cell,
-/// [CalendarLocalizations.today]. Where [enabled] is false the number
+/// selected, and ringed when today, in the [CalendarTheme] above it. A
+/// screen reader hears the day ([CalendarLocalizations.dayLabel]), and
+/// then, on today's cell, [CalendarLocalizations.today]. Where [enabled]
+/// is false the number
 /// draws at the theme's [CalendarThemeData.disabledOpacity] unless the day
 /// is selected, and a screen reader hears the day disabled.
 ///
@@ -616,7 +429,6 @@ class DayCell extends StatelessWidget {
     required this.inMonth,
     required this.isSelected,
     required this.isToday,
-    required this.badges,
     required this.collapse,
     this.enabled,
   });
@@ -630,16 +442,7 @@ class DayCell extends StatelessWidget {
   /// true, draws it enabled and gives its [Semantics] no enabled state.
   final bool? enabled;
 
-  /// The badges the circle carries ([dayBadgesOf]), a null for the
-  /// primary dot.
-  final List<CalendarBadgeKind?> badges;
-
   final Animation<double> collapse;
-
-  /// Whether the day has items, so its circle carries a badge.
-  bool get hasEntries {
-    return badges.isNotEmpty;
-  }
 
   @override
   StatelessElement createElement() {
@@ -666,9 +469,7 @@ class DayCell extends StatelessWidget {
       selected: isSelected,
       enabled: enabled,
       label: <String>[
-        strings.dayWithBadges(day, <String?>[
-          for (final kind in badges) kind?.label,
-        ]),
+        strings.dayLabel(day),
         if (isToday) strings.today,
       ].join(", "),
       excludeSemantics: true,
@@ -681,27 +482,6 @@ class DayCell extends StatelessWidget {
     );
   }
 
-  Widget _buildBadge(int index, int count, _DayCellStyles styles) {
-    final centre = _badgeCentre(index, count);
-    final small = count >= 3;
-    final size = small ? _smallBadgeSize : _badgeSize;
-    return Positioned(
-      left: centre.dx - size / 2.0,
-      top: centre.dy - size / 2.0,
-      child: DecoratedBox(
-        key: dayBadgeKey(day, index),
-        decoration: styles.badgeOf(
-          badges[index],
-          small ? _smallBadgeRim : _badgeRim,
-        ),
-        child: SizedBox(width: size, height: size),
-      ),
-    );
-  }
-
-  /// The cell at [collapse]'s value [t]: its weekday's abbreviation, in a
-  /// box of [boxes]' name, over its number, in a box of [boxes]' number,
-  /// each box the widest of its kind ([labelSizeIn]).
   Widget _buildAt(
     double t,
     _DayCellStyles styles,
@@ -728,7 +508,7 @@ class DayCell extends StatelessWidget {
         shape: BoxShape.circle,
       );
     }
-    Widget circle = Container(
+    final circle = Container(
       width: dayCircleSize,
       height: dayCircleSize,
       alignment: Alignment.center,
@@ -742,17 +522,6 @@ class DayCell extends StatelessWidget {
         Text("${day.day}", maxLines: 1, style: numberStyle),
       ),
     );
-    if (badges.isNotEmpty) {
-      final count = math.min(badges.length, _maxDrawnBadges);
-      circle = Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          circle,
-          for (var index = 0; index < count; index++)
-            _buildBadge(index, count, styles),
-        ],
-      );
-    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,

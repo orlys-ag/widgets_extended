@@ -15,11 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
-import 'package:widgets_extended/calendar/presentation/calendar_day_badges.dart';
-import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/month_board.dart';
-import 'package:widgets_extended/calendar/views/month_strip.dart';
 import 'package:widgets_extended/calendar/views/pinch_zoom.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/week_strip.dart';
@@ -271,9 +268,9 @@ CountingStaleStore staleStore(
 }
 
 void main() {
-  testWidgets("VR1 the timed grid, the month board, the day list, the "
-      "strips and a day cell read through a reader that is no store, and "
-      "show the entries it keeps alone", (tester) async {
+  testWidgets("VR1 the timed grid, the month board and the day list read "
+      "through a reader that is no store, and show the entries it keeps "
+      "alone", (tester) async {
     useTallView(tester);
     final now = clockOn(tuesday);
     addTearDown(now.dispose);
@@ -312,95 +309,6 @@ void main() {
     expect(find.byKey(entryCardKey("a")), findsOneWidget);
     expect(find.byKey(entryCardKey("b"), skipOffstage: false), findsNothing);
 
-    List<CalendarBadgeKind?> badgesOf(DateTime day) {
-      return tester
-          .widget<DayCell>(
-            find.byWidgetPredicate((widget) {
-              return widget is DayCell && widget.day == day && widget.inMonth;
-            }),
-          )
-          .badges;
-    }
-
-    void expectBadges(String name) {
-      expect(badgesOf(tuesday), <CalendarBadgeKind?>[null], reason: name);
-      expect(badgesOf(wednesday), isEmpty, reason: name);
-    }
-
-    await tester.pumpWidget(
-      app(
-        Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 350.0,
-            child: WeekStrip<String>(
-              store: reader,
-              selectedDay: tuesday,
-              today: tuesday,
-              weekdays: CalendarWeekdaySet.all,
-              onSelectDay: (day) {},
-              onBrowse: (day) {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expectBadges("week strip");
-
-    await tester.pumpWidget(
-      app(
-        Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 350.0,
-            child: MonthStrip<String>(
-              store: reader,
-              month: DateTime(2026, 4),
-              selectedDay: tuesday,
-              today: tuesday,
-              weekdays: CalendarWeekdaySet.all,
-              rowHeight: 48.0,
-              collapse: kAlwaysDismissedAnimation,
-              onSelectDay: (day) {},
-              onBrowse: (day) {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expectBadges("month strip");
-
-    await tester.pumpWidget(
-      app(
-        Row(
-          children: <Widget>[
-            for (final day in <DateTime>[tuesday, wednesday])
-              SizedBox(
-                width: 48.0,
-                height: 48.0,
-                child: DayMarkerListener<String>(
-                  store: reader,
-                  day: day,
-                  builder: (context, badges) {
-                    return DayCell(
-                      day: day,
-                      inMonth: true,
-                      isSelected: false,
-                      isToday: false,
-                      badges: badges,
-                      collapse: kAlwaysCompleteAnimation,
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expectBadges("day marker listener");
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -787,7 +695,7 @@ void main() {
 
   testWidgets("VR8 a week strip mounted alone over a caching store showing "
       "other days reads again after the frame a day it shows that an "
-      "invalidate changed, and badges its new entry", (tester) async {
+      "invalidate changed", (tester) async {
     final day = DateTime(2026, 11, 18);
     final entries = <CalendarEntry<String>>[];
     final source = HeldReads();
@@ -814,27 +722,20 @@ void main() {
     await tester.pump();
     store.prefetch(DateTime(2026, 11, 16), DateTime(2026, 11, 22));
     await answerAll(tester, source, entries);
-    List<CalendarBadgeKind?> badgesOf(DateTime day) {
-      return tester
-          .widget<DayCell>(
-            find.descendant(
-              of: find.byKey(weekStripDayKey(day)),
-              matching: find.byType(DayCell),
-            ),
-          )
-          .badges;
+    List<String> idsOn(DateTime day) {
+      return <String>[for (final shown in store.entriesOn(day)) shown.id];
     }
 
     // Setup sanity: the 18th is read and holds nothing.
     expect(store.isRead(day), isTrue);
-    expect(badgesOf(day), isEmpty);
+    expect(idsOn(day), isEmpty);
     entries.add(entryOn("a", day, 10));
     store.invalidate(day, day);
     expect(source.held, isEmpty);
     await tester.pump();
     expect(heldDays(source), <({int first, int last})>[dayNumbers(day, day)]);
     await answerAll(tester, source, entries);
-    expect(badgesOf(day), <CalendarBadgeKind?>[null]);
+    expect(idsOn(day), <String>["a"]);
     await tester.pumpWidget(const SizedBox());
   });
 

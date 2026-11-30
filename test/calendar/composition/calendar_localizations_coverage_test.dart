@@ -22,7 +22,6 @@ import 'package:widgets_extended/calendar/composition/calendar_view.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
-import 'package:widgets_extended/calendar/presentation/calendar_day_badges.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_localizations.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
@@ -233,11 +232,6 @@ final class _Marked extends DefaultCalendarLocalizations {
   @override
   String get createEntryHint {
     return bracketed(super.createEntryHint);
-  }
-
-  @override
-  String dayWithBadges(DateTime day, List<String?> kinds) {
-    return bracketed(super.dayWithBadges(day, kinds));
   }
 
   @override
@@ -490,17 +484,13 @@ List<CalendarEntry<String>> weekEntries() {
   ];
 }
 
-/// The kind of the entries titled Standup, the one badge kind.
-const CalendarBadgeKind work = CalendarBadgeKind(
-  color: Color(0xFFAA3355),
-  label: "Work",
-);
+/// The kind of the entries titled Standup, which Month's chips name.
+const String work = "Work";
 
-/// The texts the host wrote: the entries' titles and the badge kind's
-/// label.
+/// The texts the host wrote: the entries' titles and the kind's name.
 final Set<String> content = <String>{
   for (final entry in weekEntries()) entry.title,
-  work.label,
+  work,
 };
 
 /// [home] under a MaterialApp whose calendar localizations are [_Marked]
@@ -534,14 +524,8 @@ Future<void> pumpCalendar(
         weekdays: CalendarWeekdaySet.workweek,
         clock: fixedClock,
         entryKindOf: (entry) {
-          return entry.title == "Standup" ? work.label : null;
+          return entry.title == "Standup" ? work : null;
         },
-        dayBadges: CalendarDayBadges<String>(
-          kinds: const <CalendarBadgeKind>[work],
-          kindOf: (entry) {
-            return entry.title == "Standup" ? work : null;
-          },
-        ),
       ),
       marked: marked,
     ),

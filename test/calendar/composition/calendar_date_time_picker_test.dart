@@ -59,10 +59,10 @@ Widget app(Widget picker, {CalendarThemeData? theme}) {
   );
 }
 
-/// The day cell of [day], as a screen reader names a day with no badge.
+/// The day cell of [day], as a screen reader names it.
 Finder dayCell(DateTime day) {
   return find.bySemanticsLabel(
-    const DefaultCalendarLocalizations().dayWithBadges(day, const <String?>[]),
+    const DefaultCalendarLocalizations().dayLabel(day),
   );
 }
 
@@ -282,10 +282,7 @@ void main() {
     // Setup sanity: Thursday takes a tap.
     expect(dayTarget(thursday).hitTestable(), findsOne);
     final heard = find.semantics.byLabel(
-      const DefaultCalendarLocalizations().dayWithBadges(
-        thursday,
-        const <String?>[],
-      ),
+      const DefaultCalendarLocalizations().dayLabel(thursday),
     );
     // Setup sanity: a screen reader hears Thursday.
     expect(heard, findsOne);
@@ -454,10 +451,7 @@ void main() {
     await tester.pumpWidget(picker());
     tester.semantics.tap(
       find.semantics.byLabel(
-        const DefaultCalendarLocalizations().dayWithBadges(
-          thursday,
-          const <String?>[],
-        ),
+        const DefaultCalendarLocalizations().dayLabel(thursday),
       ),
     );
     expect(picks, <(DateTime, int?)>[(thursday, 600)]);
@@ -542,10 +536,7 @@ void main() {
     // Setup sanity: the month shows May.
     expect(dayCell(may15).hitTestable(), findsOne);
     final heard = find.semantics.byLabel(
-      const DefaultCalendarLocalizations().dayWithBadges(
-        may15,
-        const <String?>[],
-      ),
+      const DefaultCalendarLocalizations().dayLabel(may15),
     );
     // Setup sanity: a screen reader hears May 15.
     expect(heard, findsOne);
@@ -1189,12 +1180,6 @@ void main() {
     addTearDown(store.dispose);
     final hours = FocusNode();
     addTearDown(hours.dispose);
-    final badges = CalendarDayBadges<String>(
-      kinds: const <CalendarBadgeKind>[],
-      kindOf: (entry) {
-        return null;
-      },
-    );
     bool isDayEnabled(DateTime day) {
       return true;
     }
@@ -1212,7 +1197,6 @@ void main() {
           lastDay: DateTime(2026, 5, 1),
           isDayEnabled: isDayEnabled,
           firstColumn: 6,
-          dayBadges: badges,
           daysToEdges: true,
           browsesBeforeFirstDay: false,
           initialView: const CalendarDayPickerView(folded: false),
@@ -1237,7 +1221,6 @@ void main() {
     expect(dayPickerWidget.lastDay, DateTime(2026, 5, 1));
     expect(dayPickerWidget.isEnabled == isDayEnabled, isTrue);
     expect(dayPickerWidget.firstColumn, 6);
-    expect(dayPickerWidget.dayBadges, same(badges));
     expect(dayPickerWidget.daysToEdges, isTrue);
     expect(dayPickerWidget.browsesBeforeFirstDay, isFalse);
     expect(
@@ -1384,60 +1367,9 @@ void main() {
       expect(outside, isEmpty);
     });
   });
-  testWidgets("DT35 a reader that is no store, given as the store, badges "
-      "the days of the entries it keeps alone", (tester) async {
-    final semantics = tester.ensureSemantics();
-    final store = MemoryCalendarStore<String>(
-      entries: <CalendarEntry<String>>[
-        for (final (id, day) in <(String, DateTime)>[
-          ("a", tuesday),
-          ("b", wednesday),
-        ])
-          CalendarEntry<String>(
-            id: id,
-            start: DateTime(day.year, day.month, day.day, 9),
-            end: DateTime(day.year, day.month, day.day, 10),
-            title: id,
-            color: const Color(0xFF3366CC),
-            payload: id,
-          ),
-      ],
-    );
-    addTearDown(store.dispose);
-    final reader = ForwardingReader<String>(
-      store,
-      keep: (entry) {
-        return entry.id == "a";
-      },
-    );
-    await tester.pumpWidget(
-      app(
-        CalendarDateTimePicker<String>(
-          day: tuesday,
-          minute: 600,
-          today: thursday,
-          onChanged: (day, minute) {},
-          store: reader,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.bySemanticsLabel(
-        const DefaultCalendarLocalizations().dayWithBadges(
-          tuesday,
-          const <String?>[null],
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(dayCell(wednesday), findsOneWidget);
-    semantics.dispose();
-  });
-
   testWidgets("DT36 over a caching store showing other days, a day the "
       "picker shows that an invalidate changes is read again after the "
-      "frame, once, and its new entry badges it", (tester) async {
+      "frame, once", (tester) async {
     final semantics = tester.ensureSemantics();
     final entries = <CalendarEntry<String>>[];
     final source = HeldReads();
@@ -1458,9 +1390,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     await answerHeld(tester, source, entries);
+    List<String> idsOn(DateTime day) {
+      return <String>[for (final shown in caching.entriesOn(day)) shown.id];
+    }
+
     // Setup sanity: the picker read Wednesday, which holds nothing.
     expect(caching.isRead(wednesday), isTrue);
-    expect(dayCell(wednesday), findsOneWidget);
+    expect(idsOn(wednesday), isEmpty);
 
     entries.add(
       CalendarEntry<String>(
@@ -1491,15 +1427,7 @@ void main() {
       ],
     );
     await answerHeld(tester, source, entries);
-    expect(
-      find.bySemanticsLabel(
-        const DefaultCalendarLocalizations().dayWithBadges(
-          wednesday,
-          const <String?>[null],
-        ),
-      ),
-      findsOneWidget,
-    );
+    expect(idsOn(wednesday), <String>["write"]);
     semantics.dispose();
   });
 }

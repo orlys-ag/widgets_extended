@@ -127,8 +127,7 @@ const ValueKey<String> scheduleEndPanelKey = ValueKey<String>(
 ///
 /// The picker's day picker lies on the week or month of the row's day,
 /// that day selected and the [CalendarNow.today] of [now] ringed, its weeks
-/// starting on the weekday column [firstColumn], and its days with entries
-/// of [store] badged as [dayBadges] marks them, the circles of its first
+/// starting on the weekday column [firstColumn], the circles of its first
 /// and last columns on the row's sides
 /// ([CalendarDayPicker.daysToEdges]). Its chevrons, swipes and month picks
 /// only browse, End's to no week, month or year before the start day's
@@ -200,7 +199,6 @@ class ScheduleSection extends StatefulWidget {
     required this.now,
     required this.onChanged,
     required this.store,
-    this.dayBadges,
     this.firstColumn = 0,
     this.locked = false,
     this.errors = const <String, String>{},
@@ -222,14 +220,10 @@ class ScheduleSection extends StatefulWidget {
 
   final ValueChanged<CalendarSchedule> onChanged;
 
-  /// The store whose entries badge the day pickers' days, and on the clock
-  /// of whose zone, or of the device where it has none, the section reads
-  /// its days and times.
+  /// The store the day pickers ask to read the days they show, and on the
+  /// clock of whose zone, or of the device where it has none, the section
+  /// reads its days and times.
   final CalendarStore<ItemPayload> store;
-
-  /// The kinds of entry the day pickers' badges mark; none for one primary
-  /// dot on a day with entries.
-  final CalendarDayBadges<ItemPayload>? dayBadges;
 
   /// The weekday column the day pickers' weeks start on, 0 for Monday to 6
   /// for Sunday.
@@ -998,7 +992,6 @@ class ScheduleSectionState extends State<ScheduleSection> {
       firstDay: range.first,
       lastDay: range.last,
       firstColumn: widget.firstColumn,
-      dayBadges: widget.dayBadges,
       daysToEdges: true,
       browsesBeforeFirstDay: start,
       initialView: _dayPickerView,
@@ -2616,10 +2609,8 @@ class _StripesPainter extends CustomPainter {
   }
 }
 
-/// How far past its sides the picker panel shows what its pickers paint,
-/// as the badges of a day picker's edge columns, which reach past the
-/// picker's sides under [CalendarDayPicker.daysToEdges]; the sheet's page
-/// keeps a wider margin around the section.
+/// How far past its sides the picker panel shows what its pickers paint;
+/// the sheet's page keeps a wider margin around the section.
 const double _panelOverhang = 16.0;
 
 /// Clips to its box's height, and [_panelOverhang] past each of its sides.

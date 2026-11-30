@@ -377,8 +377,8 @@ void main() {
     expect(headerTitle(tester), "Apr 2026");
   });
 
-  testWidgets("CC10 the card reads the month it comes to rest on, so its "
-      "markers show without selecting", (tester) async {
+  testWidgets("CC10 the card reads the month it comes to rest on, without "
+      "selecting", (tester) async {
     final api = MockCalendarApi.seeded(today, latency: harnessLatency);
     await createBeforePump(
       tester,
@@ -392,7 +392,7 @@ void main() {
     await tester.pump(harnessLatency);
     await tester.pumpAndSettle();
     expect(find.text("Today, April 21"), findsOneWidget);
-    expect(tester.widget<DayCell>(dayFinder(2026, 6, 10)).hasEntries, isTrue);
-    expect(tester.widget<DayCell>(dayFinder(2026, 6, 11)).hasEntries, isFalse);
+    expect(dayHasItems(tester, DateTime(2026, 6, 10)), isTrue);
+    expect(dayHasItems(tester, DateTime(2026, 6, 11)), isFalse);
   });
 }

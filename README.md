@@ -579,10 +579,10 @@ before `firstDay` or after `lastDay`, compared by date, or one your
 `isEnabled` refuses, draws disabled and takes no tap; the picker asks
 `isEnabled` of a day at most once for each predicate and date of `value`,
 so give a function not `==` to the last where its answers change. Its
-`store` takes a store or any `CalendarEntryReader`, such as one of yours
-filtering a store. With one, a day with entries carries a badge for each
-kind your `dayBadges` gives them, as in `CalendarView`, or the primary dot
-without `dayBadges`; with no store no day carries a badge. It shows all
+`store` takes a store or any `CalendarEntryReader`: the picker reads its
+days and today on the clock of the store's zone, and asks the store to
+read the month it shows, so a view over the same store finds those days
+read; with no store it reads the device's clock. It shows all
 seven weekdays, its weeks starting on the column `firstColumn`, 0 for
 Monday to 6 for Sunday, opens no route, and draws in the theme a
 `CalendarView` would resolve there, with its words from
@@ -593,8 +593,7 @@ between them.
 By default it pads its sides by 8 logical pixels and centres each day's
 circle in its column; set `daysToEdges` to have the circles of the first
 and last columns reach its sides instead, so its days line up with the
-fields above and below it. An edge column's badges then draw up to 5
-logical pixels past its sides. It opens on `initialView`, by default folded
+fields above and below it. It opens on `initialView`, by default folded
 with the month picker closed, and reports the view each fold, unfold, and
 opening or closing of the month picker turns it to through
 `onViewChanged`, as a `CalendarDayPickerView`; keep the last one to open
@@ -617,7 +616,7 @@ to the last `timeBoundsOf` gives, those `isTimeEnabled` accepts, and of those
 the ones the clock reads that day, so a time the clock skips draws disabled.
 It opens on the time view where `initialShowsTime` says, reports each switch
 through `onShowsTimeChanged`, and takes the day picker's parameters for its
-date view, such as `firstDay` and `dayBadges`, with `isDayEnabled` for
+date view, such as `firstDay` and `daysToEdges`, with `isDayEnabled` for
 `CalendarDayPicker`'s `isEnabled`. It opens no route: put it where your
 form shows it, the content of an `AlertDialog`, which asks its intrinsic
 width, included. There, and under an unbounded width, it is as wide as its

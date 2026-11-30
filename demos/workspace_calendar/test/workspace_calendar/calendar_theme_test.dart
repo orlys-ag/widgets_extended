@@ -1574,7 +1574,6 @@ void main() {
         "primary",
         "onPrimary",
         "background",
-        "surface",
         "text",
         "textMuted",
         "todayRing",
@@ -3072,19 +3071,6 @@ void main() {
       "today's ring",
     );
     expect((ring.border! as Border).top.width, theme.todayRingWidth);
-    // A day's badge takes its items' type's Harbor colour, its ring the
-    // theme's surface.
-    final badge = decorationOf(tester, find.byKey(dayBadgeKey(april(22))));
-    expectColour(
-      badge.color!,
-      harborTypeStyleOf(CalendarItemType.request).edge,
-      "badge",
-    );
-    expectColour(
-      (badge.border! as Border).top.color,
-      theme.surface,
-      "badge ring",
-    );
     expectColour(
       tester.widget<ColoredBox>(find.byKey(dayListHeaderKey(april(23)))).color,
       theme.background,
