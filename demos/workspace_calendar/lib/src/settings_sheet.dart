@@ -60,6 +60,9 @@ const ValueKey<String> hourLabelFormatKey = ValueKey<String>(
 /// The key of the sheet's slot length buttons.
 const ValueKey<String> slotLengthKey = ValueKey<String>("settings-slot-length");
 
+/// The key of the sheet's step length buttons.
+const ValueKey<String> snapLengthKey = ValueKey<String>("settings-snap-length");
+
 /// The key of the sheet's switch that lets items share time.
 const ValueKey<String> allowsOverlapsKey = ValueKey<String>(
   "settings-allows-overlaps",
@@ -126,7 +129,9 @@ Future<void> showCalendarSettings(
 /// of the weekday a week starts on over a button for each weekday, in the
 /// week's order, that shows or hides it, never hiding the last one shown;
 /// the slot length, a button for each of [slotMinuteChoices], choosing
-/// through [CalendarSettings.withSlotMinutes]; and the hours, a switch for
+/// through [CalendarSettings.withSlotMinutes]; the step length, a button
+/// for each length that divides the slot length
+/// ([CalendarSettings.snapChoicesOf]); and the hours, a switch for
 /// AM/PM hour labels over a range slider for the hours, in whole hours at
 /// least one apart, with no labels over its thumbs, the hours, and to a
 /// screen reader the thumbs, reading as that switch says. Its switches are
@@ -834,8 +839,35 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
       ),
       const SizedBox(height: 4.0),
       const _Note(
-        "Minutes per row in Week and Day, and the step of moves, "
-        "resizes and new items; the hours widen to whole slots.",
+        "Minutes between the lines in Week and Day; the hours widen to "
+        "whole slots.",
+      ),
+      const SizedBox(height: 8.0),
+      _Part(
+        title: "Step length",
+        child: SegmentedButton<int>(
+          key: snapLengthKey,
+          expandedInsets: EdgeInsets.zero,
+          showSelectedIcon: false,
+          style: _compactButtons,
+          segments: <ButtonSegment<int>>[
+            for (final minutes in CalendarSettings.snapChoicesOf(
+              _settings.slotMinutes,
+            ))
+              ButtonSegment<int>(
+                value: minutes,
+                label: Text("$minutes", style: const TextStyle(fontSize: 13.0)),
+              ),
+          ],
+          selected: <int>{_settings.snapMinutes},
+          onSelectionChanged: (selected) {
+            _set(_settings.copyWith(snapMinutes: selected.single));
+          },
+        ),
+      ),
+      const SizedBox(height: 4.0),
+      const _Note(
+        "The step of moves, resizes, new items and the item form's times.",
       ),
       const SizedBox(height: 8.0),
       _Part(

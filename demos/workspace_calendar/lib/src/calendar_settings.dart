@@ -48,11 +48,14 @@ Map<String, String> hoursErrorsOf(
 /// [lockPast], and earlier today too, [lockEarlierToday], whether items may
 /// share time, [allowsOverlaps], the [weekdays] it shows and the one its weeks
 /// start on, the [hours] it shows and schedules in, the [slotMinutes] of its
-/// slots, the [hourLabelFormat] the timed grid labels them in, and Month's
-/// [monthLayout]. The settings sheet chooses the weekdays, the slot length, the
-/// hours, their labels and the overlaps.
+/// slots and the [snapMinutes] of its steps, the [hourLabelFormat] the timed
+/// grid labels them in, and Month's [monthLayout]. The settings sheet chooses
+/// the weekdays, the slot and step lengths, the hours, their labels and the
+/// overlaps.
 @immutable
 class CalendarSettings {
+  /// Settings as given, whose [snapMinutes] divides [slotMinutes], which
+  /// the constructor asserts.
   const CalendarSettings({
     this.lockPast = false,
     this.lockEarlierToday = false,
@@ -60,9 +63,13 @@ class CalendarSettings {
     this.weekdays = CalendarWeekdaySet.all,
     this.hours = CalendarDayHours.allDay,
     this.slotMinutes = 30,
+    this.snapMinutes = 15,
     this.hourLabelFormat = CalendarHourLabelFormat.twelveHour,
     this.monthLayout = CalendarMonthLayout.fitScreen,
-  });
+  }) : assert(
+         slotMinutes % snapMinutes == 0,
+         "The step length divides the slot length.",
+       );
 
   /// Whether the items before today, and the time before it, are kept as
   /// they are: no item there is moved, resized, edited or deleted, nor
@@ -92,10 +99,16 @@ class CalendarSettings {
   final CalendarDayHours hours;
 
   /// The length of the calendar's slots, in minutes, one of
-  /// [slotMinuteChoices]: Week's and Day's rows, the step of their
-  /// gestures and of the item form's times, and the slot a create from
-  /// Agenda or Month takes.
+  /// [CalendarDates.slotMinuteChoices]: the time between two of Week's
+  /// and Day's lines.
   final int slotMinutes;
+
+  /// The length of the calendar's steps, in minutes, one of
+  /// [CalendarDates.slotMinuteChoices] that divides [slotMinutes]: Week's
+  /// and Day's rows, the step of their gestures and of the item form's
+  /// times, and the length of a create from a hold, from Agenda or from
+  /// Month.
+  final int snapMinutes;
 
   final CalendarHourLabelFormat hourLabelFormat;
 
@@ -126,6 +139,7 @@ class CalendarSettings {
     CalendarWeekdaySet? weekdays,
     CalendarDayHours? hours,
     int? slotMinutes,
+    int? snapMinutes,
     CalendarHourLabelFormat? hourLabelFormat,
     CalendarMonthLayout? monthLayout,
   }) {
@@ -136,6 +150,7 @@ class CalendarSettings {
       weekdays: weekdays ?? this.weekdays,
       hours: hours ?? this.hours,
       slotMinutes: slotMinutes ?? this.slotMinutes,
+      snapMinutes: snapMinutes ?? this.snapMinutes,
       hourLabelFormat: hourLabelFormat ?? this.hourLabelFormat,
       monthLayout: monthLayout ?? this.monthLayout,
     );
@@ -143,12 +158,28 @@ class CalendarSettings {
 
   /// These settings with slots of [slotMinutes], and the [hours] rounded out
   /// to their grid ([CalendarDayHours.roundedOutTo]), so the calendar never
-  /// shows hours off it.
+  /// shows hours off it. The steps stay where they divide the new slots,
+  /// and otherwise become the longest of [snapChoicesOf] the new slots not
+  /// longer than they were, so a gesture never snaps coarser than before.
   CalendarSettings withSlotMinutes(int slotMinutes) {
+    final steps = snapChoicesOf(slotMinutes);
     return copyWith(
       slotMinutes: slotMinutes,
+      snapMinutes: steps.lastWhere(
+        (step) => step <= snapMinutes,
+        orElse: () => steps.first,
+      ),
       hours: hours.roundedOutTo(slotMinutes),
     );
+  }
+
+  /// The step lengths slots of [slotMinutes] take: the lengths of
+  /// [CalendarDates.slotMinuteChoices] that divide it, ascending.
+  static List<int> snapChoicesOf(int slotMinutes) {
+    return <int>[
+      for (final step in CalendarDates.slotMinuteChoices)
+        if (slotMinutes % step == 0) step,
+    ];
   }
 
   @override
@@ -160,6 +191,7 @@ class CalendarSettings {
         other.weekdays == weekdays &&
         other.hours == hours &&
         other.slotMinutes == slotMinutes &&
+        other.snapMinutes == snapMinutes &&
         other.hourLabelFormat == hourLabelFormat &&
         other.monthLayout == monthLayout;
   }
@@ -173,6 +205,7 @@ class CalendarSettings {
       weekdays,
       hours,
       slotMinutes,
+      snapMinutes,
       hourLabelFormat,
       monthLayout,
     );
@@ -184,6 +217,7 @@ class CalendarSettings {
         "${lockPast ? "past locked${lockEarlierToday ? " to now" : ""}, " : ""}"
         "${allowsOverlaps ? "overlaps allowed, " : ""}"
         "$weekdays, $hours, $slotMinutes-minute slots, "
+        "$snapMinutes-minute steps, "
         "${hourLabelFormat.name}, "
         "${monthLayout.name})";
   }

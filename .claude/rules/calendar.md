@@ -61,7 +61,11 @@ Entry, All-day entry, Pending write, Data source and Wall minute are in
 
 - **Piece**: the part of a timed entry on one day, which Week and Day draw
   as one block.
-- **Slot**: the step the timed grid's rows and the gestures snap to.
+- **Slot**: the time from one of the timed grid's lines across the days to
+  the next, `slotMinutes` long, whose height the zoom sets.
+- **Step**: the time one of the timed grid's rows holds, `snapMinutes` long,
+  or a slot where that is null: what the gestures snap to and a create the
+  user does not size lasts. A slot holds whole steps.
 - **Lane**: the board's overlap lanes, in which entries sharing a day's time
   sit side by side.
 - **Calendar card**: Agenda's and Day's month under the header, which folds

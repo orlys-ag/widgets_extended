@@ -108,16 +108,16 @@ CalendarViewKind calendarOpeningView(
 ///   tap on a chip reports the entry, and a tap anywhere else on a day
 ///   opens that day in Day where [views] lists Day, and otherwise selects
 ///   it. Where [editable], a long press on a day reports a create through
-///   [onCreateRange] at the day's first slot from the earliest start
+///   [onCreateRange] at the day's first step from the earliest start
 ///   [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) that no
 ///   entry shares, or, where [CalendarEditPolicy.allowsOverlaps] is false
 ///   and none is, at the first whose sharing entries
 ///   [CalendarEditPolicy.mayOverlap] all lets the create share. Where
-///   neither is left it reports one at the day's first slot from that
+///   neither is left it reports one at the day's first step from that
 ///   start, over an entry, which may be one the policy refuses, and marks
 ///   the day until the create's future completes or a later create moves
 ///   the mark. It selects the day when it is in the month; or, where that
-///   start leaves no slot of the store's hours that day whose start and
+///   start leaves no step of the store's hours that day whose start and
 ///   end the day's clock both read, as where the clock skips the start or
 ///   the end of each, it reports [onCreateRefused] and marks nothing.
 ///
@@ -138,18 +138,18 @@ CalendarViewKind calendarOpeningView(
 /// day's part of it. In Week and Day a tap on a block or a bar, and in
 /// Month on a chip, reports the stored entry through [onEntryTap]. Where
 /// [editable], Week's and Day's blocks move, keeping
-/// the entry's length and its kind, and resize, a bar dropped on a slot
-/// makes its entry a timed one, an hour long there, and a block dropped on
+/// the entry's length and its kind, and resize, each by steps, a bar
+/// dropped on a step makes its entry a timed one, an hour long there, and a block dropped on
 /// a day of the strip makes its entry all-day on that day; in Week bars
 /// move and resize by days. Each
 /// move and resize lands as a [CalendarMoveRequest], which [onMoveRequest]
 /// receives, or with none [store] writes ([CalendarStore.requestMove]). A
-/// press on an empty slot or strip day starts a create once held for the
+/// press on an empty step or strip day starts a create once held for the
 /// long-press timeout, or, with a mouse, a stylus or a trackpad, once moved
 /// more than 4 logical pixels; a tap or a click creates nothing. The drag
 /// that follows reports through [onCreateRange] one continuous range over
-/// the slots, across days too, or over the strip's empty days an all-day
-/// range of them, and one let go where it began reports that slot or day;
+/// the steps, across days too, or over the strip's empty days an all-day
+/// range of them, and one let go where it began reports that step or day;
 /// the range stays marked until its future completes.
 /// Where [editable] is false the calendar is read-only. Where it is true
 /// [editPolicy] limits what the gestures change and where a new entry may
@@ -224,17 +224,26 @@ CalendarViewKind calendarOpeningView(
 /// that is empty or names a view twice throws an [ArgumentError] from the
 /// build, in a release build as in a debug one.
 ///
-/// [slotMinutes] is the slot of Week's and Day's grids, one row each, the
-/// step their gestures snap to, the length of the slot Agenda's add button
-/// and Month's long press create, and the grid those round the earliest
-/// start [editPolicy] gives a day up to
-/// ([CalendarEditPolicy.earliestStartOn]). The views show and schedule in
-/// the store's hours as they are, which a host puts on that grid
+/// [slotMinutes] is the slot of Week's and Day's grids, what they draw:
+/// the time from one line across the days to the next, whose least height
+/// is [CalendarController.minSlotHeight]. [snapMinutes], or [slotMinutes]
+/// where it is null, is the step, what the calendar schedules in: the time
+/// each row of those grids holds, the step their gestures snap to, the
+/// length of the range a create gesture there picks when let go where it
+/// began, which is that step and not the slot holding it, the length of
+/// the range Agenda's add button and Month's long press create, and the
+/// grid those round the earliest start [editPolicy] gives a day up to
+/// ([CalendarEditPolicy.earliestStartOn]). So at 30-minute slots and
+/// 15-minute steps the grids draw a line every half hour and every gesture
+/// lands on a quarter hour. The views show and schedule in the store's
+/// hours as they are, which a host puts on the slots' grid
 /// ([CalendarDayHours.roundedOutTo]). The build throws an [ArgumentError],
 /// in every build, after the one for [views]: for a [slotMinutes] that
-/// [CalendarDates.slotMinuteChoices] does not hold; then for store hours
-/// off its grid ([CalendarDayHours.isOnSlotsOf]), named `store.hours`, in
-/// the build after a set of them too; and then for an [editPolicy] whose
+/// [CalendarDates.slotMinuteChoices] does not hold; then for a
+/// [snapMinutes] that it does not hold or that does not divide
+/// [slotMinutes]; then for store hours off the slots' grid
+/// ([CalendarDayHours.isOnSlotsOf]), named `store.hours`, in the build
+/// after a set of them too; and then for an [editPolicy] whose
 /// [CalendarEditPolicy.dayLimit] is under 1, named `policy`; and then for
 /// a [bottomPadding] that is negative or not finite. The next build that
 /// throws none of them builds the views anew.
@@ -250,6 +259,7 @@ class CalendarView<T> extends StatefulWidget {
     this.editPolicy,
     this.weekdays = CalendarWeekdaySet.all,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
+    this.snapMinutes,
     this.hourLabelFormat = CalendarHourLabelFormat.twentyFourHour,
     this.monthLayout = CalendarMonthLayout.fitScreen,
     this.clock,
@@ -318,7 +328,7 @@ class CalendarView<T> extends StatefulWidget {
   ///
   /// Its [CalendarEditPolicy.dayLimit] is the most days, counting each day
   /// it has any part of, that a create drag across days in Week, over the
-  /// slots or across the all-day strip, a strip bar's day-edge resize, and
+  /// steps or across the all-day strip, a strip bar's day-edge resize, and
   /// Week's end handle dragged into a later day may give a range: one
   /// dragged past them is held at the latest range they admit, which a
   /// release requests or reports. A move keeps the days an entry covers,
@@ -338,15 +348,15 @@ class CalendarView<T> extends StatefulWidget {
   /// no other entry's block covers, or goes back; and a resize it refuses
   /// stops at the first entry in its way that the policy refuses. A move or
   /// a resize asks about the times it would give, with the stored entry, a
-  /// slot press about the slot's times, with no entry, and a create drag about
+  /// step press about the step's times, with no entry, and a create drag about
   /// the range a release would report, with no entry, at each change of the
-  /// slot under the pointer, at a store notify and at a new minute; a refusal
-  /// holds the range short of the refused entry nearest the slot it started on,
-  /// or to that slot alone where the entry shares its time. Agenda's add
-  /// buttons create at the first slot free of every entry where it is true, and
-  /// where it is false at the first slot no entry shares, or where none does,
+  /// step under the pointer, at a store notify and at a new minute; a refusal
+  /// holds the range short of the refused entry nearest the step it started on,
+  /// or to that step alone where the entry shares its time. Agenda's add
+  /// buttons create at the first step free of every entry where it is true, and
+  /// where it is false at the first step no entry shares, or where none does,
   /// the first sharing time only with entries [CalendarEditPolicy.mayOverlap]
-  /// lets the create share; Month's long press does too where such a slot is
+  /// lets the create share; Month's long press does too where such a step is
   /// left. The calendar checks no write of the host's, and [store] refuses none
   /// for sharing time: a host whose data forbids it refuses the write in its
   /// data source.
@@ -361,12 +371,20 @@ class CalendarView<T> extends StatefulWidget {
   /// change moves a selected day it hides to the nearest shown one.
   final CalendarWeekdaySet weekdays;
 
-  /// The length of one slot, in minutes: one of
+  /// The length of one slot of Week's and Day's grids, in minutes, from
+  /// one line across the days to the next: one of
   /// [CalendarDates.slotMinuteChoices], or the build throws an
   /// [ArgumentError], in every build. The store's hours start and end on
   /// its grid, or the build throws an [ArgumentError] naming
   /// `store.hours`.
   final int slotMinutes;
+
+  /// The length of one step, in minutes, the time the calendar's gestures
+  /// snap to and its creates last where the user does not size them; null
+  /// for [slotMinutes]. One of [CalendarDates.slotMinuteChoices] that
+  /// divides [slotMinutes], or the build throws an [ArgumentError], in
+  /// every build.
+  final int? snapMinutes;
 
   /// The format the calendar writes times of day in: Week's and Day's
   /// hour labels and landing label, Agenda's times, Month's banners and
@@ -432,8 +450,8 @@ class CalendarView<T> extends StatefulWidget {
 
   /// A create the calendar's gestures picked, where [editable], as a
   /// [CalendarCreateDetails]: its range, the range a gesture picked in Week
-  /// or Day, a gap's first free slot in Agenda, the add button's, and a
-  /// day's first free slot in Month, a long press's; where its mark is on
+  /// or Day, a gap's first free step in Agenda, the add button's, and a
+  /// day's first free step in Month, a long press's; where its mark is on
   /// screen when it is reported, in global logical pixels
   /// ([CalendarCreateDetails.globalRect]); and whether the user chose its
   /// length ([CalendarCreateDetails.userChoseLength]), which only a drag in
@@ -470,7 +488,7 @@ class CalendarView<T> extends StatefulWidget {
 
   /// Month's long press, where [editable], on a day where the earliest start
   /// [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) leaves no
-  /// slot of the store's hours whose start and end the day's clock both
+  /// step of the store's hours whose start and end the day's clock both
   /// read, as where the clock skips the start or the end of each; null
   /// reports nothing.
   final ValueChanged<DateTime>? onCreateRefused;
@@ -536,6 +554,37 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       "slotMinutes",
       "is not one of ${CalendarDates.slotMinuteChoices}",
     );
+  }
+
+  /// The error the build throws for a [CalendarView.snapMinutes] that
+  /// [CalendarDates.slotMinuteChoices] does not hold or that does not
+  /// divide [CalendarView.slotMinutes], or null.
+  ArgumentError? get _snapMinutesError {
+    final snapMinutes = widget.snapMinutes;
+    if (snapMinutes == null) {
+      return null;
+    }
+    if (!CalendarDates.slotMinuteChoices.contains(snapMinutes)) {
+      return ArgumentError.value(
+        snapMinutes,
+        "snapMinutes",
+        "is not one of ${CalendarDates.slotMinuteChoices}",
+      );
+    }
+    if (widget.slotMinutes % snapMinutes != 0) {
+      return ArgumentError.value(
+        snapMinutes,
+        "snapMinutes",
+        "does not divide slotMinutes, ${widget.slotMinutes}",
+      );
+    }
+    return null;
+  }
+
+  /// The length of one step: [CalendarView.snapMinutes], or
+  /// [CalendarView.slotMinutes] where it is null.
+  int get _snapMinutes {
+    return widget.snapMinutes ?? widget.slotMinutes;
   }
 
   /// The error the build throws for a [CalendarView.bottomPadding] that is
@@ -604,7 +653,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
   CalendarEditRules<T>? _madeRules;
 
   /// Takes the rules the build checks and a create asks: [_policy] in
-  /// [_hours] and slots of [CalendarView.slotMinutes], made again only for
+  /// [_hours] and slots of the step ([_snapMinutes]), made again only for
   /// a policy not `==` to the last ([CalendarEditRules.updated]). Throws
   /// their [ArgumentError] for a policy whose day limit is under 1, or for
   /// hours off the grid between a set of them and the next build.
@@ -614,12 +663,12 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
         ? CalendarEditRules<T>(
             policy: _policy,
             hours: _hours,
-            slotMinutes: widget.slotMinutes,
+            slotMinutes: _snapMinutes,
           )
         : made.updated(
             policy: _policy,
             hours: _hours,
-            slotMinutes: widget.slotMinutes,
+            slotMinutes: _snapMinutes,
           );
   }
 
@@ -1481,11 +1530,11 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     return _openCreateFlow(shown, globalRect, afterNow: true);
   }
 
-  /// Reports a create on [day] at the slot the rules of the moment give it
+  /// Reports a create on [day] at the step the rules of the moment give it
   /// over the entries the store shows on it
   /// ([CalendarEditRules.createSlotOn]), not before the current time where
   /// [afterNow]. It takes [globalRect] as its rect and returns
-  /// [_createRange]'s future for the create. Where the rules give no slot,
+  /// [_createRange]'s future for the create. Where the rules give no step,
   /// it reports [CalendarView.onCreateRefused] instead and returns null.
   Future<void>? _openCreateFlow(
     DateTime day,
@@ -1622,7 +1671,8 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
               weekdays: widget.weekdays,
               hourLabelFormat: widget.hourLabelFormat,
               hours: _hours,
-              slotMinutes: widget.slotMinutes,
+              // Agenda draws no slots: it schedules in steps.
+              slotMinutes: _snapMinutes,
               editable: widget.editable,
               showsGapRows: widget.showsAgendaGapRows,
               editPolicy: _policy,
@@ -1720,6 +1770,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
                     weekdays: widget.weekdays,
                     hours: _hours,
                     slotMinutes: widget.slotMinutes,
+                    snapMinutes: widget.snapMinutes,
                     hourLabelFormat: widget.hourLabelFormat,
                     minDayWidth: controller.minDayWidth,
                     minSlotHeight: controller.minSlotHeight,
@@ -1808,6 +1859,10 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     final slotError = _slotMinutesError;
     if (slotError != null) {
       throw slotError;
+    }
+    final snapError = _snapMinutesError;
+    if (snapError != null) {
+      throw snapError;
     }
     final hoursError = _storeHoursError;
     if (hoursError != null) {

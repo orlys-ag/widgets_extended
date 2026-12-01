@@ -1045,6 +1045,40 @@ void main() {
     );
   });
 
+  testWidgets("TG4b a timed grid asserts on its first build that its step "
+      "is a choice dividing its slot", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    final now = ValueNotifier<CalendarNow>(
+      CalendarNow(time: DateTime(2026, 4, 21, 9), today: tuesday),
+    );
+    addTearDown(now.dispose);
+    await pumpBoxed(
+      tester,
+      const Size(400.0, 800.0),
+      TimedGrid<String>(
+        store: store,
+        onMoveRequest: writeMoveTo(store),
+        firstDay: monday,
+        dayCount: 7,
+        selectedDay: tuesday,
+        now: now,
+        onSelectDay: (day) {},
+        onEntryTap: (details) {},
+        onCreateRange: (range) async {},
+        slotMinutes: 30,
+        snapMinutes: 20,
+      ),
+    );
+    final error = tester.takeException();
+    expect(error, isAssertionError);
+    expect(
+      (error as AssertionError).message,
+      "A TimedGrid's snapMinutes, 20, is not one of "
+      "[5, 10, 15, 20, 30, 60] that divides its slotMinutes, 30.",
+    );
+  });
+
   testWidgets("TG5 a timed grid draws its selected block's grips and its "
       "lifted block over the theme's shadows", (tester) async {
     const size = Size(400.0, 800.0);

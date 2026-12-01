@@ -88,6 +88,23 @@ Future<void> chooseSlotLength(WidgetTester tester, int minutes) async {
   await tester.pumpAndSettle();
 }
 
+/// The open sheet's step length buttons.
+SegmentedButton<int> snapLengthButtons(WidgetTester tester) {
+  return tester.widget<SegmentedButton<int>>(find.byKey(snapLengthKey));
+}
+
+/// Taps the open sheet's step length button of [minutes].
+Future<void> chooseSnapLength(WidgetTester tester, int minutes) async {
+  final button = find.descendant(
+    of: find.byKey(snapLengthKey),
+    matching: find.text("$minutes"),
+  );
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
 /// Opens the settings sheet, sets the hours to [start] to [end] o'clock
 /// and closes it.
 Future<void> pickHours(WidgetTester tester, int start, int end) async {
@@ -1003,9 +1020,9 @@ void main() {
     expect(slotLengthButtons(tester).selected, <int>{15});
   });
 
-  testWidgets("SL2 choosing 30 minutes gives the grid 48 slot rows", (
-    tester,
-  ) async {
+  testWidgets("SL2 choosing 30-minute slots keeps the 15-minute steps, "
+      "the grid's rows, which a line marks in pairs; choosing 30-minute "
+      "steps then gives the grid 48 rows", (tester) async {
     await pumpCalendar(tester, size: tall);
     await pickMode(tester, "Week");
     final grid = gridViewport(tester);
@@ -1013,30 +1030,81 @@ void main() {
     await openSettings(tester);
     await chooseSlotLength(tester, 30);
     expect(slotLengthButtons(tester).selected, <int>{30});
+    expect(snapLengthButtons(tester).selected, <int>{15});
+    expect(
+      snapLengthButtons(tester).segments.map((segment) => segment.value),
+      <int>[5, 10, 15, 30],
+    );
     await closeSettings(tester);
     // The day header, the rule over the empty all-day strip, the strip's
-    // row, the room above the slots, 48 slots and the room below them.
+    // row, the room above the steps, 96 steps and the room below them.
+    expect(grid.rectOfCell(4 + 96, 1), isNotNull);
+    expect(grid.rectOfCell(4 + 97, 1), isNull);
+    final shown = tester.widget<TimedGrid<ItemPayload>>(
+      find.byType(TimedGrid<ItemPayload>),
+    );
+    expect(shown.slotMinutes, 30);
+    expect(shown.snapMinutes, 15);
+    await openSettings(tester);
+    await chooseSnapLength(tester, 30);
+    expect(snapLengthButtons(tester).selected, <int>{30});
+    await closeSettings(tester);
+    // 48 steps now, each a slot.
     expect(grid.rectOfCell(4 + 47, 1), isNotNull);
     expect(grid.rectOfCell(4 + 48, 1), isNotNull);
     expect(grid.rectOfCell(4 + 49, 1), isNull);
     expect(
       tester
           .widget<TimedGrid<ItemPayload>>(find.byType(TimedGrid<ItemPayload>))
-          .slotMinutes,
+          .snapMinutes,
       30,
     );
+  });
+
+  testWidgets("SL2b at 30-minute slots and 15-minute steps, a hold on the "
+      "lower half of Day's 16:00 slot opens the form on 16:15 to 16:30, whose "
+      "time picker offers the quarter hours", (tester) async {
+    await pumpCalendar(
+      tester,
+      size: tall,
+      settings: harnessSettings.copyWith(slotMinutes: 30),
+    );
+    await pickMode(tester, "Day");
+    await tester.longPressAt(
+      cellRect(tester, gridRowOf(16 * 60 + 15), 1).center,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("New item"), findsOneWidget);
+    expect(timeFieldShows("Start time", "16:15"), findsOneWidget);
+    expect(timeFieldShows("End time", "16:30"), findsOneWidget);
+    await openTimePicker(tester, "Start time");
+    expect(
+      offeredTimes(tester, "Start time"),
+      containsAll(<int>[16 * 60 + 15, 16 * 60 + 45]),
+    );
+    expect(offeredTimes(tester, "Start time"), isNot(contains(16 * 60 + 5)));
+    await closeTimePicker(tester, "Start time");
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
   });
 
   testWidgets("SL3 from 08:10-17:50 at slot 10, choosing 30 minutes gives "
       "08:00-18:00", (tester) async {
     final off = CalendarDayHours(8 * 60 + 10, 17 * 60 + 50);
     final office = CalendarDayHours(8 * 60, 18 * 60);
-    final start = CalendarSettings(hours: off, slotMinutes: 10);
+    final start = CalendarSettings(
+      hours: off,
+      slotMinutes: 10,
+      snapMinutes: 10,
+    );
     expect(
       start.withSlotMinutes(30),
       start.copyWith(hours: office, slotMinutes: 30),
     );
-    expect(start.withSlotMinutes(5), start.copyWith(slotMinutes: 5));
+    expect(
+      start.withSlotMinutes(5),
+      start.copyWith(slotMinutes: 5, snapMinutes: 5),
+    );
 
     final zones = CalendarZoneController();
     addTearDown(zones.dispose);

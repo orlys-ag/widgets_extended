@@ -72,11 +72,11 @@ const String conferenceTripId = "item-26";
 /// The Monday of [today]'s week.
 final DateTime monday = DateTime(2026, 4, 20);
 
-/// The row of the slot holding [minute], a minute after midnight, in the
+/// The row of the step holding [minute], a minute after midnight, in the
 /// timed grid shown now: its first slot row, under the day header in Week,
 /// the all-day strip's rows and the room above the slots, which is its
-/// board's row count less its slot rows and the room below them, plus the
-/// slots from its hours' start.
+/// board's row count less its step rows and the room below them, plus the
+/// steps from its hours' start.
 int gridRowOf(int minute) {
   final grid =
       find.byType(TimedGrid<ItemPayload>).evaluate().single.widget
@@ -89,11 +89,10 @@ int gridRowOf(int minute) {
               .widget
           as Board<GridKey, GridShape<ItemPayload>>;
   final hours = grid.hours;
+  final step = grid.snapMinutes ?? grid.slotMinutes;
   final firstSlotRow =
-      board.controller.rows.axis.trackCount -
-      hours.slotCountOf(grid.slotMinutes) -
-      1;
-  return firstSlotRow + (minute - hours.start) ~/ grid.slotMinutes;
+      board.controller.rows.axis.trackCount - hours.slotCountOf(step) - 1;
+  return firstSlotRow + (minute - hours.start) ~/ step;
 }
 
 /// Week's timed grid row of [minute] ([gridRowOf]).

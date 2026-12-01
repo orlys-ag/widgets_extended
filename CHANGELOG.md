@@ -163,6 +163,21 @@ nothing. It returns the host's future, or null where it reports
 controller is bound to no calendar, and for a create that waits a future
 that completes once the wait ends, or once the host's future does; it
 changes neither the selected day nor the view.
+- Added `CalendarView.snapMinutes`, the calendar's step, apart from its
+slot: Week's and Day's grids draw a line across the days at the top of each
+slot of `slotMinutes`, whose least height `CalendarController.minSlotHeight`
+and a pinch still set, while each of their rows holds one step, which
+moves, resizes and create drags snap to. A hold, or a create drag let go
+where it began, picks the one step under it, not the slot holding it, and
+Agenda's add button, Month's long press and `CalendarController.createOn`
+create one step, the first free step from the edit policy's earliest start
+rounded up to the steps' grid. So at 30-minute slots and 15-minute steps
+the grids draw a line every half hour and every gesture lands on a quarter
+hour. Null, the default, takes `slotMinutes`, as before. The build throws
+an `ArgumentError` naming `snapMinutes`, after the one for `slotMinutes`,
+for a step that `CalendarDates.slotMinuteChoices` does not hold or that
+does not divide `slotMinutes`. `CalendarBlockDetails.tall` still counts
+three slots.
 - Week's, Day's and Month's grids keep clear the bottom inset of the
 calendar's `MediaQuery`, such as a phone's home indicator, and the new
 `CalendarView.bottomPadding` past it, room for a host's floating action

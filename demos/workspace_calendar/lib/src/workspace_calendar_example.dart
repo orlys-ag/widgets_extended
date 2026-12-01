@@ -401,7 +401,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
         policy: _settings.editPolicy,
         now: _currentNow,
         hourLabelFormat: _settings.hourLabelFormat,
-        slotMinutes: _settings.slotMinutes,
+        slotMinutes: _settings.snapMinutes,
         firstColumn: _settings.weekdays.firstColumn,
       );
     } else {
@@ -422,7 +422,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
       policy: _settings.editPolicy,
       now: _currentNow,
       hourLabelFormat: _settings.hourLabelFormat,
-      slotMinutes: _settings.slotMinutes,
+      slotMinutes: _settings.snapMinutes,
       firstColumn: _settings.weekdays.firstColumn,
     );
   }
@@ -435,7 +435,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
       policy: _settings.editPolicy,
       now: _currentNow,
       hourLabelFormat: _settings.hourLabelFormat,
-      slotMinutes: _settings.slotMinutes,
+      slotMinutes: _settings.snapMinutes,
       firstColumn: _settings.weekdays.firstColumn,
     );
   }
@@ -491,6 +491,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
               editPolicy: _settings.editPolicy,
               weekdays: _settings.weekdays,
               slotMinutes: _settings.slotMinutes,
+              snapMinutes: _settings.snapMinutes,
               hourLabelFormat: _settings.hourLabelFormat,
               monthLayout: _settings.monthLayout,
               clock: widget.clock,

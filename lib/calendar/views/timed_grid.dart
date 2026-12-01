@@ -486,9 +486,9 @@ class GridKey {
 
 /// Where the piece from [start] to [end] minutes of the day [column] shows
 /// sits on the grid [tracks] lays out, in track space: its minutes clipped
-/// to the grid's hours, one row per slot, a minute off the slot grid lying
-/// as far into its slot's row as it lies into the slot, so 09:10 to 09:50
-/// at 15-minute slots runs from 10/15 into the 09:00 row to 50/15 past its
+/// to the grid's hours, one row per step, a minute off the step grid lying
+/// as far into its step's row as it lies into the step, so 09:10 to 09:50
+/// at 15-minute steps runs from 10/15 into the 09:00 row to 50/15 past its
 /// top. Null where no minute of it is left.
 BoardSpan? pieceSpanOf(GridTracks tracks, int column, int start, int end) {
   final hours = tracks.hours;
@@ -497,28 +497,28 @@ BoardSpan? pieceSpanOf(GridTracks tracks, int column, int start, int end) {
   if (to <= from) {
     return null;
   }
-  final slot = tracks.slotMinutes;
+  final step = tracks.snapMinutes;
   final into = from - hours.start;
   final length = to - from;
   return BoardSpan(
-    rowStart: tracks.firstSlotRow + into ~/ slot,
-    rowFraction: (into % slot) / slot,
-    rowSpan: length ~/ slot,
-    rowSpanFraction: (length % slot) / slot,
+    rowStart: tracks.firstSlotRow + into ~/ step,
+    rowFraction: (into % step) / step,
+    rowSpan: length ~/ step,
+    rowSpanFraction: (length % step) / step,
     colStart: column,
   );
 }
 
-/// The wall minute ([CalendarDates.wallMinuteOf]) the slot of the body [cell]
+/// The wall minute ([CalendarDates.wallMinuteOf]) the step of the body [cell]
 /// starts at on the grid [tracks] lays out.
-int slotWallMinuteOf(GridTracks tracks, ({int row, int col}) cell) {
+int stepWallMinuteOf(GridTracks tracks, ({int row, int col}) cell) {
   return tracks.dayAt(cell.col) * CalendarDates.minutesPerDay +
       tracks.minuteAt(cell.row);
 }
 
 /// What a create range let go on the body [cell] it began on creates: its
-/// one slot, or null where its start or its end is a time the clock skips. On a day whose clock
-/// repeats a stretch, each end is the earlier instant of its time, or the
+/// one step, or null where its start or its end is a time the clock skips.
+/// On a day whose clock repeats a stretch, each end is the earlier instant of its time, or the
 /// later where [occurrence] is a later instant on that day
 /// ([CalendarDates.timeAtWallMinute]), as an earliest start in the stretch's
 /// second pass is ([CalendarEditPolicy.earliestStartOn]).
@@ -527,34 +527,34 @@ CalendarCreateRange? createRangeAt(
   ({int row, int col}) cell, {
   DateTime? occurrence,
 }) {
-  final start = slotWallMinuteOf(tracks, cell);
+  final start = stepWallMinuteOf(tracks, cell);
   return _createRangeOf(
     start,
-    start + tracks.slotMinutes,
+    start + tracks.snapMinutes,
     occurrence,
     tracks.zone,
   );
 }
 
 /// What a drag from the body cell [anchor] to [focus] creates: one
-/// continuous range from the start of the earlier cell's slot, in
+/// continuous range from the start of the earlier cell's step, in
 /// wall-minute order, to the end of the later one's, so Monday 10:00 to
-/// Wednesday 12:00 gives Monday 10:00 to Wednesday 12:15, over every day
-/// between, shown or not. Null where an end is a time the clock skips; on
-/// a day whose clock repeats a stretch, each end is the earlier instant of
-/// its time, or the later where [occurrence] is a later instant on that
-/// day, as [createRangeAt] takes it.
+/// Wednesday 12:00 gives, at 15-minute steps, Monday 10:00 to Wednesday
+/// 12:15, over every day between, shown or not. Null where an end is a
+/// time the clock skips; on a day whose clock repeats a stretch, each end
+/// is the earlier instant of its time, or the later where [occurrence] is
+/// a later instant on that day, as [createRangeAt] takes it.
 CalendarCreateRange? createRangeOver(
   GridTracks tracks,
   ({int row, int col}) anchor,
   ({int row, int col}) focus, {
   DateTime? occurrence,
 }) {
-  final from = slotWallMinuteOf(tracks, anchor);
-  final to = slotWallMinuteOf(tracks, focus);
+  final from = stepWallMinuteOf(tracks, anchor);
+  final to = stepWallMinuteOf(tracks, focus);
   return _createRangeOf(
     math.min(from, to),
-    math.max(from, to) + tracks.slotMinutes,
+    math.max(from, to) + tracks.snapMinutes,
     occurrence,
     tracks.zone,
   );
@@ -589,7 +589,8 @@ CalendarCreateRange? _createRangeOf(
 }
 
 /// The days of the [dayCount] from [firstDay] whose weekday [weekdays]
-/// holds, on the board, over its [hours], one row per slot of
+/// holds, on the board, over its [hours], one row per step of
+/// [snapMinutes] and a line across the days at the top of each slot of
 /// [slotMinutes], showing what [store] shows for them once they are
 /// ready. An entry shows as one block per piece, its
 /// part on each shown day it covers, at its exact minutes, so an entry
@@ -640,7 +641,7 @@ CalendarCreateRange? _createRangeOf(
 /// an entry lifts the entry to move and selects its blocks; a tap anywhere
 /// but on a selected block, its entry leaving the grid, or edit mode
 /// ending clears the selection. A move lands the lifted block's top on the
-/// slot it is dropped on and moves the whole entry by the same elapsed
+/// step it is dropped on and moves the whole entry by the same elapsed
 /// time, so it keeps its length; while it is lifted the entry's other
 /// blocks leave the grid. Only the selected entry's blocks have resize
 /// handles, over an outline: the top of the block holding its start drags
@@ -654,7 +655,7 @@ CalendarCreateRange? _createRangeOf(
 /// receives, and which the grid shows at its requested times, pending,
 /// until that function's future completes; the grid writes nothing. Out of edit
 /// mode the grid is read-only and asks [editPolicy] nothing: no block moves or
-/// resizes, and an empty slot creates nothing. In it [editPolicy] limits the
+/// resizes, and an empty step creates nothing. In it [editPolicy] limits the
 /// gestures: a block or a bar whose entry it lets not move
 /// ([CalendarEditPolicy.mayMove]) takes no drag, a long press selecting it
 /// where it lets an edge of it resize, and a selected one has the handles of
@@ -675,8 +676,8 @@ CalendarCreateRange? _createRangeOf(
 /// every overlap ([CalendarEditPolicy.refusesEveryOverlap]) that no other
 /// entry's block covers, and goes back where there is none; a resize the policy
 /// refuses stops its dragged edge at the first entry in its way that the policy
-/// refuses; and a create's range stops short of the entry nearest the slot it
-/// started on that the policy does not let the range share, or keeps that slot
+/// refuses; and a create's range stops short of the entry nearest the step it
+/// started on that the policy does not let the range share, or keeps that step
 /// alone where the entry shares its time. While a drag runs, a label over the
 /// grid names the days and times a release would give, or that a move has
 /// nowhere to land, and a move outlines the times it would land on.
@@ -684,9 +685,9 @@ CalendarCreateRange? _createRangeOf(
 /// In edit mode a bar takes a long press as a block does. On a grid of more
 /// than one day column it moves by days, and once selected its left grip drags
 /// its first day and its right grip its last, where it does not continue past
-/// them; on one column it takes neither. Dropped with the pointer over a slot,
+/// them; on one column it takes neither. Dropped with the pointer over a step,
 /// or over the room above the first slot, a bar's entry becomes a timed one an
-/// hour long from that slot's start, the room standing for the first slot, in
+/// hour long from that step's start, the room standing for the first step, in
 /// the occurrence of the earliest start
 /// [editPolicy] gives the day where its clock repeats that time, marked by the
 /// landing outline while the pointer is there; and a block dropped with the
@@ -716,17 +717,17 @@ CalendarCreateRange? _createRangeOf(
 /// trackpad, once moved more than 4 logical pixels, whichever comes first; a
 /// touch that moves first scrolls the grid, and a press let go before either,
 /// a tap or a click, creates nothing. The drag that follows picks one
-/// continuous range from the earlier of its two slots to the later, across
-/// days too, and one let go on the slot it began on picks that slot. Where
-/// [editPolicy] forbids overlaps, a slot that shares time with an
-/// entry [CalendarEditPolicy.mayOverlap] does not let a create of the slot
-/// share takes no create gesture, and a press on a block starts none,
-/// whatever the policy answers about it. The range picked stays marked, as a
+/// continuous range from the earlier of its two steps to the later, across
+/// days too, and one let go on the step it began on picks that step alone,
+/// not the slot that holds it. Where [editPolicy] forbids overlaps, a step
+/// that shares time with an entry [CalendarEditPolicy.mayOverlap] does not
+/// let a create of the step share takes no create gesture, and a press on
+/// a block starts none, whatever the policy answers about it. The range picked stays marked, as a
 /// range being dragged is, until the create flow [onCreateRange] opens
 /// closes.
 ///
-/// The day columns and the slot rows stretch to fill the grid, never
-/// smaller than [minDayWidth] and [minSlotHeight]; past those, it scrolls.
+/// The day columns and the slots stretch to fill the grid, never smaller
+/// than [minDayWidth] and [minSlotHeight]; past those, it scrolls.
 /// The day columns run left to right under any [Directionality], while the
 /// text in a day's cell lies against the cell's start in the reading
 /// direction: the default bar's title, a "+N more" chip of the strip, and
@@ -751,15 +752,16 @@ CalendarCreateRange? _createRangeOf(
 /// nothing more. New days, which a new [firstDay], [dayCount] or [weekdays]
 /// gives, cancel a move or a resize in flight, which then requests nothing, and
 /// end a create range in flight, which then creates nothing. A new
-/// [slotMinutes] or [hours] cancels a move or a resize in flight, which then
-/// requests nothing, and ends a create range in flight and clears the range a
-/// create flow marks. A new [editPolicy] cancels a move or a resize in flight,
-/// which then requests nothing, and ends a create range in flight, which then
-/// creates nothing; the range a create flow marks stays. A store change that
-/// gives the all-day strip another number of rows while a block is moved or
-/// resized leaves the strip its rows until the drag requests its landing or
-/// ends, so no slot row moves under the block and its drag runs on; a bar
-/// the change adds past those rows shows then. A tap on a "+N more" chip
+/// [slotMinutes], [snapMinutes] or [hours] cancels a move or a resize in
+/// flight, which then requests nothing, and ends a create range in flight
+/// and clears the range a create flow marks. A new [editPolicy] cancels a
+/// move or a resize in flight, which then requests nothing, and ends a
+/// create range in flight, which then creates nothing; the range a create
+/// flow marks stays. A store change that gives the all-day strip another
+/// number of rows while a block is moved or resized leaves the strip its
+/// rows until the drag requests its landing or ends, so no row of the
+/// hours moves under the block and its drag runs on; a bar the change adds
+/// past those rows shows then. A tap on a "+N more" chip
 /// or on the Less pill meanwhile takes effect then too, the strip showing
 /// its bars as the rows it keeps hold them, the collapsed strip's fourth
 /// row still counting the bars below its third. While a bar is moved or
@@ -802,6 +804,7 @@ class TimedGrid<T> extends StatefulWidget {
     this.weekdays = CalendarWeekdaySet.all,
     this.hours = CalendarDayHours.allDay,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
+    this.snapMinutes,
     this.hourLabelFormat = CalendarHourLabelFormat.twentyFourHour,
     this.minDayWidth = minDayWidthLow,
     this.minSlotHeight = defaultMinSlotHeight,
@@ -888,7 +891,7 @@ class TimedGrid<T> extends StatefulWidget {
   final Future<void> Function(CalendarMoveRequest<T> request) onMoveRequest;
 
   /// Whether the grid is in edit mode: its blocks move and resize, and its
-  /// empty slots take a create gesture, as [editPolicy] lets them. Out of
+  /// empty steps take a create gesture, as [editPolicy] lets them. Out of
   /// it the grid is read-only, and asks [editPolicy] nothing. Leaving it
   /// ends the gestures that edit: a move or a resize under way writes
   /// nothing, a create range under way reports nothing, and a press in it
@@ -915,17 +918,17 @@ class TimedGrid<T> extends StatefulWidget {
   /// cover, whether the grid shows those days or not, that
   /// [CalendarEditPolicy.mayOverlap] does not let the change share, and a
   /// create range stops short of the entries it does not let the range
-  /// share, or keeps the slot it started on alone where such an entry
-  /// shares that slot's time. Where [CalendarEditPolicy.allowsOverlaps] is
+  /// share, or keeps the step it started on alone where such an entry
+  /// shares that step's time. Where [CalendarEditPolicy.allowsOverlaps] is
   /// false the grid reads [CalendarEditPolicy.refusesEveryOverlap] then as
   /// well, which decides whether a refused move or resize asks about the
   /// times other entries' blocks cover. A move or a resize asks about the
-  /// times it would give, with the stored entry, a slot press about the
-  /// slot's times, with no entry, and a create range about the range a
+  /// times it would give, with the stored entry, a step press about the
+  /// step's times, with no entry, and a create range about the range a
   /// release would report, with no entry, at each change of the cell under
   /// its pointer, at a store notify and at a new minute; a refusal holds
-  /// the range short of the refused entry nearest the slot it started on,
-  /// or to that slot alone where the entry shares its time, and the
+  /// the range short of the refused entry nearest the step it started on,
+  /// or to that step alone where the entry shares its time, and the
   /// held range is asked about again. A new policy cancels a move or a
   /// resize in flight and ends a create range in flight.
   ///
@@ -945,14 +948,21 @@ class TimedGrid<T> extends StatefulWidget {
   final CalendarWeekdaySet weekdays;
 
   /// The hours the grid shows and its gestures schedule in, one row per
-  /// slot; they start and end on the grid of [slotMinutes]
+  /// step; they start and end on the grid of [slotMinutes]
   /// ([CalendarDayHours.isOnSlotsOf]).
   final CalendarDayHours hours;
 
-  /// The length of one slot, one row, in minutes: the step the rows, a
-  /// move's landing, a resize's edge and a create range snap to. One of
-  /// [CalendarDates.slotMinuteChoices], which the grid's state asserts.
+  /// The length of one slot, in minutes: the time from one line across the
+  /// days to the next, whose height [minSlotHeight] and a pinch set. One
+  /// of [CalendarDates.slotMinuteChoices], which the grid's state asserts.
   final int slotMinutes;
+
+  /// The length of one step, one row, in minutes: the step a move's
+  /// landing, a resize's edge and a create range snap to, and the length
+  /// of the range a create let go where it began picks; null for
+  /// [slotMinutes]. One of [CalendarDates.slotMinuteChoices] that divides
+  /// [slotMinutes], which the grid's state asserts.
+  final int? snapMinutes;
 
   /// The format the grid writes times of day in: the hour gutter's
   /// labels, the landing label, and the times its block and chip builders
@@ -1280,15 +1290,15 @@ typedef _NowMark = ({int column, int minute});
 /// The rows the grid hands its board, as [_TimedGridState._holdRows]
 /// reads them: the [config], the height of its leading band, its first
 /// slot row, how far under that band the hours' top lies, the hours and
-/// slot length its slots step through, and the all-day strip's first row
-/// and its row count.
+/// the step length its rows step through, and the all-day strip's first
+/// row and its row count.
 typedef _HandedRows = ({
   BoardAxisConfig config,
   double band,
   int firstSlotRow,
   double top,
   CalendarDayHours hours,
-  int slotMinutes,
+  int snapMinutes,
   int stripStart,
   int stripRows,
 });
@@ -1672,6 +1682,12 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   late int _columnCount = _tracks.columnCount;
   late CalendarDayHours _rowHours = _tracks.hours;
   late int _rowSlotMinutes = _tracks.slotMinutes;
+  late int _rowSnapMinutes = _tracks.snapMinutes;
+
+  /// The height of one row of the hours, one step, as the rows were last
+  /// given it: [_slotHeight] over the steps in a slot
+  /// ([GridTracks.rowsPerSlot]) as [_fitAxes] last fitted them.
+  late double _rowHeight = _slotHeight / _tracks.rowsPerSlot;
   double _rowRoom = _initialLabelRoom;
   double _rowHeaderHeight = _leastHeaderHeight;
   double _rowStripRowHeight = _leastBarHeight + _barInset.vertical;
@@ -1802,6 +1818,30 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         "${CalendarDates.slotMinuteChoices}.";
   }
 
+  /// Whether [TimedGrid.snapMinutes] of [grid] is null, or one of
+  /// [CalendarDates.slotMinuteChoices] that divides its
+  /// [TimedGrid.slotMinutes], which [initState] and [didUpdateWidget]
+  /// assert.
+  static bool _snapMinutesValid(TimedGrid<Object?> grid) {
+    final snap = grid.snapMinutes;
+    return snap == null ||
+        (CalendarDates.slotMinuteChoices.contains(snap) &&
+            grid.slotMinutes % snap == 0);
+  }
+
+  /// The message of the asserts of [_snapMinutesValid].
+  static String _snapMinutesMessage(TimedGrid<Object?> grid) {
+    return "A TimedGrid's snapMinutes, ${grid.snapMinutes}, is not one of "
+        "${CalendarDates.slotMinuteChoices} that divides its slotMinutes, "
+        "${grid.slotMinutes}.";
+  }
+
+  /// The length of one step of [TimedGrid.snapMinutes], or of
+  /// [TimedGrid.slotMinutes] where it is null.
+  int get _snapMinutes {
+    return widget.snapMinutes ?? widget.slotMinutes;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1809,6 +1849,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       CalendarDates.slotMinuteChoices.contains(widget.slotMinutes),
       _slotMinutesMessage(widget.slotMinutes),
     );
+    assert(_snapMinutesValid(widget), _snapMinutesMessage(widget));
     _takePolicy();
     _takeOverlapFit();
     _calendarNow = widget.now.value;
@@ -1858,8 +1899,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       CalendarDates.slotMinuteChoices.contains(widget.slotMinutes),
       _slotMinutesMessage(widget.slotMinutes),
     );
+    assert(_snapMinutesValid(widget), _snapMinutesMessage(widget));
     final slotsChanged =
         widget.slotMinutes != oldWidget.slotMinutes ||
+        _snapMinutes != (oldWidget.snapMinutes ?? oldWidget.slotMinutes) ||
         widget.hours != oldWidget.hours;
     if (slotsChanged) {
       _cancelForNewSlots();
@@ -1876,7 +1919,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     _rules = _rules.updated(
       policy: policy,
       hours: widget.hours,
-      slotMinutes: widget.slotMinutes,
+      slotMinutes: _snapMinutes,
     );
     if (policyChanged) {
       _takeOverlapFit();
@@ -2033,13 +2076,13 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   }
 
   /// Takes [TimedGrid.editPolicy], or [_unrestricted] where it is null, in
-  /// the grid's hours and slots, reading its day limit and whether it
-  /// allows overlaps ([CalendarEditRules]).
+  /// the grid's hours and steps ([_snapMinutes]), the rules' slots, reading
+  /// its day limit and whether it allows overlaps ([CalendarEditRules]).
   void _takePolicy() {
     _rules = CalendarEditRules<T>(
       policy: widget.editPolicy ?? _unrestricted,
       hours: widget.hours,
-      slotMinutes: widget.slotMinutes,
+      slotMinutes: _snapMinutes,
     );
   }
 
@@ -2254,6 +2297,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           (stripRows > 0 ? 1 + stripRows : 0) +
           1,
       slotMinutes: widget.slotMinutes,
+      snapMinutes: widget.snapMinutes,
       zone: zone,
     );
     assert(
@@ -2351,7 +2395,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     }
   }
 
-  /// The slots of the hours, [_slotHeight] each, under the frozen day
+  /// The steps of the hours, [_rowHeight] each, under the frozen day
   /// header where the grid shows one and the all-day strip's
   /// [_stripRows], [_stripRowHeight] each, under the row of
   /// [_stripTopHeight] that is the rule along the strip's top edge
@@ -2368,7 +2412,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         if (_stripRows > 0) _stripTopHeight,
         ...List<double>.filled(_stripRows, _stripRowHeight),
         _edgeAbove,
-        ...List<double>.filled(_tracks.rowCount, _slotHeight),
+        ...List<double>.filled(_tracks.rowCount, _rowHeight),
         _edgeBelow,
       ]),
       frozenStart: _stripStart + _rowFrozenStripRows + (_aboveFrozen ? 1 : 0),
@@ -2558,6 +2602,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   void _replaceRows() {
     _rowHours = _tracks.hours;
     _rowSlotMinutes = _tracks.slotMinutes;
+    _rowSnapMinutes = _tracks.snapMinutes;
     _rowRoom = _labelRoom;
     _rowHeaderHeight = _headerHeight;
     _rowStripRowHeight = _stripRowHeight;
@@ -2695,20 +2740,21 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   }
 
   /// The hour gutter as wide as [_HourLabels.gutter], then the day columns
-  /// across the rest of [size]'s width and the slot rows down its height,
-  /// the columns and the rows stretched to fill it and never smaller than
-  /// [TimedGrid.minDayWidth] and [TimedGrid.minSlotHeight]. Called from the
-  /// layout callback, so the
+  /// across the rest of [size]'s width and the slots down its height, each
+  /// [GridTracks.rowsPerSlot] rows of its steps, the columns and the slots
+  /// stretched to fill it and never smaller than [TimedGrid.minDayWidth]
+  /// and [TimedGrid.minSlotHeight]. Called from the layout callback, so the
   /// first frame lays the board out at its size, and from
   /// [didUpdateWidget] at the last size, so new tracks reach the board in
   /// the build that places items on them.
   ///
   /// An axis is replaced only when its extent or its tracks change. The
-  /// rows are replaced for new hours or a new slot length even at the same
-  /// count, for new [_notices] or strip rows, and for a new [_labelRoom] or
-  /// hour format, which also rebuilds the gutter cells and so what they
-  /// tell a screen reader, and the blocks and bars, whose details carry
-  /// the format.
+  /// rows are replaced for new hours or a new slot or step length even at
+  /// the same count and height, for new [_notices] or strip rows, and for
+  /// a new [_labelRoom] or hour format, which also rebuilds the gutter
+  /// cells and so what they tell a screen reader, and the blocks and bars,
+  /// whose details carry the format and whether a block covers three slots
+  /// ([CalendarBlockDetails.tall]).
   void _fitAxes(Size size) {
     _size = size;
     final oldColumns = _board.columns;
@@ -2726,9 +2772,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
             _stripRows * _stripRowHeight -
             _edgeAbove -
             _edgeBelow,
-        _tracks.rowCount,
+        _tracks.slotCount,
       ),
     );
+    final rowHeight = slotHeight / _tracks.rowsPerSlot;
     if (gutter != _gutterWidth ||
         dayWidth != _dayWidth ||
         _tracks.columnCount != _columnCount) {
@@ -2737,9 +2784,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       _columnCount = _tracks.columnCount;
       _board.columns = _columnsConfig();
     }
-    if (slotHeight != _slotHeight ||
+    _slotHeight = slotHeight;
+    if (rowHeight != _rowHeight ||
         _tracks.hours != _rowHours ||
         _tracks.slotMinutes != _rowSlotMinutes ||
+        _tracks.snapMinutes != _rowSnapMinutes ||
         _labelRoom != _rowRoom ||
         _headerHeight != _rowHeaderHeight ||
         _stripRowHeight != _rowStripRowHeight ||
@@ -2748,7 +2797,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         _frozenStripRows != _rowFrozenStripRows ||
         widget.hourLabelFormat != _rowFormat ||
         widget.bottomPadding != _rowBottomPadding) {
-      _slotHeight = slotHeight;
+      _rowHeight = rowHeight;
       _replaceRows();
     }
     _holdPinchFocal(oldColumns);
@@ -2765,7 +2814,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       firstSlotRow: _tracks.firstSlotRow,
       top: _aboveFrozen ? 0.0 : _aboveRowExtent,
       hours: _tracks.hours,
-      slotMinutes: _tracks.slotMinutes,
+      snapMinutes: _tracks.snapMinutes,
       stripStart: _stripStart,
       stripRows: _stripRows,
     );
@@ -2824,7 +2873,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         next.firstSlotRow +
             (minute.clamp(hours.start.toDouble(), hours.end.toDouble()) -
                     hours.start) /
-                next.slotMinutes,
+                next.snapMinutes,
         at: next.band + next.top,
       );
       return;
@@ -2835,7 +2884,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         handed.band == next.band &&
         handed.top == next.top &&
         handed.hours == next.hours &&
-        handed.slotMinutes == next.slotMinutes) {
+        handed.snapMinutes == next.snapMinutes) {
       return;
     }
     final from = focal == null
@@ -2872,7 +2921,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       );
     }
     final first = handed.firstSlotRow;
-    final end = first + handed.hours.slotCountOf(handed.slotMinutes);
+    final end = first + handed.hours.slotCountOf(handed.snapMinutes);
     if (track < first) {
       return track - first + next.firstSlotRow;
     }
@@ -2880,11 +2929,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       return track -
           end +
           next.firstSlotRow +
-          next.hours.slotCountOf(next.slotMinutes);
+          next.hours.slotCountOf(next.snapMinutes);
     }
-    final minute = (handed.hours.start + (track - first) * handed.slotMinutes)
+    final minute = (handed.hours.start + (track - first) * handed.snapMinutes)
         .clamp(next.hours.start.toDouble(), next.hours.end.toDouble());
-    return next.firstSlotRow + (minute - next.hours.start) / next.slotMinutes;
+    return next.firstSlotRow + (minute - next.hours.start) / next.snapMinutes;
   }
 
   /// Keeps the lattice point under [_pinchFocal] there across the columns
@@ -3902,7 +3951,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     int wallAt(int column, double track) {
       return _tracks.dayAt(column) * CalendarDates.minutesPerDay +
           hours.start +
-          ((track - _tracks.firstSlotRow) * _tracks.slotMinutes).round();
+          ((track - _tracks.firstSlotRow) * _tracks.snapMinutes).round();
     }
 
     if (move) {
@@ -4161,7 +4210,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// there gives ([_stripLandingOf]); for a bar's the day column and slot
   /// row under it, the first slot's over the row above the slots, and the
   /// hour a release there gives ([_barLandingOf]); for an end handle's
-  /// resize the slot under it on a day later than the piece's, and the end
+  /// resize the step under it on a day later than the piece's, and the end
   /// a release there gives ([_laterDayEndOf]).
   void _crossTo(_Dragging drag, int row, int col) {
     if (drag.kind == BoardDragKind.resizeRowEnd) {
@@ -4211,8 +4260,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     });
   }
 
-  /// The slot row a bar over the board row [row] lands on, or -1 for none:
-  /// a slot's own, and over the row above the first slot, the first slot.
+  /// The row of the step a bar over the board row [row] lands on, or -1
+  /// for none: a step's own, and over the row above the first slot, the
+  /// first step.
   int _barSlotRowOf(int row) {
     if (row >= _tracks.firstSlotRow && row <= _tracks.lastSlotRow) {
       return row;
@@ -4603,11 +4653,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       } else if (content < 0.0) {
         row = _tracks.firstSlotRow - 1;
       } else {
-        final slot = (content / _slotHeight).floor();
-        if (slot < _tracks.rowCount) {
-          row = _tracks.firstSlotRow + slot;
+        final step = (content / _rowHeight).floor();
+        if (step < _tracks.rowCount) {
+          row = _tracks.firstSlotRow + step;
         } else if (!_notices.below &&
-            content - _tracks.rowCount * _slotHeight <
+            content - _tracks.rowCount * _rowHeight <
                 _rowRoom + _rowBottomPadding) {
           row = _tracks.lastSlotRow + 1;
         } else {
@@ -4943,10 +4993,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
 
   /// Whether a press at [global] may create: no gesture runs ([_Idle]),
   /// the grid is neither scrolling nor just stopped by this press, and
-  /// either it lies over a body cell whose slot is a time the clock reads,
+  /// either it lies over a body cell whose step is a time the clock reads,
   /// starting no earlier than the earliest start [_policy] gives its day,
   /// in that start's occurrence ([CalendarEarliestStart.occurrence]), no
-  /// block paints under it, and its slot is free ([_slotIsFree]); or over
+  /// block paints under it, and its step is free ([_slotIsFree]); or over
   /// a strip cell no bar paints over, of a day [_policy] lets an entry
   /// start at its start. Asks the policy once, for the pressed column's
   /// day.
@@ -4985,17 +5035,17 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         _slotIsFree(cell, slot);
   }
 
-  /// Whether a create range may start on [cell]'s [slot] by the entries
-  /// the grid shows: any slot where the policy's
+  /// Whether a create range may start on [cell]'s step, the range [slot],
+  /// by the entries the grid shows: any step where the policy's
   /// [CalendarEditPolicy.allowsOverlaps] is true, and otherwise one that no
-  /// entry the policy does not let a create of the slot share
+  /// entry the policy does not let a create of the step share
   /// ([CalendarEditPolicy.mayOverlap]) shares time with: no board piece in
-  /// [cell]'s row and column, as one from 09:10 does with the 09:00 slot,
+  /// [cell]'s row and column, as one from 09:10 does with the 09:00 step,
   /// and on a day whose clock reads a stretch twice, no entry the store
   /// shows, whose block may lie on other rows ([_sharesShownTime]). Asks
-  /// the policy about each entry sharing the slot's times, up to the first
+  /// the policy about each entry sharing the step's times, up to the first
   /// it refuses, with one candidate of those times and no entry, built at
-  /// the first ask, so a slot no entry shares builds none. A press and a
+  /// the first ask, so a step no entry shares builds none. A press and a
   /// create range's anchor placement ([_placeRangeAnchor]) both test it.
   bool _slotIsFree(({int row, int col}) cell, CalendarCreateRange slot) {
     if (_allowsOverlaps) {
@@ -5484,7 +5534,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     }
     final anchor = range.anchor;
     final occurrence = range.occurrences[anchor.col - 1];
-    final wall = slotWallMinuteOf(_tracks, anchor);
+    final wall = stepWallMinuteOf(_tracks, anchor);
     final start = CalendarDates.timeAtWallMinute(
       wall,
       from: occurrence,
@@ -5493,7 +5543,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (start == null) {
       return;
     }
-    final endWall = wall + _tracks.slotMinutes;
+    final endWall = wall + _tracks.snapMinutes;
     final end = CalendarDates.rangeEndAtWallMinute(
       start,
       endWall,
@@ -5634,9 +5684,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       return focus;
     }
     final anchor = range.anchor;
-    final slotMinutes = _tracks.slotMinutes;
+    final step = _tracks.snapMinutes;
     final later =
-        slotWallMinuteOf(_tracks, focus) >= slotWallMinuteOf(_tracks, anchor);
+        stepWallMinuteOf(_tracks, focus) >= stepWallMinuteOf(_tracks, anchor);
     var exhaustive = focus == anchor;
     while (true) {
       final tested = _reportedRangeOf(range, focus);
@@ -5652,12 +5702,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       if (bound == null) {
         return focus;
       }
-      final wall = slotWallMinuteOf(_tracks, focus);
+      final wall = stepWallMinuteOf(_tracks, focus);
       final ({int row, int col}) held;
       if (later) {
-        held = wall + slotMinutes > bound
-            ? _lastCellEndingBy(bound, anchor)
-            : focus;
+        held = wall + step > bound ? _lastCellEndingBy(bound, anchor) : focus;
       } else {
         held = wall < bound ? _firstCellStartingFrom(bound, anchor) : focus;
       }
@@ -5747,9 +5795,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (key == null) {
       return null;
     }
-    final anchorWall = slotWallMinuteOf(_tracks, range.anchor);
+    final anchorWall = stepWallMinuteOf(_tracks, range.anchor);
     if (atAnchor) {
-      return later ? anchorWall + _tracks.slotMinutes : anchorWall;
+      return later ? anchorWall + _tracks.snapMinutes : anchorWall;
     }
     noteRangeBound();
     final occurrence = range.occurrences[range.anchor.col - 1];
@@ -5780,7 +5828,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       );
     }
     final first =
-        slotWallMinuteOf(_tracks, focus) < slotWallMinuteOf(_tracks, anchor)
+        stepWallMinuteOf(_tracks, focus) < stepWallMinuteOf(_tracks, anchor)
         ? focus
         : anchor;
     return createRangeOver(
@@ -5802,8 +5850,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     ({int row, int col}) focus,
   ) {
     final anchor = range.anchor;
-    final anchorWall = slotWallMinuteOf(_tracks, anchor);
-    final focusWall = slotWallMinuteOf(_tracks, focus);
+    final anchorWall = stepWallMinuteOf(_tracks, anchor);
+    final focusWall = stepWallMinuteOf(_tracks, focus);
     if (focusWall >= anchorWall) {
       // A create's times keep the occurrence of the earliest start of the
       // day it starts on, as [createRangeOver] reads them.
@@ -5817,7 +5865,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           ? null
           : CalendarDates.rangeEndAtWallMinute(
               start,
-              slotWallMinuteOf(_tracks, focus) + _tracks.slotMinutes,
+              stepWallMinuteOf(_tracks, focus) + _tracks.snapMinutes,
               from: occurrence,
             );
       if (start != null && end != null && !_rules.coversAtMost(start, end)) {
@@ -5842,7 +5890,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     }
     final occurrence = range.occurrences[focus.col - 1];
     final start = CalendarDates.timeAtWallMinute(
-      slotWallMinuteOf(_tracks, focus),
+      stepWallMinuteOf(_tracks, focus),
       from: occurrence,
       zone: _tracks.zone,
     );
@@ -5850,7 +5898,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         ? null
         : CalendarDates.rangeEndAtWallMinute(
             start,
-            anchorWall + _tracks.slotMinutes,
+            anchorWall + _tracks.snapMinutes,
             from: occurrence,
           );
     if (start != null && end != null && !_rules.coversAtMost(start, end)) {
@@ -5870,7 +5918,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return focus;
   }
 
-  /// The latest body cell, in wall-minute order, whose slot ends at the
+  /// The latest body cell, in wall-minute order, whose step ends at the
   /// wall minute [wall] or before it, and [anchor] where that is not after
   /// [anchor].
   ({int row, int col}) _lastCellEndingBy(
@@ -5885,9 +5933,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     ({int row, int col})? cell;
     if (column >= 1) {
       if (tracks.dayAt(column) == day && into < hours.end) {
-        final slots = (into - hours.start) ~/ tracks.slotMinutes;
-        if (into >= hours.start && slots >= 1) {
-          cell = (row: tracks.firstSlotRow + slots - 1, col: column);
+        final steps = (into - hours.start) ~/ tracks.snapMinutes;
+        if (into >= hours.start && steps >= 1) {
+          cell = (row: tracks.firstSlotRow + steps - 1, col: column);
         } else {
           column--;
         }
@@ -5897,13 +5945,13 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       }
     }
     if (cell == null ||
-        slotWallMinuteOf(tracks, cell) <= slotWallMinuteOf(tracks, anchor)) {
+        stepWallMinuteOf(tracks, cell) <= stepWallMinuteOf(tracks, anchor)) {
       return anchor;
     }
     return cell;
   }
 
-  /// The earliest body cell, in wall-minute order, whose slot starts at the
+  /// The earliest body cell, in wall-minute order, whose step starts at the
   /// wall minute [wall] or after it, and [anchor] where that is not before
   /// [anchor].
   ({int row, int col}) _firstCellStartingFrom(
@@ -5918,10 +5966,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     ({int row, int col})? cell;
     if (column <= tracks.columnCount) {
       if (tracks.dayAt(column) == day && into > hours.start) {
-        final slots =
-            (into - hours.start + tracks.slotMinutes - 1) ~/ tracks.slotMinutes;
-        if (slots < tracks.rowCount) {
-          cell = (row: tracks.firstSlotRow + slots, col: column);
+        final steps =
+            (into - hours.start + tracks.snapMinutes - 1) ~/ tracks.snapMinutes;
+        if (steps < tracks.rowCount) {
+          cell = (row: tracks.firstSlotRow + steps, col: column);
         } else {
           column++;
         }
@@ -5931,7 +5979,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       }
     }
     if (cell == null ||
-        slotWallMinuteOf(tracks, cell) >= slotWallMinuteOf(tracks, anchor)) {
+        stepWallMinuteOf(tracks, cell) >= stepWallMinuteOf(tracks, anchor)) {
       return anchor;
     }
     return cell;
@@ -6016,7 +6064,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     } else if (from >= dayStart + CalendarDates.minutesPerDay) {
       // Its day takes no start.
       range.refused = true;
-    } else if (from <= slotWallMinuteOf(_tracks, range.anchor)) {
+    } else if (from <= stepWallMinuteOf(_tracks, range.anchor)) {
       range.refused = false;
     } else {
       final free = _firstFreeSlotFrom(col, from, range.occurrences[col - 1]);
@@ -6047,10 +6095,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     }
   }
 
-  /// The first slot of the day column [col], starting at the wall minute
+  /// The first step of the day column [col], starting at the wall minute
   /// [from] or after it in [occurrence]'s occurrence, that a press there
   /// would start a create range on ([_slotIsFree]); null where none is.
-  /// Tests at most the column's slots.
+  /// Tests at most the column's steps.
   ({int row, int col})? _firstFreeSlotFrom(
     int col,
     int from,
@@ -6063,7 +6111,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         tracks.hours.start;
     final first =
         tracks.firstSlotRow +
-        math.max<int>(0, (into + tracks.slotMinutes - 1) ~/ tracks.slotMinutes);
+        math.max<int>(0, (into + tracks.snapMinutes - 1) ~/ tracks.snapMinutes);
     for (var row = first; row <= tracks.lastSlotRow; row++) {
       final cell = (row: row, col: col);
       final slot = createRangeAt(tracks, cell, occurrence: occurrence);
@@ -6281,16 +6329,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (handed == null || position == null || !position.hasPixels) {
       return null;
     }
-    final slots =
+    final steps =
         trackFractionAt(
           handed.config.axis,
           position.pixels + handed.band + handed.top,
         ) -
         handed.firstSlotRow;
-    if (slots < 0.0 || slots > handed.hours.slotCountOf(handed.slotMinutes)) {
+    if (steps < 0.0 || steps > handed.hours.slotCountOf(handed.snapMinutes)) {
       return null;
     }
-    return handed.hours.start + slots * handed.slotMinutes;
+    return handed.hours.start + steps * handed.snapMinutes;
   }
 
   Widget _buildPiece(GridPiece<T> piece, BoardSpan span) {
@@ -6306,7 +6354,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         detailed: _tracks.columnCount == 1,
         tall:
             span.endTrackOn(Axis.vertical) - span.startTrackOn(Axis.vertical) >=
-            3.0 - precisionErrorTolerance,
+            3.0 * _tracks.rowsPerSlot - precisionErrorTolerance,
         cutAtStart: cutAtStart,
         cutAtEnd: cutAtEnd,
         continuesBefore: !piece.first,
@@ -6331,16 +6379,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   }
 
   /// The wall minutes from the start of the earlier of [anchor] and
-  /// [focus]'s slots to the end of the later one's.
+  /// [focus]'s steps to the end of the later one's.
   ({int start, int end}) _wallSpanOfCells(
     ({int row, int col}) anchor,
     ({int row, int col}) focus,
   ) {
-    final from = slotWallMinuteOf(_tracks, anchor);
-    final to = slotWallMinuteOf(_tracks, focus);
+    final from = stepWallMinuteOf(_tracks, anchor);
+    final to = stepWallMinuteOf(_tracks, focus);
     return (
       start: math.min(from, to),
-      end: math.max(from, to) + _tracks.slotMinutes,
+      end: math.max(from, to) + _tracks.snapMinutes,
     );
   }
 
@@ -7646,14 +7694,17 @@ class _TimedGridPainter extends BoardBackgroundPainter {
     for (final rect in marked) {
       canvas.drawRect(rect, styles.tintPaint);
     }
-    // The top line of each slot that shows, and the bottom line of the
-    // last slot where the room below it shows, each in the pixel row
-    // above its row's top, as the frozen rows above the slots draw their
-    // rules inside them; none whose stroke reaches above the region's top
-    // where a frozen row's rule runs along it.
+    // The top line of each slot that shows, on the row of its first step,
+    // and the bottom line of the last slot where the room below it shows,
+    // each in the pixel row above its row's top, as the frozen rows above
+    // the slots draw their rules inside them; none whose stroke reaches
+    // above the region's top where a frozen row's rule runs along it.
     final linePaint = styles.linePaint;
     final stroke = linePaint.strokeWidth;
     for (var row = slotFirst; row <= math.min(lastRow, slotLast + 1); row++) {
+      if (!tracks.startsSlot(row)) {
+        continue;
+      }
       final top = geometry.visibleCellRect(row, firstCol).top;
       if (ruledAbove && top < region.top + stroke) {
         continue;
@@ -7675,9 +7726,9 @@ class _TimedGridPainter extends BoardBackgroundPainter {
   }
 
   /// The rect, in each visible day column, of the part of [marked], wall
-  /// minutes, on that column's day that shows in the visible slot rows
-  /// [slotFirst] to [slotLast], each minute as far into its slot's row as
-  /// it lies into the slot.
+  /// minutes, on that column's day that shows in the visible rows of the
+  /// hours [slotFirst] to [slotLast], each minute as far into its step's
+  /// row as it lies into the step.
   List<Rect> _markedRects(
     BoardGeometryView geometry,
     ({int start, int end}) marked,
@@ -7689,8 +7740,8 @@ class _TimedGridPainter extends BoardBackgroundPainter {
     final to = tracks.minuteAt(slotLast + 1);
     double yOf(int minute, int col) {
       final into = minute - hours.start;
-      var row = tracks.firstSlotRow + into ~/ tracks.slotMinutes;
-      var fraction = (into % tracks.slotMinutes) / tracks.slotMinutes;
+      var row = tracks.firstSlotRow + into ~/ tracks.snapMinutes;
+      var fraction = (into % tracks.snapMinutes) / tracks.snapMinutes;
       if (row > slotLast) {
         row = slotLast;
         fraction = 1.0;
@@ -7965,8 +8016,8 @@ class _GridForegroundPainter extends BoardForegroundPainter {
       return;
     }
     final intoHours = now.minute - tracks.hours.start;
-    var row = tracks.firstSlotRow + intoHours ~/ tracks.slotMinutes;
-    var fraction = (intoHours % tracks.slotMinutes) / tracks.slotMinutes;
+    var row = tracks.firstSlotRow + intoHours ~/ tracks.snapMinutes;
+    var fraction = (intoHours % tracks.snapMinutes) / tracks.snapMinutes;
     if (row > tracks.lastSlotRow) {
       row = tracks.lastSlotRow;
       fraction = 1.0;
