@@ -294,10 +294,10 @@ int dayRowOf(int minute) {
 }
 
 /// Week's grid row of its all-day strip's first row, under the day header
-/// and the room above the strip.
+/// and the rule above the strip.
 const int weekStripRow = 2;
 
-/// Day's grid row of its all-day strip's first row, under the room above
+/// Day's grid row of its all-day strip's first row, under the rule above
 /// the strip.
 const int dayStripRow = 1;
 
@@ -2938,7 +2938,7 @@ void main() {
       expectRect(recorder, 2);
 
       // 4. A strip drag from Tuesday to Friday, in the strip's row under
-      // the day header and the room above the strip.
+      // the day header and the rule above the strip.
       recorder.expected = () {
         return gridRowsRect(tester, weekStripRow, weekStripRow, fridayCol);
       };
@@ -3073,7 +3073,7 @@ void main() {
       await tester.pumpWidget(calendar(memory, controller, recorder));
       await tester.pumpAndSettle();
       // Setup sanity: a row above the first slot counts the entry before
-      // the hours, in place of the margin under the strip.
+      // the hours, in place of the room above the first slot.
       expect(find.byKey(hiddenAboveKey(tuesday)), findsOneWidget);
       final col = weekColOf(tuesday);
       recorder.expected = () {

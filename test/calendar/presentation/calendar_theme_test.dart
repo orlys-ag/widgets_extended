@@ -743,11 +743,18 @@ void main() {
   });
 
   test("CT4 lerp interpolates colours, styles, shadows, the duration and "
-      "the doubles, and switches the icons and the curve at 0.5", () {
+      "the doubles, and switches the icons and the curve at 0.5; at 0 it "
+      "gives its first theme and at 1 its second, whichever has more "
+      "shadows", () {
     final a = fullTheme();
     final b = builtIn;
+    // Setup sanity: the themes' strip shadows differ in number.
+    expect(a.allDayStripShadows, hasLength(1));
+    expect(b.allDayStripShadows, isEmpty);
     expect(CalendarThemeData.lerp(a, b, 0.0), a);
     expect(CalendarThemeData.lerp(a, b, 1.0), b);
+    expect(CalendarThemeData.lerp(b, a, 0.0), b);
+    expect(CalendarThemeData.lerp(b, a, 1.0), a);
     expect(identical(CalendarThemeData.lerp(a, a, 0.3), a), isTrue);
 
     final half = CalendarThemeData.lerp(a, b, 0.5);
@@ -957,13 +964,7 @@ void main() {
         spreadRadius: -1.0,
       ),
     ]);
-    expect(builtIn.allDayStripShadows, const <BoxShadow>[
-      BoxShadow(
-        color: Color(0x33000000),
-        offset: Offset(0.0, 1.0),
-        blurRadius: 4.0,
-      ),
-    ]);
+    expect(builtIn.allDayStripShadows, isEmpty);
   });
 
   test("CT8 the built-in icons are MaterialIcons code points", () {

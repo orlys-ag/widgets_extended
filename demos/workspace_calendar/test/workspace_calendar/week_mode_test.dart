@@ -288,17 +288,13 @@ void main() {
       find.descendant(of: blockFinder(standupId), matching: find.text("To do")),
       findsNothing,
     );
-    // 08:00's line is the top of the scrolled hours, under the room for
-    // its label, which the empty all-day strip keeps frozen under the
-    // header.
+    // 08:00's line lies a room's height under the top of the scrolled
+    // hours, the bottom edge of the empty all-day strip under the header,
+    // so its label shows whole there.
     final grid = gridViewport(tester);
     expect(
-      grid.rectOfCell(rowOf(0) - 1, 1)!.bottom,
-      near(grid.scrolledRegion.top),
-    );
-    expect(
       grid.rectOfCell(rowOf(8 * 60), 1)!.top,
-      near(grid.scrolledRegion.top),
+      near(grid.scrolledRegion.top + labelRoom(tester)),
     );
 
     await tester.tap(find.byTooltip("Next week"));
@@ -1986,16 +1982,13 @@ void main() {
       },
     );
     await pickMode(tester, "Week");
-    // 12:00's line is the top of the scrolled hours, under the room for
-    // its label, which the empty all-day strip keeps frozen.
+    // 12:00's line lies a room's height under the top of the scrolled
+    // hours, the bottom edge of the empty all-day strip, so its label
+    // shows whole there.
     final viewport = gridViewport(tester);
     expect(
-      viewport.rectOfCell(rowOf(0) - 1, colOf(1))!.bottom,
-      near(viewport.scrolledRegion.top),
-    );
-    expect(
       viewport.rectOfCell(rowOf(12 * 60), colOf(1))!.top,
-      near(viewport.scrolledRegion.top),
+      near(viewport.scrolledRegion.top + labelRoom(tester)),
     );
 
     List<CanvasRecord> nowLines() {

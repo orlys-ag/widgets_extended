@@ -1286,20 +1286,24 @@ Future<TestGesture> foldBy(WidgetTester tester, double distance) async {
 
 const DefaultCalendarLocalizations english = DefaultCalendarLocalizations();
 
-/// The timed grid's cell at the top of its scrolled part, in the first day
-/// column that shows there.
+/// The timed grid's cell at the top of its hours, a room's height under the
+/// top edge of its scrolled part, where its room above the first slot
+/// scrolls with the hours, in the first day column that shows there.
 ({int row, int col}) topCellOf(WidgetTester tester) {
   final viewport = gridViewport(tester);
   final region = viewport.scrolledRegion;
-  return viewport.cellAt(Offset(region.left + 1.0, region.top + 0.5))!;
+  return viewport.cellAt(
+    Offset(region.left + 1.0, region.top + labelRoom(tester) + 0.5),
+  )!;
 }
 
-/// How far below the top edge of the timed grid's scrolled part the top of
-/// [cell] lies.
+/// How far below the top of the timed grid's hours ([topCellOf]) the top
+/// of [cell] lies.
 double belowTopOf(WidgetTester tester, ({int row, int col}) cell) {
   final viewport = gridViewport(tester);
   return viewport.rectOfCell(cell.row, cell.col)!.top -
-      viewport.scrolledRegion.top;
+      viewport.scrolledRegion.top -
+      labelRoom(tester);
 }
 
 void main() {

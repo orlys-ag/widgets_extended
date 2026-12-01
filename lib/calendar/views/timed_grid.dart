@@ -63,10 +63,16 @@ const EdgeInsets _barInset = EdgeInsets.symmetric(
   vertical: 2.0,
 );
 
-/// The share of the grid's height that the day header, the room above the
+/// The height of the row above the all-day strip, which is the rule along
+/// the strip's top edge and nothing else ([_StripTop]): the width of a
+/// [BorderSide], which its cells draw that rule with.
+const double _stripTopHeight = 1.0;
+
+/// The share of the grid's height that the day header, the rule above the
 /// all-day strip and the strip's frozen rows keep within where an expanded
 /// strip's rows would take more ([_TimedGridState._frozenStripRows]). The
-/// row above the slots, frozen under a strip frozen whole, is not counted.
+/// row counting the entries before the hours, frozen under a strip frozen
+/// whole, is not counted.
 const double _frozenStripShare = 0.5;
 
 /// The time the grid opens scrolled to when it does not show the clock's
@@ -146,7 +152,6 @@ class _GridStyles {
       ),
       _noticeCells = _noticeCellsOf(theme),
       _stripCells = _stripCellsOf(theme),
-      _stripGutters = _stripGuttersOf(theme),
       stripShadows = <({BoxShadow shadow, Paint paint})>[
         for (final shadow in theme.allDayStripShadows)
           (shadow: shadow, paint: shadow.toPaint()),
@@ -270,22 +275,6 @@ class _GridStyles {
     ];
   }
 
-  /// A strip row's gutter cell, in a row ending the strip or the band
-  /// ([_StripCell.last]) or another: the surface, and in a row ending the
-  /// strip or the band the rule along its bottom, which carries the day
-  /// cells' rule across the gutter.
-  static List<BoxDecoration> _stripGuttersOf(CalendarThemeData theme) {
-    return <BoxDecoration>[
-      for (final last in const <bool>[true, false])
-        BoxDecoration(
-          color: theme.surface,
-          border: last
-              ? Border(bottom: BorderSide(color: theme.outline))
-              : null,
-        ),
-    ];
-  }
-
   final CalendarThemeData theme;
 
   /// [timedGridAnimationStyleOf] [theme].
@@ -333,15 +322,11 @@ class _GridStyles {
   final Widget noticeBelow;
   final List<BoxDecoration> _noticeCells;
 
-  /// A strip cell, the room above the strip with the rule along the
-  /// strip's top edge, and a strip cell marked as a drop's or a create's
-  /// days.
+  /// A strip cell, the rule along the strip's top edge, and a strip cell
+  /// marked as a drop's or a create's days.
   final List<BoxDecoration> _stripCells;
   final BoxDecoration stripTop;
   final BoxDecoration stripMarked;
-
-  /// A strip row's gutter cell ([stripGutter]).
-  final List<BoxDecoration> _stripGutters;
 
   /// The shadows the all-day strip casts from its bottom edge, each with
   /// the paint it draws with ([CalendarThemeData.allDayStripShadows]).
@@ -372,12 +357,6 @@ class _GridStyles {
   /// row ending the strip or the band ([last]) or another.
   BoxDecoration stripCell({required _DayFill fill, required bool last}) {
     return _stripCells[fill.index * 2 + (last ? 0 : 1)];
-  }
-
-  /// The fill and rule of a strip row's gutter cell, in a row ending the
-  /// strip or the band ([last]) or another.
-  BoxDecoration stripGutter({required bool last}) {
-    return _stripGutters[last ? 0 : 1];
   }
 }
 
@@ -637,21 +616,22 @@ CalendarCreateRange? _createRangeOf(
 /// [CalendarLocalizations.showLess] pill in the strip's second row over the
 /// gutter then collapses it again, and new days collapse it. With no
 /// all-day entry on a shown day the strip has no rows, and one empty row
-/// in edit mode. A rule runs along the strip's top edge across the days,
-/// under a room as tall as the one the hour labels have above the first
-/// slot, and on that edge over the gutter the strip reads
+/// in edit mode. A rule runs across the days along the strip's top edge,
+/// right under the day header, and another along the bottom of the
+/// strip's last row, each the row's cells' own; neither crosses the
+/// gutter. Beside the strip's first row the gutter reads
 /// [CalendarLocalizations.allDay] in the hour labels' style, centred on
-/// that rule as they are on their lines and against the gutter's right
-/// edge as they are, scaled down where it does not fit the gutter, which
-/// it never widens. Each day's strip cells are filled as its column below
-/// them is: today's with the theme's tint, a Saturday's and a Sunday's
-/// with its background, and every rule along a day's left edge lies
-/// inside its column, from the strip's top edge down. While the strip has
-/// rows and no row counting entries before the hours lies under it, the
-/// room above the first slot stays under the strip as its margin, the
-/// hours scrolling beneath, and the rule parting the strip from the hours
-/// runs along the margin's bottom edge, where the first slot's line lies
-/// with the hours at their top. Each bar's content is what [chipBuilder]
+/// that row and against the gutter's right edge as they are, scaled down
+/// where it does not fit the row or the gutter, which it never widens.
+/// Each day's strip cells are filled as its column below them is: today's
+/// with the theme's tint, a Saturday's and a Sunday's with its background,
+/// with a rule along the day's left edge inside its column. The room above
+/// the first slot that keeps the first hour label whole scrolls with the
+/// hours and draws nothing but the grid's body, so no day's fill or rule
+/// shows between the strip and the first slot's line, and once the hours
+/// scroll they pass under the strip's bottom rule; the strip casts the
+/// theme's [CalendarThemeData.allDayStripShadows] from that rule, none by
+/// default. Each bar's content is what [chipBuilder]
 /// draws, told which of its ends continue past the shown days. A tap on a
 /// bar that is not pending reports [onEntryTap] with its stored entry, in
 /// edit mode and out of it.
@@ -705,10 +685,9 @@ CalendarCreateRange? _createRangeOf(
 /// than one day column it moves by days, and once selected its left grip drags
 /// its first day and its right grip its last, where it does not continue past
 /// them; on one column it takes neither. Dropped with the pointer over a slot,
-/// or over the row above the first slot, a bar's entry becomes a timed one an
-/// hour long from that slot's start, the row above standing for the first
-/// slot, or as the strip's margin for the slot showing right under it, in the
-/// occurrence of the earliest start
+/// or over the room above the first slot, a bar's entry becomes a timed one an
+/// hour long from that slot's start, the room standing for the first slot, in
+/// the occurrence of the earliest start
 /// [editPolicy] gives the day where its clock repeats that time, marked by the
 /// landing outline while the pointer is there; and a block dropped with the
 /// pointer over a day's strip cell makes its entry all-day on that day, the
@@ -720,7 +699,7 @@ CalendarCreateRange? _createRangeOf(
 /// hour, and the start and the end of the hours, has a label centred on its
 /// line in the hour gutter, in [hourLabelFormat], which a room above the first
 /// slot and below the last, or the gutter beside a row counting entries outside
-/// the hours or beside the strip's margin, keeps whole. A piece reaching past
+/// the hours, keeps whole. A piece reaching past
 /// the hours shows its part
 /// inside them, and an entry whose start or end the hours do not hold
 /// ([CalendarDayHours.holdsTimes]) takes no move or resize: only an edit
@@ -1860,9 +1839,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       );
       // The jump put the opening line on the frozen rows' edge; the label
       // centred on it needs the room above it that the first line has,
-      // which a frozen row above the slots gives it: the room frozen under
-      // the strip, or the row counting the entries before the hours, which
-      // the labels reach into ([_GridForegroundPainter._reachAboveOf]).
+      // which a frozen row counting the entries before the hours gives it,
+      // as the labels reach into it ([_GridForegroundPainter._reachAboveOf]).
       final vertical = _positionOf(_verticalScroll);
       if (vertical != null && !_aboveFrozen) {
         vertical.jumpTo(
@@ -2268,7 +2246,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       dayCount: widget.dayCount,
       weekdays: widget.weekdays,
       hours: widget.hours,
-      // The day header, the room above the all-day strip and its rows
+      // The day header, the rule above the all-day strip and its rows
       // where it has some, then the room above the first slot or the row
       // counting the entries before the hours.
       firstSlotRow:
@@ -2375,19 +2353,19 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
 
   /// The slots of the hours, [_slotHeight] each, under the frozen day
   /// header where the grid shows one and the all-day strip's
-  /// [_stripRows], [_stripRowHeight] each, under a row of [_labelRoom]
-  /// where it has some, which holds the top half of the strip's label
-  /// ([_StripLabel]); that row and the strip's first [_rowFrozenStripRows]
-  /// are frozen with the header. Above the slots a row of [_labelRoom],
-  /// frozen under the strip where it has rows ([_roomFrozen]), or the row
-  /// counting the entries before the hours where [_notices] has one,
-  /// frozen unless strip rows scroll above it ([_aboveFrozen]), and below
-  /// them a row of [_labelRoom] or the frozen row counting those after.
+  /// [_stripRows], [_stripRowHeight] each, under the row of
+  /// [_stripTopHeight] that is the rule along the strip's top edge
+  /// ([_StripTop]) where it has some; that row and the strip's first
+  /// [_rowFrozenStripRows] are frozen with the header. Above the slots a
+  /// row of [_labelRoom], which scrolls with them, or the row counting the
+  /// entries before the hours where [_notices] has one, frozen unless strip
+  /// rows scroll above it ([_aboveFrozen]), and below them a row of
+  /// [_labelRoom] or the frozen row counting those after.
   BoardAxisConfig _rowsConfig() {
     return BoardAxisConfig(
       axis: ExplicitAxis(<double>[
         if (widget.showsDayHeader) _headerHeight,
-        if (_stripRows > 0) _labelRoom,
+        if (_stripRows > 0) _stripTopHeight,
         ...List<double>.filled(_stripRows, _stripRowHeight),
         _edgeAbove,
         ...List<double>.filled(_tracks.rowCount, _slotHeight),
@@ -2403,7 +2381,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// they do before the grid knows its size; and otherwise the most that
   /// fit it, and never fewer than the collapsed strip's three and its
   /// count row, so a collapsed strip stays frozen whole. The rows past
-  /// them, and the row above the slots, scroll with the hours.
+  /// them scroll with the hours.
   int get _frozenStripRows {
     final size = _size;
     if (size == null || _stripRows <= collapsedStripRows + 1) {
@@ -2412,7 +2390,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     final fit =
         ((size.height * _frozenStripShare -
                     _measuredHeaderExtent -
-                    _labelRoom) /
+                    _stripTopHeight) /
                 _stripRowHeight)
             .floor();
     return math.min(_stripRows, math.max(collapsedStripRows + 1, fit));
@@ -2424,24 +2402,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return _rowFrozenStripRows < _stripRows;
   }
 
-  /// Whether the room above the first slot stays under the all-day strip
-  /// as the hours scroll, as the strip's margin: while the strip has rows,
-  /// each frozen, and no row counting the entries before the hours takes
-  /// the room's place.
-  bool get _roomFrozen {
-    return _stripRows > 0 && !_notices.above && !_stripPartial;
-  }
-
-  /// Whether the row above the first slot is frozen: the room under the
-  /// strip ([_roomFrozen]), or the row counting the entries before the
-  /// hours where no strip row scrolls above it, a band being a run of
-  /// rows from the top.
+  /// Whether the row above the first slot is frozen: the row counting the
+  /// entries before the hours, where no strip row scrolls above it, a band
+  /// being a run of rows from the top. The room above the first slot, in
+  /// that row's place where there is none, scrolls with the hours.
   bool get _aboveFrozen {
-    return _roomFrozen || (_notices.above && !_stripPartial);
+    return _notices.above && !_stripPartial;
   }
 
   /// The all-day strip's first row: under the day header where the grid
-  /// shows one, and under the room above the strip where it has rows.
+  /// shows one, and under the rule above the strip where it has rows.
   int get _stripStart {
     return (widget.showsDayHeader ? 1 : 0) + (_stripRows > 0 ? 1 : 0);
   }
@@ -2661,19 +2631,19 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return _stripRows * _rowStripRowHeight;
   }
 
-  /// The height of the room above the all-day strip as the board lays it
-  /// out: [_rowRoom] where the strip has rows, and 0 otherwise.
-  double get _stripRoom {
-    return _stripRows > 0 ? _rowRoom : 0.0;
+  /// The height of the rule above the all-day strip as the board lays it
+  /// out: [_stripTopHeight] where the strip has rows, and 0 otherwise.
+  double get _stripTopExtent {
+    return _stripRows > 0 ? _stripTopHeight : 0.0;
   }
 
   /// The height of the frozen rows above the slots: the day header, the
-  /// room above the all-day strip and the strip's frozen rows, and the
-  /// row counting the entries before the hours or the room frozen under
-  /// the strip, each where the grid shows it frozen.
+  /// rule above the all-day strip and the strip's frozen rows, and the
+  /// row counting the entries before the hours, each where the grid shows
+  /// it frozen.
   double get _leadingExtent {
     return _headerExtent +
-        _stripRoom +
+        _stripTopExtent +
         _rowFrozenStripRows * _rowStripRowHeight +
         (_aboveFrozen ? _aboveRowExtent : 0.0);
   }
@@ -2689,7 +2659,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// scrolled rows end at the vertical scroll offset, or the band's edge
   /// where they lie under it.
   double get _stripBottom {
-    final whole = _headerExtent + _stripRoom + _stripExtent;
+    final whole = _headerExtent + _stripTopExtent + _stripExtent;
     if (!_stripPartial || !_verticalScroll.hasClients) {
       return whole;
     }
@@ -2752,7 +2722,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       _share(
         size.height -
             _measuredHeaderExtent -
-            (_stripRows > 0 ? _labelRoom : 0.0) -
+            _stripTopExtent -
             _stripRows * _stripRowHeight -
             _edgeAbove -
             _edgeBelow,
@@ -2808,7 +2778,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// The board keeps the fractional track at the scrolled region's top
   /// across a new rows axis ([RenderBoardViewport]), reading it against
   /// the rows it laid out last, so rows coming or going above the slots,
-  /// the strip's or the room above it, new hours or a new slot length
+  /// the strip's or the rule above it, new hours or a new slot length
   /// would move the hours under it. This has the board's next layout put
   /// the track of the new rows that shows what the old track showed
   /// ([_rowAcross]) back there instead
@@ -2818,8 +2788,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// the rows it last handed over are the ones the board laid out last:
   /// every path that replaces the rows rebuilds the grid, which runs the
   /// builder again. Rows whose slots alone change their height outside a
-  /// pinch keep the board's own anchor, which keeps the track at the
-  /// scrolled region's top: for such rows, the time there. An expand that
+  /// pinch, under a frozen row above the slots, keep the board's own
+  /// anchor, which keeps the track at the scrolled region's top: for such
+  /// rows, the time at the hours' top. Where the room above the first slot
+  /// scrolls instead, the hours' top lies that room's height under the
+  /// region's top, which the board's anchor would not keep. An expand that
   /// leaves strip rows scrolling lands at the lattice's top instead
   /// ([_revealStrip]), and the collapse after it at the minute the expand
   /// kept ([_landMinute]).
@@ -2857,6 +2830,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       return;
     }
     if (focal == null &&
+        next.top == 0.0 &&
         handed.firstSlotRow == next.firstSlotRow &&
         handed.band == next.band &&
         handed.top == next.top &&
@@ -3467,12 +3441,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// of [_tracks]. A bar's start at the strip's first row, and end with
   /// the strip while its drag pointer lies over the strip or above it, so
   /// the board judges the move by its days whatever row the proxy's top
-  /// rounds to, the room above the strip and the margin under it
-  /// included; they end with the lattice once the pointer lies under the
-  /// strip, where the placement follows the proxy into rows
-  /// [_canDropBar] refuses and the crossing's release decides
-  /// ([_releaseCross]). The board asks for each pointer move after
-  /// [_handlePointerMove] has noted it in [_Dragging.at].
+  /// rounds to, the rule above the strip included; they end with the
+  /// lattice once the pointer lies under the strip, where the placement
+  /// follows the proxy into rows [_canDropBar] refuses and the crossing's
+  /// release decides ([_releaseCross]). The board asks for each pointer
+  /// move after [_handlePointerMove] has noted it in [_Dragging.at].
   BoardDragBounds _boundsOf(GridKey key) {
     if (!key.isBar) {
       return BoardDragBounds(
@@ -4239,21 +4212,13 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   }
 
   /// The slot row a bar over the board row [row] lands on, or -1 for none:
-  /// a slot's own; over the row above the first slot, the first slot, but
-  /// where that row is the room frozen under the strip ([_roomFrozen]),
-  /// the slot showing right under it, the hours scrolling beneath it.
+  /// a slot's own, and over the row above the first slot, the first slot.
   int _barSlotRowOf(int row) {
     if (row >= _tracks.firstSlotRow && row <= _tracks.lastSlotRow) {
       return row;
     }
     if (row != _tracks.firstSlotRow - 1) {
       return -1;
-    }
-    if (_roomFrozen) {
-      final under = _rowAt(_leadingExtent);
-      if (under >= _tracks.firstSlotRow && under <= _tracks.lastSlotRow) {
-        return under;
-      }
     }
     return _tracks.firstSlotRow;
   }
@@ -4601,10 +4566,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       var top = y;
       if (widget.showsDayHeader && top < _rowHeaderHeight) {
         row = 0;
-      } else if (_stripRows > 0 && top < _headerExtent + _stripRoom) {
+      } else if (_stripRows > 0 && top < _headerExtent + _stripTopExtent) {
         row = _stripStart - 1;
       } else {
-        top -= _headerExtent + _stripRoom;
+        top -= _headerExtent + _stripTopExtent;
         final strip = (top / _rowStripRowHeight).floor();
         row = strip < _rowFrozenStripRows
             ? _stripStart + strip
@@ -6134,7 +6099,6 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       );
     }
     if (_stripRows > 0 && cell.row == _stripStart - 1) {
-      // The grid lays the strip's label over the gutter ([_StripLabel]).
       if (cell.col == 0) {
         return const _GutterCell();
       }
@@ -6144,20 +6108,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       final row = cell.row - _stripStart;
       // The strip's last row carries the rule along the strip's bottom
       // edge, and the band's last strip row the rule along the band's edge
-      // where strip rows scroll under it, each across the gutter and every
-      // day.
+      // where strip rows scroll under it, each across every day.
       final last =
           row == _stripRows - 1 ||
           (_stripPartial && row == _rowFrozenStripRows - 1);
       if (cell.col == 0) {
-        if (row == 1) {
-          return _StripCollapse(
-            strip: _strip,
-            last: last,
-            onCollapse: _collapseStrip,
-          );
-        }
-        return _StripGutterCell(last: last);
+        return switch (row) {
+          0 => const _StripLabel(),
+          1 => _StripCollapse(strip: _strip, onCollapse: _collapseStrip),
+          _ => const _GutterCell(),
+        };
       }
       return _StripCell(
         strip: _strip,
@@ -6167,13 +6127,6 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         last: last,
         onExpand: _expandStrip,
       );
-    }
-    if (_roomFrozen && cell.row == _tracks.firstSlotRow - 1) {
-      // The foreground paints the first slot's label over the gutter.
-      if (cell.col == 0) {
-        return const _GutterCell();
-      }
-      return _StripMargin(strip: _strip, column: cell.col);
     }
     final above = cell.row == _rowAbove;
     if (above || cell.row == _rowBelow) {
@@ -6482,7 +6435,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
                     ? _creating
                     : _wallSpanOfCells(slotRange.anchor, slotRange.focus)),
             landing: _outlineOf(landing),
-            ruledAbove: _aboveFrozen || _stripPartial,
+            ruledAbove: _aboveFrozen || _stripRows > 0,
           ),
           foreground: _GridForegroundPainter(
             styles: styles,
@@ -6524,16 +6477,6 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         return Stack(
           children: <Widget>[
             Positioned.fill(child: board),
-            if (_stripRows > 0)
-              Positioned(
-                left: 0.0,
-                // Centred on the rule the room above the strip draws in
-                // its last pixel row, as an hour label is on its line.
-                top: _headerExtent - styles.linePaint.strokeWidth / 2,
-                width: _gutterWidth,
-                height: 2 * _stripRoom,
-                child: const _StripLabel(),
-              ),
             if (drag != null)
               Positioned(
                 top: _leadingExtent + 8.0,
@@ -7423,45 +7366,9 @@ class _StripCell extends StatelessWidget {
   }
 }
 
-/// A day column's cell in the room frozen under the all-day strip, its
-/// margin: filled as its column is ([_dayFillOf]), with a rule along the
-/// day's left edge and the rule above the hours. Opaque, so the hours
-/// scrolling beneath it do not show.
-class _StripMargin extends StatelessWidget {
-  const _StripMargin({required this.strip, required this.column});
-
-  final ValueListenable<_StripState> strip;
-
-  /// The board column of the cell, which [GridTracks.dayAt] reads.
-  final int column;
-
-  @override
-  Widget build(BuildContext context) {
-    final styles = _GridStyles.of(context);
-    return ValueListenableBuilder<_StripState>(
-      valueListenable: strip,
-      builder: (context, state, child) {
-        // As in a strip cell, until the board drops a column the new
-        // tracks no longer have.
-        final tracks = state.tracks;
-        if (column > tracks.columnCount) {
-          return const SizedBox.shrink();
-        }
-        return DecoratedBox(
-          decoration: styles.stripCell(
-            fill: _dayFillOf(tracks, column, state.today),
-            last: true,
-          ),
-          child: const SizedBox.expand(),
-        );
-      },
-    );
-  }
-}
-
-/// A day column's cell in the room above the all-day strip: the surface,
-/// with the rule along the strip's top edge, on which the strip's label
-/// sits ([_StripLabel]). The day rules start under it, as the strip's do.
+/// A day column's cell in the row above the all-day strip, which is the
+/// rule along the strip's top edge ([_stripTopHeight]). The day rules
+/// start under it, as the strip's do.
 class _StripTop extends StatelessWidget {
   const _StripTop();
 
@@ -7474,30 +7381,33 @@ class _StripTop extends StatelessWidget {
   }
 }
 
-/// The all-day strip's label over the gutter, laid over the board in a box
-/// as wide as the gutter and centred on the rule along the strip's top
-/// edge, in the pixel row above it, as an hour label is on its line:
-/// [CalendarLocalizations.allDay] in the hour labels' style,
-/// [_HourLabels.inset] inside the gutter's right edge as they are, on one
-/// line scaled down to fit where it is wider than the gutter less
-/// [_HourLabels.inset] on each side or taller than the box. It takes no
-/// press, so the gutter cells under it take theirs.
+/// The gutter's cell beside the all-day strip's first row: the surface,
+/// and on it [CalendarLocalizations.allDay] in the hour labels' style,
+/// centred on the row and [_HourLabels.inset] inside the gutter's right
+/// edge as they are, on one line scaled down to fit where it is wider than
+/// the gutter less [_HourLabels.inset] on each side or taller than the row.
+/// A screen reader hears it as a node of its own, as it hears each hour
+/// label ([_GutterLabel]), rather than as part of the grid's label.
 class _StripLabel extends StatelessWidget {
   const _StripLabel();
 
   @override
   Widget build(BuildContext context) {
     final styles = _GridStyles.of(context);
-    return IgnorePointer(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _HourLabels.inset),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: Text(
-            CalendarLocalizations.of(context).allDay,
-            maxLines: 1,
-            style: styles.hourLabel,
+    return ColoredBox(
+      color: styles.theme.surface,
+      child: Semantics(
+        container: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _HourLabels.inset),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              CalendarLocalizations.of(context).allDay,
+              maxLines: 1,
+              style: styles.hourLabel,
+            ),
           ),
         ),
       ),
@@ -7505,46 +7415,22 @@ class _StripLabel extends StatelessWidget {
   }
 }
 
-/// The gutter's cell in a row of the all-day strip other than its second:
-/// the surface, with a rule along its bottom where [last], as a strip cell
-/// has ([_StripCell.last], [_GridStyles.stripGutter]).
-class _StripGutterCell extends StatelessWidget {
-  const _StripGutterCell({required this.last});
-
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: _GridStyles.of(context).stripGutter(last: last),
-      child: const SizedBox.expand(),
-    );
-  }
-}
-
-/// The all-day strip's second row over the gutter: the surface, with a rule
-/// along its bottom where [last], as a strip cell has
-/// ([_StripCell.last]), holding while the strip is expanded past four rows
-/// a [CalendarLocalizations.showLess] pill
-/// ([allDayLessKey]), which a screen reader hears as
-/// [CalendarLocalizations.allDayLess] and a tap on which reports
-/// [onCollapse].
+/// The gutter's cell beside the all-day strip's second row: the surface,
+/// holding while the strip is expanded past four rows a
+/// [CalendarLocalizations.showLess] pill ([allDayLessKey]), which a screen
+/// reader hears as [CalendarLocalizations.allDayLess] and a tap on which
+/// reports [onCollapse].
 class _StripCollapse extends StatelessWidget {
-  const _StripCollapse({
-    required this.strip,
-    required this.last,
-    required this.onCollapse,
-  });
+  const _StripCollapse({required this.strip, required this.onCollapse});
 
   final ValueListenable<_StripState> strip;
-  final bool last;
   final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context) {
     final styles = _GridStyles.of(context);
-    return DecoratedBox(
-      decoration: styles.stripGutter(last: last),
+    return ColoredBox(
+      color: styles.theme.surface,
       child: ValueListenableBuilder<_StripState>(
         valueListenable: strip,
         builder: (context, state, child) {
@@ -7857,9 +7743,9 @@ class _TimedGridPainter extends BoardBackgroundPainter {
 /// beside a frozen row below the slots, that row's rule in the pixel row
 /// under the edge. The grid's room above its first slot and below its
 /// last holds the halves of the first and the last label past those
-/// lines, or where a frozen row takes a room's place, the room frozen
-/// under the all-day strip or a row counting items outside the hours, the
-/// gutter beside that row, which [_reachAboveOf] and [reachBelow] measure:
+/// lines, or where a frozen row counting items outside the hours takes a
+/// room's place, the gutter beside that row, which [_reachAboveOf] and
+/// [reachBelow] measure:
 /// a label shows whole there while its line shows, and sinks into the row's
 /// edge as its line scrolls beneath the row. The labels are clipped to the
 /// gutter below the day header, and a label taller than a slot still shows

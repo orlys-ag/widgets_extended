@@ -295,13 +295,7 @@ final class CalendarThemeData with Diagnosticable {
       spreadRadius: -1.0,
     ),
   ];
-  static const List<BoxShadow> _allDayStripShadows = <BoxShadow>[
-    BoxShadow(
-      color: Color(0x33000000),
-      offset: Offset(0.0, 1.0),
-      blurRadius: 4.0,
-    ),
-  ];
+  static const List<BoxShadow> _allDayStripShadows = <BoxShadow>[];
   static const Duration _motionDuration = Duration(milliseconds: 300);
   static const Curve _motionCurve = Curves.fastOutSlowIn;
 
@@ -550,7 +544,8 @@ final class CalendarThemeData with Diagnosticable {
   /// across the hour gutter and every day, onto the hours and the strip rows
   /// scrolling under it, as a box whose bottom is that edge casts them;
   /// their offsets and radii in logical pixels. Only what falls below the
-  /// edge paints, and none paints where the list is empty.
+  /// edge paints, and none paints where the list is empty, as the built-in
+  /// one is.
   final List<BoxShadow> allDayStripShadows;
 
   /// How long each animation the views run takes; zero or more. Zero turns
@@ -579,7 +574,7 @@ final class CalendarThemeData with Diagnosticable {
   final IconData addEntryIcon;
 
   /// The hour labels in Week's and Day's gutter, and the label of their
-  /// all-day strip over that gutter. Its colour is not used: they draw in
+  /// all-day strip in that gutter. Its colour is not used: they draw in
   /// [textSecondary].
   final TextStyle hourLabelStyle;
 
@@ -920,7 +915,9 @@ final class CalendarThemeData with Diagnosticable {
   }
 
   /// The theme [t] of the way from [a] to [b]: [a] itself where [a] and
-  /// [b] are the same instance.
+  /// [b] are the same instance or [t] is 0, and [b] itself where [t] is 1,
+  /// as [BoxDecoration.lerp] gives its ends, since [BoxShadow.lerpList]
+  /// keeps a shadow the other list lacks, scaled to nothing, at either end.
   ///
   /// Colours interpolate with [Color.lerp], text styles with
   /// [TextStyle.lerp], the shadows with [BoxShadow.lerpList], the duration
@@ -937,8 +934,11 @@ final class CalendarThemeData with Diagnosticable {
     CalendarThemeData b,
     double t,
   ) {
-    if (identical(a, b)) {
+    if (identical(a, b) || t == 0.0) {
       return a;
+    }
+    if (t == 1.0) {
+      return b;
     }
     final duration = lerpDuration(a.motionDuration, b.motionDuration, t);
     final switched = t < 0.5 ? a : b;

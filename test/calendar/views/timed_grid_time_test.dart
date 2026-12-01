@@ -419,7 +419,7 @@ Future<void> resizeStart(WidgetTester tester, Finder block, Offset by) async {
 
 /// The global rect of the all-day strip's cell in [day]'s column, on an
 /// editable grid with no bar: the row under the day header in Week and
-/// the room above the strip.
+/// the rule above the strip.
 Rect stripRect(WidgetTester tester, Shown shown, DateTime day) {
   return cellRect(tester, (shown.week ? 1 : 0) + 1, shown.colOf(day));
 }
