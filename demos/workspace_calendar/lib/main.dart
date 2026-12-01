@@ -16,16 +16,10 @@ class WorkspaceCalendarApp extends StatelessWidget {
   // As you drag, the time would change, but the real issue is how to correctly communicate to the user that
   // the time is changing (since agenda view does not draw all hours) in a visually clear and pleasing way.
 
-  // FEAT: SEPARATE DRAWN SLOT LENGTH FROM BOOKING SLOT LENGTH
-  // zoom in/out: slot length must be larger,
-  // separate booking slot length from view slot length
-  // goal is to declutter zoomed out views that draw too many hour labels and cell slots
-
   // access calendar from within workspace; Luisa has started some designs
   //
   // card colors: based on lookups that have associated colors
-  //  will have picker to select lookup field (which determines color)
-  //
+  // will have picker to select lookup field (which determines color)
   // Custom color coding per user, saved to device?\
   // Have a list of users to assign tasks, risks, and requests to, etc.?
   @override
