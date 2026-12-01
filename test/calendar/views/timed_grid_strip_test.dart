@@ -113,9 +113,9 @@ class Shown {
   final int slotMinutes;
 
   /// The row of the all-day strip's first row of the grid shown now: under
-  /// the day header in Week, and under the room above the strip where it
+  /// the day header in Week, and under the rule above the strip where it
   /// has rows. The rows above the room above the slots, less the header's,
-  /// are the room above the strip and the strip's rows, or none.
+  /// are the rule above the strip and the strip's rows, or none.
   int get stripStart {
     final grid = gridNow();
     final header = week ? 1 : 0;
@@ -598,8 +598,8 @@ class HeldSource implements CalendarDataSource<String> {
 /// writes it ([writeMoveTo]), and [onZoom] each zoom a pinch reports, which the
 /// grid does not show. The grid writes times in [hourLabelFormat], under
 /// [theme] where it is given. [store], [editable], [first], [hours],
-/// [slotMinutes] and [editPolicy] start as given, and [rebuild] builds the grid
-/// again with them and with [givenNow]. The grid's policy is [editPolicy] where
+/// [slotMinutes], [minSlotHeight] and [editPolicy] start as given, and
+/// [rebuild] builds the grid again with them and with [givenNow]. The grid's policy is [editPolicy] where
 /// it is given, and otherwise the one [lockPast], [lockEarlierToday],
 /// [maxDayCount] and [allowsOverlaps] make ([policy]). Its clock is [givenNow]
 /// where it is set, and [now] otherwise.
@@ -637,7 +637,7 @@ class Harness {
   final bool lockEarlierToday;
   final bool allowsOverlaps;
   CalendarEditPolicy<String>? editPolicy;
-  final double minSlotHeight;
+  double minSlotHeight;
   final double minDayWidth;
   final Size size;
   final DateTime today;
@@ -1361,8 +1361,8 @@ const DefaultCalendarLocalizations english = DefaultCalendarLocalizations();
 const ValueKey<String> frameKey = ValueKey<String>("frame");
 
 /// The device pixels of a logical one in a view [pumpFramed] lays out, so
-/// an edge on a half logical pixel, where the room above the strip puts
-/// the strip's rules, lies on a whole device pixel.
+/// an edge on a half logical pixel, where the room above the first slot can
+/// put the slots' lines, lies on a whole device pixel.
 const double framedPixelRatio = 2.0;
 
 /// Pumps [harness]'s grid as [Harness.pump] does, at [framedPixelRatio],
@@ -1424,11 +1424,10 @@ const List<BoxShadow> redShadows = <BoxShadow>[
 ];
 
 void main() {
-  testWidgets("TS1 the strip lies under a room as tall as the one above the "
-      "first slot, on the surface and ruled along the strip's top edge, "
-      "which lies under the header, or at the grid's top in Day, and above "
-      "the first slot, and its bars keep their rects while the hours "
-      "scroll", (tester) async {
+  testWidgets("TS1 the strip lies under its top rule alone, a row one "
+      "rule tall on the surface, which lies under the header, or at the "
+      "grid's top in Day, and above the first slot, and its bars keep their "
+      "rects while the hours scroll", (tester) async {
     final theme = CalendarThemeData();
     for (final shown in bothGrids()) {
       final store = storeOf(<CalendarEntry<String>>[allDayOf("off", tuesday)]);
@@ -1437,10 +1436,9 @@ void main() {
       final top = shown.week
           ? tester.getRect(find.byKey(dayHeaderKey(tuesday))).bottom
           : tester.getTopLeft(find.byType(TimedGrid<String>)).dy;
-      final margin = cellRect(tester, shown.firstSlotRow - 1, 1);
       expect(
         cell.top,
-        moreOrLessEquals(top + margin.height),
+        moreOrLessEquals(top + const BorderSide().width),
         reason: shown.name,
       );
       expect(
@@ -1650,8 +1648,8 @@ void main() {
       await tester.tap(find.byKey(allDayMoreKey(tuesday)));
       await tester.pumpAndSettle();
       final less = find.byKey(allDayLessKey);
-      // In the second strip row's gutter cell, under the label on the
-      // rule along the strip's top edge, in the pixel row above it.
+      // In the second strip row's gutter cell, under the label beside the
+      // first.
       expect(
         tester.getRect(less).center.dy,
         moreOrLessEquals(stripRect(tester, shown, tuesday, 1).center.dy),
@@ -1659,7 +1657,7 @@ void main() {
       );
       expect(
         tester.getRect(find.text(english.allDay)).center.dy,
-        moreOrLessEquals(stripRect(tester, shown, tuesday).top - 0.5),
+        moreOrLessEquals(stripRect(tester, shown, tuesday).center.dy),
         reason: shown.name,
       );
       expect(
@@ -1690,7 +1688,7 @@ void main() {
 
   testWidgets("TS7 with no all-day entry in range, outside edit mode no "
       "strip cell is built and the slots start under the header and the "
-      "room, and in edit mode the room above the strip and the strip's one "
+      "room, and in edit mode the rule above the strip and the strip's one "
       "row lie there, the slots lower by their heights", (tester) async {
     for (final shown in bothGrids()) {
       final store = storeOf(<CalendarEntry<String>>[
@@ -1710,11 +1708,12 @@ void main() {
       harness.editable = true;
       await harness.rebuild(tester);
       await tester.pumpAndSettle();
+      final rule = const BorderSide().width;
       final cell = tester.getRect(find.byKey(allDayCellKey(tuesday)));
-      expect(cell.top, moreOrLessEquals(top + room.height), reason: shown.name);
+      expect(cell.top, moreOrLessEquals(top + rule), reason: shown.name);
       expect(
         firstSlotRect(tester, shown, tuesday).top,
-        moreOrLessEquals(viewing + room.height + cell.height),
+        moreOrLessEquals(viewing + rule + cell.height),
         reason: shown.name,
       );
       // The block moved with its slot.
@@ -1971,10 +1970,10 @@ void main() {
   });
 
   testWidgets("TS14 over the gutter the strip reads \"All day\" centred on "
-      "the rule along its top edge, in the pixel row above it, 6 px inside "
-      "the gutter's right edge, and a screen "
-      "reader hears it: over a bar's row out of edit mode and over edit "
-      "mode's empty row; with no strip nothing reads it", (tester) async {
+      "its first row, 6 px inside the gutter's right edge, and a screen "
+      "reader hears it as a node of its own, the gutter cell's: over a bar's "
+      "row out of edit mode and over edit mode's empty row; with no strip "
+      "nothing reads it", (tester) async {
     final semantics = tester.ensureSemantics();
     final label = find.text(english.allDay);
     for (final shown in bothGrids()) {
@@ -1989,12 +1988,17 @@ void main() {
       );
       expect(
         tester.getRect(label).center.dy,
-        moreOrLessEquals(gutter.top - 0.5),
+        moreOrLessEquals(gutter.center.dy),
         reason: shown.name,
       );
       expect(
         find.bySemanticsLabel(english.allDay),
         findsOneWidget,
+        reason: shown.name,
+      );
+      expect(
+        tester.getSemantics(label).rect.size,
+        gutter.size,
         reason: shown.name,
       );
 
@@ -2007,7 +2011,7 @@ void main() {
       await harness.pump(tester);
       expect(
         tester.getRect(label).center.dy,
-        moreOrLessEquals(cellRect(tester, shown.stripStart, 0).top - 0.5),
+        moreOrLessEquals(cellRect(tester, shown.stripStart, 0).center.dy),
         reason: shown.name,
       );
       harness.editable = false;
@@ -2019,11 +2023,14 @@ void main() {
   });
 
   testWidgets("TS15 while the strip has rows the room above the first slot "
-      "stays under it as its margin: the grid opens with the opening hour's "
-      "line on the margin's bottom edge, which carries the rule above the "
-      "hours and no slot line, under the strip's last row with its own rule "
-      "along the strip's bottom edge, and the margin keeps its rect as the "
-      "hours scroll; with no strip the room scrolls with them", (tester) async {
+      "scrolls with the hours and draws nothing of its own: the grid opens "
+      "with the opening hour's line a room's height under the strip's last "
+      "row, whose day cells carry the rule along the strip's bottom edge; "
+      "with the hours at their top the room lies between that rule and the "
+      "first slot's line with no cell built over it and no line across it, "
+      "and it scrolls away with them, as it does with no strip; and no slot "
+      "line is drawn within a line's width under the rule as the hours pass "
+      "under it", (tester) async {
     for (final shown in bothGrids()) {
       final store = storeOf(<CalendarEntry<String>>[allDayOf("off", tuesday)]);
       await Harness(
@@ -2034,13 +2041,7 @@ void main() {
       ).pump(tester);
       final strip = stripRect(tester, shown, tuesday);
       final col = shown.colOf(tuesday);
-      final margin = cellRect(tester, shown.firstSlotRow - 1, col);
-      expect(margin.top, moreOrLessEquals(strip.bottom), reason: shown.name);
-      expect(
-        slotRect(tester, shown, tuesday, 8 * 60).top,
-        moreOrLessEquals(margin.bottom),
-        reason: shown.name,
-      );
+      final opening = slotRect(tester, shown, tuesday, 8 * 60).top;
       final last =
           tester
                   .widget<DecoratedBox>(find.byKey(allDayCellKey(tuesday)))
@@ -2051,25 +2052,59 @@ void main() {
         BorderSide(color: CalendarThemeData().outline),
         reason: shown.name,
       );
+      final viewport = viewportOf(tester);
+      final vertical = viewport.verticalPosition!;
+      vertical.jumpTo(0.0);
+      await tester.pump();
+      final room = cellRect(tester, shown.firstSlotRow - 1, col);
+      // Setup sanity: with the hours at their top the room lies right
+      // under the strip.
+      expect(room.top, moreOrLessEquals(strip.bottom), reason: shown.name);
       expect(
-        (decorationOver(tester, margin)!.border! as Border).bottom.color,
-        CalendarThemeData().outline,
+        opening,
+        moreOrLessEquals(strip.bottom + room.height),
         reason: shown.name,
       );
-      final edge = margin.bottom - globalOf(tester, Offset.zero).dy;
+      expect(decorationOver(tester, room), isNull, reason: shown.name);
+      final origin = globalOf(tester, Offset.zero).dy;
+      // The first slot's line lies in the room's last pixel row.
       expect(
         lineHeightsOf(tester).where((y) {
-          return (y - edge).abs() < 1.0;
+          return y > room.top - origin && y < room.bottom - origin - 1.0;
         }),
         isEmpty,
         reason: shown.name,
       );
-      final vertical = viewportOf(tester).verticalPosition!;
-      vertical.jumpTo(vertical.pixels + 100.0);
+      vertical.jumpTo(100.0);
       await tester.pump();
       expect(
-        cellRect(tester, shown.firstSlotRow - 1, col),
-        margin,
+        cellRect(tester, shown.firstSlotRow - 1, col).top,
+        moreOrLessEquals(room.top - 100.0),
+        reason: shown.name,
+      );
+      expect(stripRect(tester, shown, tuesday), strip, reason: shown.name);
+      final region = viewport.scrolledRegion;
+      // Setup sanity: the hours pass right under the strip's last row.
+      expect(
+        region.top + origin,
+        moreOrLessEquals(strip.bottom),
+        reason: shown.name,
+      );
+      final row = shown.rowOf(10 * 60);
+      final rowTop = viewport.rectOfCell(row, 1)!.top + vertical.pixels;
+      vertical.jumpTo(rowTop - region.top - 0.5);
+      await tester.pump();
+      // Setup sanity: the row's top lies half a pixel under the rule.
+      expect(
+        viewport.rectOfCell(row, 1)!.top,
+        moreOrLessEquals(region.top + 0.5),
+        reason: shown.name,
+      );
+      expect(
+        lineHeightsOf(tester).where((y) {
+          return (y - region.top).abs() < 1.0;
+        }),
+        isEmpty,
         reason: shown.name,
       );
     }
@@ -2095,13 +2130,19 @@ void main() {
     }
   });
 
-  testWidgets("TS16 a bar dropped on the strip's margin becomes timed from "
-      "the slot showing right under it, which the landing label names: "
-      "08:00 to 09:00 where the grid opens, and 10:00 to 11:00 once the "
-      "hours scroll 10:00 under it", (tester) async {
+  testWidgets("TS16 a bar dropped just under the strip becomes timed from "
+      "the slot under the pointer, which the landing label names: 07:45 to "
+      "08:45 where the grid opens, its opening line a room's height under "
+      "the strip; 00:00 to 01:00 over the room above the first slot, with "
+      "the hours at their top; and 10:00 to 11:00 once the hours scroll "
+      "10:00 under the strip", (tester) async {
     for (final shown in bothGrids()) {
-      for (final hour in const <int>[8, 10]) {
-        final reason = "${shown.name} $hour:00";
+      for (final (scroll, start) in const <(String, int)>[
+        ("opening", 7 * 60 + 45),
+        ("top", 0),
+        ("scrolled", 10 * 60),
+      ]) {
+        final reason = "${shown.name} $scroll";
         final store = storeOf(<CalendarEntry<String>>[
           allDayOf("off", tuesday),
         ]);
@@ -2110,31 +2151,48 @@ void main() {
           shown,
           size: const Size(800.0, 600.0),
         ).pump(tester);
-        if (hour != 8) {
-          final viewport = viewportOf(tester);
-          final vertical = viewport.verticalPosition!;
-          // 2 px past the slot's top, so the slot under the margin's edge
-          // is that slot whatever the rounding.
+        final viewport = viewportOf(tester);
+        final vertical = viewport.verticalPosition!;
+        if (scroll == "top") {
+          vertical.jumpTo(0.0);
+          await tester.pump();
+        } else if (scroll == "scrolled") {
+          // 2 px past the slot's top, so the slot under the strip's edge is
+          // that slot whatever the rounding.
           vertical.jumpTo(
             vertical.pixels +
-                viewport.rectOfCell(shown.rowOf(hour * 60), 1)!.top -
+                viewport.rectOfCell(shown.rowOf(start), 1)!.top -
                 viewport.scrolledRegion.top +
                 2.0,
           );
           await tester.pump();
         }
         final strip = stripRect(tester, shown, tuesday);
+        final to = Offset(strip.center.dx, strip.bottom + 3.0);
+        // Setup sanity: the pointer lies over the room above the first slot
+        // with the hours at their top, and over the slot of [start]
+        // otherwise.
+        expect(
+          cellRect(
+            tester,
+            scroll == "top" ? shown.firstSlotRow - 1 : shown.rowOf(start),
+            shown.colOf(tuesday),
+          ).contains(to),
+          isTrue,
+          reason: reason,
+        );
         final gesture = await liftTo(
           tester,
           tester.getCenter(barFinder("off")),
-          // Inside the margin, under Tuesday's strip cell.
-          Offset(strip.center.dx, strip.bottom + 3.0),
+          to,
         );
+        final from = at(tuesday, 0, start);
+        final end = at(tuesday, 1, start);
         expect(
           landingText(tester),
           english.landing(
-            at(tuesday, hour),
-            at(tuesday, hour + 1),
+            from,
+            end,
             DateTime(2026, 1, 5),
             CalendarHourLabelFormat.twentyFourHour,
             isAllDay: false,
@@ -2143,21 +2201,16 @@ void main() {
         );
         await gesture.up();
         await tester.pumpAndSettle();
-        expectTimes(
-          store,
-          "off",
-          at(tuesday, hour),
-          at(tuesday, hour + 1),
-          reason: reason,
-        );
+        expectTimes(store, "off", from, end, reason: reason);
       }
     }
   });
 
-  testWidgets("TS17 each day's strip cells and margin are filled as its "
-      "column is: today's with the tint, Saturday's and Sunday's with the "
-      "background and the rest with the surface, and a new today moves the "
-      "tint", (tester) async {
+  testWidgets("TS17 each day's strip cells are filled as its column is: "
+      "today's with the tint, Saturday's and Sunday's with the background "
+      "and the rest with the surface, and a new today moves the tint", (
+    tester,
+  ) async {
     final theme = CalendarThemeData();
     final surface = theme.surface;
     final weekend = theme.background;
@@ -2184,26 +2237,7 @@ void main() {
       ];
     }
 
-    List<Color?> marginFills() {
-      return <Color?>[
-        for (final day in days)
-          decorationOver(
-            tester,
-            cellRect(tester, shown.firstSlotRow - 1, shown.colOf(day)),
-          )?.color,
-      ];
-    }
-
     expect(stripFills(), <Color?>[
-      surface,
-      surface,
-      tint,
-      surface,
-      surface,
-      weekend,
-      weekend,
-    ]);
-    expect(marginFills(), <Color?>[
       surface,
       surface,
       tint,
@@ -2215,15 +2249,6 @@ void main() {
     harness.now.value = CalendarNow(time: at(thursday, 9), today: thursday);
     await tester.pump();
     expect(stripFills(), <Color?>[
-      surface,
-      surface,
-      surface,
-      tint,
-      surface,
-      weekend,
-      weekend,
-    ]);
-    expect(marginFills(), <Color?>[
       surface,
       surface,
       surface,
@@ -2277,8 +2302,8 @@ void main() {
 
   testWidgets("TS20 every rule along a day's left edge lies inside its "
       "column, the first day's included: the slots' lines half their width "
-      "inside, and the strip's, the margin's and the before-hours row's "
-      "cells ruled along their left edge", (tester) async {
+      "inside, and the strip's and the before-hours row's cells ruled "
+      "along their left edge", (tester) async {
     final theme = CalendarThemeData();
     final rule = BorderSide(color: theme.outline);
     for (final shown in bothGrids()) {
@@ -2299,11 +2324,6 @@ void main() {
                   .decoration
               as BoxDecoration;
       expect((strip.border! as Border).left, rule, reason: shown.name);
-      final margin = decorationOver(
-        tester,
-        cellRect(tester, shown.firstSlotRow - 1, 1),
-      );
-      expect((margin!.border! as Border).left, rule, reason: shown.name);
     }
     final late = CalendarDayHours(8 * 60, CalendarDates.minutesPerDay);
     for (final shown in bothGrids(hours: late)) {
@@ -2346,7 +2366,7 @@ void main() {
         final top = hoursTopOf(tester, shown);
         harness.editable = !editable;
         await harness.rebuild(tester);
-        // Setup sanity: the room above the strip and its row came or went.
+        // Setup sanity: the rule above the strip and its row came or went.
         expect(rowCountNow(), rows + (editable ? -2 : 2), reason: reason);
         expect(
           hoursTopOf(tester, shown),
@@ -2375,7 +2395,7 @@ void main() {
       var rows = rowCountNow();
       store.entries = <CalendarEntry<String>>[allDayOf("a", tuesday)];
       await tester.pump();
-      // Setup sanity: the room above the strip and its row came.
+      // Setup sanity: the rule above the strip and its row came.
       expect(rowCountNow(), rows + 2, reason: shown.name);
       expect(
         hoursTopOf(tester, shown),
@@ -2455,8 +2475,8 @@ void main() {
   });
 
   testWidgets("TS24 over a caching store whose read lands with a bar after "
-      "the grid opened, the opening line moves onto the margin's bottom "
-      "edge", (tester) async {
+      "the grid opened, the opening line keeps a room's height under the "
+      "strip it gains", (tester) async {
     for (final shown in bothGrids()) {
       final source = HeldSource(
         <CalendarEntry<String>>[allDayOf("a", tuesday)],
@@ -2489,11 +2509,12 @@ void main() {
       await tester.pump();
       // Setup sanity: the bar landed and gave the strip a row.
       expect(barFinder("a"), findsOneWidget, reason: shown.name);
-      final margin = cellRect(tester, shown.firstSlotRow - 1, 1);
+      final axis = boardOf(tester).controller.rows.axis;
+      final room = axis.extentOf(shown.firstSlotRow - 1);
       final opening = shown.firstSlotRow + opened.round();
       expect(
         cellRect(tester, opening, 1).top,
-        moreOrLessEquals(margin.bottom),
+        moreOrLessEquals(stripRect(tester, shown, tuesday).bottom + room),
         reason: shown.name,
       );
       await tester.pumpWidget(const SizedBox());
@@ -2840,28 +2861,28 @@ void main() {
     }
 
     for (final (name, fraction) in const <(String, double)>[
-      ("into the room", 0.25),
-      ("over the room's top", -0.25),
+      ("into the rule over the strip", 0.25),
+      ("over the rule's top", -0.25),
     ]) {
       final store = await release(
         name,
         centre,
         (grab) {
-          final room = cellRect(tester, shown.stripStart - 1, col);
+          final rule = cellRect(tester, shown.stripStart - 1, col);
           return Offset(
-            room.left + grab.dx,
-            room.top + fraction * room.height + grab.dy,
+            rule.left + grab.dx,
+            rule.top + fraction * rule.height + grab.dy,
           );
         },
         sanity: (pointer, grab) {
-          final room = cellRect(tester, shown.stripStart - 1, col);
+          final rule = cellRect(tester, shown.stripStart - 1, col);
           final strip = stripRect(tester, shown, wednesday);
           final top = pointer.dy - grab.dy;
           // Setup sanity: the pointer lies over the strip, and the proxy's
-          // top nearer the room's top than the strip's.
+          // top nearer the rule's top than the strip's.
           expect(strip.contains(pointer), isTrue, reason: name);
           expect(
-            (top - room.top).abs(),
+            (top - rule.top).abs(),
             lessThan((top - strip.top).abs()),
             reason: name,
           );
@@ -3273,10 +3294,10 @@ void main() {
         size: const Size(800.0, 400.0),
       );
       await harness.pump(tester);
-      // Setup sanity: collapsed, frozen whole with the room under it.
+      // Setup sanity: collapsed and frozen whole.
       expect(
         boardOf(tester).controller.rows.frozenStart,
-        shown.stripStart + collapsedStripRows + 2,
+        shown.stripStart + collapsedStripRows + 1,
         reason: shown.name,
       );
       scrollHoursTopTo(tester, shown, 540);
@@ -3343,7 +3364,7 @@ void main() {
       // Setup sanity: collapsed again.
       expect(
         boardOf(tester).controller.rows.frozenStart,
-        shown.stripStart + collapsedStripRows + 2,
+        shown.stripStart + collapsedStripRows + 1,
         reason: shown.name,
       );
       expect(
@@ -3374,7 +3395,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(allDayMoreKey(tuesday)));
       await tester.pumpAndSettle();
-      final frozen = shown.stripStart + 10 + 1;
+      final frozen = shown.stripStart + 10;
       // Setup sanity: the band keeps some of the rows.
       expect(
         boardOf(tester).controller.rows.frozenStart,
@@ -3383,7 +3404,7 @@ void main() {
       );
       tester.view.physicalSize = const Size(800.0, 600.0);
       await tester.pumpAndSettle();
-      // Setup sanity: frozen whole with the room under it.
+      // Setup sanity: frozen whole.
       expect(
         boardOf(tester).controller.rows.frozenStart,
         frozen,
@@ -3426,11 +3447,14 @@ void main() {
         moreOrLessEquals(720.0, epsilon: 1e-3),
         reason: shown.name,
       );
-      // The label on the line at the band's edge shows whole, over the
-      // room frozen under the strip.
+      // The label on the line a room's height under the band's edge, at
+      // the hours' top, shows whole.
       final whole = viewportOf(tester).scrolledRegion;
+      final room = boardOf(
+        tester,
+      ).controller.rows.axis.extentOf(shown.firstSlotRow - 1);
       final edge = labelPaintsOf(tester).where((label) {
-        return (label.ink.center.dy - whole.top).abs() < 2.0;
+        return (label.ink.center.dy - whole.top - room).abs() < 2.0;
       });
       // Setup sanity: one label there.
       expect(edge, hasLength(1), reason: shown.name);
@@ -3448,6 +3472,60 @@ void main() {
         moreOrLessEquals(720.0, epsilon: 1e-3),
         reason: shown.name,
       );
+    }
+  });
+
+  testWidgets("TS52 a new least slot height keeps the time at the hours' "
+      "top, a room's height under the band's edge, under a strip and with "
+      "none", (tester) async {
+    for (final shown in bothGrids()) {
+      for (final strip in <bool>[true, false]) {
+        final reason = "${shown.name} strip $strip";
+        final harness = Harness(
+          storeOf(<CalendarEntry<String>>[
+            if (strip) allDayOf("off", tuesday),
+          ]),
+          shown,
+          editable: false,
+          size: const Size(800.0, 600.0),
+        );
+        await harness.pump(tester);
+        // Setup sanity: the strip has a row or none, and the room above the
+        // first slot scrolls with the hours, under the band.
+        expect(
+          shown.firstSlotRow,
+          strip ? shown.stripStart + 2 : shown.stripStart + 1,
+          reason: reason,
+        );
+        expect(
+          boardOf(tester).controller.rows.frozenStart,
+          shown.firstSlotRow - 1,
+          reason: reason,
+        );
+        scrollHoursTopTo(tester, shown, 540);
+        await tester.pump();
+        // Setup sanity.
+        expect(
+          hoursTopMinuteOf(tester, shown),
+          moreOrLessEquals(540.0, epsilon: 1e-3),
+          reason: reason,
+        );
+        harness.minSlotHeight = 40.0;
+        await harness.rebuild(tester);
+        await tester.pumpAndSettle();
+        // Setup sanity: the slots grew to the new least height.
+        expect(
+          viewportOf(tester).rectOfCell(shown.rowOf(540), 1)!.height,
+          40.0,
+          reason: reason,
+        );
+        expect(
+          hoursTopMinuteOf(tester, shown),
+          moreOrLessEquals(540.0, epsilon: 1e-3),
+          reason: reason,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
     }
   });
 
@@ -3784,10 +3862,9 @@ void main() {
   });
 
   testWidgets("TS44 the strip's last row draws a rule along its bottom edge "
-      "across the gutter and every day, whether the room or the row counting "
-      "the entries before the hours lies under it, and whichever row is last", (
-    tester,
-  ) async {
+      "across every day and none across the gutter, whether the room or the "
+      "row counting the entries before the hours lies under it, and "
+      "whichever row is last", (tester) async {
     final theme = CalendarThemeData();
     final late = CalendarDayHours(8 * 60, CalendarDates.minutesPerDay);
     for (final before in <bool>[false, true]) {
@@ -3827,16 +3904,19 @@ void main() {
           final last = stripRect(tester, shown, tuesday, rows - 1);
           final y = last.bottom - 0.25;
           final xs = <double>[
-            cellRect(tester, shown.stripStart + rows - 1, 0).left + 1.5,
             last.center.dx,
             if (shown.week) stripRect(tester, shown, thursday).center.dx,
           ];
+          final gutter =
+              cellRect(tester, shown.stripStart + rows - 1, 0).left + 1.5;
           final colors = await pixelsAt(tester, <Offset>[
             for (final x in xs) Offset(x, y),
+            Offset(gutter, y),
           ]);
           for (var i = 0; i < xs.length; i++) {
             expect(colors[i], theme.outline, reason: "$reason at ${xs[i]}");
           }
+          expect(colors.last, theme.surface, reason: "$reason in the gutter");
         }
       }
     }
@@ -3844,11 +3924,17 @@ void main() {
 
   testWidgets("TS45 the strip casts the theme's allDayStripShadows from its "
       "bottom edge across the gutter and every day onto what lies under it, "
-      "and over nothing above that edge; none where the theme gives none, "
-      "and none where the grid shows no strip", (tester) async {
+      "and over nothing above that edge; none where the theme gives none, as "
+      "the built-in theme does, and none where the grid shows no strip", (
+    tester,
+  ) async {
     final surface = CalendarThemeData().surface;
     for (final shown in bothGrids()) {
-      for (final shadows in <List<BoxShadow>>[redShadows, <BoxShadow>[]]) {
+      for (final shadows in <List<BoxShadow>?>[
+        redShadows,
+        <BoxShadow>[],
+        null,
+      ]) {
         final store = storeOf(<CalendarEntry<String>>[allDayOf("a0", tuesday)]);
         await pumpFramed(
           tester,
@@ -3857,10 +3943,12 @@ void main() {
             shown,
             editable: false,
             size: const Size(800.0, 600.0),
-            theme: CalendarThemeData(allDayStripShadows: shadows),
+            theme: shadows == null
+                ? CalendarThemeData()
+                : CalendarThemeData(allDayStripShadows: shadows),
           ),
         );
-        final reason = "${shown.name} shadows ${shadows.length}";
+        final reason = "${shown.name} shadows ${shadows?.length ?? "built-in"}";
         final last = stripRect(tester, shown, tuesday);
         final edge = last.bottom;
         // Setup sanity: one strip row, whose edge lies on a whole device
@@ -3885,7 +3973,7 @@ void main() {
             Offset(x, edge - 3.25),
           ]);
           final at = "$reason at $x";
-          if (shadows.isEmpty) {
+          if (shadows == null || shadows.isEmpty) {
             expect(colors[0], surface, reason: at);
             expect(colors[1], surface, reason: at);
           } else {
@@ -3927,9 +4015,10 @@ void main() {
   });
 
   testWidgets("TS46 an expanded strip whose rows past the band scroll draws "
-      "its edge and casts its shadows from the band's last strip row, across "
-      "the gutter, over the strip rows scrolling under it", (tester) async {
-    final outline = CalendarThemeData().outline;
+      "its edge from the band's last strip row across every day and none "
+      "across the gutter, and casts its shadows from there across the gutter "
+      "and every day, over the strip rows scrolling under it", (tester) async {
+    final theme = CalendarThemeData();
     for (final shown in bothGrids()) {
       final store = storeOf(<CalendarEntry<String>>[
         for (var i = 0; i < 20; i++) allDayOf("a${i + 10}", tuesday),
@@ -3962,8 +4051,9 @@ void main() {
         edge,
         reason: shown.name,
       );
+      final gutter = cellRect(tester, shown.stripStart + kept - 1, 0);
       for (final x in <double>[
-        cellRect(tester, shown.stripStart + kept - 1, 0).left + 1.5,
+        gutter.left + 1.5,
         stripRect(tester, shown, tuesday).center.dx,
       ]) {
         final colors = await pixelsAt(tester, <Offset>[
@@ -3973,7 +4063,11 @@ void main() {
           Offset(x, edge + 3.25),
         ]);
         final at = "${shown.name} at $x";
-        expect(colors[0], outline, reason: at);
+        expect(
+          colors[0],
+          x < gutter.right ? theme.surface : theme.outline,
+          reason: at,
+        );
         expect(colors[1], red, reason: at);
         expect(colors[2], red, reason: at);
         expect(colors[3], isNot(red), reason: at);
@@ -5406,9 +5500,9 @@ void main() {
           await tester.pump();
         }
         final band = boardOf(tester).controller.rows.frozenStart;
-        // Setup sanity: the band holds the header, the room above the
-        // strip, every strip row and the strip's margin.
-        expect(band, 1 + 1 + perDay + 1, reason: "$perDay a day");
+        // Setup sanity: the band holds the header, the rule above the
+        // strip and every strip row.
+        expect(band, 1 + 1 + perDay, reason: "$perDay a day");
         final gesture = await liftTo(
           tester,
           tester.getCenter(blockFinder("q", tuesday)),
@@ -6232,9 +6326,9 @@ void main() {
       "one whose centre is over the band, and one of a slot more, drop on "
       "the landing's last one", (tester) async {
     for (final shown in bothGrids()) {
-      // The day header in Week, the room above the strip, the strip's one
-      // empty row and the margin under it.
-      final band = shown.week ? 4 : 3;
+      // The day header in Week, the rule above the strip and the strip's
+      // one empty row.
+      final band = shown.week ? 3 : 2;
       for (final (slots, centreOver) in <(int, bool)>[
         (band, true),
         (band, false),
@@ -6251,13 +6345,13 @@ void main() {
           size: const Size(800.0, 600.0),
         ).pump(tester);
         // Setup sanity: the leading band holds [band] rows, the strip's
-        // empty row and the margin under it among them.
+        // empty row last among them.
         expect(
           boardOf(tester).controller.rows.frozenStart,
           band,
           reason: reason,
         );
-        expect(band, shown.stripStart + 2, reason: reason);
+        expect(band, shown.stripStart + 1, reason: reason);
         var viewport = viewportOf(tester);
         final position = viewport.verticalPosition!;
         final col = shown.colOf(tuesday);

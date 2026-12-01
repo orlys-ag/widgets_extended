@@ -277,16 +277,16 @@ void main() {
     );
     expect(find.byKey(hiddenCountKey), findsNothing);
 
-    // The rows lie in the days' columns, under the header, the room over
-    // the empty all-day strip and the strip's row, rows 1 and 2, and the
-    // add button's room above the grid's bottom edge.
+    // The rows lie in the days' columns, under the header, the 1 px rule
+    // over the empty all-day strip and the strip's row, rows 1 and 2, and
+    // the add button's room above the grid's bottom edge.
     final grid = gridViewport(tester);
     final box = grid.localToGlobal(Offset.zero) & grid.size;
     final header = tester.getRect(headerFinder(wednesday));
     final top = tester.getRect(find.byKey(hiddenAboveKey(wednesday)));
     final bottom = tester.getRect(find.byKey(hiddenBelowKey(wednesday)));
     final strip = cellRect(tester, 2, colOf(2));
-    expect(strip.top, near(header.bottom + labelRoom(tester)));
+    expect(strip.top, near(header.bottom + 1.0));
     expect(top.top, near(strip.bottom));
     expect(top.left, near(header.left));
     expect(top.width, near(header.width));
@@ -421,13 +421,13 @@ void main() {
   ) async {
     await pumpCalendar(tester);
     await pickMode(tester, "Week");
-    // 08:00's line is the top of the scrolled hours, under the room over
-    // the empty all-day strip, the strip's row and the room above the
-    // slots, which stay frozen under the header.
+    // 08:00's line lies a room's height under the top of the scrolled
+    // hours, which lies under the 1 px rule over the empty all-day strip
+    // and the strip's row, frozen under the header.
     final header = cellRect(tester, 0, 1).bottom;
     final room = labelRoom(tester);
     final strip = cellRect(tester, 2, 1).height;
-    final top = header + room + strip + room;
+    final top = header + 1.0 + strip + room;
     expect(cellRect(tester, rowOf(8 * 60), 1).top, near(top));
 
     // The time at the top edge, 08:00, stays there.
@@ -444,8 +444,8 @@ void main() {
     await pickMode(tester, "Week");
 
     // The seed's items before 12:00 put the 24 px row counting them in
-    // the place of the room above the first slot, under the room over the
-    // empty all-day strip and the strip's row.
+    // the place of the room above the first slot, under the 1 px rule over
+    // the empty all-day strip and the strip's row.
     final header = cellRect(tester, 0, 1).bottom;
     final strip = cellRect(tester, 2, 1).height;
     final first = rowOf(12 * 60);
@@ -453,7 +453,7 @@ void main() {
     expect(cellRect(tester, first, 1).height, near(32.0));
     expect(
       cellRect(tester, first, 1).top,
-      near(header + labelRoom(tester) + strip + 24.0),
+      near(header + 1.0 + strip + 24.0),
     );
   });
 
@@ -471,7 +471,7 @@ void main() {
     expect(gutterLabelFinder("08:00"), findsOneWidget);
 
     await pickHours(tester, 9, 19);
-    // The day header, the room over the empty all-day strip, the strip's
+    // The day header, the rule over the empty all-day strip, the strip's
     // row, the room above the slots, 40 slots and the room below them.
     final grid = gridViewport(tester);
     expect(grid.rectOfCell(44, 1), isNotNull);
@@ -1014,7 +1014,7 @@ void main() {
     await chooseSlotLength(tester, 30);
     expect(slotLengthButtons(tester).selected, <int>{30});
     await closeSettings(tester);
-    // The day header, the room over the empty all-day strip, the strip's
+    // The day header, the rule over the empty all-day strip, the strip's
     // row, the room above the slots, 48 slots and the room below them.
     expect(grid.rectOfCell(4 + 47, 1), isNotNull);
     expect(grid.rectOfCell(4 + 48, 1), isNotNull);

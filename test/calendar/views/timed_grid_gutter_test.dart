@@ -53,26 +53,6 @@ final class _AllDay extends DefaultCalendarLocalizations {
   }
 }
 
-/// English, but for the times of day, which [write] writes, and
-/// [CalendarLocalizations.allDay], which is [allDayText].
-final class _TimesAndAllDay extends DefaultCalendarLocalizations {
-  const _TimesAndAllDay(this.write, this.allDayText);
-
-  final String Function(int minute) write;
-
-  final String allDayText;
-
-  @override
-  String formatTime(int minute, CalendarHourLabelFormat format) {
-    return write(minute);
-  }
-
-  @override
-  String get allDay {
-    return allDayText;
-  }
-}
-
 class _TimesDelegate extends LocalizationsDelegate<CalendarLocalizations> {
   const _TimesDelegate(this.strings);
 
@@ -865,19 +845,21 @@ void main() {
     expect(short.width, moreOrLessEquals(36.0));
   });
 
-  testWidgets("GF14 the all-day strip's label taller than its box, which "
-      "hour labels shrunk to fit the widest gutter make short, is scaled "
-      "down to the box's height", (tester) async {
+  testWidgets("GF14 the all-day strip's label lies in a box as tall as the "
+      "strip's first row, beside it, and one taller than that row is scaled "
+      "down to its height", (tester) async {
     final harness = Harness()
       ..editable = true
-      ..strings = _TimesAndAllDay((minute) {
-        return "${minute ~/ 60}".padLeft(20, "0");
-      }, "A");
+      ..labelStyle = const TextStyle(fontSize: 40.0, height: 1.0)
+      ..strings = const _AllDay("A");
     await harness.pump(tester);
     final label = find.text("A");
     final box = tester.getRect(
       find.ancestor(of: label, matching: find.byType(FittedBox)),
     );
+    final row = tester.getRect(find.byKey(allDayCellKey(monday)));
+    expect(box.top, moreOrLessEquals(row.top));
+    expect(box.bottom, moreOrLessEquals(row.bottom));
     // The size the label's paragraph laid itself out at, before the box
     // scales it.
     final own = tester.getSize(
@@ -888,10 +870,9 @@ void main() {
     expect(tester.getRect(label).height, moreOrLessEquals(box.height));
   });
 
-  testWidgets("GF13 beside the all-day strip's margin the opening hour's "
-      "label shows whole, its line on the margin's bottom edge", (
-    tester,
-  ) async {
+  testWidgets("GF13 under the all-day strip the opening hour's label shows "
+      "whole, its line a room's height under the strip's bottom edge, which "
+      "the hours scroll under", (tester) async {
     final harness = Harness(
       entries: <CalendarEntry<String>>[
         CalendarEntry<String>(
@@ -906,12 +887,22 @@ void main() {
       ],
     )..hours = CalendarDayHours.allDay;
     await harness.pump(tester);
-    final edge = viewportOf(tester).frozenInsetOf(Axis.vertical);
-    final onEdge = labelsOf(tester).where((label) {
-      return (label.ink.center.dy - edge).abs() < 1.0;
-    }).toList();
-    // Setup sanity: the grid opened with a labelled line on the edge.
-    expect(onEdge, hasLength(1));
-    expect(onEdge.single.clip.top, lessThanOrEqualTo(onEdge.single.ink.top));
+    final viewport = viewportOf(tester);
+    final edge = viewport.frozenInsetOf(Axis.vertical);
+    // Setup sanity: the strip ends the band, the hours scrolled under it.
+    expect(
+      edge,
+      moreOrLessEquals(
+        tester.getRect(find.byKey(allDayCellKey(monday))).bottom -
+            viewport.localToGlobal(Offset.zero).dy,
+      ),
+    );
+    expect(viewport.verticalPosition!.pixels, greaterThan(0.0));
+    // The first label reaching below the edge, one the edge cuts included.
+    final first = labelsOf(tester).where((label) {
+      return label.ink.bottom > edge;
+    }).first;
+    expect(first.ink.top, greaterThanOrEqualTo(edge));
+    expect(first.clip.top, lessThanOrEqualTo(first.ink.top));
   });
 }

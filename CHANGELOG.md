@@ -298,13 +298,14 @@ add creates inside the gap, and one across the instant the clock goes back
 takes its first free slot before that instant, or where none is, after it.
 The marker shows once, on the row that holds the current instant. The rows'
 times read the clock as before.
-- In Week and Day, a rule runs along the all-day strip's top edge, under a
-room as tall as the one the hour labels have above the first slot, and on
-that edge the hour gutter reads `CalendarLocalizations.allDay`, "All day" in
-English, centred on that rule as the hour labels are on their lines, in
-their style, scaled down where it does not fit the gutter, which it does not
-widen. The "Less" pill that collapses an expanded strip lies in the
-gutter's cell beside the strip's second row.
+- In Week and Day, a 1 px rule runs across the days along the all-day
+strip's top edge, under the day header, or at the grid's top in Day, and
+beside the strip's first row the hour gutter reads
+`CalendarLocalizations.allDay`, "All day" in English, centred on that row
+and against the gutter's right edge as the hour labels are on their lines,
+in their style, scaled down where it does not fit the row or the gutter,
+which it does not widen. The "Less" pill that collapses an expanded strip
+lies in the gutter's cell beside the strip's second row.
 - In Week and Day, the all-day strip collapses only past four rows, to three
 rows and a count row, so a day needing four shows them all. In the count
 row each day that hides bars, and no other, shows a "+N more" chip in the
@@ -318,25 +319,25 @@ expand.
 - In Week and Day, the all-day strip's day columns continue the hours'. Each
 day's strip cells take the fill of its column below, today's tint and the
 weekend's background, and the rule along each day's left edge, the first
-day's beside the gutter included, lies inside its column from the strip's
-top edge down, through the hours and the rows counting the entries outside
-them in one line. While the strip has rows, the room above the first
-slot that keeps the first hour label whole stays under the strip as its
-margin rather than scrolling with the hours, and the rule parting the margin
-from the hours runs along its bottom edge: with the hours at their top that
-rule is the first slot's line, and the grid opens with the opening hour's
-line on it, its label whole beside the margin; it does so on the edge of a
-row counting the entries before the hours too. A bar dropped on the margin
-becomes timed from the slot showing right under it. Each line across the
-hours lies in the pixel row above its slot's top, as the strip's and the
-margin's rules lie above theirs, the hour labels and the strip's label are
-centred on those lines as drawn, the label of the hours' end beside a row
-counting the entries after them on that row's rule, in the pixel row under
-the hours, and a marked range's edge is drawn over the lines.
+day's beside the gutter included, lies inside its column through the
+strip, and from the first slot's top, or from a row counting the entries
+before the hours, down through the hours and the rows counting the entries
+outside them. The room above the first slot that keeps the first hour
+label whole scrolls with the hours and draws only the grid's body, no
+day's fill or rule, so the strip stands apart from the hours: the grid
+opens with the opening hour's line that room's height under the strip,
+its label whole, and once the hours scroll they pass under the strip's
+bottom rule. Where a row counting the entries before the hours takes the
+room's place under the strip, the grid opens with the opening hour's line
+on that row's bottom edge. A bar dropped on the room becomes timed from
+the first slot. Each line across the hours lies in the pixel row above its
+slot's top, the hour labels are centred on those lines as drawn, the label
+of the hours' end beside a row counting the entries after them on that
+row's rule, in the pixel row under the hours, and a marked range's edge is
+drawn over the lines.
 - In Week, a bar let go with the pointer over a day's strip cell moves to
-that day whatever row the bar's top reaches, the room above the strip or
-the margin under it included, and one let go over a day's header or above
-the grid moves to that day.
+that day wherever the bar's top lies, and one let go over a day's header or
+above the grid moves to that day.
 - In Week and Day, the time at the top of the hours stays where it shows as
 the rows above them change: when `editable` gives the empty strip its row
 or takes it, a store's write or a read adds or removes strip rows, the
@@ -1177,14 +1178,13 @@ board now gives it no scroll range.
 24 px tall, with each bar and "+N more" chip 2 px inside its row's top and
 bottom, so the bars of neighbouring rows lie 4 px apart rather than 2 px,
 and a tap in a bar's row above or below the bar opens the bar. A rule runs
-along the strip's bottom edge across the hour gutter and every day, also
-where the room above the first hour lies under it, and the strip casts a
-shadow from that edge onto the hours and onto any of its own rows
-scrolling under it. The shadows are the new
-`CalendarThemeData.allDayStripShadows`, which
-`CalendarThemeExtension.fromColorScheme` gives in the scheme's `shadow`
-colour; an empty list casts none. A block lifted across the edge paints
-over the shadow.
+along the bottom of the strip's last row across every day, though not the
+hour gutter. A theme can have the strip cast a shadow from that edge onto
+the hours and onto any of its own rows scrolling under it: the new
+`CalendarThemeData.allDayStripShadows`, which is empty in the built-in
+theme and so in `CalendarThemeExtension.fromColorScheme`'s, which gives
+each built-in shadow in the scheme's `shadow` colour. A block lifted
+across the edge paints over the shadow.
 - Fix: in Week and Day, a bar's day-edge resize held at the day limit
 requested the range it was held at when let go, though the clock had
 since passed a time after which the edit policy refused that range or that
