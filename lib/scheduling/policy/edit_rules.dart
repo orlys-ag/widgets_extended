@@ -144,8 +144,9 @@ final class CalendarEarliestStart {
 ///
 /// A `CalendarView` and its views make their rules of its `editPolicy`,
 /// or an [UnrestrictedEditPolicy] where that is null, its store's hours,
-/// which its build requires on the grid of its slots, and its
-/// `slotMinutes`; a host that makes rules of the same three gets the
+/// which its build requires on the grid of its slots, and its step, its
+/// `snapMinutes` or, where that is null, its `slotMinutes`, as
+/// [slotMinutes]; a host that makes rules of the same three gets the
 /// answers the calendar gives.
 ///
 /// Two compare equal where their type arguments, policies, hours and slot

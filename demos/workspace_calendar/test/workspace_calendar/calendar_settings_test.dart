@@ -72,6 +72,34 @@ void main() {
       expect(const CalendarSettings().slotMinutes, 30);
     });
 
+    test("starts on 15-minute steps, which take part in copyWith, == and "
+        "hashCode", () {
+      const settings = CalendarSettings();
+      expect(settings.snapMinutes, 15);
+      final fine = settings.copyWith(snapMinutes: 5);
+      expect(fine.snapMinutes, 5);
+      expect(fine == settings, isFalse);
+      expect(fine == settings.copyWith(snapMinutes: 5), isTrue);
+      expect(fine.hashCode == settings.hashCode, isFalse);
+    });
+
+    test("withSlotMinutes keeps the steps where they divide the new slots, "
+        "and otherwise takes the longest step dividing them not longer "
+        "than the steps were", () {
+      const settings = CalendarSettings();
+      expect(settings.withSlotMinutes(60).snapMinutes, 15);
+      expect(settings.withSlotMinutes(15).snapMinutes, 15);
+      expect(settings.withSlotMinutes(20).snapMinutes, 10);
+      expect(settings.withSlotMinutes(10).snapMinutes, 10);
+      expect(settings.withSlotMinutes(5).snapMinutes, 5);
+      expect(
+        settings.copyWith(snapMinutes: 30).withSlotMinutes(60).snapMinutes,
+        30,
+      );
+      expect(CalendarSettings.snapChoicesOf(30), <int>[5, 10, 15, 30]);
+      expect(CalendarSettings.snapChoicesOf(20), <int>[5, 10, 20]);
+    });
+
     test("copyWith replaces the hours it is given", () {
       const settings = CalendarSettings();
       final office = CalendarDayHours(8 * 60, 18 * 60);
@@ -171,8 +199,8 @@ void main() {
         settings.toString(),
         "CalendarSettings("
         "CalendarWeekdaySet(Mo, Tu, We, Th, Fr, Sa, Su; from Mo), "
-        "CalendarDayHours(00:00-24:00), 30-minute slots, twelveHour, "
-        "fitScreen)",
+        "CalendarDayHours(00:00-24:00), 30-minute slots, 15-minute steps, "
+        "twelveHour, fitScreen)",
       );
       expect(allowing.toString(), contains("overlaps allowed"));
     });

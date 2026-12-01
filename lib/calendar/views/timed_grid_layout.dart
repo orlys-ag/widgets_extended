@@ -19,11 +19,11 @@ const int collapsedStripRows = 3;
 /// its rows starts at.
 ///
 /// Column 0 is the hour gutter, and the rows from [firstSlotRow] are the
-/// slots of [hours], one per [slotMinutes]; the rows before it are
-/// whatever the grid lays out above its slots, such as a day header, the
-/// all-day strip's rows or a row counting the entries before the hours.
-/// The
-/// columns right of the gutter are the days of the [dayCount] days from
+/// steps of [hours], one per [snapMinutes], each slot of [slotMinutes]
+/// [rowsPerSlot] of them; the rows before it are whatever the grid lays
+/// out above its slots, such as a day header, the all-day strip's rows or
+/// a row counting the entries before the hours. The columns right of the
+/// gutter are the days of the [dayCount] days from
 /// [firstDay] whose weekday [weekdays] holds, in order, so a day it does
 /// not hold has no column and the days either side of it are adjacent.
 /// Their dates are on the clock of [zone], or of the device where it is
@@ -37,10 +37,14 @@ class GridTracks {
     this.hours = CalendarDayHours.allDay,
     this.firstSlotRow = 1,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
+    int? snapMinutes,
     this.zone,
-  }) : assert(dayCount >= 1),
+  }) : snapMinutes = snapMinutes ?? slotMinutes,
+       assert(dayCount >= 1),
        assert(firstSlotRow >= 0),
        assert(slotMinutes > 0),
+       assert(snapMinutes == null || snapMinutes > 0),
+       assert(snapMinutes == null || slotMinutes % snapMinutes == 0),
        _days = List<int>.unmodifiable(<int>[
          for (var day = firstDay; day < firstDay + dayCount; day++)
            if (weekdays.containsDay(day)) day,
@@ -55,12 +59,18 @@ class GridTracks {
   final CalendarWeekdaySet weekdays;
   final CalendarDayHours hours;
 
-  /// The row of the first slot.
+  /// The row of the first slot, its first step.
   final int firstSlotRow;
 
-  /// The length of one slot, one row, in minutes; [hours] start and end on
-  /// its grid ([CalendarDayHours.isOnSlotsOf]).
+  /// The length of one slot, in minutes, from one line across the days to
+  /// the next; [hours] start and end on its grid
+  /// ([CalendarDayHours.isOnSlotsOf]).
   final int slotMinutes;
+
+  /// The length of one step, one row, in minutes: the step a gesture's
+  /// times snap to. It divides [slotMinutes]; the constructor takes
+  /// [slotMinutes] where it is given none.
+  final int snapMinutes;
 
   /// The zone whose clock the shown days' dates ([dateAt]) start on, or
   /// null for the device's.
@@ -80,14 +90,31 @@ class GridTracks {
     return _days.length;
   }
 
-  /// The slot rows, the header not counted.
+  /// The rows of the hours, one per step, the header not counted.
   int get rowCount {
+    return hours.slotCountOf(snapMinutes);
+  }
+
+  /// The slots of the hours.
+  int get slotCount {
     return hours.slotCountOf(slotMinutes);
   }
 
-  /// The row of the last slot.
+  /// The rows, the steps, in one slot.
+  int get rowsPerSlot {
+    return slotMinutes ~/ snapMinutes;
+  }
+
+  /// The row of the last slot's last step.
   int get lastSlotRow {
     return firstSlotRow + rowCount - 1;
+  }
+
+  /// Whether a line across the days runs along the top of [row], a row
+  /// from [firstSlotRow] to one past [lastSlotRow]: whether a slot starts
+  /// there, or the hours end there.
+  bool startsSlot(int row) {
+    return (row - firstSlotRow) % rowsPerSlot == 0;
   }
 
   /// The starts of the shown days on [zone]'s clock, local midnights where
@@ -167,16 +194,16 @@ class GridTracks {
     return low;
   }
 
-  /// The minute the slot [row] starts at, for a row from [firstSlotRow] to
+  /// The minute the step [row] starts at, for a row from [firstSlotRow] to
   /// [lastSlotRow]; the row after the last gives the end of [hours].
   int minuteAt(int row) {
-    return hours.start + (row - firstSlotRow) * slotMinutes;
+    return hours.start + (row - firstSlotRow) * snapMinutes;
   }
 
-  /// The row of the slot starting at [minute], a slot boundary in
+  /// The row of the step starting at [minute], a step boundary in
   /// [hours].
   int rowOf(int minute) {
-    return firstSlotRow + (minute - hours.start) ~/ slotMinutes;
+    return firstSlotRow + (minute - hours.start) ~/ snapMinutes;
   }
 
   @override
@@ -188,6 +215,7 @@ class GridTracks {
         other.hours == hours &&
         other.firstSlotRow == firstSlotRow &&
         other.slotMinutes == slotMinutes &&
+        other.snapMinutes == snapMinutes &&
         other.zone == zone;
   }
 
@@ -200,6 +228,7 @@ class GridTracks {
       hours,
       firstSlotRow,
       slotMinutes,
+      snapMinutes,
       zone,
     );
   }
@@ -824,8 +853,8 @@ class TimedGridLayout<T> {
   }
 
   /// The entry list the split read, with the days, weekdays, hours and
-  /// zone it split them for, never the slot length or the rows, which it
-  /// does not read; null for [TimedGridLayout.empty].
+  /// zone it split them for, never the slot or step length or the rows,
+  /// which it does not read; null for [TimedGridLayout.empty].
   final ({
     List<CalendarShownEntry<T>> shown,
     int firstDay,

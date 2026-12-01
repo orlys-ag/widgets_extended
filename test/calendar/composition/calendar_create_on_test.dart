@@ -149,8 +149,9 @@ void main() {
   });
 
   /// Pumps a calendar on [store] under [controller], or a new one on
-  /// [view] and [thursday], whose loading state is still, so a held read
-  /// lets it settle.
+  /// [view] and [thursday], with slots of [slotMinutes] and steps of
+  /// [snapMinutes], whose loading state is still, so a held read lets it
+  /// settle.
   Future<CalendarController> pumpCalendar(
     WidgetTester tester, {
     required CalendarStore<String> store,
@@ -160,6 +161,8 @@ void main() {
     CalendarEditPolicy<String>? policy,
     bool reportsCreates = true,
     Future<void> Function(CalendarCreateDetails details)? onCreateRange,
+    int slotMinutes = CalendarDates.defaultSlotMinutes,
+    int? snapMinutes,
   }) async {
     final shown =
         controller ?? CalendarController(view: view, selectedDay: thursday);
@@ -175,6 +178,8 @@ void main() {
           clock: fixedClock,
           editable: editable,
           editPolicy: policy,
+          slotMinutes: slotMinutes,
+          snapMinutes: snapMinutes,
           onCreateRange: !reportsCreates
               ? null
               : onCreateRange ??
@@ -284,6 +289,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(creates.map((details) => details.range), <CalendarCreateRange>[
       CalendarCreateRange(start: at(tuesday, 11, 30), end: at(tuesday, 11, 45)),
+    ]);
+  });
+
+  testWidgets("CR2b at 30-minute slots and 15-minute steps, a create on "
+      "today reports the step after the current time, and one on a later "
+      "day its first step no entry shares", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      entryOf("early", friday, 0, 30),
+    ]);
+    final controller = await pumpCalendar(
+      tester,
+      store: store,
+      view: CalendarViewKind.month,
+      slotMinutes: 30,
+      snapMinutes: 15,
+    );
+    controller.createOn(tuesday, globalRect: fabRect);
+    await tester.pumpAndSettle();
+    controller.createOn(friday, globalRect: fabRect);
+    await tester.pumpAndSettle();
+    expect(creates.map((details) => details.range), <CalendarCreateRange>[
+      CalendarCreateRange(start: at(tuesday, 11, 15), end: at(tuesday, 11, 30)),
+      CalendarCreateRange(start: at(friday, 0, 30), end: at(friday, 0, 45)),
     ]);
   });
 

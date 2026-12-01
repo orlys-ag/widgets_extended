@@ -2026,15 +2026,16 @@ void main() {
   });
 
   test("CV22 no assertion holds the views' throw, the slot length's throw, "
-      "the store hours' throw, the rules the build makes or the fallback to "
-      "a listed view, which run in a release build", () {
+      "the step length's throw, the store hours' throw, the rules the build "
+      "makes or the fallback to a listed view, which run in a release "
+      "build", () {
     const files = <String>[
       "lib/calendar/composition/calendar_view.dart",
       "lib/calendar/composition/calendar_controller.dart",
     ];
     final named = RegExp(
-      r"\b(_viewsError|_slotMinutesError|_storeHoursError|_takeRules|"
-      r"calendarViewsError|calendarOpeningView)\b",
+      r"\b(_viewsError|_slotMinutesError|_snapMinutesError|_storeHoursError|"
+      r"_takeRules|calendarViewsError|calendarOpeningView)\b",
     );
     var asserts = 0;
     for (final path in files) {
@@ -2061,6 +2062,7 @@ void main() {
     final build = methodBody(view, "Widget build(BuildContext context)");
     expect(RegExp(r"\b_viewsError\b").hasMatch(build), isTrue);
     expect(RegExp(r"\b_slotMinutesError\b").hasMatch(build), isTrue);
+    expect(RegExp(r"\b_snapMinutesError\b").hasMatch(build), isTrue);
     expect(RegExp(r"\b_storeHoursError\b").hasMatch(build), isTrue);
     expect(RegExp(r"\b_takeRules\(").hasMatch(build), isTrue);
   });
@@ -2287,6 +2289,100 @@ void main() {
         reason: "$slotMinutes",
       );
     }
+  });
+
+  testWidgets("CV27b a snapMinutes that is no choice, or that does not "
+      "divide slotMinutes, throws an ArgumentError naming it from the "
+      "build, after a slotMinutes that is no choice and before store hours "
+      "off the slots' grid", (tester) async {
+    final office = MemoryCalendarStore<String>(
+      hours: CalendarDayHours(8 * 60 + 10, 17 * 60 + 50),
+    );
+    addTearDown(office.dispose);
+    for (final (slot, snap, message) in const <(int, int, String)>[
+      (15, 7, "is not one of [5, 10, 15, 20, 30, 60]"),
+      (30, 20, "does not divide slotMinutes, 30"),
+      (15, 30, "does not divide slotMinutes, 15"),
+    ]) {
+      for (final shown in <MemoryCalendarStore<String>>[store, office]) {
+        await tester.pumpWidget(
+          app(
+            CalendarView<String>(
+              store: shown,
+              clock: fixedClock,
+              slotMinutes: slot,
+              snapMinutes: snap,
+            ),
+          ),
+        );
+        final error = tester.takeException();
+        final reason = "$slot, $snap, ${shown.hours}";
+        expect(error, isA<ArgumentError>(), reason: reason);
+        expect((error as ArgumentError).name, "snapMinutes", reason: reason);
+        expect(error.invalidValue, snap, reason: reason);
+        expect(error.message, message, reason: reason);
+        expect(find.byType(DayList<String>), findsNothing, reason: reason);
+      }
+    }
+    await tester.pumpWidget(
+      app(
+        CalendarView<String>(
+          store: store,
+          clock: fixedClock,
+          slotMinutes: 7,
+          snapMinutes: 7,
+        ),
+      ),
+    );
+    expect(
+      tester.takeException(),
+      isArgumentError.having((error) => error.name, "name", "slotMinutes"),
+    );
+  });
+
+  testWidgets("CV27c snapMinutes is null by default; given, Week's grid "
+      "takes it as its steps beside its slots, and Agenda's list as its "
+      "slot", (tester) async {
+    useTallView(tester);
+    expect(CalendarView<String>(store: store).snapMinutes, isNull);
+    final controller = CalendarController(view: CalendarViewKind.week);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      app(
+        CalendarView<String>(
+          store: store,
+          controller: controller,
+          clock: fixedClock,
+          slotMinutes: 30,
+          snapMinutes: 15,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final grid = tester.widget<TimedGrid<String>>(
+      find.byType(TimedGrid<String>),
+    );
+    expect(grid.slotMinutes, 30);
+    expect(grid.snapMinutes, 15);
+    // The day header, the room above the steps, the steps and the room
+    // below them.
+    expect(
+      tester
+          .widget<Board<GridKey, GridShape<String>>>(
+            find.byType(Board<GridKey, GridShape<String>>),
+          )
+          .controller
+          .rows
+          .axis
+          .trackCount,
+      2 + CalendarDates.minutesPerDay ~/ 15 + 1,
+    );
+    controller.view = CalendarViewKind.agenda;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DayList<String>>(find.byType(DayList<String>)).slotMinutes,
+      15,
+    );
   });
 
   testWidgets("CV28 hours off the grid of the slot length throw an "

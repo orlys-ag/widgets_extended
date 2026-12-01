@@ -25,7 +25,7 @@ final class CalendarCreateDetails {
 
   /// Where the create's mark is on screen when the create is reported, in
   /// global logical pixels, as a pointer event's `globalPosition` is: in
-  /// Week and Day, the rect of the slots the range marks in the column
+  /// Week and Day, the rect of the steps the range marks in the column
   /// where the gesture ended, from the store's hours' start at the
   /// earliest to their end at the latest, or of the strip cell it marks
   /// there; in Agenda, the gap row whose add button was pressed; and in
@@ -35,14 +35,14 @@ final class CalendarCreateDetails {
   /// let go.
   ///
   /// A snapshot: it does not follow a later scroll or layout, and a part of
-  /// the marked slots scrolled out of view lies past the view.
+  /// the marked steps scrolled out of view lies past the view.
   final Rect globalRect;
 
   /// Whether the user chose the range's length: true where a gesture in
-  /// Week or Day let go of a range from one slot or strip cell to another,
-  /// and false where the calendar chose the one slot or day: a hold or a
-  /// drag let go on the slot or strip cell it began on, a drag that
-  /// the entries around it held on that slot, Agenda's add button and
+  /// Week or Day let go of a range from one step or strip cell to another,
+  /// and false where the calendar chose the one step or day: a hold or a
+  /// drag let go on the step or strip cell it began on, a drag that
+  /// the entries around it held on that step, Agenda's add button and
   /// Month's long press.
   final bool userChoseLength;
 
