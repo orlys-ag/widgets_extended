@@ -325,4 +325,62 @@ void main() {
     expect(light, CalendarThemeExtension.fromColorScheme(lightScheme).data);
     expect(light, isNot(first));
   });
+
+  testWidgets("TE9 themeOf gives the nearest CalendarTheme's data; under a "
+      "Theme with none, its extension's, else the theme its ColorScheme "
+      "gives; with neither, the built-in theme", (tester) async {
+    late CalendarThemeData seen;
+    final probe = Builder(
+      builder: (context) {
+        seen = CalendarThemeExtension.themeOf(context);
+        return const SizedBox.shrink();
+      },
+    );
+    final ambient = CalendarThemeData().copyWith(
+      primary: const Color(0xFF112233),
+    );
+    final extension = CalendarThemeExtension(
+      data: CalendarThemeData().copyWith(primary: const Color(0xFF445566)),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: materialTheme(
+          colorScheme: darkScheme,
+          extensions: <ThemeExtension<dynamic>>[extension],
+        ),
+        home: CalendarTheme(data: ambient, child: probe),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seen, same(ambient));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: materialTheme(
+          colorScheme: darkScheme,
+          extensions: <ThemeExtension<dynamic>>[extension],
+        ),
+        home: probe,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seen, same(extension.data));
+
+    await tester.pumpWidget(
+      MaterialApp(theme: materialTheme(colorScheme: darkScheme), home: probe),
+    );
+    await tester.pumpAndSettle();
+    expect(seen, CalendarThemeExtension.fromColorScheme(darkScheme).data);
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (context, child) {
+          return probe;
+        },
+      ),
+    );
+    expect(seen, same(CalendarThemeData.builtIn));
+  });
 }

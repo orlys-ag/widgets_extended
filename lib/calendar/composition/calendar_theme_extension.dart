@@ -150,6 +150,21 @@ final class CalendarThemeExtension
   /// The theme the calendar draws with.
   final CalendarThemeData data;
 
+  /// The theme a `CalendarView` under [context] draws with, in the order
+  /// [CalendarThemeResolver] resolves it: the nearest [CalendarTheme]'s
+  /// data; with none, where a [Theme] is above, its [ThemeData]'s
+  /// [CalendarThemeExtension] or with none the theme [fromColorScheme]
+  /// gives its [ColorScheme]; and with no [Theme] either,
+  /// [CalendarThemeData.builtIn].
+  ///
+  /// [context] depends on the [CalendarTheme] and, under a [Theme], on the
+  /// [ThemeData] it reads, so a widget that calls this in its `build`
+  /// rebuilds when either changes. The theme a [ColorScheme] gives is
+  /// derived again at each call.
+  static CalendarThemeData themeOf(BuildContext context) {
+    return (CalendarThemeResolver()..resolve(context)).theme;
+  }
+
   /// An extension of [data] with each given field replaced, as
   /// [CalendarThemeData.copyWith] replaces it.
   @override
