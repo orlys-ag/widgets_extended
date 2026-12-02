@@ -136,4 +136,17 @@ void main() {
       isEmpty,
     );
   });
+
+  test("KP3 the kit barrel shows the workspace and its controller", () {
+    const workspaceParts = <String>{
+      "CalendarWorkspace",
+      "CalendarWorkspaceController",
+    };
+    expect(
+      workspaceParts.difference(
+        shownNames(File(barrelPath).readAsStringSync()),
+      ),
+      isEmpty,
+    );
+  }, skip: true);
 }

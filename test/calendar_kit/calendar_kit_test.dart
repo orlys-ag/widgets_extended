@@ -1,8 +1,8 @@
 /// The kit barrel's show clauses and the class modifiers of what it
 /// shows, the imports of the kit's layers, what the kit and the modules
 /// under it may not hold or reach, the demo's declarations the kit takes
-/// over, the plain ASCII of the kit's sources, and the zone scripts' run
-/// of the kit's tests.
+/// over, the README's kit section, the plain ASCII of the kit's sources,
+/// and the zone scripts' run of the kit's tests.
 library;
 
 import 'dart:io';
@@ -119,6 +119,83 @@ List<String> grepLines(String pattern, List<String> paths) {
     for (final line in (result.stdout as String).split("\n"))
       if (line.trim().isNotEmpty) line,
   ];
+}
+
+/// The paragraphs of the README's kit section, the lines of [readme] from
+/// the line `## Calendar kit` to the next line starting `## `, split at
+/// blank lines, each paragraph's runs of whitespace joined into one space.
+/// Checks that the section's heading is there.
+List<String> kitSectionParagraphs(List<String> readme) {
+  final start = readme.indexOf("## Calendar kit");
+  expect(start, isNot(-1));
+  var end = readme.indexWhere((line) => line.startsWith("## "), start + 1);
+  if (end == -1) {
+    end = readme.length;
+  }
+  return <String>[
+    for (final paragraph
+        in readme
+            .sublist(start + 1, end)
+            .join("\n")
+            .split(RegExp(r"\n[ \t]*\n")))
+      if (paragraph.trim().isNotEmpty)
+        paragraph.trim().replaceAll(RegExp(r"\s+"), " "),
+  ];
+}
+
+/// What [paragraphs], the kit section's, lack of the workspace, each item
+/// a line: one paragraph starting `**Workspace.**`, which names
+/// `CalendarWorkspace` and `CalendarWorkspaceController` between
+/// backticks, each with an optional `<T>`, and holds each whole phrase of
+/// what an app supplies; and a last paragraph that names
+/// `demos/workspace_calendar/` as the reference app.
+List<String> workspaceGapsOf(List<String> paragraphs) {
+  final missing = <String>[];
+  final workspace = <String>[
+    for (final paragraph in paragraphs)
+      if (paragraph.startsWith("**Workspace.**")) paragraph,
+  ];
+  if (workspace.length != 1) {
+    missing.add(
+      "one **Workspace.** paragraph, where the section holds "
+      "${workspace.length}",
+    );
+  } else {
+    final text = workspace.single;
+    for (final name in const <String>[
+      r"`CalendarWorkspace(<T>)?`",
+      r"`CalendarWorkspaceController(<T>)?`",
+    ]) {
+      if (!RegExp(name).hasMatch(text)) {
+        missing.add("the name $name");
+      }
+    }
+    final lowered = text.toLowerCase();
+    for (final phrase in const <String>[
+      "store",
+      "data source",
+      "payload type",
+      "form delegate",
+      "entry style",
+      "theme values",
+      "app bar",
+      "add button",
+    ]) {
+      if (!RegExp("\\b${RegExp.escape(phrase)}\\b").hasMatch(lowered)) {
+        missing.add("the phrase \"$phrase\"");
+      }
+    }
+  }
+  final last = paragraphs.isEmpty ? "" : paragraphs.last;
+  for (final needle in const <String>[
+    "demos/workspace_calendar/",
+    "reference app",
+  ]) {
+    if (!last.contains(needle)) {
+      missing.add("$needle in the last paragraph");
+    }
+  }
+  return missing;
 }
 
 void main() {
@@ -407,6 +484,32 @@ void main() {
     }
     expect(missing, isEmpty);
   });
+
+  test("KD4 the demo's screen holds no calendar composition of its own: no "
+      "calendar widget or state of the demo's, and no handler of the "
+      "calendar's taps, creates, moves, edits or deletes", () {
+    final result = Process.runSync("git", <String>[
+      "grep",
+      "-nE",
+      r"class _WorkspaceCalendar(State)?\b|onEntryTap:|onCreateRange:|"
+          r"onMoveRequest:|onEditRequest:|onDeleteRequest:",
+      "--",
+      "demos/workspace_calendar/lib",
+    ]);
+    expect(result.stdout, isEmpty);
+    expect(result.exitCode, 1, reason: "${result.stderr}");
+  }, skip: true);
+
+  test("KR2 the README's kit section holds one Workspace paragraph naming "
+      "the workspace and its controller and what an app supplies to them, "
+      "and its last paragraph points at the demo as the reference app", () {
+    expect(
+      workspaceGapsOf(
+        kitSectionParagraphs(File("README.md").readAsLinesSync()),
+      ),
+      isEmpty,
+    );
+  }, skip: true);
 
   test("KA1 each Dart file of the kit and of its tests is plain ASCII", () {
     final result = Process.runSync("git", <String>[
