@@ -206,6 +206,79 @@ Future<bool> _showDeleteConfirmation(
   return confirmed ?? false;
 }
 
+/// The form's own refusal of [error] in [strings]: the hours' message at
+/// the start or the end the hours refuse, the pending message for a write
+/// in flight, the refused-change message for any other store exception,
+/// and null for any other error.
+CalendarEntryFormRefusal? calendarKitRefusalOf(
+  Object error,
+  CalendarKitLocalizations strings,
+) {
+  switch (error) {
+    case CalendarHoursException():
+      return CalendarEntryFormRefusal(
+        startMessage: error.startOutside
+            ? strings.scheduleOutsideHoursMessage
+            : null,
+        endMessage: error.endOutside
+            ? strings.scheduleOutsideHoursMessage
+            : null,
+      );
+    case CalendarWritePendingException():
+      return CalendarEntryFormRefusal(message: strings.entryPendingMessage);
+    case CalendarStoreException():
+      return CalendarEntryFormRefusal(
+        message: strings.entryWriteRefusedMessage,
+      );
+    default:
+      return null;
+  }
+}
+
+/// Hides [messenger]'s current snack bar and shows [message] in a
+/// [SnackBar] that comes in and leaves on [theme]'s
+/// [CalendarKitThemeData.surfaceMotion], or on the snack bar's own motion
+/// where that motion has no duration.
+void showCalendarKitSnackBar(
+  ScaffoldMessengerState messenger,
+  String message,
+  CalendarKitThemeData theme,
+) {
+  final surface = theme.surfaceMotion;
+  // ScaffoldMessengerState.showSnackBar replaces the animation controller
+  // it holds, which always has a duration, when given a style of another
+  // duration, and the replacement strands the snack bar that
+  // hideCurrentSnackBar is hiding. A style of no duration stands for the
+  // snack bar's own motion, so none is passed for it.
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message)),
+      snackBarAnimationStyle: surface.duration == null ? null : surface,
+    );
+}
+
+/// Shows on [messenger], through [showCalendarKitSnackBar] on [theme], why
+/// a write failed with [error]: [wordingOf]'s text, else the message of the
+/// form's own refusal of [error] in [strings] ([calendarKitRefusalOf]),
+/// else [fallback]. Where [wordingOf] throws, it shows [fallback] and lets
+/// that throw go on.
+void showCalendarKitWriteFailure(
+  ScaffoldMessengerState messenger, {
+  required Object error,
+  required String? Function(Object error) wordingOf,
+  required CalendarKitLocalizations strings,
+  required String fallback,
+  required CalendarKitThemeData theme,
+}) {
+  String? text;
+  try {
+    text = wordingOf(error) ?? calendarKitRefusalOf(error, strings)?.message;
+  } finally {
+    showCalendarKitSnackBar(messenger, text ?? fallback, theme);
+  }
+}
+
 /// Shows the form on [entry] in a modal bottom sheet, as
 /// [showCalendarEntryCreateForm] gives it.
 Future<CalendarEntry<T>?> _showForm<T>(
@@ -932,35 +1005,6 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     _message = null;
   }
 
-  /// The form's own refusal of [error] in [strings]: the hours' message at
-  /// the start or the end the hours refuse, the pending message for a write
-  /// in flight, the refused-change message for any other store exception,
-  /// and null for any other error.
-  static CalendarEntryFormRefusal? _defaultRefusalOf(
-    Object error,
-    CalendarKitLocalizations strings,
-  ) {
-    switch (error) {
-      case CalendarHoursException():
-        return CalendarEntryFormRefusal(
-          startMessage: error.startOutside
-              ? strings.scheduleOutsideHoursMessage
-              : null,
-          endMessage: error.endOutside
-              ? strings.scheduleOutsideHoursMessage
-              : null,
-        );
-      case CalendarWritePendingException():
-        return CalendarEntryFormRefusal(message: strings.entryPendingMessage);
-      case CalendarStoreException():
-        return CalendarEntryFormRefusal(
-          message: strings.entryWriteRefusedMessage,
-        );
-      default:
-        return null;
-    }
-  }
-
   /// Checks at the time now, validates and sends. Nothing is sent while the
   /// title is blank, a field breaks a rule, or the schedule's check names a
   /// problem or does not admit it; the form stays open, with every control
@@ -1013,7 +1057,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       CalendarEntryFormRefusal? refusal;
       try {
         refusal =
-            _delegate.refusalOf(error) ?? _defaultRefusalOf(error, _strings);
+            _delegate.refusalOf(error) ?? calendarKitRefusalOf(error, _strings);
       } finally {
         // No refusal came back, or the host's refusalOf threw: the form
         // says the entry was not saved and takes input again before the
@@ -1088,13 +1132,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     }
     final messenger = ScaffoldMessenger.of(context);
     final strings = _strings;
-    final surface = _theme.surfaceMotion;
-    // ScaffoldMessengerState.showSnackBar replaces the animation controller
-    // it holds, which always has a duration, when given a style of another
-    // duration, and the replacement strands the snack bar that
-    // hideCurrentSnackBar is hiding. A style of no duration stands for the
-    // snack bar's own motion, so the form passes none for it.
-    final snackBarMotion = surface.duration == null ? null : surface;
+    final theme = _theme;
     final delegate = _delegate;
     final store = widget.store;
     final id = _entry.id!;
@@ -1102,19 +1140,14 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     try {
       await store.requestDelete(id);
     } on Object catch (error) {
-      String? text;
-      try {
-        text =
-            delegate.deleteFailureMessageOf(error) ??
-            _defaultRefusalOf(error, strings)?.message;
-      } finally {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(content: Text(text ?? strings.deleteFailedMessage)),
-            snackBarAnimationStyle: snackBarMotion,
-          );
-      }
+      showCalendarKitWriteFailure(
+        messenger,
+        error: error,
+        wordingOf: delegate.deleteFailureMessageOf,
+        strings: strings,
+        fallback: strings.deleteFailedMessage,
+        theme: theme,
+      );
     }
   }
 

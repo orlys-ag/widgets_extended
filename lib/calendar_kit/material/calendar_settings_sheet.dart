@@ -132,11 +132,9 @@ Future<void> showCalendarSettings(
   required ValueChanged<Location?> onZoneChanged,
   Color? barrierColor,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    sheetAnimationStyle: CalendarKitTheme.of(context).surfaceMotion,
+  return showCalendarKitSettingsRoute(
+    context,
+    theme: CalendarKitTheme.of(context),
     barrierColor: barrierColor,
     builder: (context) {
       return CalendarSettingsSheet(
@@ -148,6 +146,29 @@ Future<void> showCalendarSettings(
         onZoneChanged: onZoneChanged,
       );
     },
+  );
+}
+
+/// Opens the route [showCalendarSettings] shows its sheet in, a modal
+/// bottom sheet with a drag handle that takes the height its content asks
+/// for, over a barrier of [barrierColor], or where it is null the Material
+/// theme's `BottomSheetThemeData.modalBarrierColor`, and builds [builder]
+/// in it. The route comes in and leaves on [theme]'s
+/// [CalendarKitThemeData.surfaceMotion], which the caller resolved; it
+/// captures the themes above [context]. Completes when the sheet closes.
+Future<void> showCalendarKitSettingsRoute(
+  BuildContext context, {
+  required CalendarKitThemeData theme,
+  required Color? barrierColor,
+  required WidgetBuilder builder,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    sheetAnimationStyle: theme.surfaceMotion,
+    barrierColor: barrierColor,
+    builder: builder,
   );
 }
 
