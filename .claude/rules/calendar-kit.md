@@ -1,0 +1,78 @@
+---
+paths:
+  - "lib/calendar_kit/*.dart"
+  - "lib/calendar_kit/**/*.dart"
+  - "test/calendar_kit/*.dart"
+  - "test/calendar_kit/**/*.dart"
+---
+
+# calendar kit architecture
+
+Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a calendar screen from around `CalendarView`, generic over the entry payload `T`, on the calendar and scheduling modules. This rule holds the kit's layers and its own conventions, those it shares with the scheduling and calendar modules being in `shared-calendar-conventions.md`:
+
+| Layer | Directory | Imports | Holds |
+|---|---|---|---|
+| Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController` |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice |
+
+## Conventions that cut across every layer
+
+- **Imports run up the table.** A kit file imports the kit's files by
+  relative paths, the Material layer the foundation's and never the
+  reverse, and reaches the calendar, scheduling and sliver_tree modules
+  only through their barrels, `lib/calendar/calendar.dart`,
+  `lib/scheduling/scheduling.dart` and `lib/sliver_tree/sliver_tree.dart`,
+  never through the package barrel, `lib/widgets_extended.dart`. No kit
+  file imports `package:flutter/material.dart`,
+  `package:flutter/cupertino.dart`, `package:cupertino_ui/` or
+  `package:timezone/`, and no file under `lib/calendar/` or
+  `lib/scheduling/` imports the kit.
+- **The demo's own code stays in the demo.** The kit holds nothing that
+  `demos/workspace_calendar/` owns: no item type or schema of the demo's,
+  no JSON envelope, API, mock or seed, and no Harbor value. No kit file
+  builds a colour from a value or a `Cubic` curve: an app's palette and
+  curves reach the parts through the kit theme.
+- **One barrel.** `lib/calendar_kit/calendar_kit.dart` is the kit's public
+  surface, which the package barrel re-exports, and exports through
+  explicit `show` clauses; anything it does not show is internal, whatever
+  its name. The keys and debug counters the parts declare stay unshown: a
+  test imports them from the kit file that declares them.
+- **Class modifiers.** Each class the barrel shows says how a host builds
+  on it: one a host extends (`CalendarKitLocalizations` and its English
+  default) is `base`, the widgets are neither, and every other class is
+  `final`.
+- **The kit theme.** A part draws with the theme `CalendarKitTheme.of`
+  gives: the nearest `CalendarKitTheme`'s, else the Material theme's
+  `CalendarKitThemeExtension`, else defaults derived from the colour scheme
+  over the calendar theme a `CalendarView` there draws with
+  (`CalendarThemeExtension.themeOf`), else that calendar theme's defaults.
+  Where the platform asks for no animations, it gives every motion off. A
+  widget that draws with the kit theme or the kit strings reads them in its
+  `build`, or its State's `build` or `didChangeDependencies`; a method or
+  builder takes what its widget read, and no read lies in a handler, an
+  animation builder, a paint or a layout. A handler that starts a motion
+  after a build runs on the standard motion its State's
+  `didChangeDependencies` resolved.
+- **Motion families.** The kit theme holds four `AnimationStyle`s:
+  `quickMotion` for the Material parts' small motions, a menu's and a
+  chip's delete button; `standardMotion` for every motion the parts run
+  themselves, each over its `duration` both ways, forward on its `curve`
+  and, where a part reverses a curve, back on `standardReverseCurve`;
+  `surfaceMotion` for the settings sheet's route; and `dialogMotion`, which
+  no part reads yet, for a part's dialogs. A standard motion of zero
+  duration is off in every part, which then shows each change at once: it
+  builds no `AnimatedSize` for it, its tree rows take
+  `TreeAnimationStyle.disabled`, and a scroll that would animate jumps.
+- **The kit strings.** Each word a part shows that the calendar's strings
+  lack is a whole label of `CalendarKitLocalizations`, read through
+  `CalendarKitLocalizations.of`, whose English default is
+  `DefaultCalendarKitLocalizations`. A word `CalendarLocalizations` already
+  gives, such as its zone search hint, chip removal tooltip and All day
+  label, comes from it, so an app that translates the calendar translates
+  the kit's shared words with it. A part formats times, days and offsets
+  with `CalendarLocalizations` and `MaterialLocalizations`, and passes the
+  results to the kit member that joins them.
+- **Shared with the scheduling and calendar modules.** The naming of shown
+  helpers, the general rules of API growth, civil days, the demo's data
+  code and tests mirroring the layers are conventions
+  `shared-calendar-conventions.md` states for each module.

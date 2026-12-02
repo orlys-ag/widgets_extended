@@ -12,7 +12,8 @@ import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/item_form.dart';
-import 'package:workspace_calendar/src/schedule_section.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
+    show scheduleZoneKey;
 
 import 'form_driver.dart';
 import 'midnight_days.dart';
@@ -381,7 +382,7 @@ void main() {
     addTearDown(store.dispose);
     await openForm(tester, store);
     for (final (key, part) in <(Key, Finder)>[
-      (formSchedulingCardKey, find.byType(ScheduleSection)),
+      (formSchedulingCardKey, find.byType(CalendarScheduleEditor<ItemPayload>)),
       (formItemCardKey, fieldFinder("Title")),
     ]) {
       expect(find.byKey(key), findsOneWidget, reason: "$key");
@@ -406,7 +407,7 @@ void main() {
     final scheduling = tester.getRect(find.byKey(formSchedulingCardKey));
     expect(itemPart.top, scheduling.bottom + 12.0);
     expect(
-      tester.getRect(find.byType(ScheduleHeading)).bottom,
+      tester.getRect(find.byType(CalendarScheduleHeading<ItemPayload>)).bottom,
       lessThanOrEqualTo(scheduling.top),
     );
     final page = pageFinder();

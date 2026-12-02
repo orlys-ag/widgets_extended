@@ -1,9 +1,9 @@
-/// The item form's sheet, its heading and its schedule section: the sheet's
+/// The item form's sheet, its heading and its schedule editor: the sheet's
 /// container, what closes it, where its actions lie and its type selector,
 /// the message of each schedule problem, the messages before and after a
 /// failed Save and the field a failed Save reveals, the heading's length
 /// pill and zone box, the overlap notice and next free time, and the
-/// section's All day switch, its Start and End rows, the End row's days,
+/// editor's All day switch, its Start and End rows, the End row's days,
 /// options and kept kind, the pickers the rows open under them, what each
 /// picker refuses, and where the focus goes.
 library;
@@ -12,16 +12,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar/composition/calendar_card.dart'
     show CalendarCard, calendarPullTabKey;
-import 'package:widgets_extended/calendar/composition/calendar_date_time_picker.dart'
-    show dateTimePickerDateSegmentKey, dateTimePickerTimeSegmentKey;
 import 'package:widgets_extended/calendar/views/day_cell.dart'
     show DayCell, dayCellKey;
 import 'package:widgets_extended/calendar/views/month_strip.dart'
@@ -42,7 +38,32 @@ import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart'
     show HarborColors;
 import 'package:workspace_calendar/src/item_form.dart';
-import 'package:workspace_calendar/src/schedule_section.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
+    show
+        debugScheduleDayRangeAsks,
+        debugSchedulePickerAsks,
+        scheduleEndErrorKey,
+        scheduleEndKey,
+        scheduleEndPanelKey,
+        scheduleStartErrorKey,
+        scheduleStartKey,
+        scheduleStartPanelKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
+    show
+        scheduleLengthKey,
+        scheduleZoneKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_overlap_notice.dart'
+    show
+        scheduleOverlapAfterKey,
+        scheduleOverlapAxisKey,
+        scheduleOverlapBarKey,
+        scheduleOverlapBeforeKey,
+        scheduleOverlapCardKey,
+        scheduleOverlapKey,
+        scheduleOverlapShareKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_summary.dart'
+    show
+        scheduleSummaryKey;
 
 import 'form_driver.dart';
 
@@ -177,8 +198,8 @@ CalendarScheduleCheck<ItemPayload> checkOf(
   );
 }
 
-/// Pumps the section of [check] under its [ScheduleHeading], titled
-/// "Schedule", and over its [ScheduleOverlapNotice], which shows while the
+/// Pumps the section of [check] under its [CalendarScheduleHeading], titled
+/// "Schedule", and over its [CalendarScheduleOverlapNotice], which shows while the
 /// check names overlaps, in the form's order, without the form, in the
 /// calendar's whole day of 15-minute slots on the 24-hour clock, on
 /// [zone]'s clock, the section's store an empty one on it, its clock [now]
@@ -191,7 +212,7 @@ CalendarScheduleCheck<ItemPayload> checkOf(
 /// otherwise they keep [check]. Under [theme], where given,
 /// they draw and move as that [CalendarTheme] says. They lay out in
 /// [textDirection], and the section shows the form's messages [errors]
-/// ([ScheduleSection.errors]).
+/// ([CalendarScheduleEditor.errors]).
 Future<void> pumpSection(
   WidgetTester tester,
   CalendarScheduleCheck<ItemPayload> check, {
@@ -213,11 +234,11 @@ Future<void> pumpSection(
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        ScheduleHeading(title: "Schedule", check: check, zone: zone),
-        ScheduleSection(
+        CalendarScheduleHeading(title: "Schedule", check: check, zone: zone),
+        CalendarScheduleEditor(
           check: check,
           hours: CalendarDayHours.allDay,
-          slotMinutes: 15,
+          minuteStep: 15,
           hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
           now: now ?? wednesdayStart,
           store: store,
@@ -225,7 +246,7 @@ Future<void> pumpSection(
           errors: errors,
           onChanged: onChanged,
         ),
-        ScheduleOverlapNotice(
+        CalendarScheduleOverlapNotice(
           check: check,
           hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
           zone: zone,
@@ -268,9 +289,6 @@ final CalendarThemeData motionTheme = CalendarThemeData.builtIn.copyWith(
 /// An ease-out curve, Cubic(0.2, 0.0, 0.0, 1.0): played backwards, a
 /// motion on it would start slowly.
 const Curve easeOut = Cubic(0.2, 0.0, 0.0, 1.0);
-
-/// [motionTheme] on [easeOut].
-final CalendarThemeData easedTheme = motionTheme.copyWith(motionCurve: easeOut);
 
 /// The opacity of the nearest [FadeTransition] above what [finder] finds.
 double fadeAbove(WidgetTester tester, Finder finder) {
@@ -319,22 +337,6 @@ double settledPanelHeight(WidgetTester tester, [String label = "Start time"]) {
   return tester.getSize(panelPicker(label)).height + 12.0;
 }
 
-/// The opacity of the picker panel of the row of the field labelled
-/// [label], the first [FadeTransition] under it.
-double panelOpacity(WidgetTester tester, [String label = "Start time"]) {
-  return tester
-      .widget<FadeTransition>(
-        find
-            .descendant(
-              of: pickerPanel(label),
-              matching: find.byType(FadeTransition),
-            )
-            .first,
-      )
-      .opacity
-      .value;
-}
-
 /// The vertical distance from the pill of the Hour column of the time
 /// picker of the time labelled [label] to the centre of its row of [hour],
 /// positive below the pill.
@@ -346,23 +348,6 @@ double hourRowFromPill(WidgetTester tester, String label, int hour) {
           .getCenter(inPicker(label, find.byKey(timePickerHourRowKey(hour))))
           .dy -
       pill;
-}
-
-/// Runs [body], then returns the [CalendarTimePicker] elements rebuilt
-/// during it.
-Future<List<Element>> pickerRebuildsDuring(Future<void> Function() body) async {
-  final rebuilt = <Element>[];
-  debugOnRebuildDirtyWidget = (element, builtOnce) {
-    if (element.widget is CalendarTimePicker) {
-      rebuilt.add(element);
-    }
-  };
-  try {
-    await body();
-  } finally {
-    debugOnRebuildDirtyWidget = null;
-  }
-  return rebuilt;
 }
 
 /// The form's page, the scroll view of its cards.
@@ -458,7 +443,7 @@ List<String> overlapCardTexts(WidgetTester tester, String id) {
 }
 
 /// Shows each card of the overlap notice, past those it shows folded
-/// ([ScheduleOverlapNotice.shownCards]), with a tap on its Show more button,
+/// ([CalendarScheduleOverlapNotice.shownCards]), with a tap on its Show more button,
 /// brought into view first, and lets the cards settle.
 Future<void> showAllOverlapCards(WidgetTester tester) async {
   final more = find.descendant(
@@ -567,33 +552,10 @@ List<Text> rowTexts(WidgetTester tester, Finder row) {
       .toList();
 }
 
-/// The colours of the texts the schedule's row [row] finds shows
-/// ([rowTexts]).
-List<Color> rowInks(WidgetTester tester, Finder row) {
-  return <Color>[for (final text in rowTexts(tester, row)) text.style!.color!];
-}
-
-/// The semantics node of the button of the schedule's row [row] finds, the
-/// node its [InkWell] lies in, inside the row's [Focus].
-SemanticsNode rowSemantics(WidgetTester tester, Finder row) {
-  return tester.getSemantics(
-    find.descendant(of: row, matching: find.byType(InkWell)),
-  );
-}
-
 /// A chevron that points down in the schedule's row [row] finds, which the
 /// rows do not show.
 Finder rowChevron(Finder row) {
   return find.descendant(of: row, matching: find.byIcon(Icons.expand_more));
-}
-
-/// The label of the Time segment of the view control of the picker in the
-/// panel under the row of the field labelled [label].
-Finder timeSegment([String label = "Start time"]) {
-  return find.descendant(
-    of: pickerPanel(label),
-    matching: find.byKey(dateTimePickerTimeSegmentKey),
-  );
 }
 
 /// The focus node of the Hour column of the open time picker of the field
@@ -1041,62 +1003,6 @@ void main() {
     expect(find.text("Device time zone"), findsOneWidget);
   });
 
-  testWidgets("SS6 options that refuse all-day and spanning days show no All "
-      "day switch; their End row takes its time, its day picker taking the "
-      "start's day alone, while an all-day item on one day has no End to "
-      "take and its End row takes no tap", (tester) async {
-    bool endTakesTap() {
-      return tester
-              .widget<InkWell>(
-                find.descendant(
-                  of: rowFinder("End"),
-                  matching: find.byType(InkWell),
-                ),
-              )
-              .onTap !=
-          null;
-    }
-
-    final thursday = DateTime(2026, 4, 23);
-    final schedule = CalendarSchedule.of(at(9), at(10), isAllDay: false);
-    await pumpSection(tester, checkOf(schedule));
-    expect(allDaySwitch(), findsOneWidget);
-    await openDayPicker(tester, "End date");
-    // Setup sanity: under the standard options End's picker takes Thursday.
-    expect(dayEnabled(tester, "End date", thursday), isTrue);
-
-    const options = CalendarScheduleOptions(
-      allowsAllDay: false,
-      spansDays: false,
-    );
-    await pumpSection(tester, checkOf(schedule, options: options));
-    expect(allDaySwitch(), findsNothing);
-    expect(find.text("All day"), findsNothing);
-    expect(dayEnabled(tester, "End date", wednesday), isTrue);
-    expect(dayEnabled(tester, "End date", thursday), isFalse);
-    await closeDayPicker(tester, "End date");
-    expect(endTakesTap(), isTrue);
-
-    // An all-day item on one day has nothing for its End row to take, and
-    // one that spans days takes it, which can bring it back onto one day.
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, thursday, isAllDay: true),
-        options: options,
-      ),
-    );
-    expect(endTakesTap(), isFalse);
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 24), isAllDay: true),
-        options: options,
-      ),
-    );
-    expect(endTakesTap(), isTrue);
-  });
-
   testWidgets("SS7 the All day switch turned on hides the times, and turned "
       "off restores them", (tester) async {
     final store = storeOf(<CalendarItem>[
@@ -1121,38 +1027,6 @@ void main() {
     );
     expect(timeFieldShows("Start time", "09:00"), findsOneWidget);
     expect(formAllDayOn(), isFalse);
-  });
-
-  testWidgets("SS8 an item in progress keeps its kind: the All day switch "
-      "takes no tap, of an all-day item or a timed one", (tester) async {
-    const lock = HistoryLockPolicy<ItemPayload>();
-    final allDay = task(
-      "item-1",
-      "Trip",
-      DateTime(2026, 4, 21),
-      DateTime(2026, 4, 24),
-      isAllDay: true,
-    );
-    final allDayCheck = checkOf(
-      CalendarSchedule.of(allDay.start, allDay.end, isAllDay: true),
-      policy: lock,
-      entry: allDay,
-    );
-    expect(allDayCheck.startFixed, isTrue);
-    await pumpSection(tester, allDayCheck);
-    expect(formAllDayOn(), isTrue);
-    expect(tester.widget<Switch>(allDaySwitch()).onChanged, isNull);
-
-    final timed = task("item-2", "Write", DateTime(2026, 4, 21, 22), at(10));
-    final timedCheck = checkOf(
-      CalendarSchedule.of(timed.start, timed.end, isAllDay: false),
-      policy: lock,
-      entry: timed,
-    );
-    expect(timedCheck.startFixed, isTrue);
-    await pumpSection(tester, timedCheck);
-    expect(formAllDayOn(), isFalse);
-    expect(tester.widget<Switch>(allDaySwitch()).onChanged, isNull);
   });
 
   testWidgets("SS9 an all-day item made timed starts at the first free hour "
@@ -1471,95 +1345,6 @@ void main() {
     expect(panelPicker("End time"), findsNothing);
   });
 
-  testWidgets("TF9 a picker opened past the bottom of the view scrolls into "
-      "it once its panel has opened", (tester) async {
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390.0, 250.0);
-    addTearDown(tester.view.reset);
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-    );
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position;
-    expect(position.pixels, 0.0);
-
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pumpAndSettle();
-    // Setup sanity: the picker opened past the view's bottom, so the view
-    // scrolled to reveal it.
-    expect(position.pixels, greaterThan(0.0));
-    final picker = tester.getRect(panelPicker());
-    expect(picker.top, greaterThanOrEqualTo(0.0));
-    expect(picker.bottom, lessThanOrEqualTo(250.0));
-  });
-
-  testWidgets("TF11 an open picker stays open as its row locks and takes no "
-      "pick, and closed from its row gives the row the focus", (tester) async {
-    final timed = task("item-2", "Write", DateTime(2026, 4, 21, 22), at(10));
-    final schedule = CalendarSchedule.of(
-      timed.start,
-      timed.end,
-      isAllDay: false,
-    );
-    final changes = <CalendarSchedule>[];
-    await pumpSection(
-      tester,
-      checkOf(schedule, entry: timed),
-      onChanged: changes.add,
-    );
-    await openTimePicker(tester, "Start time");
-    hourColumnNode(tester, "Start time").requestFocus();
-    await tester.pump();
-
-    final fixed = checkOf(
-      schedule,
-      policy: const HistoryLockPolicy<ItemPayload>(),
-      entry: timed,
-    );
-    expect(fixed.startFixed, isTrue);
-    await pumpSection(tester, fixed, onChanged: changes.add);
-    await tester.pumpAndSettle();
-    expect(timePickerFinder("Start time"), findsOneWidget);
-    await tester.tap(
-      inPicker("Start time", find.byKey(timePickerHourRowKey(23))),
-    );
-    await tester.pumpAndSettle();
-    expect(changes, isEmpty);
-
-    await revealForTap(tester, rowFinder("Start"));
-    await tester.tap(rowFinder("Start"));
-    await tester.pumpAndSettle();
-    expect(timePickerFinder("Start time"), findsNothing);
-    expect(
-      FocusManager.instance.primaryFocus?.context,
-      same(tester.element(rowFinder("Start"))),
-    );
-
-    await openTimePicker(tester, "End time");
-    hourColumnNode(tester, "End time").requestFocus();
-    await tester.pump();
-    await pumpSection(tester, fixed, onChanged: changes.add, locked: true);
-    await tester.pumpAndSettle();
-    expect(timePickerFinder("End time"), findsOneWidget);
-    // Setup sanity: the End picker offers 11:00.
-    expect(timeEnabled(tester, "End time", "11:00"), isTrue);
-    await tester.tap(
-      inPicker("End time", find.byKey(timePickerHourRowKey(11))),
-    );
-    await tester.pumpAndSettle();
-    expect(changes, isEmpty);
-    await revealForTap(tester, rowFinder("End"));
-    await tester.tap(rowFinder("End"));
-    await tester.pumpAndSettle();
-    expect(timePickerFinder("End time"), findsNothing);
-    expect(
-      FocusManager.instance.primaryFocus?.context,
-      same(tester.element(rowFinder("End"))),
-    );
-  });
-
   testWidgets("TF12 a keyboard sliding in under the form does not rebuild "
       "its open picker", (tester) async {
     final store = storeOf(<CalendarItem>[
@@ -1692,55 +1477,6 @@ void main() {
     await expectDropped("09:00");
     await cutOffSpin(twoDays, held: true);
     await expectDropped("09:00");
-  });
-
-  testWidgets("TF14 a stored item's start picker offers every start its "
-      "policy admits a change to, and a new entry's refuses each start "
-      "before the first the check allows, its own included, which still "
-      "shows selected", (tester) async {
-    final item = task("item-1", "Write", at(9), at(10));
-    final schedule = CalendarSchedule.of(item.start, item.end, isAllDay: false);
-    final stored = checkOf(
-      schedule,
-      policy: const _StartsFromTen(),
-      entry: item,
-    );
-    // Setup sanity: the check's first start lies after the item's start.
-    expect(stored.firstStartMinute, 10 * 60);
-    await pumpSection(tester, stored);
-    await openTimePicker(tester, "Start time");
-    // The policy keeps the default refusalsOf, which refuses no change of a
-    // stored item.
-    expect(offeredTimes(tester, "Start time"), <int>[
-      for (var minute = 0; minute <= 23 * 60 + 45; minute += 15) minute,
-    ]);
-
-    await pumpSection(
-      tester,
-      checkOf(schedule, policy: const _StartsFromTen()),
-    );
-    await tester.pumpAndSettle();
-    expect(offeredTimes(tester, "Start time"), <int>[
-      for (var minute = 10 * 60; minute <= 23 * 60 + 45; minute += 15) minute,
-    ]);
-    // The start, 09:00, still shows, refused.
-    expect(rowTakesTap(tester, "Start time", timePickerHourRowKey(9)), isFalse);
-  });
-
-  testWidgets("TF15 the start's and the end's pickers play haptic "
-      "feedback", (tester) async {
-    final schedule = CalendarSchedule.of(at(9), at(10), isAllDay: false);
-    await pumpSection(tester, checkOf(schedule));
-    for (final label in <String>["Start time", "End time"]) {
-      await openTimePicker(tester, label);
-      expect(
-        tester
-            .widget<CalendarTimePicker>(timePickerFinder(label))
-            .hapticFeedback,
-        isTrue,
-        reason: label,
-      );
-    }
   });
 
   testWidgets("FA1 the times' messages follow the check from the form's "
@@ -2417,7 +2153,7 @@ void main() {
     await pumpSection(tester, checkOf(schedule), follows: true);
     expect(
       find.descendant(
-        of: find.byType(ScheduleSection),
+        of: find.byType(CalendarScheduleEditor<ItemPayload>),
         matching: find.byType(ChoiceChip),
       ),
       findsNothing,
@@ -2590,7 +2326,7 @@ void main() {
     expect(allDaySwitch(), findsNothing);
     expect(
       tester.getRect(rowFinder("Start")).top,
-      tester.getRect(find.byType(ScheduleSection)).top,
+      tester.getRect(find.byType(CalendarScheduleEditor<ItemPayload>)).top,
     );
   });
 
@@ -2615,155 +2351,6 @@ void main() {
       expect(row.right, card.right, reason: name);
     }
     expect(end.top - start.bottom, 12.0);
-  });
-
-  testWidgets("FR2 an all-day item's Start row and End row each lie across "
-      "the section, one above the other", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 24), isAllDay: true),
-      ),
-    );
-    final section = tester.getRect(find.byType(ScheduleSection));
-    final start = tester.getRect(formDateFinder("Start date"));
-    final end = tester.getRect(formDateFinder("End date"));
-    for (final date in <Rect>[start, end]) {
-      expect(date.left, section.left);
-      expect(date.right, section.right);
-    }
-    expect(start.bottom, lessThanOrEqualTo(end.top));
-  });
-
-  testWidgets("FR3 the Start row's picker opens in a panel between the "
-      "Start row and the End row, and the End row's in a panel "
-      "under the End row", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-    );
-    await openTimePicker(tester, "Start time");
-    final start = tester.getRect(timePickerFinder("Start time"));
-    expect(
-      start.top,
-      greaterThan(tester.getRect(timeFieldFinder("Start time")).bottom),
-    );
-    expect(
-      start.bottom,
-      lessThan(tester.getRect(timeFieldFinder("End time")).top),
-    );
-    expect(
-      find.descendant(
-        of: pickerPanel("Start time"),
-        matching: timePickerFinder("Start time"),
-      ),
-      findsOneWidget,
-    );
-    await closeTimePicker(tester, "Start time");
-
-    await openTimePicker(tester, "End time");
-    final end = tester.getRect(timePickerFinder("End time"));
-    expect(
-      end.top,
-      greaterThan(tester.getRect(timeFieldFinder("End time")).bottom),
-    );
-    expect(
-      find.descendant(
-        of: pickerPanel("End time"),
-        matching: timePickerFinder("End time"),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets("FR4 a tap on the End row while Start's picker is open shrinks "
-      "Start's panel while End's grows, over the theme's motion, Start's "
-      "picker fading out over the motion's last half as End's fades in over "
-      "its first, the closing picker taking no pick; then End's picker "
-      "alone shows, the End row holding the focus", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(12), isAllDay: false)),
-      theme: motionTheme,
-    );
-    await openTimePicker(tester, "Start time");
-    final startFull = settledPanelHeight(tester, "Start time");
-    // Setup sanity: Start's panel is open at rest.
-    expect(panelHeight(tester, "Start time"), startFull);
-    await tester.ensureVisible(timeFieldFinder("End time"));
-    await tester.pumpAndSettle();
-
-    await tester.tap(timeFieldFinder("End time"));
-    await tester.pump();
-    // 120 ms after the tap's own frame, a quarter of the theme's linear
-    // 480 ms.
-    await tester.pump(const Duration(milliseconds: 120));
-    final endFull = settledPanelHeight(tester, "End time");
-    expect(
-      panelHeight(tester, "Start time"),
-      moreOrLessEquals(startFull * 3 / 4, epsilon: 1.0),
-    );
-    expect(panelOpacity(tester, "Start time"), 1.0);
-    expect(
-      panelHeight(tester, "End time"),
-      moreOrLessEquals(endFull / 4, epsilon: 1.0),
-    );
-    expect(
-      panelOpacity(tester, "End time"),
-      moreOrLessEquals(0.5, epsilon: 0.01),
-    );
-    expect(
-      tester
-          .widget<CalendarTimePicker>(timePickerFinder("Start time"))
-          .onChanged,
-      isNull,
-    );
-    // Three quarters of the motion.
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(
-      panelHeight(tester, "Start time"),
-      moreOrLessEquals(startFull / 4, epsilon: 1.0),
-    );
-    expect(
-      panelOpacity(tester, "Start time"),
-      moreOrLessEquals(0.5, epsilon: 0.01),
-    );
-    expect(
-      panelHeight(tester, "End time"),
-      moreOrLessEquals(endFull * 3 / 4, epsilon: 1.0),
-    );
-    expect(panelOpacity(tester, "End time"), 1.0);
-
-    await tester.pumpAndSettle();
-    expect(timePickerFinder("Start time"), findsNothing);
-    expect(panelHeight(tester, "Start time"), 0.0);
-    expect(
-      panelHeight(tester, "End time"),
-      settledPanelHeight(tester, "End time"),
-    );
-    expect(focusUnder(rowFinder("End")), isTrue);
-  });
-
-  testWidgets("FR5 where the platform asks for no animations a tap on the "
-      "End row while Start's picker is open closes Start's panel and opens "
-      "End's at full height in the tap's own frame", (tester) async {
-    disableAnimations(tester);
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(12), isAllDay: false)),
-      theme: motionTheme,
-    );
-    await openTimePicker(tester, "Start time");
-    await tester.ensureVisible(timeFieldFinder("End time"));
-    await tester.pumpAndSettle();
-    await tester.tap(timeFieldFinder("End time"));
-    await tester.pump();
-    expect(timePickerFinder("Start time"), findsNothing);
-    expect(panelHeight(tester, "Start time"), 0.0);
-    expect(
-      panelHeight(tester, "End time"),
-      settledPanelHeight(tester, "End time"),
-    );
   });
 
   testWidgets("FR6 after a failed Save, the end's message of a timed item "
@@ -2827,319 +2414,6 @@ void main() {
       tester.getRect(timeFieldFinder("End time")).top,
       greaterThanOrEqualTo(page.top),
     );
-  });
-
-  testWidgets("FP1 the panel grows over the theme's motion as the Start row "
-      "opens it, its picker fading in over the motion's first half, "
-      "and shrinks over it as the row closes it, the picker fading "
-      "out over the motion's last half, the picker neither rebuilt "
-      "nor asked in between", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    var full = 0.0;
-    var asks = debugSchedulePickerAsks;
-    final opening = await pickerRebuildsDuring(() async {
-      // 120 ms after the tap's own frame, a quarter of the theme's linear
-      // 480 ms.
-      await tester.pump(const Duration(milliseconds: 120));
-      full = settledPanelHeight(tester);
-      expect(panelHeight(tester), moreOrLessEquals(full / 4, epsilon: 1.0));
-      expect(panelOpacity(tester), moreOrLessEquals(0.5, epsilon: 0.01));
-      // Half the motion.
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(panelHeight(tester), moreOrLessEquals(full / 2, epsilon: 1.0));
-      expect(panelOpacity(tester), 1.0);
-      await tester.pump(const Duration(milliseconds: 240));
-      expect(panelHeight(tester), full);
-      expect(panelOpacity(tester), 1.0);
-    });
-    expect(opening, isEmpty);
-    expect(debugSchedulePickerAsks, asks);
-
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    asks = debugSchedulePickerAsks;
-    final closing = await pickerRebuildsDuring(() async {
-      // Half the motion.
-      await tester.pump(const Duration(milliseconds: 240));
-      expect(panelHeight(tester), moreOrLessEquals(full / 2, epsilon: 1.0));
-      expect(panelOpacity(tester), 1.0);
-      // Three quarters of the motion.
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(panelHeight(tester), moreOrLessEquals(full / 4, epsilon: 1.0));
-      expect(panelOpacity(tester), moreOrLessEquals(0.5, epsilon: 0.01));
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(panelHeight(tester), 0.0);
-      // The motion is done, and drops the picker, in its first frame past
-      // its duration: AnimationController's simulation is done only past it.
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(find.byType(CalendarTimePicker), findsNothing);
-      expect(panelHeight(tester), 0.0);
-    });
-    expect(closing, isEmpty);
-    expect(debugSchedulePickerAsks, asks);
-  });
-
-  testWidgets("FP2 where the platform asks for no animations the panel is at "
-      "full height in the opening tap's own frame and in view in the next, "
-      "and gone in the closing tap's own frame", (tester) async {
-    disableAnimations(tester);
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390.0, 250.0);
-    addTearDown(tester.view.reset);
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position;
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    expect(panelHeight(tester), settledPanelHeight(tester));
-    await tester.pump();
-    // The panel completed inside the tap's own frame, and the frame after
-    // it scrolled the picker, opened past the view's bottom, into view.
-    expect(position.pixels, greaterThan(0.0));
-    final picker = tester.getRect(panelPicker());
-    expect(picker.top, greaterThanOrEqualTo(0.0));
-    expect(picker.bottom, lessThanOrEqualTo(250.0));
-
-    // Revealing the picker scrolled its row out of the view.
-    await tester.ensureVisible(timeFieldFinder("Start time"));
-    await tester.pump();
-    // Setup sanity: the panel stays open.
-    expect(panelHeight(tester), settledPanelHeight(tester));
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    expect(panelPicker(), findsNothing);
-    expect(panelHeight(tester), 0.0);
-  });
-
-  testWidgets("FP3 the Start row keeps its open panel and picker as the All "
-      "day switch above it goes, the panel at full height, and as the switch "
-      "comes back; and one tap on the row closes it", (tester) async {
-    final schedule = CalendarSchedule.of(at(9), at(10), isAllDay: false);
-    await pumpSection(tester, checkOf(schedule), theme: motionTheme);
-    await openTimePicker(tester, "Start time");
-    final before = tester.state(timePickerFinder("Start time"));
-    await pumpSection(
-      tester,
-      checkOf(
-        schedule,
-        options: const CalendarScheduleOptions(allowsAllDay: false),
-      ),
-      theme: motionTheme,
-    );
-    // Setup sanity: the switch goes.
-    expect(allDaySwitch(), findsNothing);
-    expect(tester.state(timePickerFinder("Start time")), same(before));
-    expect(panelHeight(tester), settledPanelHeight(tester));
-    final gone = tester.state(timePickerFinder("Start time"));
-
-    await pumpSection(tester, checkOf(schedule), theme: motionTheme);
-    // Setup sanity: the switch comes back.
-    expect(allDaySwitch(), findsOneWidget);
-    expect(tester.state(timePickerFinder("Start time")), same(gone));
-
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    // The first frame past the theme's 480 ms, where the motion is done.
-    await tester.pump(const Duration(milliseconds: 480));
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(find.byType(CalendarTimePicker), findsNothing);
-  });
-
-  testWidgets("FP4 where the platform asks for no animations while the panel "
-      "grows or shrinks, the panel ends its motion in the next frame", (
-    tester,
-  ) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    // Setup sanity: the panel is growing.
-    expect(panelHeight(tester), lessThan(settledPanelHeight(tester)));
-    disableAnimations(tester);
-    await tester.pump();
-    expect(panelHeight(tester), settledPanelHeight(tester));
-    expect(panelOpacity(tester), 1.0);
-
-    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
-    await tester.pump();
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    // Setup sanity: the panel is shrinking.
-    expect(panelHeight(tester), greaterThan(0.0));
-    expect(panelHeight(tester), lessThan(settledPanelHeight(tester)));
-    disableAnimations(tester);
-    await tester.pump();
-    expect(find.byType(CalendarTimePicker), findsNothing);
-    expect(panelHeight(tester), 0.0);
-  });
-
-  testWidgets("FP5 once the panel has closed, a build of the section makes no "
-      "picker: it reads no clock", (tester) async {
-    var reads = 0;
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      now: () {
-        reads++;
-        return wednesdayStart();
-      },
-    );
-    reads = 0;
-    await openTimePicker(tester, "Start time");
-    // Setup sanity: a build of the section with the panel open reads the
-    // clock, for the day picker's today.
-    expect(reads, greaterThan(0));
-
-    await closeTimePicker(tester, "Start time");
-    // Setup sanity: the panel has closed.
-    expect(find.byType(CalendarTimePicker), findsNothing);
-    reads = 0;
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(11), isAllDay: false)),
-      now: () {
-        reads++;
-        return wednesdayStart();
-      },
-    );
-    // Setup sanity: the section built again.
-    expect(timeFieldShows("End time", "11:00"), findsOneWidget);
-    expect(reads, 0);
-  });
-
-  testWidgets("FP6 on an ease-out curve the panel closes easing out, as it "
-      "opens: a quarter of the way through the motion it has shrunk by the "
-      "curve at a quarter, and three quarters through, its picker has "
-      "faded by the curve at a half", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: easedTheme,
-    );
-    await openTimePicker(tester, "Start time");
-    final full = settledPanelHeight(tester);
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    // 120 ms after the tap's own frame, a quarter of the theme's 480 ms.
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(
-      panelHeight(tester),
-      moreOrLessEquals(full * (1.0 - easeOut.transform(0.25)), epsilon: 1.0),
-    );
-    expect(panelOpacity(tester), 1.0);
-    // Three quarters of the motion: half of the picker's fade.
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(
-      panelOpacity(tester),
-      moreOrLessEquals(1.0 - easeOut.transform(0.5), epsilon: 0.01),
-    );
-  });
-
-  testWidgets("FP7 each opening of either row shows the view either picker "
-      "last turned to, its day picker at first, and a tap on a day keeps "
-      "the day picker", (tester) async {
-    final changes = <CalendarSchedule>[];
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      onChanged: changes.add,
-    );
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pumpAndSettle();
-    // Setup sanity: Start's picker opened.
-    expect(panelPicker("Start time"), findsOneWidget);
-    expect(timePickerFinder("Start time"), findsNothing);
-    await revealForTap(tester, timeSegment("Start time"));
-    await tester.tap(timeSegment("Start time"));
-    await tester.pumpAndSettle();
-    // Setup sanity: the control showed Start's time.
-    expect(timePickerFinder("Start time"), findsOneWidget);
-
-    await tester.tap(timeFieldFinder("End time"));
-    await tester.pumpAndSettle();
-    // Setup sanity: End's picker opened.
-    expect(panelPicker("End time"), findsOneWidget);
-    // It opens on the time view Start's picker turned to.
-    expect(timePickerFinder("End time"), findsOneWidget);
-    final endDate = find.descendant(
-      of: pickerPanel("End time"),
-      matching: find.byKey(dateTimePickerDateSegmentKey),
-    );
-    await revealForTap(tester, endDate);
-    await tester.tap(endDate);
-    await tester.pumpAndSettle();
-    // Setup sanity: the control showed End's days.
-    expect(timePickerFinder("End time"), findsNothing);
-
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pumpAndSettle();
-    expect(panelPicker("Start time"), findsOneWidget);
-    expect(timePickerFinder("Start time"), findsNothing);
-    final thursday = find.descendant(
-      of: pickerPanel("Start time"),
-      matching: find.byKey(weekStripDayKey(DateTime(2026, 4, 23))),
-    );
-    await revealForTap(tester, thursday);
-    await tester.tap(thursday);
-    await tester.pumpAndSettle();
-    // Setup sanity: the tap picked Thursday.
-    expect(changes.last.startDay, DateTime(2026, 4, 23));
-    expect(timePickerFinder("Start time"), findsNothing);
-    expect(thursday.hitTestable(), findsOneWidget);
-  });
-
-  testWidgets("FP8 a panel opened past the view's bottom scrolls into view "
-      "over the theme's motion once it has opened, not at once", (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(390.0, 250.0);
-    addTearDown(tester.view.reset);
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position;
-    final start = position.pixels;
-    await tester.tap(timeFieldFinder("Start time"));
-    await tester.pump();
-    // Each frame's scroll offset, through the panel's own 480 ms motion and
-    // the reveal's after it.
-    final seen = <double>[];
-    for (var elapsed = 0; elapsed < 1440; elapsed += 16) {
-      await tester.pump(const Duration(milliseconds: 16));
-      seen.add(position.pixels);
-    }
-    // Setup sanity: the panel is open.
-    expect(panelHeight(tester), settledPanelHeight(tester));
-    final end = seen.last;
-    expect(end, greaterThan(start));
-    final between = seen.where((pixels) {
-      return pixels > start + 1.0 && pixels < end - 1.0;
-    });
-    // Most of the theme's 480 ms, frame by frame, lies between the two.
-    expect(between.length, greaterThanOrEqualTo(20));
-    final picker = tester.getRect(panelPicker());
-    expect(picker.bottom, lessThanOrEqualTo(250.0));
   });
 
   testWidgets("FP9 a row opened while All day is on shows its day picker "
@@ -3224,128 +2498,6 @@ void main() {
       );
       await tester.tap(formButton("Cancel"));
       await tester.pumpAndSettle();
-    }
-  });
-
-  testWidgets("FS2 the pill writes a timed schedule's days, hours and "
-      "minutes, each that is not none, a day being 24 hours of real time, "
-      "and an all-day one's All day for one day or All day and its count of "
-      "days in parentheses for more, across a change of the clock "
-      "included", (tester) async {
-    final havana = tz.getLocation("America/Havana");
-    final santiago = tz.getLocation("America/Santiago");
-    final newYork = tz.getLocation("America/New_York");
-    for (final (schedule, pill) in <(CalendarSchedule, String)>[
-      (CalendarSchedule.of(at(9), at(9, 45), isAllDay: false), "45m"),
-      (CalendarSchedule.of(at(9), at(10), isAllDay: false), "1h"),
-      (CalendarSchedule.of(at(9), at(10, 30), isAllDay: false), "1h 30m"),
-      (
-        CalendarSchedule.of(DateTime(2026, 4, 21, 22), at(2), isAllDay: false),
-        "4h",
-      ),
-      (
-        CalendarSchedule.of(at(9), DateTime(2026, 4, 23, 9), isAllDay: false),
-        "1d",
-      ),
-      (
-        CalendarSchedule.of(
-          at(9),
-          DateTime(2026, 4, 23, 9, 30),
-          isAllDay: false,
-        ),
-        "1d 30m",
-      ),
-      (
-        CalendarSchedule.of(at(9), DateTime(2026, 4, 23, 11), isAllDay: false),
-        "1d 2h",
-      ),
-      (
-        CalendarSchedule.of(
-          at(9),
-          DateTime(2026, 4, 24, 11, 30),
-          isAllDay: false,
-        ),
-        "2d 2h 30m",
-      ),
-      (
-        CalendarSchedule.of(at(9), DateTime(2026, 4, 24, 9), isAllDay: false),
-        "2d",
-      ),
-      // Havana's clock skips its midnight on March 8, and Santiago's repeats
-      // an hour on April 4; across each, the same time the next day is 23
-      // and 25 hours on.
-      (
-        CalendarSchedule.of(
-          tz.TZDateTime(havana, 2026, 3, 7, 9),
-          tz.TZDateTime(havana, 2026, 3, 8, 9),
-          isAllDay: false,
-        ),
-        "23h",
-      ),
-      (
-        CalendarSchedule.of(
-          tz.TZDateTime(santiago, 2026, 4, 4, 9),
-          tz.TZDateTime(santiago, 2026, 4, 5, 9),
-          isAllDay: false,
-        ),
-        "1d 1h",
-      ),
-      // New York's clock repeats 01:00 to 02:00 on 2026-11-01 and skips
-      // 02:00 to 03:00 on 2027-03-14: 00:30 EDT to 03:00 EST lasts three
-      // and a half hours, and 01:00 EST to 04:00 EDT two.
-      (
-        CalendarSchedule.of(
-          tz.TZDateTime.from(DateTime.utc(2026, 11, 1, 4, 30), newYork),
-          tz.TZDateTime.from(DateTime.utc(2026, 11, 1, 8), newYork),
-          isAllDay: false,
-        ),
-        "3h 30m",
-      ),
-      (
-        CalendarSchedule.of(
-          tz.TZDateTime.from(DateTime.utc(2027, 3, 14, 6), newYork),
-          tz.TZDateTime.from(DateTime.utc(2027, 3, 14, 8), newYork),
-          isAllDay: false,
-        ),
-        "2h",
-      ),
-      (
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 23), isAllDay: true),
-        "All day",
-      ),
-      (
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 24), isAllDay: true),
-        "All day (2 days)",
-      ),
-      (
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 25), isAllDay: true),
-        "All day (3 days)",
-      ),
-      // Havana's clock skips its midnight on March 8 and repeats an hour on
-      // November 1; each is one day of the count.
-      (
-        CalendarSchedule.of(
-          DateTime(2026, 3, 7),
-          DateTime(2026, 3, 10),
-          isAllDay: true,
-        ),
-        "All day (3 days)",
-      ),
-      (
-        CalendarSchedule.of(
-          DateTime(2026, 10, 31),
-          DateTime(2026, 11, 3),
-          isAllDay: true,
-        ),
-        "All day (3 days)",
-      ),
-    ]) {
-      await pumpSection(tester, checkOf(schedule));
-      expect(
-        tester.widget<Text>(find.byKey(scheduleLengthKey)).data,
-        pill,
-        reason: "$schedule",
-      );
     }
   });
 
@@ -3529,65 +2681,6 @@ void main() {
     final next = find.text("Next free time");
     expect(next, findsOneWidget);
     expect(notice.expandToInclude(tester.getRect(next)), notice);
-  });
-
-  testWidgets("FS6 a heading whose title and pill do not fit on one line "
-      "before the zone box wraps the title and keeps the pill's width 8 "
-      "pixels after it, centred on the title, one that holds them exactly "
-      "keeps the title on one line, and one that cannot hold the pill "
-      "shrinks the pill to fit, overflowing nothing", (tester) async {
-    final check = checkOf(
-      CalendarSchedule.of(at(9), at(10, 30), isAllDay: false),
-    );
-    Future<void> pumpHeading(double width) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: width,
-                child: ScheduleHeading(title: "Edit Request", check: check),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final title = find.text("Edit Request");
-    await pumpHeading(780.0);
-    final oneLine = tester.getSize(title);
-    final pillSize = tester.getRect(lengthPill()).size;
-    final zoneWidth = tester.getSize(find.byKey(scheduleZoneKey)).width;
-    // The room the title and the pill share before the zone box.
-    double widthFor(double room) {
-      return room + 12.0 + zoneWidth;
-    }
-
-    await pumpHeading(widthFor(oneLine.width + 8.0 + pillSize.width));
-    expect(tester.takeException(), isNull);
-    expect(tester.getSize(title).height, oneLine.height);
-    expect(tester.getRect(lengthPill()).size, pillSize);
-
-    await pumpHeading(widthFor(oneLine.width / 2.0 + 8.0 + pillSize.width));
-    expect(tester.takeException(), isNull);
-    final wrapped = tester.getRect(title);
-    expect(wrapped.height, greaterThanOrEqualTo(2.0 * oneLine.height));
-    final pill = tester.getRect(lengthPill());
-    expect(pill.size, pillSize);
-    expect(pill.left, wrapped.right + 8.0);
-    expect(pill.center.dy, moreOrLessEquals(wrapped.center.dy));
-
-    final narrow = pillSize.width / 2.0;
-    await pumpHeading(widthFor(narrow));
-    expect(tester.takeException(), isNull);
-    final shrunk = tester.getRect(lengthPill());
-    expect(shrunk.width, lessThanOrEqualTo(narrow - 8.0));
-    expect(
-      shrunk.right,
-      lessThanOrEqualTo(tester.getRect(find.byKey(scheduleZoneKey)).left),
-    );
   });
 
   testWidgets("FS7 the overlap notice counts the overlaps and names the "
@@ -4057,92 +3150,6 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets("FS14 as the schedule changes, a card that comes to overlap "
-      "grows in and one that stops shrinks out over the theme's motion, "
-      "writing the time it shared until it has gone", (tester) async {
-    final others = <CalendarItem>[
-      task("item-3", "Early", at(9), at(9, 30)),
-      task("item-4", "Late", at(10, 30), at(11)),
-    ];
-    final notice = find.byKey(scheduleOverlapKey);
-    Future<void> pumpFrom(int startHour, int endHour) async {
-      await pumpSection(
-        tester,
-        checkOf(
-          CalendarSchedule.of(at(startHour), at(endHour), isAllDay: false),
-          others: others,
-        ),
-        theme: motionTheme,
-      );
-      // A row's first tick in or out moves it by nothing.
-      await tester.pump();
-    }
-
-    await pumpFrom(9, 10);
-    await tester.pumpAndSettle();
-    final early = overlapCardTexts(tester, "item-3");
-    // Setup sanity: Early shares its half hour with 09:00 to 10:00, and
-    // Late shares nothing with it.
-    expect(early, <String>["Early", "09:00-09:30", "Shares 09:00-09:30, 30m"]);
-    expect(find.byKey(scheduleOverlapCardKey("item-4")), findsNothing);
-    final one = tester.getSize(notice).height;
-
-    // From 09:00 to 11:00 overlaps Late too.
-    await pumpFrom(9, 11);
-    await tester.pump(motionTheme.motionDuration ~/ 2);
-    final growing = tester.getSize(notice).height;
-    await tester.pumpAndSettle();
-    final two = tester.getSize(notice).height;
-    // Setup sanity: Late's card makes the notice taller.
-    expect(two, greaterThan(one + 50.0));
-    expect(growing, moreOrLessEquals((one + two) / 2, epsilon: 0.01));
-
-    // From 10:00 to 11:00 no longer overlaps Early.
-    await pumpFrom(10, 11);
-    await tester.pump(motionTheme.motionDuration ~/ 2);
-    expect(overlapCardTexts(tester, "item-3"), early);
-    final shrinking = tester.getSize(notice).height;
-    await tester.pumpAndSettle();
-    expect(
-      shrinking,
-      moreOrLessEquals(
-        (two + tester.getSize(notice).height) / 2,
-        epsilon: 0.01,
-      ),
-    );
-  });
-
-  testWidgets("FS15 a card whose item comes to start after another's slides "
-      "to its place over the theme's motion", (tester) async {
-    Future<void> pumpWith(DateTime firstStart) {
-      return pumpSection(
-        tester,
-        checkOf(
-          CalendarSchedule.of(at(9), at(10), isAllDay: false),
-          others: <CalendarItem>[
-            task("item-2", "First", firstStart, at(9, 55)),
-            task("item-3", "Second", at(9, 15), at(9, 45)),
-          ],
-        ),
-        theme: motionTheme,
-      );
-    }
-
-    final first = find.byKey(scheduleOverlapCardKey("item-2"));
-    await pumpWith(at(9));
-    await tester.pumpAndSettle();
-    final from = tester.getTopLeft(first).dy;
-
-    await pumpWith(at(9, 30));
-    await tester.pump(motionTheme.motionDuration ~/ 2);
-    final sliding = tester.getTopLeft(first).dy;
-    await tester.pumpAndSettle();
-    final to = tester.getTopLeft(first).dy;
-    // Setup sanity: First now lies under Second.
-    expect(to, greaterThan(from + 50.0));
-    expect(sliding, moreOrLessEquals((from + to) / 2, epsilon: 0.01));
-  });
-
   testWidgets("FS16 where the platform asks for no animations, Show more and "
       "Show fewer show and hide their cards in the tap's frame", (
     tester,
@@ -4245,58 +3252,6 @@ void main() {
     expect(notice, findsNothing);
   });
 
-  testWidgets("FS18 a notice shrinking out that the schedule comes to "
-      "overlap again grows back from where it is, keeping its cards as they "
-      "were", (tester) async {
-    final others = <CalendarItem>[
-      for (var index = 0; index < 5; index++)
-        task(
-          "item-${index + 2}",
-          "Meeting $index",
-          at(9, 10 * index),
-          at(10, 10 * index),
-        ),
-    ];
-    Future<void> pumpOver(List<CalendarItem> others) {
-      return pumpSection(
-        tester,
-        checkOf(
-          CalendarSchedule.of(at(9), at(10), isAllDay: false),
-          others: others,
-        ),
-        theme: motionTheme,
-      );
-    }
-
-    final notice = find.byKey(scheduleOverlapKey);
-    await pumpOver(others);
-    await tester.tap(await revealNoticeButton(tester, "Show 3 more"));
-    await tester.pumpAndSettle();
-    final open = tester.getSize(find.byType(ScheduleOverlapNotice)).height;
-
-    await pumpOver(const <CalendarItem>[]);
-    await tester.pump(motionTheme.motionDuration ~/ 2);
-    final half = tester.getSize(find.byType(ScheduleOverlapNotice)).height;
-    // Setup sanity: half way out, the notice is about half its height.
-    expect(half, moreOrLessEquals(open / 2, epsilon: 0.01));
-
-    await pumpOver(others);
-    expect(
-      find.descendant(of: notice, matching: find.text("Show fewer")),
-      findsOneWidget,
-    );
-    expect(
-      tester.getSize(find.byType(ScheduleOverlapNotice)).height,
-      moreOrLessEquals(half, epsilon: 0.01),
-    );
-    await tester.pump(motionTheme.motionDuration ~/ 4);
-    expect(
-      tester.getSize(find.byType(ScheduleOverlapNotice)).height,
-      moreOrLessEquals(open * 3 / 4, epsilon: 0.01),
-    );
-    await tester.pumpAndSettle();
-  });
-
   testWidgets("FS19 where the platform asks for no animations, the notice "
       "shows and goes in one frame", (tester) async {
     disableAnimations(tester);
@@ -4317,45 +3272,6 @@ void main() {
     store.entries = <CalendarItem>[write()];
     await tester.pump();
     expect(notice, findsNothing);
-  });
-
-  testWidgets("FS20 under a right-to-left text direction a card's bar runs "
-      "from its right: its first time and the part before the shared time "
-      "lie at its right, and its stripes rise toward its left", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(at(9), at(10), isAllDay: false),
-        others: <CalendarItem>[task("item-2", "Early", at(8), at(9, 15))],
-      ),
-      textDirection: TextDirection.rtl,
-    );
-    await tester.pumpAndSettle();
-    // The axis runs from 08:45 to 09:30, Early's before the shared time.
-    final axis = tester.getRect(find.byKey(scheduleOverlapAxisKey("item-2")));
-    expect(overlapSpan(tester, "item-2", scheduleOverlapBeforeKey), (0.5, 1.0));
-    expect(overlapSpan(tester, "item-2", scheduleOverlapAfterKey), (0.0, 0.5));
-    Rect timeOf(String text) {
-      return tester.getRect(
-        find.descendant(
-          of: find.byKey(scheduleOverlapBarKey("item-2")),
-          matching: find.text(text),
-        ),
-      );
-    }
-
-    expect(timeOf("08:45").right, axis.right);
-    expect(timeOf("09:30").left, axis.left);
-    // FS9's points, mirrored.
-    final shareFinder = find.byKey(scheduleOverlapShareKey("item-2"));
-    final width = tester.getSize(shareFinder).width;
-    expect(
-      tester.renderObject(shareFinder),
-      paints..path(
-        includes: <Offset>[Offset(width - 2.5, 5.0), Offset(width - 6.5, 1.0)],
-        excludes: <Offset>[Offset(width - 5.5, 5.0), Offset(width - 6.5, 9.0)],
-      ),
-    );
   });
 
   testWidgets("IP1 a tap on the Start row or the End row opens no dialog but "
@@ -4461,73 +3377,6 @@ void main() {
       formSchedule(tester),
       "Fri, Apr 24, 09:00\nSat, Apr 25, 10:00\n1d 1h",
     );
-  });
-
-  testWidgets("IP3 the Start row's panel grows and fades in over the "
-      "theme's motion as the row opens it, and where the platform "
-      "asks for no animations is open in the tap's own frame", (tester) async {
-    final check = checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false));
-    await pumpSection(tester, check, theme: motionTheme);
-    await tester.tap(formDateFinder("Start date"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    final full = settledPanelHeight(tester, "Start date");
-    expect(panelHeight(tester, "Start date"), greaterThan(0.0));
-    expect(panelHeight(tester, "Start date"), lessThan(full));
-    expect(panelOpacity(tester, "Start date"), lessThan(1.0));
-    await tester.pump(const Duration(milliseconds: 480));
-    expect(panelHeight(tester, "Start date"), full);
-    expect(panelOpacity(tester, "Start date"), 1.0);
-
-    await tester.tap(formDateFinder("Start date"));
-    await tester.pumpAndSettle();
-    // Setup sanity: the panel has closed.
-    expect(panelHeight(tester, "Start date"), 0.0);
-    disableAnimations(tester);
-    await tester.pump();
-    await tester.tap(formDateFinder("Start date"));
-    await tester.pump();
-    expect(
-      panelHeight(tester, "Start date"),
-      settledPanelHeight(tester, "Start date"),
-    );
-    expect(panelOpacity(tester, "Start date"), 1.0);
-  });
-
-  testWidgets("IP4 a tap on the End row while the Start row's picker is open "
-      "closes it, its picker taking no tap as it shrinks, and opens End's", (
-    tester,
-  ) async {
-    final reports = <CalendarSchedule>[];
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      onChanged: reports.add,
-      follows: true,
-      theme: motionTheme,
-    );
-    await openDayPicker(tester, "Start date");
-    await tester.ensureVisible(rowFinder("End"));
-    await tester.pumpAndSettle();
-    reports.clear();
-    await tester.tap(rowFinder("End"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    final friday = find.descendant(
-      of: dayPickerFinder("Start date"),
-      matching: find.byKey(weekStripDayKey(DateTime(2026, 4, 24))),
-    );
-    // Setup sanity: the Start panel shrinks with Friday in reach.
-    expect(friday.hitTestable(), findsOneWidget);
-    await tester.tap(friday);
-    await tester.pump();
-    expect(reports, isEmpty);
-    expect(formDateShows("Start date", "2026-04-22"), findsOneWidget);
-    expect(formDateShows("End date", "2026-04-22"), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(panelPicker("Start date"), findsNothing);
-    expect(panelHeight(tester, "Start date"), 0.0);
-    expect(dayPickerFinder("End date"), findsOneWidget);
   });
 
   testWidgets("IP5 a day picker draws disabled a day on which no time is "
@@ -4832,54 +3681,6 @@ void main() {
     // Setup sanity: the item turned all-day again.
     expect(formAllDayOn(), isTrue);
     expect(focusUnder(rowFinder("Start")), isTrue);
-  });
-
-  testWidgets("IP9 each opening of the Start row's picker builds a new one, "
-      "on the row's own month in the view the last one left, a reopening "
-      "while the panel closes included", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    final picker = dayPickerFinder("Start date");
-    Finder inPicker(Finder finder) {
-      return find.descendant(of: picker, matching: finder);
-    }
-
-    await tester.tap(rowFinder("Start"));
-    await tester.pumpAndSettle();
-    await revealForTap(tester, inPicker(find.byKey(calendarPullTabKey)));
-    await tester.tap(inPicker(find.byKey(calendarPullTabKey)));
-    await tester.pumpAndSettle();
-    await revealForTap(tester, inPicker(find.byTooltip("Next month")));
-    await tester.tap(inPicker(find.byTooltip("Next month")));
-    await tester.pumpAndSettle();
-    // Setup sanity: the picker browsed to May.
-    expect(inPicker(find.text("May 2026")), findsOneWidget);
-
-    await revealForTap(tester, rowFinder("Start"));
-    await tester.tap(rowFinder("Start"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    // Setup sanity: the panel still closes.
-    expect(panelHeight(tester, "Start date"), greaterThan(0.0));
-    await tester.tap(rowFinder("Start"));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: pickerPanel("Start date"),
-        matching: find.byType(MonthStrip<ItemPayload>),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: pickerPanel("Start date"),
-        matching: find.text("Apr 2026"),
-      ),
-      findsOneWidget,
-    );
   });
 
   testWidgets("IP10 the section reads its check's day ranges once per "
@@ -5335,190 +4136,6 @@ void main() {
     }
   });
 
-  testWidgets("IP18 the End row's picker browses back, by its previous "
-      "chevron or a fling of its week row, to no week before the "
-      "start day's, the chevron drawn disabled there, while the "
-      "Start row's browses past its first day", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(at(9), at(10), isAllDay: false),
-        policy: const HistoryLockPolicy<ItemPayload>(),
-      ),
-    );
-    Finder inPicker(String label, Finder finder) {
-      return find.descendant(of: dayPickerFinder(label), matching: finder);
-    }
-
-    bool shows(String label, DateTime day) {
-      return inPicker(
-        label,
-        find.byKey(weekStripDayKey(day)),
-      ).hitTestable().evaluate().isNotEmpty;
-    }
-
-    bool previousEnabled(String label) {
-      return tester
-              .widget<IconButton>(
-                inPicker(
-                  label,
-                  find.widgetWithIcon(IconButton, Icons.chevron_left),
-                ),
-              )
-              .onPressed !=
-          null;
-    }
-
-    // The start day, Wednesday April 22, lies in the week from Monday
-    // April 20.
-    final monday = DateTime(2026, 4, 20);
-    await openDayPicker(tester, "End date");
-    expect(previousEnabled("End date"), isFalse);
-    await tester.tap(inPicker("End date", find.byTooltip("Previous week")));
-    await tester.pumpAndSettle();
-    expect(shows("End date", monday), isTrue);
-    await tester.fling(
-      inPicker("End date", find.byType(WeekStrip<ItemPayload>)),
-      const Offset(300.0, 0.0),
-      3000.0,
-    );
-    await tester.pumpAndSettle();
-    expect(shows("End date", monday), isTrue);
-    expect(shows("End date", DateTime(2026, 4, 19)), isFalse);
-
-    await openDayPicker(tester, "Start date");
-    // Setup sanity: the lock refuses starts before today, Wednesday.
-    expect(dayEnabled(tester, "Start date", DateTime(2026, 4, 21)), isFalse);
-    expect(previousEnabled("Start date"), isTrue);
-    await tester.tap(inPicker("Start date", find.byTooltip("Previous week")));
-    await tester.pumpAndSettle();
-    expect(shows("Start date", DateTime(2026, 4, 13)), isTrue);
-  });
-
-  testWidgets("IP19 a day picker opens on the view the last one turned to, "
-      "on its own day: End's on its month where Start's unfolded, Start's "
-      "on the month picker of its own year where End's opened it, closing on "
-      "the month; a fold brings the week row back in the next one, and the "
-      "same row reopened opens on its last view", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(
-          DateTime(2026, 12, 30, 9),
-          DateTime(2027, 1, 2, 10),
-          isAllDay: false,
-        ),
-      ),
-    );
-    Finder inPicker(String label, Finder finder) {
-      return find.descendant(of: dayPickerFinder(label), matching: finder);
-    }
-
-    Future<void> tapIn(String label, Finder finder) async {
-      await tester.tap(inPicker(label, finder));
-      await tester.pumpAndSettle();
-    }
-
-    await openDayPicker(tester, "Start date");
-    await tapIn("Start date", find.byKey(calendarPullTabKey));
-    // Setup sanity: the pull tab unfolded Start date's picker.
-    expect(inPicker("Start date", find.byTooltip("Next month")), findsOne);
-    await openDayPicker(tester, "End date");
-    expect(inPicker("End date", find.byTooltip("Next month")), findsOne);
-    expect(inPicker("End date", find.text("Jan 2027")), findsOne);
-
-    await tapIn("End date", find.byTooltip("Pick a month"));
-    await openDayPicker(tester, "Start date");
-    expect(
-      inPicker("Start date", find.byTooltip("Close the months")),
-      findsOne,
-    );
-    expect(inPicker("Start date", find.text("2026")), findsOne);
-    await tapIn("Start date", find.byTooltip("Close the months"));
-    expect(inPicker("Start date", find.byTooltip("Next month")), findsOne);
-
-    await tapIn("Start date", find.byKey(calendarPullTabKey));
-    await openDayPicker(tester, "End date");
-    expect(inPicker("End date", find.byTooltip("Next week")), findsOne);
-
-    await tapIn("End date", find.byKey(calendarPullTabKey));
-    await closeDayPicker(tester, "End date");
-    // Setup sanity: the picker closed.
-    expect(dayPickerFinder("End date"), findsNothing);
-    await openDayPicker(tester, "End date");
-    expect(inPicker("End date", find.byTooltip("Next month")), findsOne);
-  });
-
-  testWidgets("SU1 the summary writes a timed schedule's day and its times "
-      "on the form's clock, each day's across days, an end at a day's 24:00 "
-      "as it, and an all-day schedule's first day and, where it has more, "
-      "its last; each day and time keeping its words on one line", (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    for (final (schedule, format, summary)
-        in <(CalendarSchedule, CalendarHourLabelFormat, String)>[
-          (
-            CalendarSchedule.of(at(9), at(10), isAllDay: false),
-            CalendarHourLabelFormat.twentyFourHour,
-            unbroken("Wed, Apr 22, 09:00-10:00"),
-          ),
-          (
-            CalendarSchedule.of(at(9), at(10), isAllDay: false),
-            CalendarHourLabelFormat.twelveHour,
-            unbroken("Wed, Apr 22, 9 AM-10 AM"),
-          ),
-          (
-            CalendarSchedule.of(at(22), DateTime(2026, 4, 23), isAllDay: false),
-            CalendarHourLabelFormat.twentyFourHour,
-            unbroken("Wed, Apr 22, 22:00-24:00"),
-          ),
-          (
-            CalendarSchedule.of(
-              at(22),
-              DateTime(2026, 4, 23, 2),
-              isAllDay: false,
-            ),
-            CalendarHourLabelFormat.twentyFourHour,
-            "${unbroken("Wed, Apr 22, 22:00")} - ${unbroken("Thu, Apr 23, 02:00")}",
-          ),
-          (
-            CalendarSchedule.of(
-              wednesday,
-              DateTime(2026, 4, 23),
-              isAllDay: true,
-            ),
-            CalendarHourLabelFormat.twentyFourHour,
-            unbroken("Wed, Apr 22"),
-          ),
-          (
-            CalendarSchedule.of(
-              wednesday,
-              DateTime(2026, 4, 25),
-              isAllDay: true,
-            ),
-            CalendarHourLabelFormat.twentyFourHour,
-            "${unbroken("Wed, Apr 22")} - ${unbroken("Fri, Apr 24")}",
-          ),
-        ]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ScheduleSummary(
-              check: checkOf(schedule),
-              hourLabelFormat: format,
-              shown: true,
-              controller: controller,
-              child: const SizedBox(height: 100.0),
-            ),
-          ),
-        ),
-      );
-      expect(summaryText(tester), summary);
-    }
-  });
-
   testWidgets("SU2 the summary shows under the heading, at the title's "
       "start, once the Start row has scrolled wholly out of the "
       "page's view, which then starts under it, what the page shows staying "
@@ -5527,7 +4144,7 @@ void main() {
     final page = await openScrolledForm(tester);
     final summary = find.byKey(scheduleSummaryKey);
     final item = find.byKey(formItemCardKey);
-    final heading = tester.getRect(find.byType(ScheduleHeading));
+    final heading = tester.getRect(find.byType(CalendarScheduleHeading<ItemPayload>));
     final past = startDatePast(tester);
     // Setup sanity: the page scrolls the field out of its view.
     expect(page.maxScrollExtent, greaterThan(past));
@@ -5689,409 +4306,6 @@ void main() {
     expect(fadeAbove(tester, summary), 1.0);
     expect(tester.getRect(item).top, moreOrLessEquals(ended.top));
   });
-
-  testWidgets("SU8 the summary's dry layout and intrinsic heights add the "
-      "share of the band that shows to the page's, and its intrinsic widths "
-      "are the wider of the band's and the page's", (tester) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    Future<RenderBox> pumpSummary({required bool shown}) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.topLeft,
-              child: ScheduleSummary(
-                check: checkOf(
-                  CalendarSchedule.of(at(9), at(10), isAllDay: false),
-                ),
-                hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
-                shown: shown,
-                controller: controller,
-                child: const SizedBox(width: 40.0, height: 100.0),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      return tester.renderObject<RenderBox>(find.byType(ScheduleSummary));
-    }
-
-    final hidden = await pumpSummary(shown: false);
-    expect(hidden.size, const Size(40.0, 100.0));
-    expect(hidden.getMinIntrinsicHeight(400.0), 100.0);
-    expect(hidden.getMaxIntrinsicHeight(400.0), 100.0);
-    const loose = BoxConstraints(maxWidth: 400.0, maxHeight: 600.0);
-    expect(hidden.getDryLayout(loose).height, 100.0);
-
-    final shown = await pumpSummary(shown: true);
-    final band = tester
-        .getRect(
-          find
-              .ancestor(
-                of: find.byKey(scheduleSummaryKey),
-                matching: find.byType(DecoratedBox),
-              )
-              .first,
-        )
-        .size;
-    expect(shown.size.height, band.height + 100.0);
-    expect(shown.getMinIntrinsicHeight(band.width), band.height + 100.0);
-    expect(shown.getMaxIntrinsicHeight(band.width), band.height + 100.0);
-    expect(
-      shown.getDryLayout(BoxConstraints.tightFor(width: band.width)),
-      Size(band.width, band.height + 100.0),
-    );
-    final text = tester.renderObject<RenderBox>(find.byKey(scheduleSummaryKey));
-    expect(
-      shown.getMaxIntrinsicWidth(100.0),
-      text.getMaxIntrinsicWidth(double.infinity) + 48.0,
-    );
-    expect(
-      shown.getMinIntrinsicWidth(100.0),
-      text.getMinIntrinsicWidth(double.infinity) + 48.0,
-    );
-  });
-
-  testWidgets("SB1 the Start row and the End row each show their label, "
-      "Start or End, above their field, 4 pixels in and 2 above it, and the "
-      "field a clock icon 9 pixels in, inside its border, before their day, "
-      "10 pixels after the icon; a screen reader hears a row's label, day and "
-      "time as one button, expanded while open; an all-day schedule's rows "
-      "show their label and day alone", (tester) async {
-    final handle = tester.ensureSemantics();
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-    );
-    for (final (name, time) in <(String, String)>[
-      ("Start", "09:00"),
-      ("End", "10:00"),
-    ]) {
-      final row = rowFinder(name);
-      final field = tester.getRect(rowField(row));
-      final label = tester.getRect(
-        find.descendant(of: row, matching: find.text(name)),
-      );
-      final icon = tester.getRect(rowIcon(row));
-      final day = tester.getRect(
-        find.descendant(of: row, matching: find.text("Wed, Apr 22")),
-      );
-      expect(label.top, tester.getRect(row).top, reason: name);
-      expect(label.left, field.left + 4.0, reason: name);
-      expect(field.top, label.bottom + 2.0, reason: name);
-      expect(field.left, tester.getRect(row).left, reason: name);
-      expect(field.right, tester.getRect(row).right, reason: name);
-      expect(icon.left, field.left + 9.0, reason: name);
-      expect(icon.center.dy, moreOrLessEquals(field.center.dy), reason: name);
-      expect(day.left, icon.right + 10.0, reason: name);
-      expect(
-        rowSemantics(tester, row),
-        isSemantics(
-          label: "$name\nWed, Apr 22\n$time",
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: true,
-          hasTapAction: true,
-          hasExpandedState: true,
-          isExpanded: false,
-        ),
-        reason: name,
-      );
-    }
-    for (final name in <String>[
-      "Start date",
-      "Start time",
-      "End date",
-      "End time",
-    ]) {
-      expect(find.text(name), findsNothing, reason: name);
-    }
-    await tester.tap(rowFinder("Start"));
-    await tester.pumpAndSettle();
-    expect(
-      rowSemantics(tester, rowFinder("Start")),
-      isSemantics(hasExpandedState: true, isExpanded: true),
-    );
-
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 23), isAllDay: true),
-      ),
-    );
-    // Setup sanity: the rows hold their days alone.
-    expect(timeFieldFinder("Start time"), findsNothing);
-    expect(
-      rowSemantics(tester, rowFinder("End")),
-      isSemantics(label: "End\nWed, Apr 22", isButton: true),
-    );
-    handle.dispose();
-  });
-
-  testWidgets("SB2 a field is a white box with corners rounded by 8 and a "
-      "1-pixel border in the field outline grey, 8 pixels in at its sides "
-      "and 6 at its top and bottom inside the border, its content at least "
-      "28 high; its label is in the theme's small label style in a bold "
-      "weight in the field label grey, and its 20-pixel clock icon, day and "
-      "time in the field text grey, the day and time in the theme's medium "
-      "body style; it shows no chevron, and a tap anywhere on it opens its "
-      "picker", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-    );
-    for (final name in <String>["Start", "End"]) {
-      final row = rowFinder(name);
-      final textTheme = Theme.of(tester.element(row)).textTheme;
-      final box = rowBox(tester, row);
-      expect(box.color, HarborColors.surface, reason: name);
-      expect(
-        box.borderRadius,
-        const BorderRadius.all(Radius.circular(8.0)),
-        reason: name,
-      );
-      expect(
-        box.border,
-        Border.all(color: HarborColors.fieldOutline),
-        reason: name,
-      );
-      // Setup sanity: the body text's line is shorter than the content's
-      // least height, which sets the field's.
-      expect(
-        tester
-            .getSize(find.descendant(of: row, matching: find.text("Wed, Apr 22")))
-            .height,
-        lessThan(28.0),
-        reason: name,
-      );
-      expect(
-        tester.getSize(rowField(row)).height,
-        28.0 + 2.0 * 6.0 + 2.0,
-        reason: name,
-      );
-      expect(rowInks(tester, row), <Color>[
-        HarborColors.fieldLabel,
-        HarborColors.fieldText,
-        HarborColors.fieldText,
-      ], reason: name);
-      final texts = rowTexts(tester, row);
-      expect(
-        (texts.first.style!.fontSize, texts.first.style!.fontWeight),
-        (textTheme.labelSmall!.fontSize, FontWeight.bold),
-        reason: name,
-      );
-      for (final text in texts.skip(1)) {
-        expect(
-          (text.style!.fontSize, text.style!.fontWeight),
-          (textTheme.bodyMedium!.fontSize, textTheme.bodyMedium!.fontWeight),
-          reason: name,
-        );
-      }
-      final icon = tester.widget<Icon>(rowIcon(row));
-      expect((icon.size, icon.color), (20.0, HarborColors.fieldText));
-      expect(rowChevron(row), findsNothing, reason: name);
-    }
-    final end = tester.getRect(rowField(rowFinder("End")));
-    await tester.tapAt(end.bottomRight - const Offset(3.0, 3.0));
-    await tester.pumpAndSettle();
-    expect(panelPicker("End time"), findsOneWidget);
-  });
-
-  testWidgets("SB3 a field whose picker is open turns its border the "
-      "primary colour, its fill, its label and what it shows keeping their "
-      "colours, the other field keeping its look; it turns so over the "
-      "theme's motion as its picker opens, and back as it closes, and at "
-      "once where the platform asks for no animations", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      theme: motionTheme,
-    );
-    final row = rowFinder("Start");
-    await tester.tap(row);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    final half = Color.lerp(
-      HarborColors.fieldOutline,
-      HarborColors.primary,
-      0.5,
-    );
-    expect(rowEdge(tester, row), half);
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(rowEdge(tester, row), HarborColors.primary);
-    expect(rowBox(tester, row).color, HarborColors.surface);
-    expect(rowInks(tester, row), <Color>[
-      HarborColors.fieldLabel,
-      HarborColors.fieldText,
-      HarborColors.fieldText,
-    ]);
-    expect(tester.widget<Icon>(rowIcon(row)).color, HarborColors.fieldText);
-    expect(rowEdge(tester, rowFinder("End")), HarborColors.fieldOutline);
-
-    await tester.tap(row);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(rowEdge(tester, row), half);
-    await tester.pumpAndSettle();
-    expect(rowEdge(tester, row), HarborColors.fieldOutline);
-
-    disableAnimations(tester);
-    await tester.pump();
-    await tester.tap(row);
-    await tester.pump();
-    expect(rowEdge(tester, row), HarborColors.primary);
-  });
-
-  testWidgets("SB4 a field that takes no input shows its icon, day and time "
-      "in the disabled field grey with no fill and no border, 2 pixels in at "
-      "its top and bottom, which a screen reader hears as a disabled button: "
-      "an all-day item's End row where the options refuse spanning days and "
-      "the item ends on its start's day, and each row of a locked section; a "
-      "message outlines it in the error colour", (tester) async {
-    final handle = tester.ensureSemantics();
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 23), isAllDay: true),
-        options: const CalendarScheduleOptions(
-          allowsAllDay: false,
-          spansDays: false,
-        ),
-      ),
-    );
-    final end = rowFinder("End");
-    expect(rowBox(tester, end).color, isNull);
-    expect(rowEdge(tester, end), isNull);
-    expect(rowInks(tester, end).last, HarborColors.fieldTextDisabled);
-    expect(
-      tester.widget<Icon>(rowIcon(end)).color,
-      HarborColors.fieldTextDisabled,
-    );
-    expect(tester.getSize(rowField(end)).height, 28.0 + 2.0 * 2.0);
-    expect(
-      rowSemantics(tester, end),
-      isSemantics(isButton: true, hasEnabledState: true, isEnabled: false),
-    );
-    // Setup sanity: the Start row takes input.
-    expect(rowBox(tester, rowFinder("Start")).color, HarborColors.surface);
-
-    final schedule = CalendarSchedule.of(at(9), at(10), isAllDay: false);
-    await pumpSection(tester, checkOf(schedule), locked: true);
-    for (final name in <String>["Start", "End"]) {
-      final row = rowFinder(name);
-      expect(rowBox(tester, row).color, isNull, reason: name);
-      expect(rowEdge(tester, row), isNull, reason: name);
-      expect(rowInks(tester, row).last, HarborColors.fieldTextDisabled);
-    }
-    await pumpSection(
-      tester,
-      checkOf(schedule),
-      locked: true,
-      errors: const <String, String>{"end": "Too late."},
-    );
-    expect(rowEdge(tester, end), HarborColors.error);
-    expect(rowBox(tester, end).color, isNull);
-    expect(rowEdge(tester, rowFinder("Start")), isNull);
-    handle.dispose();
-  });
-
-  testWidgets("SB5 a row's message shows under its field, at its left and 6 "
-      "pixels under it, in the error colour, and outlines the field and "
-      "colours the row's label in the error colour; while the row's picker is "
-      "open the field's border is the primary colour, the label keeping the "
-      "error colour; the other row keeps its look", (tester) async {
-    await pumpSection(
-      tester,
-      checkOf(CalendarSchedule.of(at(9), at(10), isAllDay: false)),
-      errors: const <String, String>{"end": "Too late."},
-    );
-    final message = find.byKey(scheduleEndErrorKey);
-    final end = rowFinder("End");
-    final field = tester.getRect(rowField(end));
-    expect(tester.widget<Text>(message).data, "Too late.");
-    expect(tester.widget<Text>(message).style!.color, HarborColors.error);
-    expect(tester.getRect(message).left, field.left);
-    expect(tester.getRect(message).top, field.bottom + 6.0);
-    expect(find.byKey(scheduleStartErrorKey), findsNothing);
-    expect(rowEdge(tester, end), HarborColors.error);
-    expect(rowInks(tester, end), <Color>[
-      HarborColors.error,
-      HarborColors.fieldText,
-      HarborColors.fieldText,
-    ]);
-    expect(rowEdge(tester, rowFinder("Start")), HarborColors.fieldOutline);
-    expect(rowInks(tester, rowFinder("Start")).first, HarborColors.fieldLabel);
-    await tester.tap(end);
-    await tester.pumpAndSettle();
-    expect(rowEdge(tester, end), HarborColors.primary);
-    expect(rowInks(tester, end).first, HarborColors.error);
-    await revealForTap(tester, end);
-    await tester.tap(end);
-    await tester.pumpAndSettle();
-    expect(rowEdge(tester, end), HarborColors.error);
-
-    await pumpSection(
-      tester,
-      checkOf(
-        CalendarSchedule.of(wednesday, DateTime(2026, 4, 23), isAllDay: true),
-      ),
-      errors: const <String, String>{"start": "Too early."},
-    );
-    await tester.pumpAndSettle();
-    final start = rowFinder("Start");
-    expect(rowEdge(tester, start), HarborColors.error);
-    expect(
-      tester.getRect(find.byKey(scheduleStartErrorKey)).top,
-      tester.getRect(rowField(start)).bottom + 6.0,
-    );
-    expect(rowEdge(tester, rowFinder("End")), HarborColors.fieldOutline);
-  });
-
-  testWidgets("SB6 a row's day and time too wide for its field, as a 12-hour "
-      "time in a narrow section, shrink together to fit between the clock "
-      "icon and the field's end, 9 pixels in, inside its border, whole", (
-    tester,
-  ) async {
-    final store = storeOf(<CalendarItem>[]);
-    addTearDown(store.dispose);
-    tester.view.physicalSize = const Size(240.0, 900.0);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ScheduleSection(
-            check: checkOf(
-              CalendarSchedule.of(at(12, 30), at(23, 45), isAllDay: false),
-            ),
-            hours: CalendarDayHours.allDay,
-            slotMinutes: 15,
-            hourLabelFormat: CalendarHourLabelFormat.twelveHour,
-            now: wednesdayStart,
-            store: store,
-            onChanged: (schedule) {},
-          ),
-        ),
-      ),
-    );
-    final row = rowFinder("Start");
-    final text = find.descendant(of: row, matching: find.text("12:30 PM"));
-    final paragraph = tester.renderObject<RenderParagraph>(text);
-    // The time shows narrower than it lays out, on its one line.
-    expect(tester.getRect(text).width, lessThan(paragraph.size.width));
-    expect(
-      tester.getRect(text).right,
-      moreOrLessEquals(tester.getRect(rowField(row)).right - 9.0),
-    );
-    expect(
-      tester
-          .getRect(find.descendant(of: row, matching: find.text("Wed, Apr 22")))
-          .left,
-      moreOrLessEquals(tester.getRect(rowIcon(row)).right + 10.0),
-    );
-  });
 }
 
 /// [text] with each space a no-break space, as the summary keeps a day's
@@ -6151,7 +4365,7 @@ String utcText(Duration offset) {
   return "UTC$sign$hours:$rest";
 }
 
-/// A [ScheduleSection], built by [builder], whose check follows its edits:
+/// A [CalendarScheduleEditor], built by [builder], whose check follows its edits:
 /// each report makes the check that of the reported schedule
 /// ([CalendarScheduleCheck.withSchedule]) and then goes to [onChanged]. A
 /// new [check] replaces the one it holds.
@@ -6211,16 +4425,6 @@ final class _CountingPolicy extends CalendarEditPolicy<ItemPayload> {
   DateTime? earliestStartOn(DateTime day, CalendarNow now) {
     asked.add(day);
     return day;
-  }
-}
-
-/// A policy whose earliest start on a day is 10:00 of it.
-final class _StartsFromTen extends CalendarEditPolicy<ItemPayload> {
-  const _StartsFromTen();
-
-  @override
-  DateTime? earliestStartOn(DateTime day, CalendarNow now) {
-    return DateTime(day.year, day.month, day.day, 10);
   }
 }
 

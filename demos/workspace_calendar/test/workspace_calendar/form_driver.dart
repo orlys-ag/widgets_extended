@@ -27,7 +27,20 @@ import 'package:widgets_extended/scheduling/dates/calendar_dates.dart'
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/item_form.dart';
-import 'package:workspace_calendar/src/schedule_section.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
+    show
+        scheduleAllDayKey,
+        scheduleEndErrorKey,
+        scheduleEndKey,
+        scheduleEndPanelKey,
+        scheduleEndTimeKey,
+        scheduleStartErrorKey,
+        scheduleStartKey,
+        scheduleStartPanelKey,
+        scheduleStartTimeKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
+    show
+        scheduleLengthKey;
 
 /// The form's text field labelled [label].
 Finder fieldFinder(String label) {

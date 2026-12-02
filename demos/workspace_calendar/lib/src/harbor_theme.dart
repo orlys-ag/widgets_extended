@@ -1,6 +1,7 @@
 /// The Harbor palette: a mid-dark blue primary over light surfaces, the
 /// colours and icon of each item type, the calendar theme its views draw
-/// with, and the Material theme the calendar applies to itself.
+/// with, the kit theme its settings sheet and form parts draw with, and the
+/// Material theme the calendar applies to itself.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -223,6 +224,38 @@ final CalendarThemeData harborCalendarTheme = CalendarThemeData(
   durationIcon: Icons.hourglass_empty,
   entryMenuIcon: Icons.more_horiz,
   addEntryIcon: Icons.add,
+);
+
+/// The kit's theme in the Harbor palette, which the calendar's settings
+/// sheet and the item form's schedule parts draw with: each colour role the
+/// [HarborColors] value of its name, the notice outlines
+/// [HarborColors.noticeEdge] and [HarborColors.errorNoticeEdge], the zone
+/// box's fill a light grey, and the four motions [HarborMotion]'s groups.
+final CalendarKitThemeData harborKitTheme = CalendarKitThemeData(
+  primary: HarborColors.primary,
+  onPrimary: HarborColors.onPrimary,
+  primaryTint: HarborColors.primaryTint,
+  surface: HarborColors.surface,
+  outline: HarborColors.outline,
+  text: HarborColors.text,
+  textSecondary: HarborColors.textSecondary,
+  textMuted: HarborColors.textMuted,
+  error: HarborColors.error,
+  notice: HarborColors.notice,
+  noticeOutline: HarborColors.noticeEdge,
+  onNotice: HarborColors.onNotice,
+  fieldOutline: HarborColors.fieldOutline,
+  fieldText: HarborColors.fieldText,
+  fieldTextDisabled: HarborColors.fieldTextDisabled,
+  fieldLabel: HarborColors.fieldLabel,
+  errorNotice: HarborColors.errorNotice,
+  errorNoticeOutline: HarborColors.errorNoticeEdge,
+  onErrorNotice: HarborColors.onErrorNotice,
+  zoneBoxFill: Colors.grey.shade100,
+  quickMotion: HarborMotion.quick,
+  standardMotion: HarborMotion.standard,
+  surfaceMotion: HarborMotion.surface,
+  dialogMotion: HarborMotion.dialog,
 );
 
 /// The calendar's own Material 3 theme, independent of the host's.

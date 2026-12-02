@@ -694,6 +694,54 @@ plain Dart test with no binding, so a test that expects one sets
 
 `demos/workspace_calendar/` is a complete calendar app on the public API.
 
+## Calendar kit
+
+The calendar kit holds the parts a calendar screen is built from around
+`CalendarView`, generic over your entries' payload type. Its barrel,
+`package:widgets_extended/calendar_kit/calendar_kit.dart`, is re-exported by
+`package:widgets_extended/widgets_extended.dart`. It is experimental: its
+API may change in any release, a patch release included, until it is
+declared stable.
+
+**Settings.** `CalendarSettings` holds a calendar's settings: the history
+lock, whether entries may overlap, the weekdays shown and the one weeks
+start on, the hours, the slot and step lengths, the hour labels and Month's
+layout. `editPolicyFor<T>()` builds the `CalendarEditPolicy<T>` they give,
+with a day limit where you pass one. `showCalendarSettings` opens a
+`CalendarSettingsSheet` on them, reporting each change as it is made, so the
+calendar behind the sheet shows it. The sheet is six section widgets you can
+also place on their own: `CalendarSettingsZoneSection`, whose manage mode
+adds and removes the zones of a `CalendarZoneController`, opened and closed
+by a `CalendarZoneManagingController` where you hold one, over
+`CalendarSettingsDaysSection`, `CalendarSettingsSlotSection`,
+`CalendarSettingsStepSection`, `CalendarSettingsHoursSection` and
+`CalendarSettingsOverlapSection`.
+
+**Schedules.** `CalendarScheduleEditor<T>` edits an entry's start and end,
+or its days for an all-day entry, with the calendar's day and time pickers,
+under the rules of a `CalendarScheduleCheck<T>`. Around it,
+`CalendarScheduleHeading<T>` shows a form's title, the schedule's length and
+its zone, `CalendarScheduleSummary<T>` writes the schedule in a band above
+the page while you show it, as a form does once the editor scrolls out of
+view, and `CalendarScheduleOverlapNotice<T>` shows the entries the schedule
+overlaps, each card in the style your `entryStyleOf` gives its entry.
+
+**Theme.** The parts draw with a `CalendarKitThemeData`: the nearest
+`CalendarKitTheme`'s, else a `CalendarKitThemeExtension` in your
+`ThemeData`, else defaults derived from the ambient calendar theme and your
+`ColorScheme`. Its motions are off where the platform asks for no
+animations.
+
+**Words.** Each word the parts show that `CalendarLocalizations` lacks comes
+from `CalendarKitLocalizations`, in US English by default
+(`DefaultCalendarKitLocalizations`): to change them, extend it in a class you
+declare `final` or `base` and add a `LocalizationsDelegate` of it to your
+app's delegates. The words the calendar already has, such as the zone search
+hint and All day, come from `CalendarLocalizations`.
+
+`demos/workspace_calendar/` builds its settings sheet and its item form's
+schedule on these parts, with its own colours and motions as its kit theme.
+
 ## Also in the box
 
 - `maxStickyDepth: 1` pins root rows as sticky headers while scrolling

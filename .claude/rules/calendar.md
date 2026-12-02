@@ -32,10 +32,11 @@ Normative for `lib/calendar/`, the calendar module: `CalendarView`, a calendar o
   own packages, or a library that exports either; the other layers build on
   the widgets layer. No file imports `package:flutter/material.dart` or
   `package:flutter/cupertino.dart`, which those packages replace.
-- **The demo's own code stays in the demo.** The module holds nothing that
-  `demos/workspace_calendar/` owns: no item form, no Harbor colour value,
-  and no settings sheet, calendar bar or app bar. Code enters
-  `lib/calendar/` only once it follows this rule, the two above and
+- **The demo's own code stays in the demo, and the kit's in the kit.** The
+  module holds nothing that `demos/workspace_calendar/` owns, no item form,
+  Harbor colour value, calendar bar or app bar, and none of the calendar
+  kit's parts under `lib/calendar_kit/`, such as its settings sheet. Code
+  enters `lib/calendar/` only once it follows this rule, the two above and
   `shared-calendar-conventions.md`'s rule on the demo's data code.
 - **One barrel.** `lib/calendar/calendar.dart` is the module's public
   surface and exports through explicit `show` clauses; anything it does not

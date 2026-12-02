@@ -15,7 +15,16 @@ import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_settings.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
-import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
+    show
+        zoneChoicesKey,
+        zoneChipKey,
+        manageZonesKey,
+        zoneSearchKey,
+        zoneListKey,
+        zoneRowKey,
+        slotLengthKey,
+        allowsOverlapsKey;
 
 import 'calendar_harness.dart';
 
