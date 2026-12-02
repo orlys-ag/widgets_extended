@@ -68,6 +68,14 @@
       ],
       "vocabulary": "Module vocabulary: three layers, each a directory of lib/calendar/ (presentation, views, composition), whose imports run only up that order, on the scheduling core, lib/scheduling/, reached only through its barrel, with Material in composition alone and nothing the demo owns; entries (CalendarEntry<T>, with a host payload): all-day entries, whose isAllDay is true, covering whole local days from the local midnight of the start to that of the end, an exclusive end, and timed entries, every other entry whatever its times, which Week and Day draw as one piece per day they cover; the board and sliver_tree modules, reached through their own barrels; the slot the timed grid's rows and gestures snap to; board lanes for entries sharing time; pending writes, one per entry, a failure releasing it; a CalendarStore, in memory or caching over a data source; the overlap rule, the history lock and CalendarEditPolicy; CalendarTheme; the zone panel, CalendarZonePanel, listing the device's zone, a CalendarZoneController's zones and every loaded zone; and civil days on the local wall clock or a store's supplied zone."
     },
+    "calendar_kit": {
+      "paths": [
+        "^lib/calendar_kit/",
+        "^test/calendar_kit/"
+      ],
+      "guidance": [],
+      "vocabulary": "Module vocabulary: lib/calendar_kit/, the calendar kit, whose barrel is lib/calendar_kit/calendar_kit.dart: the workspace calendar demo's reusable parts made generic over the entry payload type T, so an app rebuilds the demo from the public API. It reaches the calendar module only through lib/calendar/calendar.dart and the scheduling module only through lib/scheduling/scheduling.dart, and Material is allowed in it. It holds nothing the demo owns: no item type or schema of the demo's, no JSON envelope, API, mock or seed, and no Harbor value. Its parts: the kit theme, read from a ThemeExtension or an inherited widget, with defaults from CalendarThemeData and the ColorScheme; the kit strings, a base class with an English default; the settings value, which builds a CalendarEditPolicy<T>; the settings sheet and its public section widgets; the schedule editor with its heading, summary and overlap notice; then the entry form with its delegate, the schema-driven delegate, the styled entry builders, and the workspace controller and widget. No rule under .claude/rules/ names the kit yet; the rules of .claude/rules/calendar.md govern lib/calendar/ alone, and the kit follows the conventions of .claude/rules/shared-calendar-conventions.md on shown helpers, API growth, civil days and tests mirroring layers."
+    },
     "scheduling": {
       "paths": [
         "^lib/scheduling/",
@@ -177,8 +185,10 @@
         "paths": [
           "^lib/calendar/",
           "^lib/scheduling/",
+          "^lib/calendar_kit/",
           "^test/scheduling/",
           "^test/calendar/",
+          "^test/calendar_kit/",
           "^pubspec\\.yaml$",
           "^tool/test_calendar_in_havana\\.sh$",
           "^tool/test_calendar_in_zone\\.sh$"
@@ -194,6 +204,7 @@
         "paths": [
           "^lib/calendar/",
           "^lib/scheduling/",
+          "^lib/calendar_kit/",
           "^demos/workspace_calendar/",
           "^pubspec\\.yaml$",
           "^tool/test_calendar_in_havana\\.sh$",
@@ -210,8 +221,10 @@
         "paths": [
           "^lib/calendar/",
           "^lib/scheduling/",
+          "^lib/calendar_kit/",
           "^test/scheduling/",
           "^test/calendar/",
+          "^test/calendar_kit/",
           "^pubspec\\.yaml$",
           "^tool/test_calendar_in_santiago\\.sh$",
           "^tool/test_calendar_in_zone\\.sh$"
@@ -227,6 +240,7 @@
         "paths": [
           "^lib/calendar/",
           "^lib/scheduling/",
+          "^lib/calendar_kit/",
           "^demos/workspace_calendar/",
           "^pubspec\\.yaml$",
           "^tool/test_calendar_in_santiago\\.sh$",
