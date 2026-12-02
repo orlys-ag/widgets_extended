@@ -20,6 +20,8 @@ import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';
 import 'package:workspace_calendar/src/item_builders.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_kit_entry_builders.dart'
+    show itemCardEndsAtKey, itemCardStartsAtKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
     show
         hoursSliderKey,
@@ -173,7 +175,7 @@ class CountingBuilders {
     block: block,
     chip: chip,
     card: card,
-    cardExtent: ItemCard.extentOf,
+    cardExtent: harborCardExtent,
     loading: harborLoadingBuilder,
     failure: harborFailureBuilder,
   );
@@ -817,7 +819,7 @@ void main() {
       readAhead: 0,
     );
     await pickMode(tester, "Week");
-    expect(find.byType(HarborBlock), findsNothing);
+    expect(find.byType(CalendarKitEntryBlock<ItemPayload>), findsNothing);
     expectDefaultTaskBlock(tester, brainstormId);
 
     await tester.tap(find.byTooltip("Next week"));
@@ -868,7 +870,7 @@ void main() {
     );
     await pickMode(tester, "Day");
     await foldCard(tester);
-    expect(find.byType(HarborBlock), findsNothing);
+    expect(find.byType(CalendarKitEntryBlock<ItemPayload>), findsNothing);
     expectDefaultTaskBlock(tester, brainstormId);
     expect(
       find.descendant(
@@ -1463,7 +1465,7 @@ void main() {
       builders: const ItemBuilders(),
     );
     await pickMode(tester, "Month");
-    expect(find.byType(HarborChip), findsNothing);
+    expect(find.byType(CalendarKitEntryChip<ItemPayload>), findsNothing);
     final bar = find.byKey(monthChipKey(monthSegmentKey(brainstormId, monday)));
     expect(bar, findsOneWidget);
     expectDefaultTaskBar(tester, bar);
@@ -1514,7 +1516,7 @@ void main() {
     await pickMode(tester, "Month");
     final cell = gridViewport(tester).rectOfCell(0, 0)!;
     expect(monthShowsCards(cell.width, cell.height), isTrue);
-    expect(find.byType(HarborChip), findsNothing);
+    expect(find.byType(CalendarKitEntryChip<ItemPayload>), findsNothing);
     expect(bar, findsOneWidget);
     expectDefaultTaskBar(tester, bar);
     expect(
@@ -1822,7 +1824,7 @@ void main() {
         findsNothing,
       );
     }
-    expect(find.byType(ItemCard), findsNothing);
+    expect(find.byType(CalendarKitEntryCard<ItemPayload>), findsNothing);
     final task = harborTypeStyleOf(CalendarItemType.task).edge;
     final decorations = tester
         .widgetList<DecoratedBox>(
@@ -1929,14 +1931,19 @@ void main() {
     );
     final menu = find.descendant(
       of: find.byKey(entryCardKey(laterId)),
-      matching: find.bySemanticsLabel(itemActionsLabel),
+      matching: find.bySemanticsLabel(
+        const DefaultCalendarKitLocalizations().entryActionsLabel,
+      ),
     );
     expect(menu, findsOneWidget);
     expect(
       tester.getSemantics(menu),
       isSemantics(isButton: true, hasTapAction: true),
     );
-    expect(find.byTooltip(itemActionsLabel), findsNothing);
+    expect(
+      find.byTooltip(const DefaultCalendarKitLocalizations().entryActionsLabel),
+      findsNothing,
+    );
     expect(
       find.descendant(of: agenda, matching: find.byType(RawTooltip)),
       findsNothing,
@@ -2125,10 +2132,51 @@ void main() {
     await pickMode(tester, "Month");
     expect(
       find.descendant(
-        of: find.byType(HarborChip),
+        of: find.byType(CalendarKitEntryChip<ItemPayload>),
         matching: find.text("4 PM-5 PM"),
       ),
       findsOneWidget,
     );
+  });
+
+  test("HE1 an item's style is its type's edge, tint and icon and its "
+      "schema's summaries in summary-key order, and its card's predicted "
+      "height counts the summaries' line", () {
+    final cases = <CalendarItemType, (Map<String, Object?>, List<String>)>{
+      CalendarItemType.task: (
+        <String, Object?>{"priority": "high", "status": "inProgress"},
+        <String>["In progress", "High"],
+      ),
+      CalendarItemType.risk: (
+        <String, Object?>{"mitigated": true, "severity": "low"},
+        <String>["Low", "Mitigated: Yes"],
+      ),
+      CalendarItemType.request: (
+        <String, Object?>{"kind": "travel", "status": "approved"},
+        <String>["Approved", "Travel"],
+      ),
+    };
+    for (final MapEntry(key: type, value: (fields, summaries))
+        in cases.entries) {
+      final item = calendarItem(
+        id: "item-${type.id}",
+        type: type,
+        title: "Item",
+        start: nineOClock(),
+        end: nineOClock().add(const Duration(hours: 1)),
+        fields: fields,
+      );
+      final harbor = harborTypeStyleOf(type);
+      final style = harborEntryStyleOf(item);
+      expect(style.edge, harbor.edge, reason: type.id);
+      expect(style.tint, harbor.tint, reason: type.id);
+      expect(style.icon, harbor.icon, reason: type.id);
+      expect(style.summaries, summaries, reason: type.id);
+      expect(
+        harborCardExtent(ShownItem(item, pending: false)),
+        71.0,
+        reason: type.id,
+      );
+    }
   });
 }

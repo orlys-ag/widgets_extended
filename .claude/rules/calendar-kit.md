@@ -13,7 +13,7 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
 | Layer | Directory | Imports | Holds |
 |---|---|---|---|
 | Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController` |
-| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card |
 
 ## Conventions that cut across every layer
 
@@ -31,7 +31,9 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   `demos/workspace_calendar/` owns: no item type or schema of the demo's,
   no JSON envelope, API, mock or seed, and no Harbor value. No kit file
   builds a colour from a value or a `Cubic` curve: an app's palette and
-  curves reach the parts through the kit theme.
+  curves reach the parts through the kit theme, and reach the styled entry
+  builders' colours, text styles and icons through the calendar theme the
+  view around them draws with.
 - **One barrel.** `lib/calendar_kit/calendar_kit.dart` is the kit's public
   surface, which the package barrel re-exports, and exports through
   explicit `show` clauses; anything it does not show is internal, whatever
@@ -46,7 +48,10 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   `CalendarKitThemeExtension`, else defaults derived from the colour scheme
   over the calendar theme a `CalendarView` there draws with
   (`CalendarThemeExtension.themeOf`), else that calendar theme's defaults.
-  Where the platform asks for no animations, it gives every motion off. A
+  Where the platform asks for no animations, it gives every motion off. The
+  styled entry builders draw their colours, text styles and icons from the
+  calendar theme the view around them draws with (`CalendarTheme.of`), as
+  the views do, and their card menu's motion from the kit theme. A
   widget that draws with the kit theme or the kit strings reads them in its
   `build`, or its State's `build` or `didChangeDependencies`; a method or
   builder takes what its widget read, and no read lies in a handler, an

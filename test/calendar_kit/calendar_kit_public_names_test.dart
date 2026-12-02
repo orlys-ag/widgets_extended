@@ -31,8 +31,9 @@ void main() {
   test("KP1 a file that imports of this package only its barrel names the "
       "kit theme, its strings, the settings value, the ready settings sheet "
       "and its opener, each settings section, the zone section's "
-      "controller, and the schedule editor, heading, summary and overlap "
-      "notice: every name the kit barrel shows", () {
+      "controller, the schedule editor, heading, summary and overlap "
+      "notice, and the styled entry builders with their block, chip and "
+      "card: every name the kit barrel shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -72,6 +73,10 @@ void main() {
       CalendarScheduleSummary<String>,
       CalendarScheduleOverlapNotice<String>,
       CalendarKitEntryStyle,
+      CalendarKitEntryBuilders<String>,
+      CalendarKitEntryBlock<String>,
+      CalendarKitEntryChip<String>,
+      CalendarKitEntryCard<String>,
     ];
     CalendarKitEntryStyle edgeOf(CalendarEntry<String> entry) {
       return CalendarKitEntryStyle(edge: entry.color);

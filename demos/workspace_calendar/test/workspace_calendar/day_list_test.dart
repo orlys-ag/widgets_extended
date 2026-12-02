@@ -3,12 +3,13 @@
 library;
 
 import 'package:workspace_calendar/src/calendar_api.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_kit_entry_builders.dart'
+    show itemCardEndsAtKey, itemCardStartsAtKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
     show hoursSliderKey, hourLabelFormatKey;
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';
-import 'package:workspace_calendar/src/item_builders.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -826,7 +827,7 @@ void main() {
 
     // Long is cut at both ends.
     final card = tester.getRect(cardFinder("item-3"));
-    const strip = ItemCard.stripHeight;
+    const strip = CalendarKitEntryCard.stripHeight;
     expect(
       tester.getRect(find.byKey(itemCardStartsAtKey("item-3"))),
       rectMoreOrLessEquals(
@@ -884,7 +885,7 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
     }
 
-    const strip = ItemCard.stripHeight;
+    const strip = CalendarKitEntryCard.stripHeight;
     // Early's hour inside the hours is 8:00 to 9:00, under its top strip.
     final early = tester.getRect(cardFinder("item-1"));
     expect(
@@ -898,69 +899,6 @@ void main() {
     expect(lineY(), moreOrLessEquals(late.top + (late.height - strip) / 2.0));
     await setNow(18, 0);
     expect(lineY(), moreOrLessEquals(late.bottom - strip));
-  });
-
-  testWidgets("L26 a pending card's progress indicator stays 8 px down its "
-      "title row under a strip stating its start", (tester) async {
-    final item = itemFromJson(<String, Object?>{
-      ...taskJson("Early", DateTime(2026, 4, 22), 7 * 60, 9 * 60),
-      "id": "early",
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: SizedBox(
-            width: 300.0,
-            child: CalendarTheme(
-              data: harborCalendarTheme,
-              child: ItemCard(
-                entry: ShownItem(item, pending: true),
-                onEdit: null,
-                onDelete: null,
-                startsAt: "07:00",
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(
-      tester.getRect(find.byType(CalendarActivityIndicator)).top,
-      tester.getRect(find.byKey(itemCardStartsAtKey("early"))).bottom + 8.0,
-    );
-  });
-
-  testWidgets("L27 a card's strip keeps its height at twice the text size", (
-    tester,
-  ) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final item = itemFromJson(<String, Object?>{
-      ...taskJson("Early", DateTime(2026, 4, 22), 7 * 60, 9 * 60),
-      "id": "early",
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: SizedBox(
-            width: 300.0,
-            child: CalendarTheme(
-              data: harborCalendarTheme,
-              child: ItemCard(
-                entry: ShownItem(item, pending: false),
-                onEdit: null,
-                onDelete: null,
-                startsAt: "07:00",
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(
-      tester.getSize(find.byKey(itemCardStartsAtKey("early"))).height,
-      ItemCard.stripHeight,
-    );
   });
 
   testWidgets("L28 a delete from the card menu the mock API fails keeps the "

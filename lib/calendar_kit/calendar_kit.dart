@@ -11,7 +11,10 @@
 /// [CalendarScheduleEditor] under a [CalendarScheduleHeading], over a page
 /// that a [CalendarScheduleSummary] writes the schedule above once its rows
 /// scroll away, with a [CalendarScheduleOverlapNotice] of the entries the
-/// schedule overlaps.
+/// schedule overlaps. A view's entries draw in the [CalendarKitEntryStyle]
+/// an app gives each through the builders of a [CalendarKitEntryBuilders],
+/// as a [CalendarKitEntryBlock], a [CalendarKitEntryChip] and a
+/// [CalendarKitEntryCard].
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -29,6 +32,12 @@ export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
+export 'material/calendar_kit_entry_builders.dart'
+    show
+        CalendarKitEntryBlock,
+        CalendarKitEntryBuilders,
+        CalendarKitEntryCard,
+        CalendarKitEntryChip;
 export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
 export 'material/calendar_schedule_editor.dart'
