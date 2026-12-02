@@ -119,4 +119,87 @@ void main() {
       "Tue 22:00-Wed 09:30",
     );
   });
+
+  test("LC3 the English default of each word that opens, saves, deletes "
+      "and describes an entry, names the problems of its fields and its "
+      "schedule, and labels its actions", () {
+    const strings = DefaultCalendarKitLocalizations();
+    expect(strings.titleLabel, "Title");
+    expect(strings.titleRequiredMessage, "Enter a title.");
+    expect(strings.newEntryHeading, "New item");
+    expect(strings.editEntryHeading("Task"), "Edit Task");
+    expect(strings.editEntryHeading(null), "Edit item");
+    expect(strings.entryDetailsHeading("Task"), "Task");
+    expect(strings.entryDetailsHeading(null), "Item");
+    expect(strings.saveLabel, "Save");
+    expect(strings.cancelLabel, "Cancel");
+    expect(strings.closeLabel, "Close");
+    expect(strings.deleteLabel, "Delete");
+    expect(strings.editLabel, "Edit");
+    expect(strings.deleteConfirmationTitle, "Delete item?");
+    expect(strings.entryActionsLabel, "Item actions");
+    expect(strings.entryPendingMessage, "This item has a change in progress.");
+    expect(
+      strings.entryWriteRefusedMessage,
+      "The calendar refused this change.",
+    );
+    expect(strings.saveFailedMessage, "The item couldn't be saved.");
+    expect(strings.deleteFailedMessage, "The item couldn't be deleted.");
+    expect(strings.textListHelper, "Separate names with commas");
+    expect(strings.fieldRequiredMessage("Status"), "Status is required.");
+    expect(strings.urlInvalidMessage, "Enter an http or https link.");
+    expect(
+      strings.scheduleEndNotAfterStartMessage,
+      "The end must be after the start.",
+    );
+    expect(
+      strings.scheduleTooManyDaysMessage(366),
+      "The item covers 1 to 366 days.",
+    );
+    expect(strings.scheduleTooManyDaysMessage(1), "The item covers 1 day.");
+    expect(
+      strings.scheduleTooManyDaysMessage(null),
+      "The item covers too many days.",
+    );
+    expect(
+      strings.scheduleSpansDaysMessage,
+      "This item ends on the day it starts.",
+    );
+    expect(
+      strings.scheduleAllDayNotAllowedMessage,
+      "This item can't be all day.",
+    );
+    expect(
+      strings.scheduleSkippedMessage,
+      "The clock skips this time on that day.",
+    );
+    expect(
+      strings.scheduleOutsideHoursMessage,
+      "Outside the calendar's hours.",
+    );
+    expect(strings.schedulePastDayMessage, "Past days are locked.");
+    expect(
+      strings.scheduleBeforeEarliestMessage,
+      "The start can't be in the past.",
+    );
+    expect(strings.scheduleLockedMessage, "Past items are locked.");
+    expect(
+      strings.scheduleStartKeptMessage,
+      "An item in progress keeps its start.",
+    );
+    expect(
+      strings.scheduleKindKeptMessage("All day"),
+      "An item in progress keeps its All day setting.",
+    );
+    expect(strings.scheduleEndInPastMessage, "The end can't be in the past.");
+    expect(
+      strings.scheduleOverlapRefusedMessage("Standup"),
+      "Overlaps Standup.",
+    );
+    expect(
+      strings.scheduleRefusedMessage,
+      "The calendar's rules refuse this time.",
+    );
+    expect(strings.scheduleOtherProblemMessage, "This time isn't allowed.");
+  });
 }
