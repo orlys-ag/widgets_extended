@@ -1609,6 +1609,129 @@ void main() {
     await tester.pump();
     expect(zoneName(tester), "New York");
   });
+
+  testWidgets("EF24 Save refuses a schedule its check names a problem of: it "
+      "writes nothing and scrolls the row of the first message, the Start "
+      "row or else the End row, into view", (tester) async {
+    final store = MemoryCalendarStore<String>(
+      hours: CalendarDayHours(9 * 60, 17 * 60),
+    );
+    addTearDown(store.dispose);
+    final view = find.byType(SingleChildScrollView);
+    Future<void> fillAndScrollDown() async {
+      await tester.enterText(fieldFinder("Title"), "Review");
+      await tester.enterText(fieldFinder("Last"), "Harbour");
+      await tester.pumpAndSettle();
+      final page = pageOf(tester);
+      page.jumpTo(page.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+
+    bool inView(Finder row) {
+      final rect = tester.getRect(row);
+      final shown = tester.getRect(view);
+      return rect.top >= shown.top && rect.bottom <= shown.bottom;
+    }
+
+    // Tuesday's times lie before the history lock's start of today.
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        start: DateTime(2026, 4, 21, 9),
+        end: DateTime(2026, 4, 21, 10),
+        delegate: TestDelegate(fields: ThreeFields.new),
+        policy: const HistoryLockPolicy<String>(),
+      ),
+      size: const Size(800.0, 600.0),
+    );
+    await fillAndScrollDown();
+    final start = find.byKey(scheduleStartKey);
+    // Setup sanity: the check names the start, whose row lies above the
+    // page's view.
+    expect(startMessage(tester), isNotNull);
+    expect(tester.getRect(start).bottom, lessThan(tester.getRect(view).top));
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    expect(store.entries, isEmpty);
+    expect(formFinder(), findsOneWidget);
+    expect(inView(start), isTrue);
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+
+    // 16:00 to 18:00 ends past the hours' 17:00, and starts within them.
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        start: at(16),
+        end: at(18),
+        delegate: TestDelegate(fields: ThreeFields.new),
+      ),
+      size: const Size(800.0, 600.0),
+    );
+    await fillAndScrollDown();
+    final end = find.byKey(scheduleEndKey);
+    // Setup sanity: the check names the end alone, whose row lies above
+    // the page's view.
+    expect(startMessage(tester), isNull);
+    expect(endMessage(tester), isNotNull);
+    expect(tester.getRect(end).bottom, lessThan(tester.getRect(view).top));
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    expect(inView(end), isTrue);
+  });
+
+  testWidgets("EF25 the create form opens with All day on over an all-day "
+      "range and saves an all-day entry, and with All day off over a timed "
+      "range", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, (context) {
+      return showCalendarEntryCreateForm<String>(
+        context,
+        store: store,
+        range: CalendarCreateRange(
+          start: wednesday,
+          end: DateTime(2026, 4, 23),
+          isAllDay: true,
+        ),
+        payload: "",
+        color: placeColor,
+        delegate: TestDelegate(),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        now: wednesdayStart,
+      );
+    });
+    expect(formAllDayOn(), isTrue);
+    await tester.enterText(fieldFinder("Title"), "Offsite");
+    await tester.enterText(fieldFinder("Place"), "Harbour room");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    final saved = store.entries.single;
+    expect(saved.isAllDay, isTrue);
+    expect(saved.start, wednesday);
+    expect(saved.end, DateTime(2026, 4, 23));
+
+    await pumpOpener(tester, createOver(store));
+    expect(formAllDayOn(), isFalse);
+  });
+
+  testWidgets("EF26 a tap on the barrier above the sheet leaves the form "
+      "open", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createOver(store));
+    const above = Offset(400.0, 4.0);
+    // Setup sanity: the point lies above the sheet.
+    expect(tester.getRect(formFinder()).top, greaterThan(above.dy));
+
+    await tester.tapAt(above);
+    await tester.pumpAndSettle();
+    expect(formFinder(), findsOneWidget);
+  });
 }
 
 /// Three fields, the last below a tall gap, refused while it is empty.
