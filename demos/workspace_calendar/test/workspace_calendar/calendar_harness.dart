@@ -12,8 +12,7 @@ import 'package:widgets_extended/calendar/composition/calendar_card.dart'
 import 'package:widgets_extended/calendar/composition/calendar_header.dart'
     show calendarTodayButtonKey, calendarViewButtonKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
-    show
-        shownDaysKey;
+    show shownDaysKey;
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';

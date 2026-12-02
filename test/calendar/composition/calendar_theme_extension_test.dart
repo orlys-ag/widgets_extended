@@ -368,7 +368,10 @@ void main() {
     expect(seen, same(extension.data));
 
     await tester.pumpWidget(
-      MaterialApp(theme: materialTheme(colorScheme: darkScheme), home: probe),
+      MaterialApp(
+        theme: materialTheme(colorScheme: darkScheme),
+        home: probe,
+      ),
     );
     await tester.pumpAndSettle();
     expect(seen, CalendarThemeExtension.fromColorScheme(darkScheme).data);

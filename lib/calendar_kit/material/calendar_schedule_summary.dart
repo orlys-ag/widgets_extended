@@ -141,7 +141,7 @@ class _CalendarScheduleSummaryState<T> extends State<CalendarScheduleSummary<T>>
     CalendarHourLabelFormat format,
   ) {
     String unbroken(String text) {
-      return text.replaceAll(" ", " ");
+      return text.replaceAll(" ", "\u00A0");
     }
 
     final start = dates.formatMediumDate(schedule.startDay);

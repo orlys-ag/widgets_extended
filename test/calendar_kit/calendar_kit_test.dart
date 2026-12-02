@@ -1,7 +1,8 @@
 /// The kit barrel's show clauses and the class modifiers of what it
 /// shows, the imports of the kit's layers, what the kit and the modules
 /// under it may not hold or reach, the demo's declarations the kit takes
-/// over, and the zone scripts' run of the kit's tests.
+/// over, the plain ASCII of the kit's sources, and the zone scripts' run
+/// of the kit's tests.
 library;
 
 import 'dart:io';
@@ -357,6 +358,41 @@ void main() {
     ]);
     expect(result.stdout, isEmpty);
     expect(result.exitCode, 1, reason: "${result.stderr}");
+  });
+
+  test("KA1 each Dart file of the kit and of its tests is plain ASCII", () {
+    final result = Process.runSync("git", <String>[
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "lib/calendar_kit",
+      "test/calendar_kit",
+    ]);
+    expect(result.exitCode, 0, reason: "${result.stderr}");
+    final paths = <String>[
+      for (final line in (result.stdout as String).split("\n"))
+        if (line.trim().endsWith(".dart")) line.trim(),
+    ];
+    // Setup sanity: the listing reaches both directories.
+    expect(paths, contains(barrelPath));
+    expect(paths, contains("test/calendar_kit/calendar_kit_test.dart"));
+    final offenders = <String>[];
+    for (final path in paths) {
+      final bytes = File(path).readAsBytesSync();
+      var line = 1;
+      for (final byte in bytes) {
+        if (byte > 0x7F) {
+          offenders.add("$path:$line");
+          break;
+        }
+        if (byte == 0x0A) {
+          line++;
+        }
+      }
+    }
+    expect(offenders, isEmpty);
   });
 
   test("KR1 the zone script runs the kit's tests beside the scheduling "

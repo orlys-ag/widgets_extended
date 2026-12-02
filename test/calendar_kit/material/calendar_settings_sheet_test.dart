@@ -2,7 +2,8 @@
 /// the sheet, the order the sheet composes its sections in, what each
 /// section shows and reports, the time zone section's manage mode, its
 /// search and list, its controller and the mode swap's layout of quick
-/// toggles, and the motions the kit theme gives them.
+/// toggles, the room the sheet keeps beside a keyboard and a status bar,
+/// and the motions the kit theme gives them.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -1377,5 +1378,131 @@ void main() {
       expect(find.byKey(const ValueKey<String>("host-b")), findsOneWidget);
       expect(find.byKey(const ValueKey<String>("host-a")), findsNothing);
     }
+  });
+
+  testWidgets("SH16 the sheet showCalendarSettings opens rises above the "
+      "keyboard, keeps to nine tenths of the height the keyboard and the "
+      "status bar leave beside its drag handle, keeps the manage mode's "
+      "list at two fifths of that height, from two rows to 320 px, above "
+      "the keyboard, and scrolls the search field to its top as a keyboard "
+      "comes", (tester) async {
+    const screen = 844.0;
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390.0, screen);
+    addTearDown(tester.view.reset);
+    final zones = zoneController();
+    await tester.pumpWidget(
+      app(
+        Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () {
+                showCalendarSettings(
+                  context,
+                  settings: const CalendarSettings(),
+                  zone: null,
+                  zones: zones,
+                  clock: noonClock,
+                  onChanged: (settings) {},
+                  onZoneChanged: (zone) {},
+                );
+              },
+              child: const Text("Open"),
+            );
+          },
+        ),
+        theme: testTheme,
+      ),
+    );
+    await tester.tap(find.text("Open"));
+    await tester.pumpAndSettle();
+    await tapManage(tester);
+    await tester.pumpAndSettle();
+    final route = find.byType(BottomSheet);
+    final field = find.byKey(zoneSearchKey);
+    final list = find.byKey(zoneListKey);
+    // The sheet's own scroll view, which holds the search field.
+    final view = find
+        .ancestor(of: field, matching: find.byType(Scrollable))
+        .first;
+    expect(tester.getSize(list).height, 320.0);
+    // Setup sanity: with no keyboard, the title and the chips put the
+    // field below the top of the sheet's scroll view.
+    expect(
+      tester.getRect(field).top,
+      greaterThan(tester.getRect(view).top + 40.0),
+    );
+    await tester.tap(field);
+    await tester.pump();
+
+    void expectRoom(double keyboard, double top, {bool listFits = true}) {
+      final reason = "keyboard $keyboard, status bar $top";
+      final room = screen - keyboard - top;
+      expect(
+        tester.getSize(list).height,
+        moreOrLessEquals(clampDouble(room * 0.4, 112.0, 320.0)),
+        reason: reason,
+      );
+      expect(
+        tester.getRect(view).bottom,
+        lessThanOrEqualTo(screen - keyboard + 0.5),
+        reason: reason,
+      );
+      if (listFits) {
+        expect(
+          tester.getRect(list).bottom,
+          lessThanOrEqualTo(screen - keyboard + 0.5),
+          reason: reason,
+        );
+      }
+      expect(
+        tester.getRect(view).height,
+        lessThanOrEqualTo(room * 0.9 - kMinInteractiveDimension + 0.5),
+        reason: reason,
+      );
+      expect(
+        tester.getRect(view).top,
+        moreOrLessEquals(tester.getRect(route).top + kMinInteractiveDimension),
+        reason: reason,
+      );
+      expect(
+        tester.getRect(route).top,
+        greaterThanOrEqualTo(top),
+        reason: reason,
+      );
+    }
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300.0);
+    await tester.pumpAndSettle();
+    expectRoom(300.0, 0.0);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600.0);
+    await tester.pumpAndSettle();
+    expectRoom(600.0, 0.0);
+    // The sheet's rows outgrow this room, so it fills nine tenths of it.
+    expect(
+      tester.getRect(view).height,
+      moreOrLessEquals((screen - 600.0) * 0.9 - kMinInteractiveDimension),
+    );
+    expect(
+      tester.getRect(field).top,
+      moreOrLessEquals(tester.getRect(view).top),
+    );
+
+    tester.view.padding = const FakeViewPadding(top: 47.0);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300.0);
+    await tester.pumpAndSettle();
+    expectRoom(300.0, 47.0);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600.0);
+    await tester.pumpAndSettle();
+    // The search field at the top, the list runs on under the keyboard,
+    // where the scroll view clips it.
+    expectRoom(600.0, 47.0, listFits: false);
+    expect(
+      tester.getRect(view).height,
+      moreOrLessEquals(
+        (screen - 600.0 - 47.0) * 0.9 - kMinInteractiveDimension,
+      ),
+    );
   });
 }

@@ -336,7 +336,10 @@ void main() {
       ],
     );
     // Setup sanity: the policy refuses both overlaps.
-    expect(check.overlaps, hasLength(2));
+    expect(<String?>[
+      for (final problem in check.problems)
+        if (problem is CalendarScheduleOverlapRefused<String>) problem.other.id,
+    ], unorderedEquals(<String>["item-2", "item-3"]));
     await pumpNotice(
       tester,
       check,

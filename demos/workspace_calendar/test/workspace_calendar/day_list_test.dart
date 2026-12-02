@@ -4,9 +4,7 @@ library;
 
 import 'package:workspace_calendar/src/calendar_api.dart';
 import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
-    show
-        hoursSliderKey,
-        hourLabelFormatKey;
+    show hoursSliderKey, hourLabelFormatKey;
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';

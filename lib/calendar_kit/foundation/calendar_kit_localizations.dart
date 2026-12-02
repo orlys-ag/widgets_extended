@@ -177,6 +177,10 @@ abstract base class CalendarKitLocalizations {
 }
 
 /// [CalendarKitLocalizations] in US English.
+///
+/// Its words call an entry an item and the form that edits one the item
+/// form, as [DefaultCalendarLocalizations] calls an entry an item; an app
+/// that names its entries otherwise overrides the labels that say so.
 base class DefaultCalendarKitLocalizations extends CalendarKitLocalizations {
   /// The US English words.
   const DefaultCalendarKitLocalizations();
