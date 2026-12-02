@@ -7,7 +7,11 @@
 /// [CalendarSettings] holds a calendar's settings and builds the edit
 /// policy they give, which [showCalendarSettings] opens a
 /// [CalendarSettingsSheet] on, a sheet of six sections an app may also
-/// place on their own.
+/// place on their own. An entry's form edits its schedule with a
+/// [CalendarScheduleEditor] under a [CalendarScheduleHeading], over a page
+/// that a [CalendarScheduleSummary] writes the schedule above once its rows
+/// scroll away, with a [CalendarScheduleOverlapNotice] of the entries the
+/// schedule overlaps.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -27,6 +31,12 @@ export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
 export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
+export 'material/calendar_schedule_editor.dart'
+    show CalendarScheduleEditor, CalendarScheduleEditorState;
+export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;
+export 'material/calendar_schedule_overlap_notice.dart'
+    show CalendarScheduleOverlapNotice;
+export 'material/calendar_schedule_summary.dart' show CalendarScheduleSummary;
 export 'material/calendar_settings_sheet.dart'
     show
         CalendarSettingsDaysSection,

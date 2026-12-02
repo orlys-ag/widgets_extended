@@ -357,7 +357,7 @@ void main() {
     ]);
     expect(result.stdout, isEmpty);
     expect(result.exitCode, 1, reason: "${result.stderr}");
-  }, skip: true);
+  });
 
   test("KR1 the zone script runs the kit's tests beside the scheduling "
       "and calendar modules' when given no test arguments", () {

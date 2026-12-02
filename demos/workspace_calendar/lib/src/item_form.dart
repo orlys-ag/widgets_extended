@@ -1,16 +1,18 @@
 /// The calendar's create flow, its item form, which also shows an item
 /// read-only, and the delete confirmation.
 ///
-/// The form opens in a modal bottom sheet: a heading ([ScheduleHeading]),
-/// which writes the schedule's length after the form's title and its zone at
-/// the sheet's top right, over a scrolling page of the schedule section,
-/// which every item type shares and which edits a [CalendarSchedule], the
-/// overlap notice ([ScheduleOverlapNotice]) while the schedule overlaps
+/// The form opens in a modal bottom sheet: a heading
+/// ([CalendarScheduleHeading]), which writes the schedule's length after the
+/// form's title and its zone at the sheet's top right, over a scrolling page
+/// of the schedule editor ([CalendarScheduleEditor]), which every item type
+/// shares and which edits a [CalendarSchedule], the overlap notice
+/// ([CalendarScheduleOverlapNotice]) while the schedule overlaps
 /// other entries, and the item's own fields, generated from the item type's
 /// schema. The page's parts lie on the sheet with no card around them, at
 /// the page's margins, and nothing on it stays in place as it scrolls. Once
 /// the page has scrolled the Start row wholly out of its view, a
-/// summary of the schedule's days and times ([ScheduleSummary]) grows in
+/// summary of the schedule's days and times ([CalendarScheduleSummary])
+/// grows in
 /// under the heading, the page's view then starting under it and what the
 /// page shows staying where it lies, and it shrinks out as soon as any of
 /// the row comes back; while the page scrolls itself, as to a message, the
@@ -46,10 +48,9 @@ import 'calendar_item.dart';
 import 'calendar_settings.dart';
 import 'calendar_schema.dart';
 import 'harbor_theme.dart';
-import 'schedule_section.dart';
 
 /// The key of the form's scheduling part, which holds the
-/// [ScheduleSection], with no card around it.
+/// [CalendarScheduleEditor], with no card around it.
 const ValueKey<String> formSchedulingCardKey = ValueKey<String>(
   "form-scheduling-card",
 );
@@ -223,7 +224,7 @@ String scheduleProblemMessage(CalendarScheduleProblem problem) {
 /// fields and the envelope key them ([CalendarScheduleProblem.atEnd]), the
 /// first problem of each key giving its message. A refused overlap
 /// ([CalendarScheduleOverlapRefused]) gives none: the overlap notice
-/// ([ScheduleOverlapNotice]) states it.
+/// ([CalendarScheduleOverlapNotice]) states it.
 Map<String, String> scheduleErrorsOf(
   Iterable<CalendarScheduleProblem> problems,
 ) {
@@ -240,7 +241,9 @@ Map<String, String> scheduleErrorsOf(
 }
 
 /// Opens the form for [item] in a sheet that comes in and leaves as a
-/// surface ([HarborMotion.surface]).
+/// surface ([HarborMotion.surface]). The form's schedule parts draw in
+/// [harborKitTheme], moving over the motion of the [CalendarTheme] the sheet
+/// opens under ([CalendarKitThemeData.standardMotionOf]).
 Future<void> _showForm(
   BuildContext context, {
   required CalendarStore<ItemPayload> store,
@@ -263,15 +266,22 @@ Future<void> _showForm(
     isDismissible: false,
     sheetAnimationStyle: HarborMotion.of(context, HarborMotion.surface),
     builder: (context) {
-      return _ItemForm(
-        store: store,
-        item: item,
-        readOnly: readOnly,
-        policy: policy ?? const UnrestrictedEditPolicy<ItemPayload>(),
-        now: now ?? _clockNow,
-        hourLabelFormat: hourLabelFormat,
-        slotMinutes: slotMinutes,
-        firstColumn: firstColumn,
+      return CalendarKitTheme(
+        data: harborKitTheme.copyWith(
+          standardMotion: CalendarKitThemeData.standardMotionOf(
+            CalendarTheme.of(context),
+          ),
+        ),
+        child: _ItemForm(
+          store: store,
+          item: item,
+          readOnly: readOnly,
+          policy: policy ?? const UnrestrictedEditPolicy<ItemPayload>(),
+          now: now ?? _clockNow,
+          hourLabelFormat: hourLabelFormat,
+          slotMinutes: slotMinutes,
+          firstColumn: firstColumn,
+        ),
       );
     },
   );
@@ -292,6 +302,13 @@ const EdgeInsets _revealPadding = EdgeInsets.all(20.0);
 CalendarNow _clockNow() {
   final time = DateTime.now();
   return CalendarNow(time: time, today: time);
+}
+
+/// The style of [item]'s card in the overlap notice: its type's edge
+/// colour and icon ([harborTypeStyleOf]).
+CalendarKitEntryStyle _overlapStyleOf(CalendarItem item) {
+  final style = harborTypeStyleOf(item.type);
+  return CalendarKitEntryStyle(edge: style.edge, icon: style.icon);
 }
 
 /// The form for [item]: a draft when its id is null, which Save creates,
@@ -420,8 +437,8 @@ class _ItemFormState extends State<_ItemForm> {
   /// scrolls into view; new for each type.
   final Map<String, GlobalKey> _fieldKeys = <String, GlobalKey>{};
 
-  final GlobalKey<ScheduleSectionState> _sectionKey =
-      GlobalKey<ScheduleSectionState>();
+  final GlobalKey<CalendarScheduleEditorState<ItemPayload>> _sectionKey =
+      GlobalKey<CalendarScheduleEditorState<ItemPayload>>();
 
   /// Whether the schedule's summary shows under the heading: once the
   /// Start row has scrolled wholly out of the page's view.
@@ -666,7 +683,7 @@ class _ItemFormState extends State<_ItemForm> {
   }
 
   /// The entries the store shows from the schedule's first day to the day
-  /// after its last, so that the checks the schedule section makes of its
+  /// after its last, so that the checks the schedule editor makes of its
   /// pickers' times, an end moved onto the next day among them, see that
   /// day's entries too.
   List<CalendarEntry<ItemPayload>> _othersNow() {
@@ -1025,7 +1042,7 @@ class _ItemFormState extends State<_ItemForm> {
   /// the page's view, and hides it where any of the row shows;
   /// while the page scrolls by no drag, as a reveal animates it, places
   /// nothing until that scroll ends, as an animated scroll would undo the
-  /// summary's move of the offset ([ScheduleSummary]).
+  /// summary's move of the offset ([CalendarScheduleSummary]).
   void _placeSummary() {
     if (!mounted) {
       return;
@@ -1213,11 +1230,11 @@ class _ItemFormState extends State<_ItemForm> {
     ];
     final schedulingCard = KeyedSubtree(
       key: formSchedulingCardKey,
-      child: ScheduleSection(
+      child: CalendarScheduleEditor<ItemPayload>(
         key: _sectionKey,
         check: _scheduleCheck,
         hours: widget.store.hours,
-        slotMinutes: widget.slotMinutes,
+        minuteStep: widget.slotMinutes,
         hourLabelFormat: widget.hourLabelFormat,
         now: widget.now,
         store: widget.store,
@@ -1271,7 +1288,7 @@ class _ItemFormState extends State<_ItemForm> {
               children: <Widget>[
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                  child: ScheduleHeading(
+                  child: CalendarScheduleHeading<ItemPayload>(
                     title: heading,
                     check: _scheduleCheck,
                     zone: widget.store.zone,
@@ -1282,7 +1299,7 @@ class _ItemFormState extends State<_ItemForm> {
                 // no taller than its page, so the sheet is no taller than
                 // its contents.
                 Flexible(
-                  child: ScheduleSummary(
+                  child: CalendarScheduleSummary<ItemPayload>(
                     check: _scheduleCheck,
                     hourLabelFormat: widget.hourLabelFormat,
                     shown: _summaryShown,
@@ -1301,7 +1318,7 @@ class _ItemFormState extends State<_ItemForm> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
                             schedulingCard,
-                            ScheduleOverlapNotice(
+                            CalendarScheduleOverlapNotice<ItemPayload>(
                               key: _noticeKey,
                               check: _scheduleCheck,
                               hourLabelFormat: widget.hourLabelFormat,
@@ -1309,6 +1326,7 @@ class _ItemFormState extends State<_ItemForm> {
                               locked: _locked,
                               padding: const EdgeInsets.only(top: 12.0),
                               onChanged: _scheduleChanged,
+                              entryStyleOf: _overlapStyleOf,
                             ),
                             const SizedBox(height: 12.0),
                             itemCard,
