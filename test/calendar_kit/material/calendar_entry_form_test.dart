@@ -530,8 +530,10 @@ void main() {
     expect(formFinder(), findsNothing);
   });
 
-  testWidgets("EF6 the details form shows the entry and takes no input, its "
-      "one action Close", (tester) async {
+  testWidgets("EF6 the details form shows the entry, its schedule's days and "
+      "times among it, and takes no input, its one action Close", (
+    tester,
+  ) async {
     final store = storeOf(<CalendarEntry<String>>[
       note("a", "Review", at(9), at(10)),
     ]);
@@ -556,6 +558,11 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(formDateShows("Start date", "2026-04-22"), findsOneWidget);
+    expect(timeFieldShows("Start time", "09:00"), findsOneWidget);
+    expect(formDateShows("End date", "2026-04-22"), findsOneWidget);
+    expect(timeFieldShows("End time", "10:00"), findsOneWidget);
+    expect(summaryText(tester), unbroken("Wed, Apr 22, 09:00-10:00"));
     final summary = summaryText(tester);
     final allDay = formAllDayOn();
     for (final textField in tester.widgetList<TextField>(
