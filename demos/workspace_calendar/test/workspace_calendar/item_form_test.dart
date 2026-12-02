@@ -13,6 +13,8 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar/views/week_strip.dart'
     show WeekStrip, weekStripDayKey;
 import 'package:widgets_extended/widgets_extended.dart';
+import 'package:workspace_calendar/src/calendar_api.dart'
+    show CalendarValidationException;
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/item_form.dart';
@@ -153,6 +155,24 @@ final class _FailedUpdates extends MemoryCalendarStore<ItemPayload> {
   @override
   Future<CalendarItem> update(CalendarItem entry) async {
     throw error;
+  }
+}
+
+/// A store whose updates the API refuses as invalid under a key no field of
+/// the form shows.
+final class _RefusedUpdates extends MemoryCalendarStore<ItemPayload> {
+  _RefusedUpdates()
+    : super(
+        entries: <CalendarItem>[
+          task(DateTime(2026, 4, 22, 9), DateTime(2026, 4, 22, 10)),
+        ],
+      );
+
+  @override
+  Future<CalendarItem> update(CalendarItem entry) async {
+    throw const CalendarValidationException(<String, String>{
+      "type": "Unknown type.",
+    });
   }
 }
 
@@ -434,6 +454,36 @@ void main() {
     await tester.tap(formButton("Cancel"));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets("IF13 a validation refusal whose messages name no field the "
+      "form shows leaves the form open, saying the item was not saved and "
+      "taking input, and lets no error go on", (tester) async {
+    final store = _RefusedUpdates();
+    addTearDown(store.dispose);
+    await openForm(tester, store);
+
+    final uncaught = <Object>[];
+    await runZonedGuarded(
+      () async {
+        await tester.tap(saveFinder());
+      },
+      (error, stackTrace) {
+        uncaught.add(error);
+      },
+    );
+    await tester.pump();
+    // Long enough for a sheet that closed to have left.
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(uncaught, isEmpty);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text("Unknown type."), findsNothing);
+    expect(
+      find.text(const DefaultCalendarKitLocalizations().saveFailedMessage),
+      findsOneWidget,
+    );
+    expect(isEnabled(tester, saveFinder()), isTrue);
   });
 
   testWidgets("FC1 the form's page is the scheduling part and the item's "
