@@ -824,19 +824,27 @@ void main() {
     );
   });
 
-  testWidgets("EB5 a card's predicted height is 54 with no summaries and 71 "
-      "with some, and equals the card's height, strips left out", (
+  testWidgets("EB5 a card's predicted height is its height at a text scale "
+      "of 1, 50 with no summaries and 70 with some, its summary line laid "
+      "out at the rounded height of one line of the text around it", (
     tester,
   ) async {
-    for (final (summaries, extent) in <(List<String>, double)>[
-      (const <String>[], 54.0),
-      (const <String>["One", "Two"], 71.0),
-    ]) {
-      final style = CalendarKitEntryStyle(
-        edge: noteColor,
-        summaries: summaries,
-      );
-      expect(CalendarKitEntryCard.extentOf(style), extent);
+    const plain = CalendarKitEntryStyle(edge: noteColor);
+    // Two summaries whose joined line, "One, Two", fits the card's 250 px
+    // line at a text scale of 1.5, so no case wraps it.
+    const summed = CalendarKitEntryStyle(
+      edge: noteColor,
+      summaries: <String>["One", "Two"],
+    );
+    expect(CalendarKitEntryCard.extentOf(plain), 50.0);
+    expect(CalendarKitEntryCard.extentOf(summed), 70.0);
+
+    /// Pumps the card of [style] 300 wide with an unbounded height, as the
+    /// body of a scaffold, under what [around] puts above it.
+    Future<void> pumpCard(
+      CalendarKitEntryStyle style, {
+      Widget Function(BuildContext context, Widget card)? around,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
@@ -844,21 +852,71 @@ void main() {
             body: UnconstrainedBox(
               child: SizedBox(
                 width: 300.0,
-                child: CalendarKitEntryCard<String>(
-                  entry: shownTask(),
-                  style: style,
+                child: Builder(
+                  builder: (context) {
+                    final Widget card = CalendarKitEntryCard<String>(
+                      entry: shownTask(),
+                      style: style,
+                    );
+                    return around == null ? card : around(context, card);
+                  },
                 ),
               ),
             ),
           ),
         ),
       );
+    }
+
+    double cardHeight() {
+      return tester.getSize(find.byType(CalendarKitEntryCard<String>)).height;
+    }
+
+    double summaryHeight() {
+      return tester.getSize(find.text("One, Two")).height;
+    }
+
+    for (final style in <CalendarKitEntryStyle>[plain, summed]) {
+      await pumpCard(style);
+      // Setup sanity: the title takes one line.
+      expect(tester.getSize(find.text(title)).height, 20.0);
       expect(
-        tester.getSize(find.byType(CalendarKitEntryCard<String>)).height,
-        CalendarKitEntryCard.extentOf(style),
-        reason: "$summaries",
+        cardHeight(),
+        closeTo(CalendarKitEntryCard.extentOf(style), 0.005),
+        reason: "${style.summaries}",
       );
     }
+
+    // A text scale of 1.5 lays the summary line out at 21 px times 1.43,
+    // rounded, while the title still fits its row.
+    await pumpCard(
+      summed,
+      around: (context, card) {
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: card,
+        );
+      },
+    );
+    // Setup sanity: the summary line takes one line.
+    expect(summaryHeight(), 30.0);
+    expect(cardHeight(), closeTo(80.0, 0.005));
+
+    // A text height of 2.0 around the card lays its summary line out at
+    // 14 px times 2.0.
+    await pumpCard(
+      summed,
+      around: (context, card) {
+        return DefaultTextStyle.merge(
+          style: const TextStyle(height: 2.0),
+          child: card,
+        );
+      },
+    );
+    expect(summaryHeight(), 28.0);
+    expect(cardHeight(), closeTo(50.0 + 14.0 * 2.0, 0.005));
   });
 
   testWidgets("EB6 the card's menu runs the kit theme's quick motion, reads "

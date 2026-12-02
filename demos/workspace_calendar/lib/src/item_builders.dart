@@ -37,8 +37,8 @@ class ItemBuilders {
   /// Agenda's cards.
   final CalendarCardBuilder<ItemPayload>? card;
 
-  /// The height of [card]'s card of an entry, its strips left out, which
-  /// Agenda predicts a card it has not built by.
+  /// Agenda's estimate of the height of [card]'s card of an entry, its
+  /// strips left out, by which Agenda predicts a card it has not built.
   final double Function(ShownItem entry)? cardExtent;
 
   /// What each view shows while its days are read.
@@ -84,10 +84,17 @@ CalendarKitEntryStyle harborEntryStyleOf(CalendarItem entry) {
   );
 }
 
-/// The height of [entry]'s card, its strips left out, as Agenda predicts
-/// it: [CalendarKitEntryCard.extentOf] its style.
+/// Agenda's estimate of the height of Harbor's card of [entry], its strips
+/// left out, by which Agenda predicts a card it has not built: 6 px above
+/// the title's 40 px row, 8 below it, and 17 for the line of summaries
+/// where [harborEntryStyleOf] gives the entry some. That is 4 px above
+/// [CalendarKitEntryCard.extentOf] of the entry's style with no summaries,
+/// and 1 above it with some.
 double harborCardExtent(ShownItem entry) {
-  return CalendarKitEntryCard.extentOf(harborEntryStyleOf(entry.entry));
+  final summaries = harborEntryStyleOf(entry.entry).summaries.isEmpty
+      ? 0.0
+      : 17.0;
+  return 6.0 + 40.0 + summaries + 8.0;
 }
 
 /// A [CalendarKitEntryBlock] of [entry] and [details].

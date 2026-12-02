@@ -88,8 +88,9 @@ final class CalendarKitEntryBuilders<T> {
     );
   }
 
-  /// The height of [card]'s card of [entry], its strips left out:
-  /// [CalendarKitEntryCard.extentOf] the style [styleOf] gives the entry.
+  /// The height of [card]'s card of [entry], its strips left out, by which
+  /// Agenda predicts a card it has not built: [CalendarKitEntryCard.extentOf]
+  /// of the style [styleOf] gives the entry.
   double cardExtent(CalendarShownEntry<T> entry) {
     return CalendarKitEntryCard.extentOf(styleOf(entry.entry));
   }
@@ -696,20 +697,36 @@ class CalendarKitEntryCard<T> extends StatelessWidget {
   /// The size of the style's icon.
   static const double _iconSize = 18.0;
 
+  /// The space around the title's row and the line of summaries.
+  static const EdgeInsets _padding = EdgeInsets.fromLTRB(8.0, 2.0, 8.0, 8.0);
+
   /// The height of the title's row: the menu button's, at its compact
-  /// size.
+  /// size, which holds a title of one line or two at a text scale of 1.
   static const double _titleRowHeight = 40.0;
 
-  /// The height of the line of summaries.
-  static const double _summaryHeight = 17.0;
+  /// The height a paragraph lays the line of summaries out at, at a text
+  /// scale of 1 under Material 3's body text: the built-in calendar
+  /// theme's [CalendarThemeData.entryCardSummaryStyle] font size times the
+  /// height of [Typography.englishLike2021]'s body text, rounded to a whole
+  /// pixel, as a paragraph rounds the ascent plus descent of its line.
+  static final double _summaryLineHeight =
+      (CalendarThemeData.builtIn.entryCardSummaryStyle.fontSize! *
+              Typography.englishLike2021.bodyMedium!.height!)
+          .roundToDouble();
 
-  /// The height of a card in [style], its strips left out: its top and
-  /// bottom padding, the row of its title and menu button, and a line of
-  /// summaries where the style has some. Agenda predicts a card it has not
-  /// built by it.
+  /// The height of a card in [style], its strips left out, at a text scale
+  /// of 1 under Material 3's body text and the built-in calendar theme's
+  /// card styles: its padding, the row of its title and menu button, and,
+  /// where the style has summaries, their line laid out as one line. Agenda
+  /// predicts a card it has not built by it.
+  ///
+  /// The card lays out at another height under another text scale, with
+  /// summaries that wrap onto a second line, or under another body text
+  /// height or card font size, since its title and summaries draw in the
+  /// text style around it and the calendar theme's card styles.
   static double extentOf(CalendarKitEntryStyle style) {
-    final summaries = style.summaries.isEmpty ? 0.0 : _summaryHeight;
-    return 6.0 + _titleRowHeight + summaries + 8.0;
+    final summaries = style.summaries.isEmpty ? 0.0 : _summaryLineHeight;
+    return _padding.vertical + _titleRowHeight + summaries;
   }
 
   @override
@@ -783,7 +800,7 @@ class CalendarKitEntryCard<T> extends StatelessWidget {
               top: true,
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8.0, 2.0, 8.0, 8.0),
+            padding: _padding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[

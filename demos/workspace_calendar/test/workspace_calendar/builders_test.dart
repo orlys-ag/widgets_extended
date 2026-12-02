@@ -2140,8 +2140,8 @@ void main() {
   });
 
   test("HE1 an item's style is its type's edge, tint and icon and its "
-      "schema's summaries in summary-key order, and its card's predicted "
-      "height counts the summaries' line", () {
+      "schema's summaries in summary-key order, and Agenda's estimate of its "
+      "card is 71 with summaries and 54 with none", () {
     final cases = <CalendarItemType, (Map<String, Object?>, List<String>)>{
       CalendarItemType.task: (
         <String, Object?>{"priority": "high", "status": "inProgress"},
@@ -2178,5 +2178,17 @@ void main() {
         reason: type.id,
       );
     }
+
+    final bare = calendarItem(
+      id: "item-bare",
+      type: CalendarItemType.task,
+      title: "Item",
+      start: nineOClock(),
+      end: nineOClock().add(const Duration(hours: 1)),
+      fields: const <String, Object?>{},
+    );
+    // Setup sanity: a task whose fields are empty has no summaries.
+    expect(harborEntryStyleOf(bare).summaries, isEmpty);
+    expect(harborCardExtent(ShownItem(bare, pending: false)), 54.0);
   });
 }
