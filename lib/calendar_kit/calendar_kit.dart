@@ -20,7 +20,10 @@
 /// refused write worded by a [CalendarEntryFormRefusal]; it opens in a
 /// sheet through [showCalendarEntryCreateForm], [showCalendarEntryEditForm]
 /// and [showCalendarEntryDetails], and asks before a delete as
-/// [showCalendarEntryDeleteConfirmation] does.
+/// [showCalendarEntryDeleteConfirmation] does. A
+/// [CalendarSchemaFormDelegate] makes an entry's fields from a list of
+/// [CalendarFormFieldSpec]s, a choice's options [CalendarFormChoice]s, and
+/// converts their values to and from the entry's payload.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -65,6 +68,8 @@ export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;
 export 'material/calendar_schedule_overlap_notice.dart'
     show CalendarScheduleOverlapNotice;
 export 'material/calendar_schedule_summary.dart' show CalendarScheduleSummary;
+export 'material/calendar_schema_form_delegate.dart'
+    show CalendarFormChoice, CalendarFormFieldSpec, CalendarSchemaFormDelegate;
 export 'material/calendar_settings_sheet.dart'
     show
         CalendarSettingsDaysSection,

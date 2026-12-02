@@ -33,9 +33,9 @@ void main() {
       "and its opener, each settings section, the zone section's "
       "controller, the schedule editor, heading, summary and overlap "
       "notice, the styled entry builders with their block, chip and card, "
-      "and the entry form with its delegate, fields, session, refusal, "
-      "openers and delete confirmation: every name the kit barrel "
-      "shows", () {
+      "the entry form with its delegate, fields, session, refusal, openers "
+      "and delete confirmation, and the schema delegate with its field "
+      "specs and choices: every name the kit barrel shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -84,6 +84,9 @@ void main() {
       CalendarEntryFormSession<String>,
       CalendarEntryFormRefusal,
       CalendarEntryForm<String>,
+      CalendarSchemaFormDelegate<String>,
+      CalendarFormFieldSpec,
+      CalendarFormChoice,
     ];
     CalendarKitEntryStyle edgeOf(CalendarEntry<String> entry) {
       return CalendarKitEntryStyle(edge: entry.color);
@@ -132,5 +135,5 @@ void main() {
       entryParts.difference(shownNames(File(barrelPath).readAsStringSync())),
       isEmpty,
     );
-  }, skip: true);
+  });
 }

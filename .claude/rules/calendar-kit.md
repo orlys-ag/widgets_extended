@@ -13,7 +13,7 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
 | Layer | Directory | Imports | Holds |
 |---|---|---|---|
 | Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController`, the form delegate, `CalendarEntryFormDelegate`, with its fields, session and refusal |
-| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers and delete confirmation |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers and delete confirmation, the schema delegate, `CalendarSchemaFormDelegate`, with its field specs |
 
 ## Conventions that cut across every layer
 
