@@ -365,5 +365,5 @@ void main() {
       File("tool/test_calendar_in_zone.sh").readAsLinesSync(),
       contains("  set -- test/scheduling test/calendar test/calendar_kit"),
     );
-  }, skip: true);
+  });
 }

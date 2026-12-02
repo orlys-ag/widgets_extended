@@ -1497,6 +1497,27 @@ other details the views report, and the calendar barrel shows it from
 there, so code that names it through a barrel still compiles; code that
 imports it from `calendar/composition/calendar_view.dart` imports
 `calendar/views/view_details.dart` instead.
+- Added `calendar_kit`, experimental as the calendar is: its API may change
+in any release, a patch release included, until it is declared stable. Its
+barrel, `package:widgets_extended/calendar_kit/calendar_kit.dart`, which
+`package:widgets_extended/widgets_extended.dart` re-exports, gives the parts
+a calendar screen is built from around `CalendarView`, generic over the
+entry payload: the kit theme, `CalendarKitThemeData`, which the parts read
+from a `CalendarKitTheme`, else a `CalendarKitThemeExtension` in the
+Material theme, else defaults derived from the ambient calendar theme and
+colour scheme; the kit strings, `CalendarKitLocalizations`, with the US
+English `DefaultCalendarKitLocalizations`; `CalendarSettings`, whose
+`editPolicyFor` builds the edit policy the settings give;
+`showCalendarSettings` and its `CalendarSettingsSheet`, of six section
+widgets an app may place on their own, the time zone section's manage mode
+held in a `CalendarZoneManagingController`; and `CalendarScheduleEditor`,
+`CalendarScheduleHeading`, `CalendarScheduleSummary` and
+`CalendarScheduleOverlapNotice`, the notice styling each card with the
+`CalendarKitEntryStyle` an app's `entryStyleOf` gives its entry.
+- Added `CalendarThemeExtension.themeOf`, the calendar theme a
+`CalendarView` under a context draws with: the nearest `CalendarTheme`'s,
+else the Material theme's `CalendarThemeExtension` or the theme its
+`ColorScheme` gives, else `CalendarThemeData.builtIn`.
 
 ## 0.0.35
 
