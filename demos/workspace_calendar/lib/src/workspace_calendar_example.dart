@@ -1,75 +1,49 @@
-/// A workspace calendar over a calendar API: the module's [CalendarView], in
-/// Agenda, Day, Week and Month, under the workspace's app bar, with its
-/// Today pill, and the settings sheet.
+/// A workspace calendar over a calendar API: the kit's [CalendarWorkspace],
+/// in Agenda, Day, Week and Month, in the demo's [Scaffold], under its app
+/// bar, with its add button.
 ///
-/// The calendar reads the range it shows through a [CachingCalendarStore]
-/// over a [CalendarApiSource], which caches the days it has read and
-/// writes one change per item at a time, over a [MockCalendarApi] seeded
-/// around today where no API is given. It draws its items with
-/// [harborItemBuilders], unless given others, in the Harbor theme,
-/// [harborCalendarTheme], with the kit's parts in [harborKitTheme], and a
-/// screen reader hears each of Month's chips name its item's type.
+/// The workspace reads the range it shows through the [CachingCalendarStore]
+/// its [CalendarWorkspaceController] makes over a [CalendarApiSource], which
+/// caches the days it has read and writes one change per item at a time,
+/// over a [MockCalendarApi] seeded around today where no API is given. It
+/// draws its items with [harborItemBuilders], unless given others, in the
+/// Harbor theme, [harborCalendarTheme], with the kit's parts in
+/// [harborKitTheme] and the item form in the theme [itemFormThemeOf] gives,
+/// and a screen reader hears each of Month's chips name its item's type.
 ///
-/// The calendar's header holds, beside the month's title, the Today button,
-/// which shows while a tap on it would change what the calendar shows and
-/// brings it to today on the clock of the chosen zone, the view button,
-/// and at the row's end the settings button. The calendar opens on Agenda,
-/// and is always editable: Week's and Day's items move and resize, a hold
-/// on an empty slot or on a day in Month, or a mouse drag across slots,
-/// creates, and Agenda's cards offer Edit and Delete, as the settings'
-/// edit policy allows. Agenda marks no gap between items with a row of
-/// its own.
-///
-/// The add button floats over the calendar's bottom right corner in every
-/// view, and opens the create flow on one slot
-/// of the selected day, in Agenda the day a tap on the calendar card or a
-/// drag of the list selects: at the first slot from the start the
-/// settings' edit policy gives the day, after the current time on today,
-/// that no item holds. On a day whose items are still being read, the
-/// flow opens once they are, and where their read fails a message says
-/// they could not be read. Week's, Day's and Month's grids keep their
-/// last slot and their last week clear of it, above the screen's bottom
-/// inset too, while Agenda's rows pass under it.
-///
-/// The settings sheet, the kit's [CalendarSettingsSheet], which opens from
-/// the header's settings button, holds the time zone, the weekday a week starts on, which every view's
-/// weeks and columns follow, and which weekdays show, the length of the
-/// calendar's slots, which the item form's times step by too, and the
-/// hours the calendar shows and schedules in, with whether Week and Day
-/// label them AM/PM, and under them whether items may overlap. A pinch on
-/// a grid sets the least width of a day in Week, Day and Month and the
-/// least height of the timed grids' slots, on the calendar's
-/// [CalendarController].
+/// The calendar opens on Agenda and today, and is always editable. The add
+/// button floats over the calendar's bottom right corner in every view, and
+/// asks a create on the selected day
+/// ([CalendarWorkspaceController.createOnSelectedDay]), in Agenda the day a
+/// tap on the calendar card or a drag of the list selects. Week's, Day's
+/// and Month's grids keep their last slot and their last week clear of it,
+/// above the screen's bottom inset too, while Agenda's rows pass under it.
 ///
 /// The settings the calendar opens on ([WorkspaceCalendarExample.settings])
-/// hold the history lock and Month's layout, which the sheet does not offer.
-/// The lock, off unless they turn it on, keeps the past as it is: no item
-/// before today, or with [CalendarSettings.lockEarlierToday] before now, is
-/// moved, resized, edited or deleted, nor does an item move, resize or get
-/// created there, and an item in progress changes only its end. A create with
-/// no time left after the lock on its day says so.
+/// hold the history lock and Month's layout, which the settings sheet does
+/// not offer. The lock, off unless they turn it on, keeps the past as it
+/// is: no item before today, or with [CalendarSettings.lockEarlierToday]
+/// before now, is moved, resized, edited or deleted, nor does an item move,
+/// resize or get created there, and an item in progress changes only its
+/// end. A create with no time left after the lock on its day says so.
 ///
-/// The sheet's overlap switch lets items overlap: Week's and Day's moves,
-/// resizes and creates then go over other items' times, the items sharing a
-/// time side by side, and a [MockCalendarApi] stores them. Off, the gestures
-/// keep to free time and the mock API refuses an item whose new times share
-/// time with another.
+/// The settings sheet's overlap switch lets items overlap: Week's and Day's
+/// moves, resizes and creates then go over other items' times, the items
+/// sharing a time side by side, and a [MockCalendarApi] stores them. Off,
+/// the gestures keep to free time and the mock API refuses an item whose
+/// new times share time with another.
 ///
-/// The sheet's time zone part picks the zone among the device's and those
-/// the user added in the sheet's manage mode, which its Manage chip turns
-/// on, from the zones of the loaded zone database, which the calendar
-/// loads when it opens where its host has loaded none. The zone picked is
-/// the store's, which every view then draws on, the
-/// item form writes and reads its times on, and the history lock judges
-/// on. The store reads [WorkspaceCalendarExample.readAhead] days on each
-/// side of the range it shows, so a change of zone finds the shown days
-/// read.
+/// The settings sheet's time zone part lists the zones of the loaded zone
+/// database, which the calendar loads when it opens where its host has
+/// loaded none. The store reads [WorkspaceCalendarExample.readAhead] days
+/// on each side of the range it shows, so a change of zone finds the shown
+/// days read.
 ///
-/// A tap on an item opens its form, which edits it unless the history
-/// lock holds it locked, and otherwise shows it read-only; a create
-/// the calendar's gestures pick opens the create flow over the range
-/// picked; Agenda's Edit opens the form, and its Delete asks before it
-/// deletes. A write that fails says why.
+/// The rest is the workspace's: its header, with the Today button, the view
+/// button and the settings button, its settings sheet, the item form a tap,
+/// a create or Agenda's Edit opens, Agenda's Delete, which asks first, and
+/// the messages that say why a create or a write failed, in the words of
+/// the demo's form delegate ([itemFormDelegate]) where it gives some.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -149,24 +123,26 @@ class WorkspaceCalendarExample extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Above the calendar's state, so every dialog, menu and sheet it opens
-    // from its own context captures the three themes.
+    // Above the screen's state, so every dialog, menu and sheet the
+    // workspace opens from its own context captures the three themes.
     final theme = calendarTheme ?? harborCalendarTheme;
+    final shown = HarborMotion.animates(context)
+        ? theme
+        : theme.copyWith(motionDuration: Duration.zero);
     return Theme(
       data: _theme,
       child: CalendarTheme(
-        data: HarborMotion.animates(context)
-            ? theme
-            : theme.copyWith(motionDuration: Duration.zero),
+        data: shown,
         child: CalendarKitTheme(
           data: harborKitTheme,
-          child: _WorkspaceCalendar(
+          child: _WorkspaceScreen(
             today: today,
             api: api,
             clock: clock ?? DateTime.now,
             settings: settings,
             builders: builders,
             readAhead: readAhead,
+            formTheme: itemFormThemeOf(shown),
           ),
         ),
       ),
@@ -174,14 +150,15 @@ class WorkspaceCalendarExample extends StatelessWidget {
   }
 }
 
-class _WorkspaceCalendar extends StatefulWidget {
-  const _WorkspaceCalendar({
+class _WorkspaceScreen extends StatefulWidget {
+  const _WorkspaceScreen({
     required this.today,
     required this.api,
     required this.clock,
     required this.settings,
     required this.builders,
     required this.readAhead,
+    required this.formTheme,
   });
 
   final DateTime? today;
@@ -191,45 +168,35 @@ class _WorkspaceCalendar extends StatefulWidget {
   final ItemBuilders builders;
   final int readAhead;
 
+  /// The kit theme the item form draws in, whose surface motion the
+  /// workspace's snack bars run too.
+  final CalendarKitThemeData formTheme;
+
   @override
-  State<_WorkspaceCalendar> createState() {
-    return _WorkspaceCalendarState();
+  State<_WorkspaceScreen> createState() {
+    return _WorkspaceScreenState();
   }
 }
 
-class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
-  late final CachingCalendarStore<ItemPayload> _store;
-
-  /// The API [_store] reads and writes through, kept so a
-  /// [MockCalendarApi]'s overlap rule follows [_settings]
+class _WorkspaceScreenState extends State<_WorkspaceScreen> {
+  /// The API the workspace's store reads and writes through, kept so a
+  /// [MockCalendarApi]'s overlap rule follows the workspace's settings
   /// ([_setApiOverlaps]). A mock is seeded around the device's today, as
-  /// [initState] reads it before [_store] is made.
+  /// [initState] reads it before the workspace's controller is made.
   late final CalendarApi _api =
       widget.api ??
       MockCalendarApi.seeded(
         CalendarDates.dateOnly(widget.today ?? widget.clock().toLocal()),
       );
 
-  /// The zones the user added in the settings sheet's manage mode.
-  final CalendarZoneController _zones = CalendarZoneController();
-
-  /// The calendar's view, selected day and zoom sizes, which a pinch on a
-  /// grid sets. The calendar opens on Agenda and today. Made
-  /// where [initState] first reads it, after [_store], whose zone [_today]
-  /// reads.
-  late final CalendarController _controller = CalendarController(
-    view: CalendarViewKind.agenda,
-    selectedDay: _today(),
-  );
+  /// The workspace's store, calendar controller, zones and settings, made
+  /// in [initState] and disposed in [dispose].
+  late final CalendarWorkspaceController<ItemPayload> _workspace;
 
   /// Whether the calendar shows Month, which the Scaffold's keyboard inset
   /// follows. Only a change of it builds this state again, so a pinch's
   /// zoom builds nothing here.
   bool _showsMonth = false;
-
-  /// What the settings sheet last chose, and before it chooses, the
-  /// settings the calendar was given.
-  late CalendarSettings _settings = widget.settings;
 
   @override
   void initState() {
@@ -240,13 +207,28 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
     if (tz.timeZoneDatabase.locations.isEmpty) {
       tz_all.initializeTimeZones();
     }
-    _setApiOverlaps(_settings);
-    _store = CachingCalendarStore<ItemPayload>(
+    _setApiOverlaps(widget.settings);
+    _workspace = CalendarWorkspaceController<ItemPayload>.caching(
       dataSource: CalendarApiSource(_api),
-      hours: _settings.hours,
       readAhead: widget.readAhead,
+      settings: widget.settings,
+      editPolicyOf: _editPolicyOf,
+      view: CalendarViewKind.agenda,
+      // The store it makes has no zone, so the clock reads on the device's.
+      selectedDay: CalendarDates.dateOnly(
+        widget.today ?? CalendarDates.inZone(widget.clock()),
+      ),
     );
-    _controller.addListener(_handleControllerChange);
+    _workspace.addListener(_handleSettingsChange);
+    _workspace.calendar.addListener(_handleCalendarChange);
+  }
+
+  /// The demo's edit policy of [settings] ([ItemEditPolicy.editPolicy]),
+  /// which the calendar and the item form both read.
+  static CalendarEditPolicy<ItemPayload> _editPolicyOf(
+    CalendarSettings settings,
+  ) {
+    return settings.editPolicy;
   }
 
   /// Has a [MockCalendarApi] refuse overlapping items where [settings]
@@ -259,36 +241,12 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
     }
   }
 
-  @override
-  void dispose() {
-    // The calendar has let go of both by now: an element's children
-    // unmount before it does.
-    _controller.dispose();
-    _store.dispose();
-    _zones.dispose();
-    super.dispose();
+  void _handleSettingsChange() {
+    _setApiOverlaps(_workspace.settings);
   }
 
-  /// The day the calendar marks as today when called: the widget's today,
-  /// or the day of the clock's reading on the clock of the store's zone,
-  /// the device's with none, as [CalendarView] takes a UTC one.
-  DateTime _today() {
-    return CalendarDates.dateOnly(
-      widget.today ?? CalendarDates.inZone(widget.clock(), zone: _store.zone),
-    );
-  }
-
-  /// The time the calendar's edit policy answers at when called, which a
-  /// form reads when it opens and at Save: the clock's reading on the
-  /// clock of the store's zone, the device's with none, with the day the
-  /// calendar marks as today.
-  CalendarNow _currentNow() {
-    final now = CalendarDates.inZone(widget.clock(), zone: _store.zone);
-    return CalendarNow(time: now, today: widget.today ?? now);
-  }
-
-  void _handleControllerChange() {
-    final month = _controller.view == CalendarViewKind.month;
+  void _handleCalendarChange() {
+    final month = _workspace.calendar.view == CalendarViewKind.month;
     if (month != _showsMonth) {
       setState(() {
         _showsMonth = month;
@@ -296,167 +254,25 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
     }
   }
 
-  final GlobalKey _addButtonKey = GlobalKey();
+  @override
+  void dispose() {
+    // The workspace has let go of the controller by now: an element's
+    // children unmount before it does.
+    _workspace.dispose();
+    super.dispose();
+  }
 
-  /// The add button's create, on the selected day in every view, reported
-  /// where the button lies on screen, once the day's items are read. A day
-  /// with no slot left, as a past one under the history lock, says so
-  /// ([CalendarView.onCreateRefused]), as does one whose items could not
-  /// be read ([CalendarView.onCreateReadFailed]).
+  /// The add button's create, on the selected day in every view, once the
+  /// day's items are read. The workspace says where the day has no slot
+  /// left, as a past one under the history lock, or where its items could
+  /// not be read.
   void _createFromButton() {
-    final box = _addButtonKey.currentContext?.findRenderObject();
-    final rect = box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : Rect.zero;
-    _controller.createOn(_controller.selectedDay, globalRect: rect);
-  }
-
-  /// The style of the header's settings button, as the built-in header's
-  /// view button: a 32 px circle around a 22 px icon.
-  static const ButtonStyle _headerButton = ButtonStyle(
-    visualDensity: VisualDensity.compact,
-    fixedSize: WidgetStatePropertyAll<Size>(Size.square(32.0)),
-    padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(EdgeInsets.zero),
-    iconSize: WidgetStatePropertyAll<double>(22.0),
-    shape: WidgetStatePropertyAll<OutlinedBorder>(CircleBorder()),
-  );
-
-  /// The calendar's built-in header, then 4 px on, at the row's end, the
-  /// settings button, drawn as the header's view button is.
-  Widget _buildHeader(BuildContext context, CalendarHeaderDetails details) {
-    return Row(
-      children: <Widget>[
-        Expanded(child: defaultCalendarHeaderBuilder(context, details)),
-        const SizedBox(width: 4.0),
-        IconButton(
-          icon: const Icon(Icons.tune),
-          tooltip: "Calendar settings",
-          color: CalendarTheme.of(context).text,
-          style: _headerButton,
-          onPressed: _openSettings,
-        ),
-      ],
-    );
-  }
-
-  void _openSettings() {
-    showCalendarSettings(
-      context,
-      settings: _settings,
-      zone: _store.zone,
-      zones: _zones,
-      clock: widget.clock,
-      onChanged: _applySettings,
-      onZoneChanged: (zone) {
-        _store.zone = zone;
-      },
-      barrierColor: Colors.black12,
-    );
-  }
-
-  /// Applies what the settings sheet chose; the calendar itself moves a
-  /// selected day new weekdays hide to the nearest shown one.
-  void _applySettings(CalendarSettings settings) {
-    setState(() {
-      _settings = settings;
-    });
-    _setApiOverlaps(settings);
-    _store.hours = settings.hours;
-  }
-
-  /// Shows [message] in a snack bar, which comes in and leaves as a
-  /// surface ([HarborMotion.surface]).
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message)),
-        snackBarAnimationStyle: HarborMotion.of(context, HarborMotion.surface),
-      );
-  }
-
-  /// Writes a grid move or resize, and says why where it fails.
-  Future<void> _move(CalendarMoveRequest<ItemPayload> request) async {
-    try {
-      await _store.requestMove(request.requested);
-    } on Object catch (error) {
-      _showWriteFailure(error);
-    }
-  }
-
-  /// A grid write or a delete failed with [error], whatever shows now.
-  void _showWriteFailure(Object error) {
-    if (mounted) {
-      _showMessage(writeFailureMessage(error));
-    }
-  }
-
-  /// The form of the tapped item: editable where the calendar reports it
-  /// so, the settings' edit policy letting the item be edited, and
-  /// read-only otherwise.
-  void _openEntry(CalendarEntryTapDetails<ItemPayload> details) {
-    final id = details.entry.id!;
-    if (details.editable) {
-      showEditForm(
-        context,
-        store: _store,
-        id: id,
-        policy: _settings.editPolicy,
-        now: _currentNow,
-        hourLabelFormat: _settings.hourLabelFormat,
-        slotMinutes: _settings.snapMinutes,
-        firstColumn: _settings.weekdays.firstColumn,
-      );
-    } else {
-      showItemDetails(
-        context,
-        store: _store,
-        id: id,
-        hourLabelFormat: _settings.hourLabelFormat,
-      );
-    }
-  }
-
-  Future<void> _openCreateFlow(CalendarCreateDetails details) {
-    return showCreateFlow(
-      context,
-      store: _store,
-      range: details.range,
-      policy: _settings.editPolicy,
-      now: _currentNow,
-      hourLabelFormat: _settings.hourLabelFormat,
-      slotMinutes: _settings.snapMinutes,
-      firstColumn: _settings.weekdays.firstColumn,
-    );
-  }
-
-  void _openEditForm(CalendarItem item) {
-    showEditForm(
-      context,
-      store: _store,
-      id: item.id!,
-      policy: _settings.editPolicy,
-      now: _currentNow,
-      hourLabelFormat: _settings.hourLabelFormat,
-      slotMinutes: _settings.snapMinutes,
-      firstColumn: _settings.weekdays.firstColumn,
-    );
-  }
-
-  Future<void> _deleteFromCard(CalendarItem item) async {
-    final confirmed = await showCalendarEntryDeleteConfirmation(context);
-    if (!confirmed || !mounted) {
-      return;
-    }
-    try {
-      await _store.requestDelete(item.id!);
-    } on Object catch (error) {
-      _showWriteFailure(error);
-    }
+    _workspace.createOnSelectedDay();
   }
 
   @override
   Widget build(BuildContext context) {
+    final builders = widget.builders;
     return Scaffold(
       // A form's keyboard leaves the month board's height, and so its
       // weeks, as they are; the form's dialog pads itself by the keyboard.
@@ -477,7 +293,6 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        key: _addButtonKey,
         tooltip: "Add item",
         onPressed: _createFromButton,
         child: const Icon(Icons.add),
@@ -486,39 +301,25 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Expanded(
-            child: CalendarView<ItemPayload>(
-              store: _store,
-              controller: _controller,
-              editable: true,
-              headerBuilder: _buildHeader,
-              editPolicy: _settings.editPolicy,
-              weekdays: _settings.weekdays,
-              slotMinutes: _settings.slotMinutes,
-              snapMinutes: _settings.snapMinutes,
-              hourLabelFormat: _settings.hourLabelFormat,
-              monthLayout: _settings.monthLayout,
-              clock: widget.clock,
-              today: widget.today,
-              blockBuilder: widget.builders.block,
-              chipBuilder: widget.builders.chip,
-              cardBuilder: widget.builders.card,
-              cardExtentOf: widget.builders.cardExtent,
-              loadingBuilder: widget.builders.loading,
-              failureBuilder: widget.builders.failure,
+            child: CalendarWorkspace<ItemPayload>(
+              controller: _workspace,
+              delegate: itemFormDelegate,
+              draftPayloadOf: newItemPayload,
+              draftColor: newItemColor,
+              entryStyleOf: harborEntryStyleOf,
+              formTheme: widget.formTheme,
+              blockBuilder: builders.block,
+              chipBuilder: builders.chip,
+              cardBuilder: builders.card,
+              cardExtentOf: builders.cardExtent,
+              loadingBuilder: builders.loading,
+              failureBuilder: builders.failure,
               // Whatever the builders, a chip names its item's type.
               entryKindOf: harborEntryKind,
-              onEntryTap: _openEntry,
-              onCreateRange: _openCreateFlow,
-              onMoveRequest: _move,
-              onEditRequest: _openEditForm,
-              onDeleteRequest: _deleteFromCard,
-              onCreateRefused: (day) {
-                _showMessage("No new item can start on this day.");
-              },
-              onCreateReadFailed: (day) {
-                _showMessage("This day's items could not be read.");
-              },
+              clock: widget.clock,
+              today: widget.today,
               bottomPadding: WorkspaceCalendarExample.addButtonRoom,
+              settingsBarrierColor: Colors.black12,
             ),
           ),
         ],

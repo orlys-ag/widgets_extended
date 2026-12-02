@@ -13,10 +13,15 @@
 /// of the validator the API runs and of the calendar's hours, and the words
 /// of a write the store or the API refused. It also gives the form Harbor's
 /// kit theme, moving over the motion of the [CalendarTheme] the form opens
-/// under, the slot length its times step by, and the style of the notice's
-/// cards. A write that fails with an error neither the store nor the API
-/// names leaves the form open, saying the item was not saved, and taking
-/// input again.
+/// under ([itemFormThemeOf]), the slot length its times step by, and the
+/// style of the notice's cards. A write that fails with an error neither
+/// the store nor the API names leaves the form open, saying the item was
+/// not saved, and taking input again.
+///
+/// The demo's screen hands the kit's workspace the same parts: the form
+/// delegate ([itemFormDelegate]), which also words a failed move and a
+/// failed delete, a new item's payload and colour ([newItemPayload] and
+/// [newItemColor]), and the form's theme.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -47,17 +52,13 @@ Future<void> showCreateFlow(
   int slotMinutes = CalendarDates.defaultSlotMinutes,
   int firstColumn = 0,
 }) {
-  const type = CalendarItemType.task;
   return showCalendarEntryCreateForm<ItemPayload>(
     context,
     store: store,
     range: range,
-    payload: ItemPayload(
-      type,
-      withFieldDefaults(type, const <String, Object?>{}),
-    ),
-    color: harborTypeStyleOf(type).edge,
-    delegate: const _HarborFormDelegate(),
+    payload: newItemPayload(range),
+    color: newItemColor,
+    delegate: itemFormDelegate,
     hourLabelFormat: hourLabelFormat,
     policy: policy,
     now: now,
@@ -90,7 +91,7 @@ Future<void> showEditForm(
     context,
     store: store,
     id: id,
-    delegate: const _HarborFormDelegate(),
+    delegate: itemFormDelegate,
     hourLabelFormat: hourLabelFormat,
     policy: policy,
     now: now,
@@ -115,23 +116,43 @@ Future<void> showItemDetails(
     context,
     store: store,
     id: id,
-    delegate: const _HarborFormDelegate(),
+    delegate: itemFormDelegate,
     hourLabelFormat: hourLabelFormat,
     entryStyleOf: harborEntryStyleOf,
     theme: _formTheme(context),
   );
 }
 
-/// The kit theme the form draws in: [harborKitTheme], its standard motion
-/// that of the [CalendarTheme] above [context], whose themes the form's
-/// sheet captures.
+/// The kit theme the form draws in where it opens under [context]
+/// ([itemFormThemeOf] of the [CalendarTheme] above it), whose themes the
+/// form's sheet captures.
 CalendarKitThemeData _formTheme(BuildContext context) {
+  return itemFormThemeOf(CalendarTheme.of(context));
+}
+
+/// The kit theme the item form draws in under the calendar theme
+/// [calendar]: [harborKitTheme], its standard motion [calendar]'s
+/// ([CalendarKitThemeData.standardMotionOf]).
+CalendarKitThemeData itemFormThemeOf(CalendarThemeData calendar) {
   return harborKitTheme.copyWith(
-    standardMotion: CalendarKitThemeData.standardMotionOf(
-      CalendarTheme.of(context),
-    ),
+    standardMotion: CalendarKitThemeData.standardMotionOf(calendar),
   );
 }
+
+/// The payload of a new item over [range]: a Task, its type chosen first in
+/// the form, with its fields at their defaults.
+ItemPayload newItemPayload(CalendarCreateRange range) {
+  const type = CalendarItemType.task;
+  return ItemPayload(type, withFieldDefaults(type, const <String, Object?>{}));
+}
+
+/// The colour of a new item's draft: a Task's edge ([harborTypeStyleOf]).
+final Color newItemColor = harborTypeStyleOf(CalendarItemType.task).edge;
+
+/// The demo's form delegate, which the item form's openers and the
+/// workspace's forms take.
+const CalendarEntryFormDelegate<ItemPayload> itemFormDelegate =
+    _HarborFormDelegate();
 
 /// The kit's field spec of [field], of its kind, key, label, whether it is
 /// required, its choices and its default.
@@ -249,6 +270,13 @@ final class _HarborFormDelegate extends CalendarEntryFormDelegate<ItemPayload> {
 
   @override
   String? deleteFailureMessageOf(Object error) {
+    return writeFailureMessage(error);
+  }
+
+  /// The words of a failed move or resize, as of a failed delete
+  /// ([writeFailureMessage]).
+  @override
+  String? moveFailureMessageOf(Object error) {
     return writeFailureMessage(error);
   }
 }
