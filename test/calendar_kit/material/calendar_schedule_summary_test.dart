@@ -302,6 +302,38 @@ void main() {
     expect(tester.getRect(page).top - top, moreOrLessEquals(band));
   });
 
+  testWidgets("SM4 where the platform turns animations off while the band "
+      "grows or shrinks, the band shows whole or goes at once", (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final page = find.byType(SingleChildScrollView);
+    await pumpSummary(tester, controller, shown: false);
+    final top = tester.getRect(page).top;
+    await pumpSummary(tester, controller, shown: true);
+    await tester.pumpAndSettle();
+    final band = tester.getRect(page).top - top;
+    await pumpSummary(tester, controller, shown: false);
+    await tester.pumpAndSettle();
+
+    await pumpSummary(tester, controller, shown: true);
+    await tester.pump(const Duration(milliseconds: 120));
+    // Setup sanity: the band is a quarter of the way in.
+    expect(bandOpacity(tester), moreOrLessEquals(0.25, epsilon: 0.05));
+    disableAnimations(tester);
+    await tester.pump();
+    expect(tester.getRect(page).top - top, moreOrLessEquals(band));
+
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    await pumpSummary(tester, controller, shown: false);
+    await tester.pump(const Duration(milliseconds: 120));
+    // Setup sanity: the band is a quarter of the way out.
+    expect(bandOpacity(tester), moreOrLessEquals(0.75, epsilon: 0.05));
+    disableAnimations(tester);
+    await tester.pump();
+    expect(tester.getRect(page).top, top);
+  });
+
   testWidgets("SM3 as the band's height changes, the controller's offset "
       "changes by as much, so what the page shows stays where it lies, the "
       "offset stopping at its least; an animated scroll of the page under "

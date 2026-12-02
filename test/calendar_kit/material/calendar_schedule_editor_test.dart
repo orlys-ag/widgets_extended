@@ -1541,7 +1541,12 @@ void main() {
         )
         .toList();
     expect(days.first.day, DateTime(2026, 4, 19));
-    expect(days.map((cell) => cell.day), contains(thursday));
+    expect(
+      days.map((cell) {
+        return cell.day;
+      }),
+      contains(thursday),
+    );
     expect(cellOf("Start date", thursday).isSelected, isTrue);
     expect(cellOf("Start date", wednesday).isSelected, isFalse);
     expect(cellOf("Start date", wednesday).isToday, isTrue);

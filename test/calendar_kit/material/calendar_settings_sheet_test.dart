@@ -455,43 +455,65 @@ void main() {
   });
 
   testWidgets("SH3 showCalendarSettings's route takes the kit theme's "
-      "surface motion and a light barrier", (tester) async {
+      "surface motion, and the barrier colour it is given, or else the "
+      "Material theme's modal barrier colour", (tester) async {
     const surface = AnimationStyle(
       duration: Duration(milliseconds: 321),
       reverseDuration: Duration(milliseconds: 123),
     );
+    const themeBarrier = Color(0x33102030);
+    const givenBarrier = Color(0x22405060);
     final zones = zoneController();
+    Color? barrierColor;
     await tester.pumpWidget(
       app(
-        Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () {
-                showCalendarSettings(
-                  context,
-                  settings: const CalendarSettings(),
-                  zone: null,
-                  zones: zones,
-                  clock: noonClock,
-                  onChanged: (settings) {},
-                  onZoneChanged: (zone) {},
-                );
-              },
-              child: const Text("Open"),
-            );
-          },
+        Theme(
+          data: ThemeData(
+            splashFactory: NoSplash.splashFactory,
+            bottomSheetTheme: const BottomSheetThemeData(
+              modalBarrierColor: themeBarrier,
+            ),
+          ),
+          child: Builder(
+            builder: (context) {
+              return TextButton(
+                onPressed: () {
+                  showCalendarSettings(
+                    context,
+                    settings: const CalendarSettings(),
+                    zone: null,
+                    zones: zones,
+                    clock: noonClock,
+                    onChanged: (settings) {},
+                    onZoneChanged: (zone) {},
+                    barrierColor: barrierColor,
+                  );
+                },
+                child: const Text("Open"),
+              );
+            },
+          ),
         ),
         theme: testTheme.copyWith(surfaceMotion: surface),
       ),
     );
+    ModalBottomSheetRoute<void> openRoute() {
+      return ModalRoute.of(tester.element(find.byType(CalendarSettingsSheet)))!
+          as ModalBottomSheetRoute<void>;
+    }
+
     await tester.tap(find.text("Open"));
     await tester.pumpAndSettle();
-    final route =
-        ModalRoute.of(tester.element(find.byType(CalendarSettingsSheet)))!
-            as ModalBottomSheetRoute<void>;
-    expect(route.sheetAnimationStyle, same(surface));
-    expect(route.transitionDuration, surface.duration);
-    expect(route.barrierColor, Colors.black12);
+    expect(openRoute().sheetAnimationStyle, same(surface));
+    expect(openRoute().transitionDuration, surface.duration);
+    expect(openRoute().barrierColor, themeBarrier);
+
+    Navigator.of(tester.element(find.byType(CalendarSettingsSheet))).pop();
+    await tester.pumpAndSettle();
+    barrierColor = givenBarrier;
+    await tester.tap(find.text("Open"));
+    await tester.pumpAndSettle();
+    expect(openRoute().barrierColor, givenBarrier);
   });
 
   testWidgets("SH4 the days section: a weekday button hides and shows its "
@@ -1130,17 +1152,16 @@ void main() {
       controller.removeListener(listener);
     }
 
-    expect(
-      () => CalendarSettingsZoneSection(
+    expect(() {
+      CalendarSettingsZoneSection(
         zone: null,
         zones: zones,
         clock: noonClock,
         onZoneChanged: (zone) {},
         controller: host,
         initiallyManaging: true,
-      ),
-      throwsAssertionError,
-    );
+      );
+    }, throwsAssertionError);
   });
 
   group("SH14 quick toggles of the manage mode lay out at most one column "
@@ -1378,6 +1399,53 @@ void main() {
       expect(find.byKey(const ValueKey<String>("host-b")), findsOneWidget);
       expect(find.byKey(const ValueKey<String>("host-a")), findsNothing);
     }
+  });
+
+  testWidgets("SH17 a sheet its host rebuilds with other settings or another "
+      "zone shows them, and one rebuilt with those it opened on keeps the "
+      "user's choices", (tester) async {
+    final lima = tz.getLocation("America/Lima");
+    final zones = zoneController(<Location>[lima]);
+    final overlaps = find.byKey(allowsOverlapsKey);
+    bool overlapsOn() {
+      return tester.widget<SwitchListTile>(overlaps).value;
+    }
+
+    bool chipSelected(String name) {
+      return tester.widget<InputChip>(find.byKey(zoneChipKey(name))).selected;
+    }
+
+    final reports = await pumpSheet(tester, zones: zones);
+    await tester.tap(find.byKey(zoneChipKey("America/Lima")));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(overlaps);
+    await tester.pumpAndSettle();
+    await tester.tap(overlaps);
+    await tester.pumpAndSettle();
+    // Setup sanity: the user's choices took.
+    expect(reports.settings, <CalendarSettings>[
+      const CalendarSettings(allowsOverlaps: true),
+    ]);
+    expect(reports.zones, <Location?>[lima]);
+
+    await pumpSheet(tester, zones: zones);
+    expect(overlapsOn(), isTrue);
+    expect(chipSelected("America/Lima"), isTrue);
+
+    await pumpSheet(
+      tester,
+      settings: const CalendarSettings(slotMinutes: 60),
+      zone: lima,
+      zones: zones,
+    );
+    expect(overlapsOn(), isFalse);
+
+    await pumpSheet(
+      tester,
+      settings: const CalendarSettings(slotMinutes: 60),
+      zones: zones,
+    );
+    expect(chipSelected(""), isTrue);
   });
 
   testWidgets("SH16 the sheet showCalendarSettings opens rises above the "

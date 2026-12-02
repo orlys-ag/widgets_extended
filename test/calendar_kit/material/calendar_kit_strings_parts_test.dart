@@ -198,4 +198,33 @@ void main() {
     expect(find.text("Whole day"), findsOneWidget);
     expect(find.text("All day"), findsNothing);
   });
+
+  testWidgets("SP3 under a calendar strings subclass that renames All day, a "
+      "schedule heading's pill of an all-day schedule says its word, alone "
+      "for one day and with the count of days for three", (tester) async {
+    const delegate = StringsDelegate<CalendarLocalizations>(
+      RenamedCalendarStrings(),
+    );
+    Future<void> pumpHeading(int days) {
+      return pumpIn(
+        tester,
+        delegate,
+        CalendarScheduleHeading<String>(
+          title: "Schedule",
+          check: checkOf(
+            CalendarSchedule.of(
+              wednesday,
+              DateTime(2026, 4, 22 + days),
+              isAllDay: true,
+            ),
+          ),
+        ),
+      );
+    }
+
+    await pumpHeading(1);
+    expect(find.text("Whole day"), findsOneWidget);
+    await pumpHeading(3);
+    expect(find.text("Whole day (3 days)"), findsOneWidget);
+  });
 }

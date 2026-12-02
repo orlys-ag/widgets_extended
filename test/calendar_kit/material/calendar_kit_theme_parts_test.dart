@@ -192,6 +192,42 @@ Future<void> expectDrawn(
 void main() {
   setUpAll(ensureZones);
 
+  testWidgets("TP2 the editor's All day label draws in the kit theme's text, "
+      "and where the editor takes no input in its fieldTextDisabled, the "
+      "Material theme's colours drawn by neither", (tester) async {
+    final kit = CalendarKitThemeData.builtIn.copyWith(
+      text: const Color(0xFF7A1F5C),
+      fieldTextDisabled: const Color(0xFF5C7A1F),
+    );
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    Future<Color?> labelColor({required bool locked}) async {
+      await tester.pumpWidget(
+        host(
+          SingleChildScrollView(
+            child: CalendarScheduleEditor<String>(
+              check: checkOf(
+                CalendarSchedule.of(at(9), at(10), isAllDay: false),
+              ),
+              hours: CalendarDayHours.allDay,
+              minuteStep: 15,
+              hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+              now: wednesdayStart,
+              store: store,
+              locked: locked,
+              onChanged: (schedule) {},
+            ),
+          ),
+          inherited: kit,
+        ),
+      );
+      return tester.widget<Text>(find.text("All day")).style?.color;
+    }
+
+    expect(await labelColor(locked: false), kit.text);
+    expect(await labelColor(locked: true), kit.fieldTextDisabled);
+  });
+
   testWidgets("TP1 the editor's field outline and panel motion, and the "
       "ready sheet's zone list outline, chip resize and mode swap, come from "
       "defaults derived from the ambient calendar theme and colour scheme, "

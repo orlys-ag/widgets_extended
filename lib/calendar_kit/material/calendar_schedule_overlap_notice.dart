@@ -244,7 +244,7 @@ class _CalendarScheduleOverlapNoticeState<T>
         _contentFadeEnd,
         curve: reverse,
       );
-    _controller.duration = standard.duration!;
+    retimeCalendarKitMotion(_controller, standard.duration!);
   }
 
   @override

@@ -110,7 +110,7 @@ class _CalendarScheduleSummaryState<T> extends State<CalendarScheduleSummary<T>>
     _curved
       ..curve = standard.curve!
       ..reverseCurve = theme.standardReverseCurve;
-    _controller.duration = standard.duration!;
+    retimeCalendarKitMotion(_controller, standard.duration!);
   }
 
   @override

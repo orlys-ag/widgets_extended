@@ -70,6 +70,46 @@ void main() {
       expect(CalendarSettings.snapChoicesOf(20), <int>[5, 10, 20]);
     });
 
+    test("takes as slot and step lengths those of "
+        "CalendarDates.slotMinuteChoices alone, the step one dividing the "
+        "slot, and asserts any other, as withSlotMinutes asserts any other "
+        "slot length", () {
+      for (final slot in CalendarDates.slotMinuteChoices) {
+        for (final snap in CalendarSettings.snapChoicesOf(slot)) {
+          expect(
+            CalendarSettings(slotMinutes: slot, snapMinutes: snap).snapMinutes,
+            snap,
+          );
+        }
+      }
+      for (var minutes = -60; minutes <= 120; minutes++) {
+        if (CalendarDates.slotMinuteChoices.contains(minutes)) {
+          continue;
+        }
+        expect(
+          () {
+            CalendarSettings(slotMinutes: minutes, snapMinutes: 5);
+          },
+          throwsAssertionError,
+          reason: "slot length $minutes",
+        );
+        expect(
+          () {
+            CalendarSettings(slotMinutes: 60, snapMinutes: minutes);
+          },
+          throwsAssertionError,
+          reason: "step length $minutes",
+        );
+        expect(
+          () {
+            const CalendarSettings().withSlotMinutes(minutes);
+          },
+          throwsAssertionError,
+          reason: "withSlotMinutes($minutes)",
+        );
+      }
+    });
+
     test("copyWith replaces the hours it is given", () {
       const settings = CalendarSettings();
       final office = CalendarDayHours(8 * 60, 18 * 60);

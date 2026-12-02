@@ -171,3 +171,25 @@ final class CalendarKitThemeExtension
     return data.hashCode;
   }
 }
+
+/// Gives [controller] [duration], a duration a kit theme's motion gave.
+/// A running motion keeps the duration it started with, so it starts again
+/// from where it is, toward the same end, under the new one: one of zero
+/// duration ends at once, as where the platform comes to ask for no
+/// animations ([CalendarKitTheme.of]).
+void retimeCalendarKitMotion(
+  AnimationController controller,
+  Duration duration,
+) {
+  if (duration == controller.duration) {
+    return;
+  }
+  controller.duration = duration;
+  if (controller.isAnimating) {
+    if (controller.status == AnimationStatus.forward) {
+      controller.forward();
+    } else {
+      controller.reverse();
+    }
+  }
+}

@@ -71,7 +71,10 @@ const ValueKey<String> scheduleEndPanelKey = ValueKey<String>(
 /// [CalendarDateTimePicker], one of the two open at a time, the field
 /// outlined in the kit theme's [CalendarKitThemeData.primary] while it is
 /// and keeping the focus. The switch's label is
-/// [CalendarLocalizations.allDay].
+/// [CalendarLocalizations.allDay], in the theme's large body style in the
+/// kit theme's [CalendarKitThemeData.text], or in its
+/// [CalendarKitThemeData.fieldTextDisabled] where the switch takes no
+/// input.
 ///
 /// A row's label is in the theme's small label style in a bold weight, in
 /// the kit theme's [CalendarKitThemeData.fieldLabel]; its field writes in
@@ -871,17 +874,15 @@ final class CalendarScheduleEditorState<T>
     CalendarSchedule schedule,
     bool startLocked,
     CalendarLocalizations strings,
+    CalendarKitThemeData theme,
   ) {
-    final theme = Theme.of(context);
     return MergeSemantics(
       child: Row(
         children: <Widget>[
           Text(
             strings.allDay,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: startLocked
-                  ? theme.disabledColor
-                  : theme.colorScheme.onSurface,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: startLocked ? theme.fieldTextDisabled : theme.text,
             ),
           ),
           const SizedBox(width: 8.0),
@@ -1037,7 +1038,12 @@ final class CalendarScheduleEditorState<T>
     final allDayShows = _options.allowsAllDay || schedule.isAllDay;
     final children = <Widget>[
       if (allDayShows)
-        _allDayRow(schedule, _startLocked, CalendarLocalizations.of(context)),
+        _allDayRow(
+          schedule,
+          _startLocked,
+          CalendarLocalizations.of(context),
+          theme,
+        ),
       _row(_Row.start, errors["start"], theme, kit),
       _row(_Row.end, errors["end"], theme, kit),
     ];
@@ -1192,24 +1198,7 @@ class _PickerPanelState extends State<_PickerPanel>
     _fade
       ..curve = Interval(0.0, _fadeShare, curve: curve)
       ..reverseCurve = Interval(0.0, _fadeShare, curve: reverse);
-    _retime(_controller, standard.duration!);
-  }
-
-  /// Gives [controller] [duration]. A running motion keeps the duration it
-  /// started with, so it starts again from where it is, toward the same
-  /// end, under the new one.
-  static void _retime(AnimationController controller, Duration duration) {
-    if (duration == controller.duration) {
-      return;
-    }
-    controller.duration = duration;
-    if (controller.isAnimating) {
-      if (controller.status == AnimationStatus.forward) {
-        controller.forward();
-      } else {
-        controller.reverse();
-      }
-    }
+    retimeCalendarKitMotion(_controller, standard.duration!);
   }
 
   @override

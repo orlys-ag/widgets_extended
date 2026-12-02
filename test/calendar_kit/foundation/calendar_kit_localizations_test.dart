@@ -71,8 +71,13 @@ void main() {
     expect(strings.scheduleLength(90), "1h 30m");
     expect(strings.scheduleLength(1440), "1d");
     expect(strings.scheduleLength(3030), "2d 2h 30m");
-    expect(strings.allDayLength(1), "All day");
-    expect(strings.allDayLength(3), "All day (3 days)");
+    expect(() {
+      strings.scheduleLength(0);
+    }, throwsAssertionError);
+    expect(strings.allDayLength("All day", 1), "All day");
+    expect(strings.allDayLength("All day", 3), "All day (3 days)");
+    expect(strings.allDayLength("Whole day", 1), "Whole day");
+    expect(strings.allDayLength("Whole day", 3), "Whole day (3 days)");
     expect(strings.overlapHeading(1, 0), "Overlaps 1 item");
     expect(strings.overlapHeading(2, 0), "Overlaps 2 items");
     expect(strings.overlapHeading(2, 1), "Overlaps 2 items, 1 not allowed");

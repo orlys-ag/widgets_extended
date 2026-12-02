@@ -350,6 +350,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
       onZoneChanged: (zone) {
         _store.zone = zone;
       },
+      barrierColor: Colors.black12,
     );
   }
 

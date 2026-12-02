@@ -21,8 +21,9 @@ import '../../calendar/calendar.dart';
 /// [editPolicyFor] builds the edit policy the settings give.
 @immutable
 final class CalendarSettings {
-  /// Settings as given, whose [snapMinutes] divides [slotMinutes], which
-  /// the constructor asserts.
+  /// Settings as given, whose [slotMinutes] and [snapMinutes] are lengths
+  /// of [CalendarDates.slotMinuteChoices], [snapMinutes] one dividing
+  /// [slotMinutes], which the constructor asserts.
   const CalendarSettings({
     this.lockPast = false,
     this.lockEarlierToday = false,
@@ -33,9 +34,28 @@ final class CalendarSettings {
     this.snapMinutes = 15,
     this.hourLabelFormat = CalendarHourLabelFormat.twelveHour,
     this.monthLayout = CalendarMonthLayout.fitScreen,
-  }) : assert(
-         slotMinutes % snapMinutes == 0,
-         "The step length divides the slot length.",
+  }) : // A const constructor's asserts are constant expressions, which
+       // cannot ask a list what it holds, so each names the lengths of
+       // CalendarDates.slotMinuteChoices.
+       assert(
+         slotMinutes == 5 ||
+             slotMinutes == 10 ||
+             slotMinutes == 15 ||
+             slotMinutes == 20 ||
+             slotMinutes == 30 ||
+             slotMinutes == 60,
+         "The slot length is one of CalendarDates.slotMinuteChoices.",
+       ),
+       assert(
+         (snapMinutes == 5 ||
+                 snapMinutes == 10 ||
+                 snapMinutes == 15 ||
+                 snapMinutes == 20 ||
+                 snapMinutes == 30 ||
+                 snapMinutes == 60) &&
+             slotMinutes % snapMinutes == 0,
+         "The step length is one of CalendarDates.slotMinuteChoices and "
+         "divides the slot length.",
        );
 
   /// Whether the entries before today, and the time before it, are kept
@@ -126,14 +146,23 @@ final class CalendarSettings {
   /// never shows hours off it. The steps stay where they divide the new
   /// slots, and otherwise become the longest of [snapChoicesOf] the new
   /// slots not longer than they were, so a gesture never snaps coarser
-  /// than before.
+  /// than before. [slotMinutes] is one of [CalendarDates.slotMinuteChoices],
+  /// which it asserts.
   CalendarSettings withSlotMinutes(int slotMinutes) {
+    assert(
+      CalendarDates.slotMinuteChoices.contains(slotMinutes),
+      "The slot length is one of CalendarDates.slotMinuteChoices.",
+    );
     final steps = snapChoicesOf(slotMinutes);
     return copyWith(
       slotMinutes: slotMinutes,
       snapMinutes: steps.lastWhere(
-        (step) => step <= snapMinutes,
-        orElse: () => steps.first,
+        (step) {
+          return step <= snapMinutes;
+        },
+        orElse: () {
+          return steps.first;
+        },
       ),
       hours: hours.roundedOutTo(slotMinutes),
     );

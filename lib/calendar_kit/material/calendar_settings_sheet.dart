@@ -110,9 +110,11 @@ double _roomOf(BuildContext context) {
 /// Opens [CalendarSettingsSheet] on [settings], the calendar's [zone],
 /// null for the device's, and the zones of [zones], above the keyboard and
 /// at most nine tenths of the height the keyboard and the screen's top
-/// intrusions leave, scrolling past it, over a light barrier so the
-/// calendar the changes apply to shows through. Each change applies at
-/// once, a setting through [onChanged] and a zone through [onZoneChanged],
+/// intrusions leave, scrolling past it, over a barrier of [barrierColor],
+/// or where it is null the Material theme's
+/// `BottomSheetThemeData.modalBarrierColor`, as [showModalBottomSheet]
+/// takes it; a light one lets the calendar the changes apply to show
+/// through. Each change applies at once, a setting through [onChanged] and a zone through [onZoneChanged],
 /// so the calendar behind the sheet shows it while the sheet is open. The
 /// zones show their offsets at [clock]'s reading.
 ///
@@ -128,13 +130,14 @@ Future<void> showCalendarSettings(
   required DateTime Function() clock,
   required ValueChanged<CalendarSettings> onChanged,
   required ValueChanged<Location?> onZoneChanged,
+  Color? barrierColor,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     sheetAnimationStyle: CalendarKitTheme.of(context).surfaceMotion,
-    barrierColor: Colors.black12,
+    barrierColor: barrierColor,
     builder: (context) {
       return CalendarSettingsSheet(
         settings: settings,
@@ -176,11 +179,16 @@ class CalendarSettingsSheet extends StatefulWidget {
     required this.onZoneChanged,
   });
 
-  /// The settings the sheet opens on.
+  /// The settings the sheet opens on. A rebuild that gives settings other
+  /// than the last widget's shows them in place of those the user chose,
+  /// as a host that corrects a reported change does; one that gives the
+  /// same keeps the user's.
   final CalendarSettings settings;
 
   /// The zone the sheet opens on, the one whose clock the calendar reads;
-  /// null for the device's.
+  /// null for the device's. A rebuild that gives a zone of another name
+  /// than the last widget's shows it in place of the one the user chose;
+  /// one that gives the same keeps the user's.
   final Location? zone;
 
   /// The zones the user added, which the chips offer and the manage mode
@@ -217,6 +225,17 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
   void initState() {
     super.initState();
     _managing = CalendarZoneManagingController()..addListener(_handleManaging);
+  }
+
+  @override
+  void didUpdateWidget(CalendarSettingsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.settings != oldWidget.settings) {
+      _settings = widget.settings;
+    }
+    if (widget.zone?.name != oldWidget.zone?.name) {
+      _zone = widget.zone;
+    }
   }
 
   @override

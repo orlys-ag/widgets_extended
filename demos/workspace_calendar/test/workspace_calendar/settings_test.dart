@@ -1125,4 +1125,15 @@ void main() {
     await flip(allowsOverlapsKey, settings.copyWith(allowsOverlaps: false));
     await closeSettings(tester);
   });
+
+  testWidgets("SB1 the settings sheet opens over a light barrier, so the "
+      "calendar it changes shows through", (tester) async {
+    await pumpCalendar(tester);
+    await openSettings(tester);
+    final route =
+        ModalRoute.of(tester.element(find.byType(CalendarSettingsSheet)))!
+            as ModalBottomSheetRoute<void>;
+    expect(route.barrierColor, Colors.black12);
+    await closeSettings(tester);
+  });
 }

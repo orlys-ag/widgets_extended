@@ -115,7 +115,9 @@ void main() {
     expect(
       theme.standardReverseCurve,
       isA<FlippedCurve>().having(
-        (curve) => curve.curve,
+        (curve) {
+          return curve.curve;
+        },
         "curve",
         same(Curves.easeInOutCubic),
       ),
@@ -132,24 +134,36 @@ void main() {
     test("throws an ArgumentError named after the style for a negative "
         "duration or reverse duration of each style", () {
       final builds = <String, CalendarKitThemeData Function(AnimationStyle)>{
-        "quickMotion": (style) => withMotions(quick: style),
-        "standardMotion": (style) => withMotions(standard: style),
-        "surfaceMotion": (style) => withMotions(surface: style),
-        "dialogMotion": (style) => withMotions(dialog: style),
+        "quickMotion": (style) {
+          return withMotions(quick: style);
+        },
+        "standardMotion": (style) {
+          return withMotions(standard: style);
+        },
+        "surfaceMotion": (style) {
+          return withMotions(surface: style);
+        },
+        "dialogMotion": (style) {
+          return withMotions(dialog: style);
+        },
       };
+      String? nameOf(ArgumentError error) {
+        return error.name;
+      }
+
       for (final MapEntry(key: name, value: build) in builds.entries) {
         expect(
-          () => build(valid.copyWith(duration: negative)),
-          throwsA(
-            isA<ArgumentError>().having((error) => error.name, "name", name),
-          ),
+          () {
+            build(valid.copyWith(duration: negative));
+          },
+          throwsA(isA<ArgumentError>().having(nameOf, "name", name)),
           reason: "$name duration",
         );
         expect(
-          () => build(valid.copyWith(reverseDuration: negative)),
-          throwsA(
-            isA<ArgumentError>().having((error) => error.name, "name", name),
-          ),
+          () {
+            build(valid.copyWith(reverseDuration: negative));
+          },
+          throwsA(isA<ArgumentError>().having(nameOf, "name", name)),
           reason: "$name reverseDuration",
         );
       }
@@ -157,27 +171,23 @@ void main() {
 
     test("throws an ArgumentError named standardMotion for a standard "
         "motion with no duration or no curve", () {
+      String? nameOf(ArgumentError error) {
+        return error.name;
+      }
+
       expect(
-        () => withMotions(standard: const AnimationStyle(curve: Curves.easeIn)),
-        throwsA(
-          isA<ArgumentError>().having(
-            (error) => error.name,
-            "name",
-            "standardMotion",
-          ),
-        ),
+        () {
+          withMotions(standard: const AnimationStyle(curve: Curves.easeIn));
+        },
+        throwsA(isA<ArgumentError>().having(nameOf, "name", "standardMotion")),
       );
       expect(
-        () => withMotions(
-          standard: const AnimationStyle(duration: Duration(seconds: 1)),
-        ),
-        throwsA(
-          isA<ArgumentError>().having(
-            (error) => error.name,
-            "name",
-            "standardMotion",
-          ),
-        ),
+        () {
+          withMotions(
+            standard: const AnimationStyle(duration: Duration(seconds: 1)),
+          );
+        },
+        throwsA(isA<ArgumentError>().having(nameOf, "name", "standardMotion")),
       );
     });
 
@@ -217,7 +227,9 @@ void main() {
       expect(
         withMotions(standard: valid).standardReverseCurve,
         isA<FlippedCurve>().having(
-          (curve) => curve.curve,
+          (curve) {
+            return curve.curve;
+          },
           "curve",
           same(Curves.easeIn),
         ),

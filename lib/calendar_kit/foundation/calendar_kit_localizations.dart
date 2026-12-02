@@ -133,8 +133,9 @@ abstract base class CalendarKitLocalizations {
   String scheduleLength(int minutes);
 
   /// The length of an all-day schedule of [days] civil days, at least
-  /// one, as a schedule's heading writes it.
-  String allDayLength(int days);
+  /// one, as a schedule's heading writes it, [allDay] the calendar's word
+  /// for it (`CalendarLocalizations.allDay`).
+  String allDayLength(String allDay, int days);
 
   /// A [day] and a [time] in a schedule's summary.
   String summaryDayTime(String day, String time);
@@ -342,6 +343,7 @@ base class DefaultCalendarKitLocalizations extends CalendarKitLocalizations {
 
   @override
   String scheduleLength(int minutes) {
+    assert(minutes > 0, "A schedule's length is positive.");
     final days = minutes ~/ CalendarDates.minutesPerDay;
     final hours = minutes % CalendarDates.minutesPerDay ~/ 60;
     final rest = minutes % 60;
@@ -353,8 +355,8 @@ base class DefaultCalendarKitLocalizations extends CalendarKitLocalizations {
   }
 
   @override
-  String allDayLength(int days) {
-    return days > 1 ? "All day ($days days)" : "All day";
+  String allDayLength(String allDay, int days) {
+    return days > 1 ? "$allDay ($days days)" : allDay;
   }
 
   @override

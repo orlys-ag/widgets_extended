@@ -689,6 +689,47 @@ void main() {
     expect(boxAlpha(), 1.0);
     expect(tester.getSize(notice).height, full);
   });
+
+  testWidgets("KN8 where the platform turns animations off while the notice "
+      "grows in or shrinks out, it shows whole or goes at once", (
+    tester,
+  ) async {
+    final schedule = CalendarSchedule.of(at(9), at(10), isAllDay: false);
+    final free = checkOf(schedule);
+    final over = checkOf(
+      schedule,
+      others: <CalendarEntry<String>>[note("item-2", "Standup", at(9), at(10))],
+    );
+    final notice = find.byType(CalendarScheduleOverlapNotice<String>);
+    await pumpNotice(tester, over, kitTheme: noticeTheme);
+    final full = tester.getSize(notice).height;
+    await pumpNotice(tester, free, kitTheme: noticeTheme);
+    await tester.pumpAndSettle();
+
+    await pumpNotice(tester, over, kitTheme: noticeTheme);
+    await tester.pump(const Duration(milliseconds: 120));
+    // Setup sanity: the notice is a quarter grown.
+    expect(
+      tester.getSize(notice).height,
+      moreOrLessEquals(full / 4.0, epsilon: 1.0),
+    );
+    disableAnimations(tester);
+    await tester.pump();
+    expect(tester.getSize(notice).height, full);
+
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    await pumpNotice(tester, free, kitTheme: noticeTheme);
+    await tester.pump(const Duration(milliseconds: 120));
+    // Setup sanity: the notice is a quarter of the way out.
+    expect(
+      tester.getSize(notice).height,
+      moreOrLessEquals(full * 3.0 / 4.0, epsilon: 1.0),
+    );
+    disableAnimations(tester);
+    await tester.pump();
+    expect(find.text("Standup"), findsNothing);
+  });
 }
 
 /// A policy that refuses an overlap with the entry [id] alone.

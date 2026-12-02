@@ -23,8 +23,9 @@ const ValueKey<String> scheduleZoneKey = ValueKey<String>("schedule-zone");
 
 /// A schedule form's heading: its [title], and 8 pixels after it, where the
 /// schedule has a length to show, a pill with a timer icon before [check]'s
-/// schedule's length ([CalendarKitLocalizations.allDayLength] of an all-day
-/// schedule's count of civil days, or
+/// schedule's length ([CalendarKitLocalizations.allDayLength] of
+/// [CalendarLocalizations.allDay] and an all-day schedule's count of civil
+/// days, or
 /// [CalendarKitLocalizations.scheduleLength] of a timed schedule's minutes,
 /// where they are positive). At the heading's right end lies, in a rounded
 /// box, [zone]'s name, its city ([CalendarZonePanel.cityOf]) or, for the
@@ -66,9 +67,11 @@ class CalendarScheduleHeading<T> extends StatelessWidget {
   static String? _lengthOf(
     CalendarSchedule schedule,
     CalendarKitLocalizations kit,
+    CalendarLocalizations strings,
   ) {
     if (schedule.isAllDay) {
       return kit.allDayLength(
+        strings.allDay,
         CalendarDates.daysBetween(schedule.startDay, schedule.endDay) + 1,
       );
     }
@@ -156,6 +159,7 @@ class CalendarScheduleHeading<T> extends StatelessWidget {
     final length = _lengthOf(
       check.schedule,
       CalendarKitLocalizations.of(context),
+      CalendarLocalizations.of(context),
     );
     final titleStyle = TextStyle(
       fontSize: 20.0,
