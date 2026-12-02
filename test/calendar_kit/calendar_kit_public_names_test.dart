@@ -31,8 +31,11 @@ void main() {
   test("KP1 a file that imports of this package only its barrel names the "
       "kit theme, its strings, the settings value, the ready settings sheet "
       "and its opener, each settings section, the zone section's "
-      "controller, and the schedule editor, heading, summary and overlap "
-      "notice: every name the kit barrel shows", () {
+      "controller, the schedule editor, heading, summary and overlap "
+      "notice, the styled entry builders with their block, chip and card, "
+      "the entry form with its delegate, fields, session, refusal, openers "
+      "and delete confirmation, and the schema delegate with its field "
+      "specs and choices: every name the kit barrel shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -72,6 +75,18 @@ void main() {
       CalendarScheduleSummary<String>,
       CalendarScheduleOverlapNotice<String>,
       CalendarKitEntryStyle,
+      CalendarKitEntryBuilders<String>,
+      CalendarKitEntryBlock<String>,
+      CalendarKitEntryChip<String>,
+      CalendarKitEntryCard<String>,
+      CalendarEntryFormDelegate<String>,
+      CalendarEntryFormFields<String>,
+      CalendarEntryFormSession<String>,
+      CalendarEntryFormRefusal,
+      CalendarEntryForm<String>,
+      CalendarSchemaFormDelegate<String>,
+      CalendarFormFieldSpec,
+      CalendarFormChoice,
     ];
     CalendarKitEntryStyle edgeOf(CalendarEntry<String> entry) {
       return CalendarKitEntryStyle(edge: entry.color);
@@ -81,11 +96,44 @@ void main() {
     final others = <String, Object>{
       "CalendarKitEntryStyleOf": styleOf,
       "showCalendarSettings": showCalendarSettings,
+      "showCalendarEntryCreateForm": showCalendarEntryCreateForm<String>,
+      "showCalendarEntryEditForm": showCalendarEntryEditForm<String>,
+      "showCalendarEntryDetails": showCalendarEntryDetails<String>,
+      "showCalendarEntryDeleteConfirmation":
+          showCalendarEntryDeleteConfirmation,
     };
 
     expect(<String>{
       for (final type in types) "$type".split("<").first,
       ...others.keys,
     }, shownNames(File(barrelPath).readAsStringSync()));
+  });
+
+  test("KP2 the kit barrel shows the entry form with its openers, delete "
+      "confirmation, delegate, fields, session and refusal, the schema "
+      "delegate with its field specs and choices, and the styled entry "
+      "builders with their block, chip and card", () {
+    const entryParts = <String>{
+      "CalendarEntryFormDelegate",
+      "CalendarEntryFormFields",
+      "CalendarEntryFormRefusal",
+      "CalendarEntryFormSession",
+      "CalendarEntryForm",
+      "showCalendarEntryCreateForm",
+      "showCalendarEntryDeleteConfirmation",
+      "showCalendarEntryDetails",
+      "showCalendarEntryEditForm",
+      "CalendarKitEntryBlock",
+      "CalendarKitEntryBuilders",
+      "CalendarKitEntryCard",
+      "CalendarKitEntryChip",
+      "CalendarFormChoice",
+      "CalendarFormFieldSpec",
+      "CalendarSchemaFormDelegate",
+    };
+    expect(
+      entryParts.difference(shownNames(File(barrelPath).readAsStringSync())),
+      isEmpty,
+    );
   });
 }

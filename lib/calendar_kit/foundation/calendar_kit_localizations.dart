@@ -9,8 +9,10 @@ import '../../scheduling/scheduling.dart';
 
 /// Every word the calendar kit's parts show or a screen reader hears that
 /// the calendar's own `CalendarLocalizations` does not give: the settings
-/// sheet's titles, labels, notes and hints, and the schedule editor's,
-/// heading's, summary's and overlap notice's labels.
+/// sheet's titles, labels, notes and hints, the schedule editor's,
+/// heading's, summary's and overlap notice's labels, and the words that
+/// open, save, delete and describe an entry, name the problems of its
+/// fields and its schedule, and label its actions.
 ///
 /// A part says the words the calendar already has, such as a zone search's
 /// hint, a zone chip's removal tooltip and the All day label, through
@@ -27,7 +29,9 @@ import '../../scheduling/scheduling.dart';
 ///
 /// Each member returns a whole label, sentence or hint, so a translation
 /// orders its words and forms its plurals as its language needs. A weekday
-/// is a [DateTime.weekday], [DateTime.monday] 1 to [DateTime.sunday] 7.
+/// is a [DateTime.weekday], [DateTime.monday] 1 to [DateTime.sunday] 7. A
+/// member that has a body gives its English words, which a translation
+/// overrides.
 abstract base class CalendarKitLocalizations {
   /// Lets a subclass have a const constructor.
   const CalendarKitLocalizations();
@@ -175,6 +179,221 @@ abstract base class CalendarKitLocalizations {
   /// An overlap card's times across days, [from] one end [to] the other,
   /// each as [weekdayTime] wrote it.
   String crossDayRange(String from, String to);
+
+  /// The label of an entry's title field: "Title".
+  String get titleLabel {
+    return "Title";
+  }
+
+  /// The message under an entry's title field where its title is blank:
+  /// "Enter a title.".
+  String get titleRequiredMessage {
+    return "Enter a title.";
+  }
+
+  /// The heading of the form that creates an entry: "New item".
+  String get newEntryHeading {
+    return "New item";
+  }
+
+  /// The heading of the form that edits an entry of the [kind] it names,
+  /// or of no named kind where [kind] is null: "Edit $kind", or
+  /// "Edit item".
+  String editEntryHeading(String? kind) {
+    return kind == null ? "Edit item" : "Edit $kind";
+  }
+
+  /// The heading of the form that shows an entry without editing it, of
+  /// the [kind] it names, or of no named kind where [kind] is null: [kind]
+  /// itself, or "Item".
+  String entryDetailsHeading(String? kind) {
+    return kind ?? "Item";
+  }
+
+  /// The label of the button that saves an entry: "Save".
+  String get saveLabel {
+    return "Save";
+  }
+
+  /// The label of the button that leaves an entry's form, or a
+  /// confirmation, without its change: "Cancel".
+  String get cancelLabel {
+    return "Cancel";
+  }
+
+  /// The label of the button that closes the form that shows an entry
+  /// without editing it: "Close".
+  String get closeLabel {
+    return "Close";
+  }
+
+  /// The label of the button or menu item that deletes an entry, and of
+  /// the confirmation's button that confirms it: "Delete".
+  String get deleteLabel {
+    return "Delete";
+  }
+
+  /// The label of the menu item that edits an entry: "Edit".
+  String get editLabel {
+    return "Edit";
+  }
+
+  /// The title of the dialog that asks whether to delete an entry:
+  /// "Delete item?".
+  String get deleteConfirmationTitle {
+    return "Delete item?";
+  }
+
+  /// What a screen reader hears for the button that opens an entry's
+  /// menu of actions: "Item actions".
+  String get entryActionsLabel {
+    return "Item actions";
+  }
+
+  /// The message where a change to an entry is refused because another
+  /// change to it is in progress: "This item has a change in progress.".
+  String get entryPendingMessage {
+    return "This item has a change in progress.";
+  }
+
+  /// The message where the calendar refuses a change to an entry for a
+  /// reason no other message names: "The calendar refused this change.".
+  String get entryWriteRefusedMessage {
+    return "The calendar refused this change.";
+  }
+
+  /// The message where saving an entry failed for a reason no other
+  /// message names: "The item couldn't be saved.".
+  String get saveFailedMessage {
+    return "The item couldn't be saved.";
+  }
+
+  /// The message where deleting an entry failed for a reason no other
+  /// message names: "The item couldn't be deleted.".
+  String get deleteFailedMessage {
+    return "The item couldn't be deleted.";
+  }
+
+  /// The helper under a field that takes a list of names separated by
+  /// commas: "Separate names with commas".
+  String get textListHelper {
+    return "Separate names with commas";
+  }
+
+  /// The message under the field of [label] where it is required and
+  /// left blank: "$label is required.".
+  String fieldRequiredMessage(String label) {
+    return "$label is required.";
+  }
+
+  /// The message under a link field whose text is not an `http` or
+  /// `https` link with a host: "Enter an http or https link.".
+  String get urlInvalidMessage {
+    return "Enter an http or https link.";
+  }
+
+  /// The message where a schedule's end is not after its start:
+  /// "The end must be after the start.".
+  String get scheduleEndNotAfterStartMessage {
+    return "The end must be after the start.";
+  }
+
+  /// The message where a schedule covers more civil days than its
+  /// calendar's rules allow, [dayLimit] the most they allow, or null where
+  /// that limit is not known: "The item covers 1 to $dayLimit days." for a
+  /// limit over 1, "The item covers 1 day." for 1, and "The item covers
+  /// too many days." for null.
+  String scheduleTooManyDaysMessage(int? dayLimit) {
+    if (dayLimit == null) {
+      return "The item covers too many days.";
+    }
+    if (dayLimit == 1) {
+      return "The item covers 1 day.";
+    }
+    return "The item covers 1 to $dayLimit days.";
+  }
+
+  /// The message where a schedule ends on a later day than it starts,
+  /// which its entry's schedule options do not take: "This item ends on
+  /// the day it starts.".
+  String get scheduleSpansDaysMessage {
+    return "This item ends on the day it starts.";
+  }
+
+  /// The message where a schedule is all day, which its entry's schedule
+  /// options do not take: "This item can't be all day.".
+  String get scheduleAllDayNotAllowedMessage {
+    return "This item can't be all day.";
+  }
+
+  /// The message where a schedule's start or end lies in a time its
+  /// clock skips on that day: "The clock skips this time on that day.".
+  String get scheduleSkippedMessage {
+    return "The clock skips this time on that day.";
+  }
+
+  /// The message where a schedule lies outside its calendar's hours:
+  /// "Outside the calendar's hours.".
+  String get scheduleOutsideHoursMessage {
+    return "Outside the calendar's hours.";
+  }
+
+  /// The message where a schedule starts on a day on which the calendar's
+  /// rules take no new start: "Past days are locked.".
+  String get schedulePastDayMessage {
+    return "Past days are locked.";
+  }
+
+  /// The message where a schedule starts before the earliest time its
+  /// calendar's rules allow: "The start can't be in the past.".
+  String get scheduleBeforeEarliestMessage {
+    return "The start can't be in the past.";
+  }
+
+  /// The message where the calendar's rules lock an entry, so it may not
+  /// change: "Past items are locked.".
+  String get scheduleLockedMessage {
+    return "Past items are locked.";
+  }
+
+  /// The message where a schedule moves the start of an entry whose start
+  /// the calendar's rules keep: "An item in progress keeps its start.".
+  String get scheduleStartKeptMessage {
+    return "An item in progress keeps its start.";
+  }
+
+  /// The message where a schedule turns all day, or timed, an entry whose
+  /// start the calendar's rules keep, [allDay] the calendar's word for an
+  /// all-day schedule (`CalendarLocalizations.allDay`): "An item in
+  /// progress keeps its $allDay setting.".
+  String scheduleKindKeptMessage(String allDay) {
+    return "An item in progress keeps its $allDay setting.";
+  }
+
+  /// The message where the calendar's rules refuse the end of a schedule
+  /// for an entry whose start they keep: "The end can't be in the past.".
+  String get scheduleEndInPastMessage {
+    return "The end can't be in the past.";
+  }
+
+  /// The message where a schedule overlaps the entry of [title] and the
+  /// calendar's rules refuse that overlap: "Overlaps $title.".
+  String scheduleOverlapRefusedMessage(String title) {
+    return "Overlaps $title.";
+  }
+
+  /// The message where the calendar's rules refuse a change to an entry
+  /// for a reason no other message names: "The calendar's rules refuse
+  /// this time.".
+  String get scheduleRefusedMessage {
+    return "The calendar's rules refuse this time.";
+  }
+
+  /// The message for a schedule problem no other message names:
+  /// "This time isn't allowed.".
+  String get scheduleOtherProblemMessage {
+    return "This time isn't allowed.";
+  }
 }
 
 /// [CalendarKitLocalizations] in US English.

@@ -11,7 +11,19 @@
 /// [CalendarScheduleEditor] under a [CalendarScheduleHeading], over a page
 /// that a [CalendarScheduleSummary] writes the schedule above once its rows
 /// scroll away, with a [CalendarScheduleOverlapNotice] of the entries the
-/// schedule overlaps.
+/// schedule overlaps. A view's entries draw in the [CalendarKitEntryStyle]
+/// an app gives each through the builders of a [CalendarKitEntryBuilders],
+/// as a [CalendarKitEntryBlock], a [CalendarKitEntryChip] and a
+/// [CalendarKitEntryCard]. A [CalendarEntryForm] creates, edits or shows an
+/// entry over those schedule parts, its fields made by a
+/// [CalendarEntryFormDelegate] through a [CalendarEntryFormSession], a
+/// refused write worded by a [CalendarEntryFormRefusal]; it opens in a
+/// sheet through [showCalendarEntryCreateForm], [showCalendarEntryEditForm]
+/// and [showCalendarEntryDetails], and asks before a delete as
+/// [showCalendarEntryDeleteConfirmation] does. A
+/// [CalendarSchemaFormDelegate] makes an entry's fields from a list of
+/// [CalendarFormFieldSpec]s, a choice's options [CalendarFormChoice]s, and
+/// converts their values to and from the entry's payload.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -21,6 +33,12 @@
 /// release included, until it is declared stable.
 library;
 
+export 'foundation/calendar_entry_form_delegate.dart'
+    show
+        CalendarEntryFormDelegate,
+        CalendarEntryFormFields,
+        CalendarEntryFormRefusal,
+        CalendarEntryFormSession;
 export 'foundation/calendar_kit_entry_style.dart'
     show CalendarKitEntryStyle, CalendarKitEntryStyleOf;
 export 'foundation/calendar_kit_localizations.dart'
@@ -29,6 +47,19 @@ export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
+export 'material/calendar_entry_form.dart'
+    show
+        CalendarEntryForm,
+        showCalendarEntryCreateForm,
+        showCalendarEntryDeleteConfirmation,
+        showCalendarEntryDetails,
+        showCalendarEntryEditForm;
+export 'material/calendar_kit_entry_builders.dart'
+    show
+        CalendarKitEntryBlock,
+        CalendarKitEntryBuilders,
+        CalendarKitEntryCard,
+        CalendarKitEntryChip;
 export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
 export 'material/calendar_schedule_editor.dart'
@@ -37,6 +68,8 @@ export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;
 export 'material/calendar_schedule_overlap_notice.dart'
     show CalendarScheduleOverlapNotice;
 export 'material/calendar_schedule_summary.dart' show CalendarScheduleSummary;
+export 'material/calendar_schema_form_delegate.dart'
+    show CalendarFormChoice, CalendarFormFieldSpec, CalendarSchemaFormDelegate;
 export 'material/calendar_settings_sheet.dart'
     show
         CalendarSettingsDaysSection,

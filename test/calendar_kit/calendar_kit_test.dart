@@ -151,6 +151,8 @@ void main() {
     const bases = <String>{
       "CalendarKitLocalizations",
       "DefaultCalendarKitLocalizations",
+      "CalendarEntryFormDelegate",
+      "CalendarEntryFormFields",
     };
     const widgetBases = <String>{
       "StatelessWidget",
@@ -358,6 +360,52 @@ void main() {
     ]);
     expect(result.stdout, isEmpty);
     expect(result.exitCode, 1, reason: "${result.stderr}");
+  });
+
+  test("KD3 the demo declares none of the entry form's or the styled "
+      "builders' parts the kit takes over, and reaches the kit's openers, "
+      "delete confirmation, builders and schema delegate", () {
+    // The demo's widget names in fragments, so this file does not hold the
+    // names KD2 searches for.
+    final result = Process.runSync("git", <String>[
+      "grep",
+      "-nE",
+      "^(abstract |base |final |sealed |interface )*class "
+          "(_ItemForm|_ItemFormState|_KeyboardInset|"
+          "Har"
+          "borBlock|"
+          "Har"
+          "borChip|ItemCard|_BlockLinesDelegate)( |<)",
+      "--",
+      "demos/workspace_calendar/lib",
+    ]);
+    expect(result.stdout, isEmpty);
+    expect(result.exitCode, 1, reason: "${result.stderr}");
+    const src = "demos/workspace_calendar/lib/src";
+    const reached = <String, String>{
+      "showCalendarEntryCreateForm": "$src/item_form.dart",
+      "showCalendarEntryEditForm": "$src/item_form.dart",
+      "showCalendarEntryDetails": "$src/item_form.dart",
+      "showCalendarEntryDeleteConfirmation":
+          "$src/workspace_calendar_example.dart",
+      "CalendarKitEntryBuilders": "$src/item_builders.dart",
+      "CalendarSchemaFormDelegate": "$src/item_form.dart",
+    };
+    final missing = <String>[];
+    for (final MapEntry(key: name, value: path) in reached.entries) {
+      final count = Process.runSync("git", <String>[
+        "grep",
+        "-c",
+        name,
+        "--",
+        path,
+      ]);
+      expect(count.exitCode, anyOf(0, 1), reason: "${count.stderr}");
+      if (count.exitCode != 0) {
+        missing.add("$name in $path");
+      }
+    }
+    expect(missing, isEmpty);
   });
 
   test("KA1 each Dart file of the kit and of its tests is plain ASCII", () {

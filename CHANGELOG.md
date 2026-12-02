@@ -1510,10 +1510,24 @@ English `DefaultCalendarKitLocalizations`; `CalendarSettings`, whose
 `editPolicyFor` builds the edit policy the settings give;
 `showCalendarSettings` and its `CalendarSettingsSheet`, of six section
 widgets an app may place on their own, the time zone section's manage mode
-held in a `CalendarZoneManagingController`; and `CalendarScheduleEditor`,
+held in a `CalendarZoneManagingController`; `CalendarScheduleEditor`,
 `CalendarScheduleHeading`, `CalendarScheduleSummary` and
 `CalendarScheduleOverlapNotice`, the notice styling each card with the
-`CalendarKitEntryStyle` an app's `entryStyleOf` gives its entry.
+`CalendarKitEntryStyle` an app's `entryStyleOf` gives its entry; the entry
+form, `CalendarEntryForm`, which creates, edits or shows an entry over
+those schedule parts, and which `showCalendarEntryCreateForm`,
+`showCalendarEntryEditForm` and `showCalendarEntryDetails` open in a sheet,
+its fields made by an app's `CalendarEntryFormDelegate`, with
+`showCalendarEntryDeleteConfirmation`, the dialog it asks in before a
+delete; `CalendarSchemaFormDelegate`, a form delegate whose fields
+`CalendarFormFieldSpec`s describe, each a choice, a text, a long text, a
+list of names, a link or a switch; and `CalendarKitEntryBuilders`, the
+bundle of a view's block, chip and card builders, which build a
+`CalendarKitEntryBlock`, a `CalendarKitEntryChip` and a
+`CalendarKitEntryCard`, each drawing these parts of an entry's
+`CalendarKitEntryStyle`: its tint behind it, its edge down a block's or a
+chip's leading side, its icon in a card and in a chip's card form, and its
+summary lines in a block and a card.
 - Added `CalendarThemeExtension.themeOf`, the calendar theme a
 `CalendarView` under a context draws with: the nearest `CalendarTheme`'s,
 else the Material theme's `CalendarThemeExtension` or the theme its

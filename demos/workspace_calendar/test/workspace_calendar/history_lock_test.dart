@@ -1,6 +1,6 @@
 /// The history lock in the app, which the settings the calendar opens on
-/// turn on: the item form's errors, what it keeps as it is in Week, Agenda and Month
-/// and in the item form, and the day it locks under a clock reading UTC.
+/// turn on: what it keeps as it is in Week, Agenda and Month and in the
+/// item form, and the day it locks under a clock reading UTC.
 library;
 
 import 'package:flutter/gestures.dart';
@@ -38,32 +38,6 @@ final List<Map<String, Object?>> seed = <Map<String, Object?>>[
   taskJson("Running", today, 10 * 60, 12 * 60),
   taskJson("Later", today, 14 * 60, 15 * 60),
 ];
-
-/// From [start] minutes after [day]'s midnight to [end] minutes after the
-/// midnight of its [dayCount]th day.
-({DateTime start, DateTime end}) shape(
-  DateTime day,
-  int start,
-  int end, {
-  int dayCount = 1,
-}) {
-  return (
-    start: DateTime(day.year, day.month, day.day, 0, start),
-    end: DateTime(day.year, day.month, day.day + dayCount - 1, 0, end),
-  );
-}
-
-/// A stored entry of [shape]'s times, a change's from.
-CalendarEntry<String> stored(({DateTime start, DateTime end}) shape) {
-  return CalendarEntry<String>(
-    id: "stored",
-    start: shape.start,
-    end: shape.end,
-    title: "Stored",
-    color: const Color(0xFF336699),
-    payload: "stored",
-  );
-}
 
 /// The calendar over [seed] in edit mode, its clock reading [clock], or
 /// [midMorning] without one, with the history lock on, to now unless
@@ -155,66 +129,6 @@ Future<List<String>> menuEntriesOf(WidgetTester tester, String id) async {
 }
 
 void main() {
-  group("HistoryLock", () {
-    test("K5 the form's errors name the day of a new item on a past day, "
-        "the start of one before now, a started item's moved start and "
-        "past end, and nothing the lock admits", () {
-      const lock = HistoryLockPolicy<String>(lockEarlierToday: true);
-      final now = CalendarNow(time: midMorning, today: today);
-      final running = stored(shape(today, 10 * 60, 12 * 60));
-      expect(
-        formErrorsOf(
-          lock,
-          now,
-          null,
-          shape(monday, 9 * 60, 10 * 60),
-          isAllDay: false,
-        ).keys,
-        <String>["start"],
-      );
-      expect(
-        formErrorsOf(
-          lock,
-          now,
-          null,
-          shape(today, 9 * 60, 10 * 60),
-          isAllDay: false,
-        ).keys,
-        <String>["start"],
-      );
-      expect(
-        formErrorsOf(
-          lock,
-          now,
-          running,
-          shape(today, 10 * 60 + 15, 11 * 60),
-          isAllDay: false,
-        ).keys,
-        <String>["start", "end"],
-      );
-      expect(
-        formErrorsOf(
-          lock,
-          now,
-          running,
-          shape(today, 10 * 60, 13 * 60),
-          isAllDay: false,
-        ),
-        isEmpty,
-      );
-      expect(
-        formErrorsOf(
-          lock,
-          now,
-          stored(shape(today, 8 * 60, 9 * 60)),
-          shape(today, 8 * 60, 9 * 60 + 15),
-          isAllDay: false,
-        ).keys,
-        <String>["start"],
-      );
-    });
-  });
-
   testWidgets("K8 in Week a past block does not lift, and a later one "
       "moves after now but not before it", (tester) async {
     await pumpLocked(tester);

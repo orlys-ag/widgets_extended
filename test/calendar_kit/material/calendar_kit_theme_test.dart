@@ -1,11 +1,17 @@
 /// The kit's theme in the tree: the order `CalendarKitTheme.of` reads its
 /// sources in, the platform's animation setting over every motion, a sheet
-/// route's capture of the theme, and when a new theme notifies.
+/// route's capture of the theme, when a new theme notifies, the cache that
+/// keeps what `of` derives, and the calendar theme `of` derives from, as
+/// the calendar's own resolver reads it.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_kit_theme.dart'
+    show CalendarKitThemeCache;
 import 'package:widgets_extended/widgets_extended.dart';
+
+import 'schedule_harness.dart' show testKitTheme;
 
 /// A seeded scheme whose roles differ from the default scheme's.
 final ColorScheme seeded = ColorScheme.fromSeed(
@@ -235,6 +241,140 @@ void main() {
     expect(
       first.lerp(second.copyWith(data: extensionTheme), 1.0).data,
       extensionTheme,
+    );
+  });
+
+  testWidgets("TH5 two reads of one cache from two widgets under the same "
+      "sources give one theme, the one of gives there", (tester) async {
+    final cache = CalendarKitThemeCache();
+    final read = <CalendarKitThemeData>[];
+    final expected = <CalendarKitThemeData>[];
+    Widget twoReaders() {
+      return Column(
+        children: <Widget>[
+          for (var i = 0; i < 2; i++)
+            Builder(
+              builder: (context) {
+                read.add(cache.of(context));
+                if (i == 0) {
+                  expected.add(CalendarKitTheme.of(context));
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+        ],
+      );
+    }
+
+    final setups = <String, Widget>{
+      "a Theme with no extension": MaterialApp(
+        theme: materialTheme(scheme: seeded),
+        home: twoReaders(),
+      ),
+      "no Theme": WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (context, child) {
+          return twoReaders();
+        },
+      ),
+      "no animations": MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: CalendarKitTheme(
+          data: testKitTheme,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: twoReaders(),
+          ),
+        ),
+      ),
+    };
+    for (final MapEntry(key: setup, value: app) in setups.entries) {
+      read.clear();
+      expected.clear();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app);
+      // Setup sanity: both widgets read, as of read once.
+      expect(read, hasLength(2), reason: setup);
+      expect(identical(read[0], read[1]), isTrue, reason: setup);
+      expect(read[0], expected.single, reason: setup);
+    }
+
+    read.clear();
+    await tester.pumpWidget(
+      CalendarKitTheme(
+        data: testKitTheme,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: twoReaders(),
+        ),
+      ),
+    );
+    expect(read, hasLength(2));
+    expect(read[0], same(testKitTheme));
+    expect(read[1], same(testKitTheme));
+  });
+
+  testWidgets("TH6 with no kit theme above, of derives from the calendar "
+      "theme the calendar's resolver gives there: a CalendarTheme's, the "
+      "scheme's under a Theme with none, and the built-in one under "
+      "neither", (tester) async {
+    late CalendarThemeData resolved;
+    final resolving = Builder(
+      builder: (context) {
+        seen = CalendarKitTheme.of(context);
+        resolved = CalendarThemeExtension.themeOf(context);
+        return const SizedBox.shrink();
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: materialTheme(scheme: seeded),
+        home: CalendarTheme(data: calendarTheme, child: resolving),
+      ),
+    );
+    expect(resolved, same(calendarTheme));
+    expect(
+      seen,
+      CalendarKitThemeExtension.fromColorScheme(
+        seeded,
+        calendar: resolved,
+      ).data,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: materialTheme(scheme: seeded),
+        home: resolving,
+      ),
+    );
+    expect(
+      seen,
+      CalendarKitThemeExtension.fromColorScheme(
+        seeded,
+        calendar: resolved,
+      ).data,
+    );
+    expect(
+      seen,
+      CalendarKitThemeExtension.fromColorScheme(
+        seeded,
+        calendar: CalendarThemeExtension.fromColorScheme(seeded).data,
+      ).data,
+    );
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (context, child) {
+          return resolving;
+        },
+      ),
+    );
+    expect(seen, CalendarKitThemeData.fromCalendarTheme(resolved));
+    expect(
+      seen,
+      CalendarKitThemeData.fromCalendarTheme(CalendarThemeData.builtIn),
     );
   });
 }

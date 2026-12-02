@@ -1,7 +1,8 @@
 /// The calendar kit's theme in the tree: the inherited [CalendarKitTheme],
 /// whose [CalendarKitTheme.of] resolves the theme a kit part draws with,
-/// and the Material [ThemeExtension] that carries one app-wide,
-/// [CalendarKitThemeExtension].
+/// the cache a widget that builds often reads it through,
+/// [CalendarKitThemeCache], and the Material [ThemeExtension] that carries
+/// one app-wide, [CalendarKitThemeExtension].
 library;
 
 import 'package:flutter/foundation.dart';
@@ -43,21 +44,16 @@ class CalendarKitTheme extends InheritedTheme {
   /// Makes [context] depend on each source it reads, so it rebuilds when
   /// the theme it draws with changes. Never null.
   static CalendarKitThemeData of(BuildContext context) {
-    final data = _resolve(context);
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      return data.copyWith(
-        quickMotion: AnimationStyle.noAnimation,
-        standardMotion: data.standardMotion.copyWith(duration: Duration.zero),
-        surfaceMotion: AnimationStyle.noAnimation,
-        dialogMotion: AnimationStyle.noAnimation,
-      );
-    }
-    return data;
+    return calendarKitThemeOnPlatform(context, _resolve(context, null));
   }
 
   /// The theme [of] gives before it applies the platform's animation
-  /// setting.
-  static CalendarKitThemeData _resolve(BuildContext context) {
+  /// setting, the one it derives from a [ColorScheme] and a calendar theme,
+  /// or from a calendar theme alone, kept in [cache] where given.
+  static CalendarKitThemeData _resolve(
+    BuildContext context,
+    CalendarKitThemeCache? cache,
+  ) {
     final inherited = context
         .dependOnInheritedWidgetOfExactType<CalendarKitTheme>();
     if (inherited != null) {
@@ -69,13 +65,59 @@ class CalendarKitTheme extends InheritedTheme {
       if (extension != null) {
         return extension.data;
       }
-      return CalendarKitThemeExtension.fromColorScheme(
-        theme.colorScheme,
-        calendar: CalendarThemeExtension.themeOf(context),
-      ).data;
+      final calendar = _calendarThemeOf(context, underTheme: true);
+      return cache?._derivedFrom(theme.colorScheme, calendar) ??
+          _derive(theme.colorScheme, calendar);
     }
-    return CalendarKitThemeData.fromCalendarTheme(
-      CalendarThemeExtension.themeOf(context),
+    final calendar = _calendarThemeOf(context, underTheme: false);
+    return cache?._derivedFrom(null, calendar) ?? _derive(null, calendar);
+  }
+
+  /// The calendar theme a `CalendarView` under [context] draws with, and
+  /// the dependencies of [CalendarThemeExtension.themeOf], whose answer it
+  /// is: the nearest [CalendarTheme]'s data; with none,
+  /// [CalendarThemeData.builtIn] where no [Theme] is above, [underTheme]
+  /// false; and only under a [Theme], [CalendarThemeExtension.themeOf]
+  /// itself, which reads that [Theme].
+  static CalendarThemeData _calendarThemeOf(
+    BuildContext context, {
+    required bool underTheme,
+  }) {
+    final ambient = context.dependOnInheritedWidgetOfExactType<CalendarTheme>();
+    if (ambient != null) {
+      return ambient.data;
+    }
+    if (!underTheme) {
+      return CalendarThemeData.builtIn;
+    }
+    return CalendarThemeExtension.themeOf(context);
+  }
+
+  /// The theme [CalendarKitThemeExtension.fromColorScheme] gives [scheme]
+  /// over [calendar], or where [scheme] is null the theme
+  /// [CalendarKitThemeData.fromCalendarTheme] gives [calendar].
+  static CalendarKitThemeData _derive(
+    ColorScheme? scheme,
+    CalendarThemeData calendar,
+  ) {
+    if (scheme == null) {
+      return CalendarKitThemeData.fromCalendarTheme(calendar);
+    }
+    return CalendarKitThemeExtension.fromColorScheme(
+      scheme,
+      calendar: calendar,
+    ).data;
+  }
+
+  /// [data] with its quick, surface and dialog motions
+  /// [AnimationStyle.noAnimation] and its standard motion of zero duration,
+  /// its curves kept.
+  static CalendarKitThemeData _withoutMotion(CalendarKitThemeData data) {
+    return data.copyWith(
+      quickMotion: AnimationStyle.noAnimation,
+      standardMotion: data.standardMotion.copyWith(duration: Duration.zero),
+      surfaceMotion: AnimationStyle.noAnimation,
+      dialogMotion: AnimationStyle.noAnimation,
     );
   }
 
@@ -93,6 +135,83 @@ class CalendarKitTheme extends InheritedTheme {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     data.debugFillProperties(properties);
+  }
+}
+
+/// [data] with the platform's animation setting at [context] applied, as
+/// [CalendarKitTheme.of] applies it to the theme it resolves: where the
+/// platform asks for no animations ([MediaQuery.maybeDisableAnimationsOf]),
+/// [data] with its quick, surface and dialog motions
+/// [AnimationStyle.noAnimation] and its standard motion of zero duration,
+/// its curves kept; else [data] itself. Makes [context] depend on that
+/// setting.
+CalendarKitThemeData calendarKitThemeOnPlatform(
+  BuildContext context,
+  CalendarKitThemeData data,
+) {
+  if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    return CalendarKitTheme._withoutMotion(data);
+  }
+  return data;
+}
+
+/// Reads the theme [CalendarKitTheme.of] gives, keeping what that read
+/// would make again at each call while its sources stay as they were: a
+/// widget that builds often, as an entry of a view does, reads its kit
+/// theme through one cache.
+///
+/// [of] answers what [CalendarKitTheme.of] answers at the same context,
+/// with the same dependencies, through the same reads. It keeps the theme
+/// it derives from a [ColorScheme] and a calendar theme, or from a
+/// calendar theme alone, with them, and answers it again where the next
+/// read's are `==` to them; and it keeps the copy with every motion off
+/// that it makes where the platform asks for no animations, with the theme
+/// it copied, and answers it again for an identical theme. It keeps one of
+/// each.
+final class CalendarKitThemeCache {
+  /// A cache that keeps nothing yet.
+  CalendarKitThemeCache();
+
+  ColorScheme? _scheme;
+  CalendarThemeData? _calendar;
+  CalendarKitThemeData? _derived;
+  CalendarKitThemeData? _moving;
+  CalendarKitThemeData? _still;
+
+  /// The theme [CalendarKitTheme.of] gives at [context], the derived theme
+  /// and the copy with every motion off answered again from this cache
+  /// where their sources are as they were. Makes [context] depend on each
+  /// source it reads, as [CalendarKitTheme.of] does.
+  CalendarKitThemeData of(BuildContext context) {
+    final data = CalendarKitTheme._resolve(context, this);
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      final kept = _still;
+      if (kept != null && identical(_moving, data)) {
+        return kept;
+      }
+      final still = CalendarKitTheme._withoutMotion(data);
+      _moving = data;
+      _still = still;
+      return still;
+    }
+    return data;
+  }
+
+  /// The theme [CalendarKitTheme._derive] gives [scheme] and [calendar]:
+  /// the one kept where both are `==` to those it was derived from.
+  CalendarKitThemeData _derivedFrom(
+    ColorScheme? scheme,
+    CalendarThemeData calendar,
+  ) {
+    final kept = _derived;
+    if (kept != null && scheme == _scheme && calendar == _calendar) {
+      return kept;
+    }
+    final derived = CalendarKitTheme._derive(scheme, calendar);
+    _scheme = scheme;
+    _calendar = calendar;
+    _derived = derived;
+    return derived;
   }
 }
 

@@ -26,7 +26,6 @@ import 'package:widgets_extended/scheduling/dates/calendar_dates.dart'
     show parseIsoDate;
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
-import 'package:workspace_calendar/src/item_form.dart';
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
     show
         scheduleAllDayKey,
@@ -611,7 +610,7 @@ Future<void> expectCreateForm(
 /// The form's errors, keyed `start` and `end`, for a change of the stored
 /// [from], or of a new entry where it is null, to the times [to] under
 /// [policy] at [now], in the calendar's whole day of 15-minute slots: what
-/// [scheduleErrorsOf] makes of the check's problems.
+/// [CalendarEntryForm.scheduleMessagesOf] makes of the check's problems.
 Map<String, String> formErrorsOf<T>(
   CalendarEditPolicy<T> policy,
   CalendarNow now,
@@ -619,7 +618,7 @@ Map<String, String> formErrorsOf<T>(
   ({DateTime start, DateTime end}) to, {
   required bool isAllDay,
 }) {
-  return scheduleErrorsOf(
+  return CalendarEntryForm.scheduleMessagesOf(
     CalendarScheduleCheck<T>(
       schedule: CalendarSchedule.of(to.start, to.end, isAllDay: isAllDay),
       rules: CalendarEditRules<T>(
