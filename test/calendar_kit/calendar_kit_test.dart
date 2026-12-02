@@ -1,4 +1,6 @@
-/// The kit barrel's show clauses, the demo's declarations the kit takes
+/// The kit barrel's show clauses and the class modifiers of what it
+/// shows, the imports of the kit's layers, what the kit and the modules
+/// under it may not hold or reach, the demo's declarations the kit takes
 /// over, and the zone scripts' run of the kit's tests.
 library;
 
@@ -13,6 +15,110 @@ const String barrelPath = "lib/calendar_kit/calendar_kit.dart";
 
 /// The package barrel.
 const String packageBarrelPath = "lib/widgets_extended.dart";
+
+/// The kit's layers, each a directory of lib/calendar_kit/, in the order
+/// their files import up.
+const List<String> layers = <String>["foundation", "material"];
+
+/// The widgets library and the Flutter libraries its own sources import.
+const Set<String> widgetsAndBelow = <String>{
+  "widgets",
+  "animation",
+  "foundation",
+  "gestures",
+  "painting",
+  "physics",
+  "rendering",
+  "scheduler",
+  "semantics",
+  "services",
+};
+
+/// The libraries of Flutter each layer may import: those of
+/// `package:flutter/` by name, and `material_ui` for
+/// `package:material_ui/material_ui.dart`.
+const Map<String, Set<String>> flutterLibrariesOf = <String, Set<String>>{
+  "foundation": widgetsAndBelow,
+  "material": <String>{...widgetsAndBelow, "material_ui"},
+};
+
+/// The barrels of the package's modules each layer may import.
+const Map<String, Set<String>> moduleBarrelsOf = <String, Set<String>>{
+  "foundation": <String>{
+    "lib/calendar/calendar.dart",
+    "lib/scheduling/scheduling.dart",
+  },
+  "material": <String>{
+    "lib/calendar/calendar.dart",
+    "lib/scheduling/scheduling.dart",
+    "lib/sliver_tree/sliver_tree.dart",
+  },
+};
+
+/// The name [flutterLibrariesOf] gives the library [uri] names: a
+/// `package:flutter/` library's name, `material_ui` for
+/// `package:material_ui/material_ui.dart`, and [uri] itself for any other
+/// file of a package no layer may import from, Flutter's design packages
+/// and package timezone; null for any other URI.
+String? flutterLibraryOf(String uri) {
+  final flutter = RegExp(
+    r"^package:flutter/([a-z_]+)\.dart$",
+  ).firstMatch(uri)?.group(1);
+  if (flutter != null) {
+    return flutter;
+  }
+  if (uri == "package:material_ui/material_ui.dart") {
+    return "material_ui";
+  }
+  for (final package in const <String>[
+    "material_ui",
+    "cupertino_ui",
+    "timezone",
+  ]) {
+    if (uri.startsWith("package:$package/")) {
+      return uri;
+    }
+  }
+  return null;
+}
+
+/// The first directory under lib/calendar_kit/ of [path], a path from the
+/// package root.
+String layerOf(String path) {
+  return path.split("/")[2];
+}
+
+/// The kit's Dart files but the barrel. Checks that the list holds a file
+/// of each layer.
+List<String> kitFiles() {
+  final files = <String>[
+    for (final file in trackedDartFiles("lib/calendar_kit"))
+      if (file != barrelPath) file,
+  ];
+  expect(<String>{
+    for (final file in files) layerOf(file),
+  }, containsAll(layers));
+  return files;
+}
+
+/// The lines `git grep` prints of [pattern], an extended regular
+/// expression, over [paths], untracked files included, and checks that it
+/// ran: exit 1 where it found nothing.
+List<String> grepLines(String pattern, List<String> paths) {
+  final result = Process.runSync("git", <String>[
+    "grep",
+    "--untracked",
+    "-nE",
+    pattern,
+    "--",
+    ...paths,
+  ]);
+  expect(result.exitCode, anyOf(0, 1), reason: "${result.stderr}");
+  return <String>[
+    for (final line in (result.stdout as String).split("\n"))
+      if (line.trim().isNotEmpty) line,
+  ];
+}
 
 void main() {
   test("KB1 every export of the kit barrel has a show clause and a target "
@@ -35,7 +141,208 @@ void main() {
       File(packageBarrelPath).readAsLinesSync(),
       contains("export 'calendar_kit/calendar_kit.dart';"),
     );
-  }, skip: true);
+  });
+
+  test("KB2 each class the barrel shows says how a host builds on it: a "
+      "class a host extends is base, the widgets neither, and every other "
+      "class final; each function or constant it shows names the "
+      "calendar", () {
+    const bases = <String>{
+      "CalendarKitLocalizations",
+      "DefaultCalendarKitLocalizations",
+    };
+    const widgetBases = <String>{
+      "StatelessWidget",
+      "StatefulWidget",
+      "InheritedWidget",
+      "InheritedTheme",
+    };
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...export.shown!,
+    };
+    final classDeclaration = RegExp(
+      r"^((?:(?:abstract|base|final|interface|sealed)\s+)*)class\s+(\w+)"
+      r"(?:<[^{]*?>)?(?:\s+extends\s+(\w+))?",
+      multiLine: true,
+    );
+    final otherDeclaration = RegExp(
+      r"^(?:enum|typedef|mixin|extension\s+type)\s+(\w+)"
+      r"|^(?:const|final)\s+(?:[\w<>?, ]+\s+)?(\w+)\s*="
+      r"|^[A-Za-z][\w<>?, ]*\s+(\w+)(?:<[^>(]*>)?\(",
+      multiLine: true,
+    );
+    final declared = <String>{};
+    final kindOf = <String, String>{};
+    final widgets = <String>{};
+    final functionsAndConstants = <String>{};
+    for (final file in kitFiles()) {
+      final source = withoutComments(File(file).readAsStringSync());
+      for (final match in classDeclaration.allMatches(source)) {
+        final name = match.group(2)!;
+        declared.add(name);
+        if (widgetBases.contains(match.group(3))) {
+          widgets.add(name);
+        }
+        final modifiers = match.group(1)!.split(RegExp(r"\s+")).toSet();
+        kindOf[name] =
+            modifiers.contains("final") || modifiers.contains("sealed")
+            ? "closed"
+            : modifiers.contains("base")
+            ? "base"
+            : modifiers.contains("interface")
+            ? "interface"
+            : "open";
+      }
+      for (final match in otherDeclaration.allMatches(source)) {
+        final name = (match.group(1) ?? match.group(2) ?? match.group(3))!;
+        declared.add(name);
+        if (match.group(1) == null) {
+          functionsAndConstants.add(name);
+        }
+      }
+    }
+    // Every name the barrel shows has a declaration the scan reads, and
+    // the scan reads a widget, a base class and a final class.
+    expect(shown.difference(declared), isEmpty);
+    expect(
+      kindOf.keys,
+      containsAll(<String>{
+        "CalendarKitTheme",
+        "CalendarKitLocalizations",
+        "CalendarKitThemeData",
+      }),
+    );
+    expect(widgets, contains("CalendarKitTheme"));
+    expect(<String, String>{
+      for (final name in shown)
+        if (kindOf.containsKey(name) &&
+            kindOf[name] !=
+                (widgets.contains(name)
+                    ? "open"
+                    : bases.contains(name)
+                    ? "base"
+                    : "closed"))
+          name: kindOf[name]!,
+    }, isEmpty);
+    expect(<String>{
+      for (final name in shown)
+        if (functionsAndConstants.contains(name) &&
+            !name.toLowerCase().contains("calendar"))
+          name,
+    }, isEmpty);
+  });
+
+  test("KY1 each kit file imports the kit's files by relative paths, the "
+      "foundation layer none of the Material layer's, and of the package's "
+      "other files only the barrels its layer may, never the package "
+      "barrel", () {
+    for (final path in kitFiles()) {
+      final layer = layerOf(path);
+      expect(layers, contains(layer), reason: path);
+      final source = File(path).readAsStringSync();
+      for (final uri in directiveUris(source)) {
+        if (uri.startsWith("dart:") || flutterLibraryOf(uri) != null) {
+          continue;
+        }
+        expect(Uri.parse(uri).hasScheme, isFalse, reason: "$path: $uri");
+        final target = Uri.parse(path).resolve(uri).path;
+        expect(target, isNot(barrelPath), reason: "$path: $uri");
+        expect(target, isNot(packageBarrelPath), reason: "$path: $uri");
+        final upTheTable =
+            target.startsWith("lib/calendar_kit/") &&
+            layers.contains(layerOf(target)) &&
+            layers.indexOf(layerOf(target)) <= layers.indexOf(layer);
+        final moduleBarrel = moduleBarrelsOf[layer]!.contains(target);
+        expect(upTheTable || moduleBarrel, isTrue, reason: "$path: $uri");
+      }
+    }
+  });
+
+  test("KY2 each layer imports only the Flutter libraries it may: the "
+      "foundation the widgets library and those below it, the Material "
+      "layer those and Material's own package", () {
+    for (final path in <String>[...kitFiles(), barrelPath]) {
+      final allowed = path == barrelPath
+          ? const <String>{}
+          : flutterLibrariesOf[layerOf(path)]!;
+      final source = File(path).readAsStringSync();
+      for (final uri in directiveUris(source)) {
+        final library = flutterLibraryOf(uri);
+        if (library == null) {
+          continue;
+        }
+        expect(allowed, contains(library), reason: "$path: $uri");
+      }
+    }
+  });
+
+  test("KD2 no file of the calendar or scheduling modules reaches the kit, "
+      "nothing under lib/ reaches the demo or loads the zone data, and "
+      "neither the kit nor its tests name the demo's types, theme, API or "
+      "data source, nor hold a literal colour or curve", () {
+    final reaching = <String>[];
+    for (final path in trackedDartFiles("lib")) {
+      for (final uri in directiveUris(File(path).readAsStringSync())) {
+        final target = Uri.parse(uri).hasScheme
+            ? (uri.startsWith("package:widgets_extended/")
+                  ? "lib/${uri.substring("package:widgets_extended/".length)}"
+                  : uri)
+            : Uri.parse(path).resolve(uri).path;
+        final module =
+            path.startsWith("lib/calendar/") ||
+            path.startsWith("lib/scheduling/");
+        if ((module && target.startsWith("lib/calendar_kit/")) ||
+            target.contains("demos/") ||
+            target.startsWith("package:workspace_calendar/")) {
+          reaching.add("$path: $uri");
+        }
+      }
+    }
+    expect(reaching, isEmpty);
+    expect(
+      grepLines(
+        "initialize"
+        "TimeZones",
+        <String>["lib"],
+      ),
+      isEmpty,
+    );
+    // Each name in fragments, so this file does not hold the pattern.
+    final demoNames = <String>[
+      "Item"
+          "Payload",
+      "Calendar"
+          "Item",
+      "Har"
+          "bor",
+      "Mock"
+          "CalendarApi",
+      "CalendarApi"
+          "Source",
+    ].join("|");
+    expect(
+      grepLines(demoNames, <String>["lib/calendar_kit", "test/calendar_kit"]),
+      isEmpty,
+    );
+    final literals = <String>[];
+    for (final path in trackedDartFiles("lib/calendar_kit")) {
+      final lines = File(path).readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains(
+              "Color("
+              "0x",
+            ) ||
+            lines[i].contains("Cubic(")) {
+          literals.add("$path:${i + 1}: ${lines[i].trim()}");
+        }
+      }
+    }
+    expect(literals, isEmpty);
+  });
 
   test("KD1 the demo declares none of the parts the kit takes over", () {
     final result = Process.runSync("git", <String>[

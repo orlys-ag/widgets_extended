@@ -13,7 +13,6 @@ import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:material_ui/material_ui.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 
-import 'calendar_settings.dart';
 import 'harbor_theme.dart';
 
 /// The key of the sheet's chips of the zones the calendar can read, which

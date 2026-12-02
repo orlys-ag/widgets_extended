@@ -12,7 +12,6 @@ import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/week_strip.dart'
     show weekStripDayKey;
-import 'package:workspace_calendar/src/calendar_settings.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
 
 import 'calendar_harness.dart';
@@ -213,22 +212,6 @@ void main() {
         ).keys,
         <String>["start"],
       );
-    });
-
-    test("K6 CalendarSettings starts unlocked, and its two lock switches "
-        "take part in copyWith and ==", () {
-      const settings = CalendarSettings();
-      expect(settings.lockPast, isFalse);
-      expect(settings.lockEarlierToday, isFalse);
-      final locked = settings.copyWith(lockPast: true, lockEarlierToday: true);
-      final kept = locked.copyWith(hours: CalendarDayHours(8 * 60, 18 * 60));
-      expect(kept.lockPast, isTrue);
-      expect(kept.lockEarlierToday, isTrue);
-      final pastOnly = settings.copyWith(lockPast: true);
-      expect(pastOnly == settings, isFalse);
-      expect(pastOnly.hashCode == settings.hashCode, isFalse);
-      expect(locked == pastOnly, isFalse);
-      expect(locked.hashCode == pastOnly.hashCode, isFalse);
     });
   });
 
