@@ -1,7 +1,8 @@
 /// The kit's public names through the package barrel alone: a host that
 /// imports nothing of the package but
 /// `package:widgets_extended/widgets_extended.dart` names each class, type
-/// and function the kit barrel shows.
+/// and function the kit barrel shows, and each type the workspace's
+/// members take or return.
 library;
 
 import 'dart:io';
@@ -14,6 +15,16 @@ const String thisFile = "test/calendar_kit/calendar_kit_public_names_test.dart";
 
 /// The kit barrel, from the package root.
 const String barrelPath = "lib/calendar_kit/calendar_kit.dart";
+
+/// The package barrel, from the package root.
+const String packageBarrelPath = "lib/widgets_extended.dart";
+
+/// The barrels of the calendar and scheduling modules, from the package
+/// root, which the package barrel re-exports beside the kit's.
+const List<String> moduleBarrelPaths = <String>[
+  "lib/calendar/calendar.dart",
+  "lib/scheduling/scheduling.dart",
+];
 
 /// The names the show clauses of [source], a library's text, list.
 Set<String> shownNames(String source) {
@@ -34,8 +45,9 @@ void main() {
       "controller, the schedule editor, heading, summary and overlap "
       "notice, the styled entry builders with their block, chip and card, "
       "the entry form with its delegate, fields, session, refusal, openers "
-      "and delete confirmation, and the schema delegate with its field "
-      "specs and choices: every name the kit barrel shows", () {
+      "and delete confirmation, the schema delegate with its field specs "
+      "and choices, and the workspace with its controller: every name the "
+      "kit barrel shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -87,6 +99,8 @@ void main() {
       CalendarSchemaFormDelegate<String>,
       CalendarFormFieldSpec,
       CalendarFormChoice,
+      CalendarWorkspace<String>,
+      CalendarWorkspaceController<String>,
     ];
     CalendarKitEntryStyle edgeOf(CalendarEntry<String> entry) {
       return CalendarKitEntryStyle(edge: entry.color);
@@ -148,5 +162,50 @@ void main() {
       ),
       isEmpty,
     );
-  }, skip: true);
+  });
+
+  test("KP4 a file that imports of this package only its barrel names the "
+      "workspace, its controller and each type their members take or "
+      "return, each shown by the kit, calendar or scheduling barrel, which "
+      "the package barrel re-exports", () {
+    // Each reference compiles only where the package barrel shows its name,
+    // and a function type's alias is named by its key, as its Type prints
+    // the function type.
+    final types = <String, Type>{
+      "CalendarWorkspace": CalendarWorkspace<String>,
+      "CalendarWorkspaceController": CalendarWorkspaceController<String>,
+      "CalendarStore": CalendarStore<String>,
+      "CalendarDataSource": CalendarDataSource<String>,
+      "CalendarSourceChange": CalendarSourceChange<String>,
+      "Location": Location,
+      "CalendarSettings": CalendarSettings,
+      "CalendarEditPolicy": CalendarEditPolicy<String>,
+      "CalendarViewKind": CalendarViewKind,
+      "CalendarController": CalendarController,
+      "CalendarZoneController": CalendarZoneController,
+      "CalendarEntryFormDelegate": CalendarEntryFormDelegate<String>,
+      "CalendarCreateRange": CalendarCreateRange,
+      "CalendarKitEntryStyleOf": CalendarKitEntryStyleOf<String>,
+      "CalendarKitThemeData": CalendarKitThemeData,
+      "CalendarBlockBuilder": CalendarBlockBuilder<String>,
+      "CalendarChipBuilder": CalendarChipBuilder<String>,
+      "CalendarCardBuilder": CalendarCardBuilder<String>,
+      "CalendarShownEntry": CalendarShownEntry<String>,
+      "CalendarLoadingBuilder": CalendarLoadingBuilder,
+      "CalendarFailureBuilder": CalendarFailureBuilder,
+      "CalendarEntry": CalendarEntry<String>,
+    };
+    final shown = <String>{
+      for (final path in <String>[barrelPath, ...moduleBarrelPaths])
+        ...shownNames(File(path).readAsStringSync()),
+    };
+    expect(types.keys.toSet().difference(shown), isEmpty);
+    final packageBarrel = File(packageBarrelPath).readAsLinesSync();
+    for (final path in <String>[barrelPath, ...moduleBarrelPaths]) {
+      expect(
+        packageBarrel,
+        contains("export '${path.substring("lib/".length)}';"),
+      );
+    }
+  });
 }

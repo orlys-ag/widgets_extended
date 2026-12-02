@@ -10,9 +10,11 @@ import '../../scheduling/scheduling.dart';
 /// Every word the calendar kit's parts show or a screen reader hears that
 /// the calendar's own `CalendarLocalizations` does not give: the settings
 /// sheet's titles, labels, notes and hints, the schedule editor's,
-/// heading's, summary's and overlap notice's labels, and the words that
-/// open, save, delete and describe an entry, name the problems of its
-/// fields and its schedule, and label its actions.
+/// heading's, summary's and overlap notice's labels, the words that open,
+/// save, delete and describe an entry, name the problems of its fields and
+/// its schedule, and label its actions, and the workspace's settings
+/// tooltip and its messages that a day takes no new entry or could not be
+/// read.
 ///
 /// A part says the words the calendar already has, such as a zone search's
 /// hint, a zone chip's removal tooltip and the All day label, through
@@ -393,6 +395,25 @@ abstract base class CalendarKitLocalizations {
   /// "This time isn't allowed.".
   String get scheduleOtherProblemMessage {
     return "This time isn't allowed.";
+  }
+
+  /// The tooltip of the workspace's header button that opens the settings
+  /// sheet: "Calendar settings".
+  String get settingsTooltip {
+    return "Calendar settings";
+  }
+
+  /// The message where a create asked on a day finds no time left on it
+  /// for a new entry to start, as on a past day under the history lock:
+  /// "No new item can start on this day.".
+  String get createRefusedMessage {
+    return "No new item can start on this day.";
+  }
+
+  /// The message where a create asked on a day the calendar had not read
+  /// finds that day's read failed: "This day's items could not be read.".
+  String get createReadFailedMessage {
+    return "This day's items could not be read.";
   }
 }
 

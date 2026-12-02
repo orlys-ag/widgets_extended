@@ -23,7 +23,11 @@
 /// [showCalendarEntryDeleteConfirmation] does. A
 /// [CalendarSchemaFormDelegate] makes an entry's fields from a list of
 /// [CalendarFormFieldSpec]s, a choice's options [CalendarFormChoice]s, and
-/// converts their values to and from the entry's payload.
+/// converts their values to and from the entry's payload. A
+/// [CalendarWorkspace] is the body of an app's calendar screen, a
+/// `CalendarView` with the settings sheet, the entry forms and the delete
+/// confirmation, whose state that outlives a build, its store, calendar
+/// controller, zones and settings, is a [CalendarWorkspaceController].
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -80,3 +84,5 @@ export 'material/calendar_settings_sheet.dart'
         CalendarSettingsStepSection,
         CalendarSettingsZoneSection,
         showCalendarSettings;
+export 'material/calendar_workspace.dart'
+    show CalendarWorkspace, CalendarWorkspaceController;

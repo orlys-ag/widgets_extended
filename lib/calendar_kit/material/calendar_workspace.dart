@@ -1,0 +1,817 @@
+/// The calendar kit's workspace: [CalendarWorkspace], the body of an app's
+/// calendar screen, a `CalendarView` with the kit's settings sheet, entry
+/// forms and delete confirmation, and [CalendarWorkspaceController], its
+/// state that outlives a build.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/calendar.dart';
+import '../foundation/calendar_entry_form_delegate.dart';
+import '../foundation/calendar_kit_entry_style.dart';
+import '../foundation/calendar_kit_localizations.dart';
+import '../foundation/calendar_kit_theme_data.dart';
+import '../foundation/calendar_settings.dart';
+import 'calendar_entry_form.dart'
+    show
+        showCalendarEntryCreateForm,
+        showCalendarEntryDeleteConfirmation,
+        showCalendarEntryDetails,
+        showCalendarEntryEditForm,
+        showCalendarKitSnackBar,
+        showCalendarKitWriteFailure;
+import 'calendar_kit_theme.dart'
+    show calendarKitThemeBeforePlatform, calendarKitThemeOnPlatform;
+import 'calendar_settings_sheet.dart'
+    show CalendarSettingsSheet, showCalendarKitSettingsRoute;
+
+/// The state of a [CalendarWorkspace] that outlives its builds: the store
+/// of its entries, the calendar's controller, the zones the user added and
+/// the settings, with the edit policy they give.
+///
+/// It notifies its listeners at a change of its [settings] and at nothing
+/// else: the calendar's view, selected day and zoom notify through
+/// [calendar], and the entries and the zone through [store]. It serves one
+/// mounted workspace at a time, the last one given it.
+///
+/// The host makes it and disposes it in the `dispose` of the `State` that
+/// made it. The routes the workspace opens lie above the route that shows
+/// it, the forms' and the settings sheet's on the nearest [Navigator] and
+/// the delete confirmation on the root one, and [NavigatorState.pop] pops
+/// the top route first, so they close before a pop reaches the host's
+/// route. Where the host removes the workspace while one of them is open
+/// and disposes this controller, the settings sheet's changes of the
+/// settings and the zone and the delete confirmation's Delete do nothing,
+/// and a form writes to the store it was given, which, where
+/// [CalendarWorkspaceController.caching] made it, refuses each write as a
+/// disposed store does.
+final class CalendarWorkspaceController<T> extends ChangeNotifier {
+  /// A controller of [store], which it shows and never disposes, setting
+  /// its hours to [settings]' ([CalendarSettings.hours]), so a host that
+  /// gives hours other than the store's and has a listener on [store]
+  /// already makes it outside a build, as [CalendarStore.hours] asks.
+  ///
+  /// It calls [editPolicyOf] with [settings] first, so its throw goes on
+  /// and leaves nothing made or set, then makes the [calendar] of [view]
+  /// and [selectedDay], each null for the calendar's own choice when it
+  /// binds it, and an empty [zones].
+  CalendarWorkspaceController({
+    required CalendarStore<T> store,
+    CalendarSettings settings = const CalendarSettings(),
+    CalendarEditPolicy<T> Function(CalendarSettings settings)? editPolicyOf,
+    CalendarViewKind? view,
+    DateTime? selectedDay,
+  }) : this._(
+         _policyOf(editPolicyOf, settings),
+         store,
+         ownsStore: false,
+         settings: settings,
+         editPolicyOf: editPolicyOf,
+         view: view,
+         selectedDay: selectedDay,
+       );
+
+  /// A controller of a [CachingCalendarStore] it makes and disposes, over
+  /// [dataSource], applying the changes [changes] announces, on [zone]'s
+  /// clock, null for the device's, in [settings]' hours, reading [readAhead]
+  /// days on each side of the range it shows, 2 unless given, which keeps
+  /// the shown days read across a change of zone in the settings sheet
+  /// ([CachingCalendarStore.readAhead]).
+  ///
+  /// It calls [editPolicyOf] first, as the store's constructor does, then
+  /// makes the store, letting its [ArgumentError] for a negative
+  /// [readAhead] go on with nothing else made, then [calendar] and [zones].
+  CalendarWorkspaceController.caching({
+    required CalendarDataSource<T> dataSource,
+    Stream<CalendarSourceChange<T>>? changes,
+    Location? zone,
+    int readAhead = 2,
+    CalendarSettings settings = const CalendarSettings(),
+    CalendarEditPolicy<T> Function(CalendarSettings settings)? editPolicyOf,
+    CalendarViewKind? view,
+    DateTime? selectedDay,
+  }) : this._(
+         _policyOf(editPolicyOf, settings),
+         CachingCalendarStore<T>(
+           dataSource: dataSource,
+           changes: changes,
+           hours: settings.hours,
+           zone: zone,
+           readAhead: readAhead,
+         ),
+         ownsStore: true,
+         settings: settings,
+         editPolicyOf: editPolicyOf,
+         view: view,
+         selectedDay: selectedDay,
+       );
+
+  CalendarWorkspaceController._(
+    this._policy,
+    this._store, {
+    required bool ownsStore,
+    required CalendarSettings settings,
+    required CalendarEditPolicy<T> Function(CalendarSettings settings)?
+    editPolicyOf,
+    required CalendarViewKind? view,
+    required DateTime? selectedDay,
+  }) : _ownsStore = ownsStore,
+       _settings = settings,
+       _editPolicyOf = editPolicyOf,
+       _calendar = CalendarController(view: view, selectedDay: selectedDay),
+       _zones = CalendarZoneController() {
+    _store.hours = settings.hours;
+  }
+
+  /// The policy [editPolicyOf] gives [settings], or with no [editPolicyOf]
+  /// [CalendarSettings.editPolicyFor].
+  static CalendarEditPolicy<T> _policyOf<T>(
+    CalendarEditPolicy<T> Function(CalendarSettings settings)? editPolicyOf,
+    CalendarSettings settings,
+  ) {
+    if (editPolicyOf == null) {
+      return settings.editPolicyFor<T>();
+    }
+    return editPolicyOf(settings);
+  }
+
+  final CalendarStore<T> _store;
+  final bool _ownsStore;
+  final CalendarController _calendar;
+  final CalendarZoneController _zones;
+  CalendarSettings _settings;
+  final CalendarEditPolicy<T> Function(CalendarSettings settings)?
+  _editPolicyOf;
+  CalendarEditPolicy<T> _policy;
+
+  /// The state of the workspace showing this controller, or null.
+  _CalendarWorkspaceState<T>? _workspace;
+
+  /// The store of the workspace's entries, which its calendar shows and its
+  /// forms write to, and whose zone its settings sheet sets.
+  CalendarStore<T> get store {
+    return _store;
+  }
+
+  /// The calendar's controller: its view, selected day, visible range and
+  /// zoom sizes, which notify through it.
+  CalendarController get calendar {
+    return _calendar;
+  }
+
+  /// The zones the user added in the settings sheet's manage mode.
+  CalendarZoneController get zones {
+    return _zones;
+  }
+
+  /// The settings the workspace's calendar, forms and settings sheet show.
+  ///
+  /// Set to settings not `==` to these, it calls the `editPolicyOf` it was
+  /// made with on them, then holds them and that policy, sets [store]'s
+  /// hours to theirs and notifies its listeners once; set to `==` settings
+  /// it does nothing. A throw of `editPolicyOf` goes on to the caller and
+  /// leaves the settings, [editPolicy] and the store's hours as they were,
+  /// notifying nothing. Like the store's hours, it is not set during a
+  /// build; and hours off the grid of the settings' slots make the
+  /// calendar's build throw, as `CalendarView` documents.
+  CalendarSettings get settings {
+    return _settings;
+  }
+
+  set settings(CalendarSettings value) {
+    if (value == _settings) {
+      return;
+    }
+    final policy = _policyOf(_editPolicyOf, value);
+    _settings = value;
+    _policy = policy;
+    _store.hours = value.hours;
+    notifyListeners();
+  }
+
+  /// The edit policy of [settings], which the calendar and the forms ask:
+  /// what the `editPolicyOf` the controller was made with gave them, or with
+  /// none [CalendarSettings.editPolicyFor]. It is made once per settings
+  /// value, at construction and at each change of [settings], so it is one
+  /// object while the settings stay, and a build cancels no gesture.
+  CalendarEditPolicy<T> get editPolicy {
+    return _policy;
+  }
+
+  /// Asks a create on the [calendar]'s selected day, as an app's add button
+  /// does: where a workspace shows this controller,
+  /// [CalendarController.createOn] of [CalendarController.selectedDay], with
+  /// a rect of [Rect.zero], whose future it returns; otherwise it does
+  /// nothing and returns null. The workspace opens the create form on the
+  /// step the calendar reports, or says that no new entry can start on the
+  /// day, or that the day's entries could not be read. Not called during a
+  /// build.
+  Future<void>? createOnSelectedDay() {
+    if (_workspace == null) {
+      return null;
+    }
+    return _calendar.createOn(_calendar.selectedDay, globalRect: Rect.zero);
+  }
+
+  /// Takes [state] as the workspace showing this controller, in place of
+  /// any other.
+  void _bind(_CalendarWorkspaceState<T> state) {
+    _workspace = state;
+  }
+
+  /// Lets go of [state], where it is the workspace showing this controller.
+  void _unbind(_CalendarWorkspaceState<T> state) {
+    if (identical(_workspace, state)) {
+      _workspace = null;
+    }
+  }
+
+  /// Disposes [calendar], the store [CalendarWorkspaceController.caching]
+  /// made, and [zones], in that order.
+  @override
+  void dispose() {
+    _calendar.dispose();
+    if (_ownsStore) {
+      _store.dispose();
+    }
+    _zones.dispose();
+    super.dispose();
+  }
+}
+
+/// The body of an app's calendar screen: exactly one `CalendarView<T>`,
+/// editable, over [controller]'s store and calendar, in its settings, with
+/// the kit's settings sheet, entry forms and delete confirmation, and
+/// messages in snack bars. It builds no [Scaffold] or app bar: an app puts
+/// it in its own, with its own add button calling
+/// [CalendarWorkspaceController.createOnSelectedDay].
+///
+/// It needs above it a [Navigator], a [ScaffoldMessenger] above that
+/// [Navigator] with no other [ScaffoldMessenger] between that [Navigator]
+/// and the workspace, and a [Scaffold] under that messenger, as an app's
+/// [MaterialApp] and the [Scaffold] it puts the workspace in give: the
+/// workspace shows its messages on the messenger above it, and a form's
+/// Delete on the messenger above the [Navigator] the form opens on, which
+/// must be the same one, and with no [Scaffold] under it
+/// [ScaffoldMessengerState.showSnackBar] fails its assertion. An app that
+/// shows snack bars of its own on that messenger gives them the motion the
+/// workspace's run, since a style of another duration replaces the
+/// messenger's animation controller and strands the snack bar being
+/// hidden: [AnimationStyle.noAnimation] where
+/// [MediaQuery.disableAnimationsOf] is true, else the
+/// [CalendarKitThemeData.surfaceMotion] of [formTheme], or where that is
+/// null of [CalendarKitTheme.of] at the workspace, and no style where that
+/// motion's duration is null.
+///
+/// The calendar's header is the built-in one ([defaultCalendarHeaderBuilder])
+/// and, 4 logical pixels after it at the row's end, a settings button drawn
+/// as the header's view button, its tooltip
+/// [CalendarKitLocalizations.settingsTooltip], which opens the kit's
+/// [CalendarSettingsSheet] over a barrier of [settingsBarrierColor]. The
+/// sheet shows the controller's settings and the store's zone, following
+/// them while it is open, and each change it reports sets the controller's
+/// settings or the store's zone, where the workspace is mounted and still
+/// shows the controller the sheet was opened for.
+///
+/// A tap on an entry the calendar reports editable opens the kit's edit
+/// form, and on any other the read-only form; a create the calendar's
+/// gestures or [CalendarWorkspaceController.createOnSelectedDay] pick opens
+/// the create form on a draft of [draftPayloadOf]'s payload and
+/// [draftColor]; an Agenda card's Edit opens the edit form, and its Delete
+/// asks first ([showCalendarEntryDeleteConfirmation]), then deletes. Each
+/// form takes the store, [delegate], [entryStyleOf], the forms' theme, the
+/// settings' hour labels, and where it takes them the controller's edit
+/// policy, the settings' step and first weekday, and the time now on the
+/// store's zone's clock, read from [clock], its day [today] where given.
+///
+/// A move or a resize writes [CalendarStore.requestMove]; where it, or a
+/// card's delete, fails, a snack bar says why in [delegate]'s words
+/// ([CalendarEntryFormDelegate.moveFailureMessageOf] or
+/// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's
+/// words for a store's refusal, else that the entry was not saved or not
+/// deleted; where that member throws, the snack bar shows the last and the
+/// throw goes on to the zone the gesture ran in. A create on a day with no
+/// time left says [CalendarKitLocalizations.createRefusedMessage], and one
+/// on a day whose read failed
+/// [CalendarKitLocalizations.createReadFailedMessage]. A failure that
+/// arrives after the workspace left the tree shows nothing.
+///
+/// The kit theme ([CalendarKitTheme.of]) and the kit strings
+/// ([CalendarKitLocalizations.of]) are read as the workspace's dependencies
+/// change; the delete confirmation runs the kit theme's dialog motion and
+/// the settings sheet's route its surface motion. The forms draw in
+/// [formTheme], or the kit theme where it is null, and every snack bar the
+/// workspace shows runs that theme's surface motion, after the platform's
+/// animation setting, the motion a form's own Delete runs.
+///
+/// The workspace builds again only at a notify of [controller] or a build
+/// of its parent: a zoom, a scroll, a selection or a store notify builds
+/// only inside the calendar, and a build that changes no setting hands the
+/// calendar `==` callbacks and header builder, and the same edit policy.
+class CalendarWorkspace<T> extends StatefulWidget {
+  /// A workspace showing [controller].
+  const CalendarWorkspace({
+    super.key,
+    required this.controller,
+    required this.delegate,
+    required this.draftPayloadOf,
+    required this.draftColor,
+    this.entryStyleOf,
+    this.formTheme,
+    this.blockBuilder,
+    this.chipBuilder,
+    this.cardBuilder,
+    this.cardExtentOf,
+    this.loadingBuilder,
+    this.failureBuilder,
+    this.entryKindOf,
+    this.clock,
+    this.today,
+    this.bottomPadding = 0.0,
+    this.settingsBarrierColor,
+  });
+
+  /// The state the workspace shows: its store, calendar controller, zones
+  /// and settings. Another controller given in a later build takes the
+  /// workspace's place on it.
+  final CalendarWorkspaceController<T> controller;
+
+  /// What makes the forms' fields and words a failed write.
+  final CalendarEntryFormDelegate<T> delegate;
+
+  /// The payload of a new entry's draft over the range a create picked,
+  /// called once per create.
+  final T Function(CalendarCreateRange range) draftPayloadOf;
+
+  /// The colour of a new entry's draft.
+  final Color draftColor;
+
+  /// The style of each card of the forms' overlap notice; null for the
+  /// notice's own.
+  final CalendarKitEntryStyleOf<T>? entryStyleOf;
+
+  /// The kit theme the forms draw in, and whose surface motion the
+  /// workspace's snack bars run; null for the kit theme above the
+  /// workspace.
+  final CalendarKitThemeData? formTheme;
+
+  /// The calendar's [CalendarView.blockBuilder]; null for the view's own.
+  final CalendarBlockBuilder<T>? blockBuilder;
+
+  /// The calendar's [CalendarView.chipBuilder]; null for the view's own.
+  final CalendarChipBuilder<T>? chipBuilder;
+
+  /// The calendar's [CalendarView.cardBuilder]; null for the view's own.
+  final CalendarCardBuilder<T>? cardBuilder;
+
+  /// The calendar's [CalendarView.cardExtentOf]; null for the view's own.
+  final double Function(CalendarShownEntry<T> entry)? cardExtentOf;
+
+  /// The calendar's [CalendarView.loadingBuilder]; null for the view's own.
+  final CalendarLoadingBuilder? loadingBuilder;
+
+  /// The calendar's [CalendarView.failureBuilder]; null for the view's own.
+  final CalendarFailureBuilder? failureBuilder;
+
+  /// The calendar's [CalendarView.entryKindOf]; null leaves it out.
+  final String? Function(CalendarEntry<T> entry)? entryKindOf;
+
+  /// Reads the current time: the calendar's [CalendarView.clock], the
+  /// time the forms' policy is asked at, on the store's zone's clock, and
+  /// the settings sheet's clock. Null reads [DateTime.now].
+  final DateTime Function()? clock;
+
+  /// The day the calendar marks as today ([CalendarView.today]), and the
+  /// forms' today; null for the day [clock] reads.
+  final DateTime? today;
+
+  /// The room the calendar keeps at its bottom, in logical pixels, for
+  /// what the app lays over it, such as its add button
+  /// ([CalendarView.bottomPadding]).
+  final double bottomPadding;
+
+  /// The colour of the settings sheet's barrier; null for the Material
+  /// theme's `BottomSheetThemeData.modalBarrierColor`.
+  final Color? settingsBarrierColor;
+
+  @override
+  State<CalendarWorkspace<T>> createState() {
+    return _CalendarWorkspaceState<T>();
+  }
+}
+
+class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
+  /// The style of the header's settings button, as the built-in header's
+  /// view button: a 32 px circle around a 22 px icon.
+  static const ButtonStyle _headerButton = ButtonStyle(
+    visualDensity: VisualDensity.compact,
+    fixedSize: WidgetStatePropertyAll<Size>(Size.square(32.0)),
+    padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(EdgeInsets.zero),
+    iconSize: WidgetStatePropertyAll<double>(22.0),
+    shape: WidgetStatePropertyAll<OutlinedBorder>(CircleBorder()),
+  );
+
+  late CalendarKitLocalizations _strings;
+
+  /// The kit theme above, before the platform's animation setting, and
+  /// with it, read in [didChangeDependencies].
+  late CalendarKitThemeData _kitThemeData;
+  late CalendarKitThemeData _kitTheme;
+
+  /// The forms' theme, which the openers install above each form, and the
+  /// same after the platform's animation setting, which the snack bars
+  /// run, resolved in [build]. A form applies that setting itself as it
+  /// changes, so the openers take the theme before it.
+  late CalendarKitThemeData _formTheme;
+  late CalendarKitThemeData _messageTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller._bind(this);
+    widget.controller.addListener(_settingsChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _strings = CalendarKitLocalizations.of(context);
+    final kit = calendarKitThemeBeforePlatform(context);
+    _kitThemeData = kit;
+    _kitTheme = calendarKitThemeOnPlatform(context, kit);
+  }
+
+  @override
+  void didUpdateWidget(CalendarWorkspace<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.controller;
+    if (!identical(old, widget.controller)) {
+      old.removeListener(_settingsChanged);
+      old._unbind(this);
+      widget.controller._bind(this);
+      widget.controller.addListener(_settingsChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_settingsChanged);
+    widget.controller._unbind(this);
+    super.dispose();
+  }
+
+  void _settingsChanged() {
+    setState(() {});
+  }
+
+  /// Whether the workspace is mounted and still shows [controller].
+  bool _shows(CalendarWorkspaceController<T> controller) {
+    return mounted && identical(widget.controller, controller);
+  }
+
+  /// The time the forms' policy is asked at when called: the clock's
+  /// reading on the clock of the store's zone, the device's with none,
+  /// with the workspace's today, or else that reading, as its today.
+  CalendarNow _now() {
+    final time = CalendarDates.inZone(
+      (widget.clock ?? DateTime.now)(),
+      zone: widget.controller.store.zone,
+    );
+    return CalendarNow(time: time, today: widget.today ?? time);
+  }
+
+  /// The form of the tapped entry: editable where the calendar reports it
+  /// so, and read-only otherwise.
+  void _openEntry(CalendarEntryTapDetails<T> details) {
+    final id = details.entry.id!;
+    if (details.editable) {
+      _openEditFormOf(id);
+      return;
+    }
+    final controller = widget.controller;
+    showCalendarEntryDetails<T>(
+      context,
+      store: controller.store,
+      id: id,
+      delegate: widget.delegate,
+      hourLabelFormat: controller.settings.hourLabelFormat,
+      now: _now,
+      entryStyleOf: widget.entryStyleOf,
+      theme: _formTheme,
+    );
+  }
+
+  void _openEditForm(CalendarEntry<T> entry) {
+    _openEditFormOf(entry.id!);
+  }
+
+  void _openEditFormOf(String id) {
+    final controller = widget.controller;
+    final settings = controller.settings;
+    showCalendarEntryEditForm<T>(
+      context,
+      store: controller.store,
+      id: id,
+      delegate: widget.delegate,
+      hourLabelFormat: settings.hourLabelFormat,
+      policy: controller.editPolicy,
+      now: _now,
+      minuteStep: settings.snapMinutes,
+      firstColumn: settings.weekdays.firstColumn,
+      entryStyleOf: widget.entryStyleOf,
+      theme: _formTheme,
+    );
+  }
+
+  Future<void> _create(CalendarCreateDetails details) {
+    final controller = widget.controller;
+    final settings = controller.settings;
+    return showCalendarEntryCreateForm<T>(
+      context,
+      store: controller.store,
+      range: details.range,
+      payload: widget.draftPayloadOf(details.range),
+      color: widget.draftColor,
+      delegate: widget.delegate,
+      hourLabelFormat: settings.hourLabelFormat,
+      policy: controller.editPolicy,
+      now: _now,
+      minuteStep: settings.snapMinutes,
+      firstColumn: settings.weekdays.firstColumn,
+      entryStyleOf: widget.entryStyleOf,
+      theme: _formTheme,
+    );
+  }
+
+  /// Writes a grid move or resize, and says why where it fails.
+  Future<void> _move(CalendarMoveRequest<T> request) async {
+    final delegate = widget.delegate;
+    try {
+      await widget.controller.store.requestMove(request.requested);
+    } on Object catch (error) {
+      if (mounted) {
+        showCalendarKitWriteFailure(
+          ScaffoldMessenger.of(context),
+          error: error,
+          wordingOf: delegate.moveFailureMessageOf,
+          strings: _strings,
+          fallback: _strings.saveFailedMessage,
+          theme: _messageTheme,
+        );
+      }
+    }
+  }
+
+  /// Asks first, then deletes [entry] from the store of the controller the
+  /// request came through, where Delete was pressed and the workspace still
+  /// shows that controller, and says why where the delete fails.
+  Future<void> _confirmDelete(CalendarEntry<T> entry) async {
+    final controller = widget.controller;
+    final delegate = widget.delegate;
+    final confirmed = await showCalendarEntryDeleteConfirmation(
+      context,
+      theme: _kitTheme,
+    );
+    if (!confirmed || !_shows(controller)) {
+      return;
+    }
+    try {
+      await controller.store.requestDelete(entry.id!);
+    } on Object catch (error) {
+      if (mounted) {
+        showCalendarKitWriteFailure(
+          ScaffoldMessenger.of(context),
+          error: error,
+          wordingOf: delegate.deleteFailureMessageOf,
+          strings: _strings,
+          fallback: _strings.deleteFailedMessage,
+          theme: _messageTheme,
+        );
+      }
+    }
+  }
+
+  void _createRefused(DateTime day) {
+    _showMessage(_strings.createRefusedMessage);
+  }
+
+  void _createReadFailed(DateTime day) {
+    _showMessage(_strings.createReadFailedMessage);
+  }
+
+  void _showMessage(String message) {
+    showCalendarKitSnackBar(
+      ScaffoldMessenger.of(context),
+      message,
+      _messageTheme,
+    );
+  }
+
+  /// Opens the settings sheet for the controller shown now, following its
+  /// settings and its store's zone; a change the sheet reports applies
+  /// only while the workspace is mounted and still shows that controller.
+  void _openSettings() {
+    final controller = widget.controller;
+    final clock = widget.clock ?? DateTime.now;
+    showCalendarKitSettingsRoute(
+      context,
+      theme: _kitTheme,
+      barrierColor: widget.settingsBarrierColor,
+      builder: (context) {
+        return _WorkspaceSettingsSheet<T>(
+          controller: controller,
+          clock: clock,
+          onChanged: (settings) {
+            if (_shows(controller)) {
+              controller.settings = settings;
+            }
+          },
+          onZoneChanged: (zone) {
+            if (_shows(controller)) {
+              controller.store.zone = zone;
+            }
+          },
+        );
+      },
+    );
+  }
+
+  /// The calendar's built-in header, then 4 px on, at the row's end, the
+  /// settings button, drawn as the header's view button is.
+  Widget _buildHeader(BuildContext context, CalendarHeaderDetails details) {
+    return Row(
+      children: <Widget>[
+        Expanded(child: defaultCalendarHeaderBuilder(context, details)),
+        const SizedBox(width: 4.0),
+        IconButton(
+          icon: const Icon(Icons.tune),
+          tooltip: _strings.settingsTooltip,
+          color: CalendarTheme.of(context).text,
+          style: _headerButton,
+          onPressed: _openSettings,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final formTheme = widget.formTheme;
+    _formTheme = formTheme ?? _kitThemeData;
+    _messageTheme = formTheme == null
+        ? _kitTheme
+        : calendarKitThemeOnPlatform(context, formTheme);
+    final controller = widget.controller;
+    final settings = controller.settings;
+    return CalendarView<T>(
+      store: controller.store,
+      controller: controller.calendar,
+      editable: true,
+      editPolicy: controller.editPolicy,
+      weekdays: settings.weekdays,
+      slotMinutes: settings.slotMinutes,
+      snapMinutes: settings.snapMinutes,
+      hourLabelFormat: settings.hourLabelFormat,
+      monthLayout: settings.monthLayout,
+      clock: widget.clock,
+      today: widget.today,
+      blockBuilder: widget.blockBuilder,
+      chipBuilder: widget.chipBuilder,
+      cardBuilder: widget.cardBuilder,
+      cardExtentOf: widget.cardExtentOf,
+      loadingBuilder: widget.loadingBuilder,
+      failureBuilder: widget.failureBuilder,
+      entryKindOf: widget.entryKindOf,
+      onEntryTap: _openEntry,
+      onCreateRange: _create,
+      onMoveRequest: _move,
+      onEditRequest: _openEditForm,
+      onDeleteRequest: _confirmDelete,
+      onCreateRefused: _createRefused,
+      onCreateReadFailed: _createReadFailed,
+      headerBuilder: _buildHeader,
+      bottomPadding: widget.bottomPadding,
+    );
+  }
+}
+
+/// The settings sheet of a workspace's settings route, which shows
+/// [controller]'s settings and its store's zone and follows them while it
+/// is open.
+class _WorkspaceSettingsSheet<T> extends StatefulWidget {
+  const _WorkspaceSettingsSheet({
+    required this.controller,
+    required this.clock,
+    required this.onChanged,
+    required this.onZoneChanged,
+  });
+
+  final CalendarWorkspaceController<T> controller;
+  final DateTime Function() clock;
+  final ValueChanged<CalendarSettings> onChanged;
+  final ValueChanged<Location?> onZoneChanged;
+
+  @override
+  State<_WorkspaceSettingsSheet<T>> createState() {
+    return _WorkspaceSettingsSheetState<T>();
+  }
+}
+
+class _WorkspaceSettingsSheetState<T>
+    extends State<_WorkspaceSettingsSheet<T>> {
+  /// The settings and the zone the last build gave the sheet.
+  late CalendarSettings _settings;
+  late Location? _zone;
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = widget.controller;
+    _settings = controller.settings;
+    _zone = controller.store.zone;
+    controller.addListener(_follow);
+    controller.store.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    // A notifier disposed meanwhile allows a removal.
+    widget.controller.removeListener(_follow);
+    widget.controller.store.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// Builds the sheet again where the controller's settings or the store's
+  /// zone differ from what the last build gave it, and does nothing
+  /// otherwise; a zone is compared by name, as the sheet compares it.
+  void _follow() {
+    final controller = widget.controller;
+    final settings = controller.settings;
+    final zone = controller.store.zone;
+    if (settings == _settings && zone?.name == _zone?.name) {
+      return;
+    }
+    setState(() {
+      _settings = settings;
+      _zone = zone;
+    });
+  }
+
+  /// Reports [settings], then, where the controller did not take them, as
+  /// where a listener set them back, the policy threw or the workspace
+  /// shows another controller, has the sheet show the controller's again.
+  void _settingsChanged(CalendarSettings settings) {
+    try {
+      widget.onChanged(settings);
+    } finally {
+      if (widget.controller.settings != settings) {
+        _showAgain(() {
+          _settings = settings;
+        });
+      }
+    }
+  }
+
+  /// Reports [zone], then, where the store did not take it, has the sheet
+  /// show the store's zone again, as [_settingsChanged] does.
+  void _zoneChanged(Location? zone) {
+    try {
+      widget.onZoneChanged(zone);
+    } finally {
+      if (widget.controller.store.zone?.name != zone?.name) {
+        _showAgain(() {
+          _zone = zone;
+        });
+      }
+    }
+  }
+
+  /// Has the sheet show the controller's settings and the store's zone in
+  /// place of a change it holds, which it reported and the controller did
+  /// not take. The sheet takes a value only from a widget whose value
+  /// differs from its last widget's, so this frame gives it the change it
+  /// holds, which [holdChange] sets, and the frame after the controller's.
+  void _showAgain(VoidCallback holdChange) {
+    if (!mounted) {
+      return;
+    }
+    setState(holdChange);
+    WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
+      if (mounted) {
+        _follow();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CalendarSettingsSheet(
+      settings: _settings,
+      zone: _zone,
+      zones: widget.controller.zones,
+      clock: widget.clock,
+      onChanged: _settingsChanged,
+      onZoneChanged: _zoneChanged,
+    );
+  }
+}

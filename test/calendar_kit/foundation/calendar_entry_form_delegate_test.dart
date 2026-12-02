@@ -1,5 +1,6 @@
 /// What an entry's form takes from its host: the defaults of the form's
-/// fields and of its delegate.
+/// fields and of its delegate, its delete's and its move's wording among
+/// them.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -49,6 +50,18 @@ final class RefusingDelegate extends CalendarEntryFormDelegate<String> {
       return const CalendarEntryFormRefusal(message: "Refused here.");
     }
     return null;
+  }
+}
+
+/// A delegate that overrides only what it must, [createFields].
+final class PlainDelegate extends CalendarEntryFormDelegate<String> {
+  const PlainDelegate();
+
+  @override
+  CalendarEntryFormFields<String> createFields(
+    CalendarEntryFormSession<String> session,
+  ) {
+    return PlainFields(session);
   }
 }
 
@@ -116,5 +129,15 @@ void main() {
     const delegate = RefusingDelegate();
     expect(delegate.deleteFailureMessageOf(StateError("no")), "Refused here.");
     expect(delegate.deleteFailureMessageOf(ArgumentError("no")), isNull);
+  });
+
+  test("DG2 a delegate that overrides only refusalOf answers a failed "
+      "move with its message, and one that overrides nothing answers "
+      "null", () {
+    const refusing = RefusingDelegate();
+    expect(refusing.moveFailureMessageOf(StateError("no")), "Refused here.");
+    expect(refusing.moveFailureMessageOf(ArgumentError("no")), isNull);
+    const plain = PlainDelegate();
+    expect(plain.moveFailureMessageOf(StateError("no")), isNull);
   });
 }

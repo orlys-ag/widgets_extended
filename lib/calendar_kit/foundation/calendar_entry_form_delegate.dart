@@ -18,7 +18,8 @@ const EdgeInsets entryFormScrollPadding = EdgeInsets.all(20.0);
 
 /// The parts of an entry's form that its payload decides: the fields that
 /// edit the payload, which [createFields] makes for each form, and how the
-/// form words a write its store refuses.
+/// form words a write its store refuses, and a workspace a move or a
+/// delete its store refuses.
 ///
 /// A delegate is configuration, kept const and shared by the forms it
 /// opens; what one form holds, such as its controllers and values, lives in
@@ -42,10 +43,19 @@ abstract base class CalendarEntryFormDelegate<T> {
     return null;
   }
 
-  /// The message a snack bar shows where deleting the form's entry failed
-  /// with [error], or null for the form's own. By default the
+  /// The message a snack bar shows where deleting an entry failed with
+  /// [error], from the form's Delete or from a workspace's Delete of an
+  /// Agenda card, or null for the kit's own words for both. By default the
   /// [CalendarEntryFormRefusal.message] of [refusalOf] for [error].
   String? deleteFailureMessageOf(Object error) {
+    return refusalOf(error)?.message;
+  }
+
+  /// The message a workspace shows in a snack bar where a move or a resize
+  /// of an entry failed with [error], or null for the workspace's own
+  /// words. By default the [CalendarEntryFormRefusal.message] of
+  /// [refusalOf] for [error].
+  String? moveFailureMessageOf(Object error) {
     return refusalOf(error)?.message;
   }
 }
