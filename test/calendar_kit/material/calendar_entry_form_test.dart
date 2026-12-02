@@ -1,7 +1,10 @@
-/// An entry's form: its three openers, Save, Delete and the read-only form,
-/// its words, a refused write, its routes' motions, the reveal of the first
-/// message, a change of the entry's kind, the life of its fields, a widget
-/// rebuilt with another entry or store, and its fields' rebuilds.
+/// An entry's form: its three openers and what they complete with, Save,
+/// Delete and the read-only form, its words, a refused write, a blank
+/// title and a refused overlap, its routes' and its snack bar's motions,
+/// the reveal of the first message, the schedule's summary, its checks
+/// again at each minute and at a change of the store, a change of the
+/// entry's kind, the life of its fields, a widget rebuilt with another
+/// entry or store, and its fields' rebuilds.
 library;
 
 import 'dart:async';
@@ -9,20 +12,26 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar/views/time_picker.dart'
     show timePickerHourRowKey;
 import 'package:widgets_extended/calendar/views/week_strip.dart'
     show weekStripDayKey;
+import 'package:widgets_extended/calendar_kit/foundation/calendar_entry_form_delegate.dart'
+    show entryFormScrollPadding;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
     show
         scheduleEndErrorKey,
         scheduleEndKey,
         scheduleStartErrorKey,
         scheduleStartKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
+    show scheduleZoneKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_overlap_notice.dart'
     show scheduleOverlapCardKey;
 import 'package:widgets_extended/widgets_extended.dart';
 
+import '../../scheduling/zones.dart';
 import 'schedule_driver.dart';
 import 'schedule_harness.dart';
 
@@ -263,6 +272,7 @@ Future<Object?> Function(BuildContext context) createOver(
   DateTime? start,
   DateTime? end,
   CalendarEntryFormDelegate<String>? delegate,
+  CalendarEditPolicy<String>? policy,
   CalendarKitThemeData? theme,
   ValueGetter<CalendarNow> now = wednesdayStart,
 }) {
@@ -275,6 +285,7 @@ Future<Object?> Function(BuildContext context) createOver(
       color: placeColor,
       delegate: delegate ?? TestDelegate(),
       hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+      policy: policy,
       now: now,
       theme: theme,
     );
@@ -379,6 +390,49 @@ Future<List<Object>> saveCollecting(WidgetTester tester) async {
   return uncaught;
 }
 
+/// What [future] has completed with by the end of one pump: `(true, value)`
+/// for a value, `(true, error)` for an error, and `(false, null)` where it
+/// has not completed.
+Future<(bool, Object?)> completionOf(
+  WidgetTester tester,
+  Future<Object?> future,
+) async {
+  (bool, Object?) completion = (false, null);
+  unawaited(
+    future.then<void>(
+      (value) {
+        completion = (true, value);
+      },
+      onError: (Object error) {
+        completion = (true, error);
+      },
+    ),
+  );
+  await tester.pump();
+  return completion;
+}
+
+/// The text of the first line of the schedule heading's zone box: the
+/// zone's city, or the device's zone's name.
+String zoneName(WidgetTester tester) {
+  return tester
+      .widgetList<Text>(
+        find.descendant(
+          of: find.byKey(scheduleZoneKey),
+          matching: find.byType(Text),
+        ),
+      )
+      .first
+      .data!;
+}
+
+/// How far down the page's view starts under the top of the schedule's
+/// summary: the height of the summary's band that shows.
+double summaryBand(WidgetTester tester) {
+  return tester.getRect(find.byType(SingleChildScrollView)).top -
+      tester.getRect(find.byType(CalendarScheduleSummary<String>)).top;
+}
+
 /// Counts the [CalendarEntryFormFields.dispose] calls of the fields it
 /// makes.
 final class Disposals {
@@ -467,6 +521,7 @@ void main() {
     await tester.tap(saveFinder());
     await tester.pumpAndSettle();
     final stored = store.storedEntry("a")!;
+    expect(await opened, same(stored));
     expect(stored.start, at(9));
     expect(stored.end, DateTime(2026, 4, 23, 11));
   });
@@ -1212,6 +1267,347 @@ void main() {
     await tester.enterText(fieldFinder("Place"), "late");
     await tester.pump();
     expect(startMessage(tester), "Too late.");
+  });
+
+  testWidgets("EF17 each opener completes with null where its form closes "
+      "without a save, by its Cancel or Close or a confirmed Delete, and the "
+      "edit and details openers at once, opening nothing, for an id the "
+      "store does not hold", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", at(9), at(10)),
+    ]);
+    addTearDown(store.dispose);
+    Future<Object?> Function(BuildContext context) detailsOf(String id) {
+      return (context) {
+        return showCalendarEntryDetails<String>(
+          context,
+          store: store,
+          id: id,
+          delegate: TestDelegate(),
+          hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+          now: wednesdayStart,
+        );
+      };
+    }
+
+    for (final (label, open, action)
+        in <(String, Future<Object?> Function(BuildContext context), String)>[
+          ("create", createOver(store), "Cancel"),
+          ("edit", editOf(store, "a"), "Cancel"),
+          ("details", detailsOf("a"), "Close"),
+        ]) {
+      await pumpOpener(tester, open);
+      // Setup sanity: the form is open and its opener has not completed.
+      expect(formFinder(), findsOneWidget, reason: label);
+      expect(await completionOf(tester, opened), (false, null), reason: label);
+      await tester.tap(formButton(action));
+      await tester.pumpAndSettle();
+      expect(formFinder(), findsNothing, reason: label);
+      expect(await completionOf(tester, opened), (true, null), reason: label);
+    }
+
+    for (final (label, open)
+        in <(String, Future<Object?> Function(BuildContext context))>[
+          ("edit", editOf(store, "gone")),
+          ("details", detailsOf("gone")),
+        ]) {
+      await pumpOpener(tester, open);
+      expect(formFinder(), findsNothing, reason: label);
+      expect(await completionOf(tester, opened), (true, null), reason: label);
+    }
+
+    await pumpOpener(tester, editOf(store, "a"));
+    await tester.tap(formButton("Delete"));
+    await tester.pumpAndSettle();
+    await tester.tap(dialogButton("Delete"));
+    await tester.pumpAndSettle();
+    expect(await completionOf(tester, opened), (true, null));
+  });
+
+  testWidgets("EF18 Save refuses a blank title: it writes nothing, shows the "
+      "title's message, which follows the edits, and scrolls the title into "
+      "view, giving it the focus", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(
+      tester,
+      createOver(store, delegate: TestDelegate(fields: ThreeFields.new)),
+      size: const Size(800.0, 600.0),
+    );
+    const strings = DefaultCalendarKitLocalizations();
+    final title = fieldFinder("Title");
+    FocusNode titleFocus() {
+      return tester.widget<TextField>(title).focusNode!;
+    }
+
+    await tester.enterText(title, "   ");
+    await tester.enterText(fieldFinder("Last"), "Harbour");
+    await tester.pumpAndSettle();
+    final page = pageOf(tester);
+    page.jumpTo(page.maxScrollExtent);
+    await tester.pumpAndSettle();
+    // Setup sanity: the title lies above the page's view, without the focus.
+    expect(
+      tester.getRect(title).bottom,
+      lessThan(tester.getRect(find.byType(SingleChildScrollView)).top),
+    );
+    expect(titleFocus().hasFocus, isFalse);
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    expect(store.entries, isEmpty);
+    expect(formFinder(), findsOneWidget);
+    expect(messageUnder("Title", strings.titleRequiredMessage), findsOneWidget);
+    // The least scroll that shows the title from above lays its top that
+    // padding under the view's top.
+    expect(
+      tester.getRect(title).top,
+      moreOrLessEquals(
+        tester.getRect(find.byType(SingleChildScrollView)).top +
+            entryFormScrollPadding.top,
+      ),
+    );
+    expect(titleFocus().hasFocus, isTrue);
+
+    await tester.enterText(title, "Review");
+    await tester.pump();
+    expect(find.text(strings.titleRequiredMessage), findsNothing);
+    await tester.enterText(title, " ");
+    await tester.pump();
+    expect(messageUnder("Title", strings.titleRequiredMessage), findsOneWidget);
+  });
+
+  testWidgets("EF19 an overlap the policy refuses shows in the notice, and a "
+      "Save writes nothing and scrolls the notice into view", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("b", "Bravo", at(9, 30), at(10, 30)),
+    ]);
+    addTearDown(store.dispose);
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        delegate: TestDelegate(fields: ThreeFields.new),
+        policy: const NoOverlapsPolicy<String>(),
+      ),
+      size: const Size(800.0, 600.0),
+    );
+    final notice = find.byType(CalendarScheduleOverlapNotice<String>);
+    expect(
+      find.descendant(
+        of: notice,
+        matching: find.text(
+          const DefaultCalendarKitLocalizations().overlapHeading(1, 1),
+        ),
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(fieldFinder("Title"), "Review");
+    await tester.enterText(fieldFinder("Last"), "Harbour");
+    await tester.pumpAndSettle();
+    final page = pageOf(tester);
+    page.jumpTo(page.maxScrollExtent);
+    await tester.pumpAndSettle();
+    // Setup sanity: the notice lies above the page's view.
+    expect(
+      tester.getRect(notice).bottom,
+      lessThan(tester.getRect(find.byType(SingleChildScrollView)).top),
+    );
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    expect(
+      store.entries.map((entry) {
+        return entry.id;
+      }),
+      <String>["b"],
+    );
+    expect(formFinder(), findsOneWidget);
+    // The least scroll that shows the notice from above lays its top that
+    // padding under the view's top.
+    expect(
+      tester.getRect(notice).top,
+      moreOrLessEquals(
+        tester.getRect(find.byType(SingleChildScrollView)).top +
+            entryFormScrollPadding.top,
+      ),
+    );
+  });
+
+  testWidgets("EF20 the schedule's summary grows in once the page has "
+      "scrolled the Start row wholly out of view, and goes once any of the "
+      "row shows again", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(
+      tester,
+      createOver(store, delegate: TestDelegate(fields: ThreeFields.new)),
+      size: const Size(800.0, 600.0),
+    );
+    final page = pageOf(tester);
+    // The page's offset at which the Start row's bottom meets the view's
+    // top.
+    final rowGone =
+        page.pixels +
+        tester.getRect(find.byKey(scheduleStartKey)).bottom -
+        tester.getRect(find.byType(SingleChildScrollView)).top;
+
+    page.jumpTo(rowGone - 0.5);
+    await tester.pumpAndSettle();
+    expect(summaryBand(tester), 0.0);
+
+    page.jumpTo(rowGone + 0.5);
+    await tester.pumpAndSettle();
+    expect(summaryBand(tester), greaterThan(0.0));
+
+    page.jumpTo(rowGone - 0.5);
+    await tester.pumpAndSettle();
+    expect(summaryBand(tester), 0.0);
+  });
+
+  testWidgets("EF21 a failed delete's snack bar comes in and leaves on the "
+      "theme's surface motion, at once where the platform asks for no "
+      "animations, and on its own where that motion gives no duration", (
+    tester,
+  ) async {
+    const surface = AnimationStyle(
+      duration: Duration(milliseconds: 345),
+      reverseDuration: Duration(milliseconds: 123),
+    );
+    final store = FailingStore(() {
+      return const CalendarWritePendingException("a");
+    }, entries: <CalendarEntry<String>>[note("a", "Review", at(9), at(10))]);
+    addTearDown(store.dispose);
+
+    /// The controller of the motion of the snack bar that says [words],
+    /// after a confirmed delete in the edit form under [theme], of a
+    /// delegate whose failed deletes [words] words.
+    Future<AnimationController> deleteFailed(
+      CalendarKitThemeData theme,
+      String words,
+    ) async {
+      await pumpOpener(
+        tester,
+        editOf(
+          store,
+          "a",
+          theme: theme,
+          delegate: TestDelegate(
+            deleteFailure: (error) {
+              return words;
+            },
+          ),
+        ),
+      );
+      await tester.tap(formButton("Delete"));
+      await tester.pumpAndSettle();
+      await tester.tap(dialogButton("Delete"));
+      await tester.pumpAndSettle();
+      final snackBar = find.widgetWithText(SnackBar, words);
+      expect(snackBar, findsOneWidget, reason: words);
+      return tester.widget<SnackBar>(snackBar).animation!
+          as AnimationController;
+    }
+
+    var motion = await deleteFailed(
+      testKitTheme.copyWith(surfaceMotion: surface),
+      "Kept.",
+    );
+    expect(motion.duration, surface.duration);
+    expect(motion.reverseDuration, surface.reverseDuration);
+    await tester.pumpWidget(const SizedBox());
+
+    // Two in a row, the second hiding the first, each on the snack bar's
+    // own motion.
+    final own = SnackBar.createAnimationController(vsync: tester);
+    addTearDown(own.dispose);
+    final unset = testKitTheme.copyWith(surfaceMotion: const AnimationStyle());
+    for (final words in <String>["Kept.", "Kept again."]) {
+      motion = await deleteFailed(unset, words);
+      expect(motion.duration, own.duration, reason: words);
+      expect(motion.reverseDuration, own.reverseDuration, reason: words);
+    }
+    await tester.pumpWidget(const SizedBox());
+
+    disableAnimations(tester);
+    motion = await deleteFailed(
+      testKitTheme.copyWith(surfaceMotion: surface),
+      "Kept.",
+    );
+    expect(motion.duration, AnimationStyle.noAnimation.duration);
+    expect(motion.reverseDuration, AnimationStyle.noAnimation.reverseDuration);
+  });
+
+  testWidgets("EF22 the form checks the schedule again at the start of each "
+      "minute, and not before it", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    var time = DateTime(2026, 4, 22, 8, 59, 30);
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        policy: const HistoryLockPolicy<String>(lockEarlierToday: true),
+        now: () {
+          return CalendarNow(time: time, today: wednesday);
+        },
+      ),
+    );
+    // Setup sanity: the draft's 9:00 start lies at the lock's boundary, not
+    // before it.
+    expect(startMessage(tester), isNull);
+
+    // The first minute starts at 9:00, the boundary the start lies on;
+    // then the clock reads 9:01, which puts the start before the boundary.
+    time = DateTime(2026, 4, 22, 9);
+    await tester.pump(const Duration(seconds: 30));
+    time = DateTime(2026, 4, 22, 9, 1);
+    await tester.pump(const Duration(seconds: 59));
+    expect(startMessage(tester), isNull);
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      startMessage(tester),
+      const DefaultCalendarKitLocalizations().scheduleBeforeEarliestMessage,
+    );
+  });
+
+  testWidgets("EF23 the form checks the schedule again at a change of the "
+      "store that moves the entries over its days, its hours or its zone", (
+    tester,
+  ) async {
+    ensureZones();
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createOver(store));
+    final card = find.byKey(scheduleOverlapCardKey("b"));
+    await store.create(note("b", "Bravo", at(9, 30), at(10, 30)));
+    await tester.pump();
+    expect(card, findsOneWidget);
+    await store.update(note("b", "Bravo", at(13), at(14)));
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+
+    // A store of no entries, so a change of its hours or its zone moves no
+    // entry.
+    final empty = MemoryCalendarStore<String>();
+    addTearDown(empty.dispose);
+    await pumpOpener(tester, createOver(empty));
+    await openTimePicker(tester, "Start time");
+    // Setup sanity: the start's picker offers times from the day's start,
+    // and the heading names the device's zone.
+    expect(offeredTimes(tester, "Start time").first, 0);
+    expect(
+      zoneName(tester),
+      const DefaultCalendarLocalizations().deviceZoneName,
+    );
+    empty.hours = CalendarDayHours(9 * 60, 17 * 60);
+    await tester.pump();
+    expect(offeredTimes(tester, "Start time").first, 9 * 60);
+    empty.zone = tz.getLocation("America/New_York");
+    await tester.pump();
+    expect(zoneName(tester), "New York");
   });
 }
 
