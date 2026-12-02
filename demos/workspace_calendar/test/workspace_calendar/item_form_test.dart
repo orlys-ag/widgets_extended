@@ -1,6 +1,10 @@
 /// The item form's page and its times: its start and end dates and times,
-/// the slot length they step by, and its All day switch.
+/// the slot length they step by, and its All day switch; and what a write
+/// that fails with an error no refusal names leaves the form: open, saying
+/// the item was not saved, taking input, the error gone on.
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +16,8 @@ import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/item_form.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
+    show formItemCardKey, formSchedulingCardKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
     show scheduleZoneKey;
 
@@ -127,6 +133,26 @@ final class _EarliestStartAt extends CalendarEditPolicy<ItemPayload> {
       return null;
     }
     return earliest;
+  }
+}
+
+/// A store holding [task] from 9:00 to 10:00 on Wednesday, each of whose
+/// updates fails with [error], made in the zone the update runs in.
+final class _FailedUpdates extends MemoryCalendarStore<ItemPayload> {
+  _FailedUpdates(this.error)
+    : super(
+        entries: <CalendarItem>[
+          task(DateTime(2026, 4, 22, 9), DateTime(2026, 4, 22, 10)),
+        ],
+      );
+
+  /// What each update fails with: an error of neither the store's nor the
+  /// API's kinds.
+  final StateError error;
+
+  @override
+  Future<CalendarItem> update(CalendarItem entry) async {
+    throw error;
   }
 }
 
@@ -369,6 +395,45 @@ void main() {
       cellOf(DateTime(2026, 4, 25)).right,
       moreOrLessEquals(row.right, epsilon: 0.5),
     );
+  });
+
+  testWidgets("IF12 a write that fails with an error neither the store nor "
+      "the API names leaves the form open, saying the item was not saved and "
+      "taking input, and lets the error go on to the zone of the "
+      "press", (tester) async {
+    final error = StateError("The source broke its contract.");
+    final store = _FailedUpdates(error);
+    addTearDown(store.dispose);
+    await openForm(tester, store);
+
+    final uncaught = <Object>[];
+    await runZonedGuarded(
+      () async {
+        await tester.tap(saveFinder());
+      },
+      (error, stackTrace) {
+        uncaught.add(error);
+      },
+    );
+    await tester.pump();
+    // Long enough for a sheet that closed to have left.
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(uncaught, hasLength(1));
+    expect(uncaught.single, same(error));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(
+      find.text(const DefaultCalendarKitLocalizations().saveFailedMessage),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextField>(fieldFinder("Title")).enabled, isTrue);
+    expect(isEnabled(tester, saveFinder()), isTrue);
+    expect(isEnabled(tester, formButton("Cancel")), isTrue);
+
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
   });
 
   testWidgets("FC1 the form's page is the scheduling part and the item's "

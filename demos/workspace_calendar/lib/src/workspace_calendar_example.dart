@@ -444,7 +444,7 @@ class _WorkspaceCalendarState extends State<_WorkspaceCalendar> {
   }
 
   Future<void> _deleteFromCard(CalendarItem item) async {
-    final confirmed = await confirmDelete(context);
+    final confirmed = await showCalendarEntryDeleteConfirmation(context);
     if (!confirmed || !mounted) {
       return;
     }

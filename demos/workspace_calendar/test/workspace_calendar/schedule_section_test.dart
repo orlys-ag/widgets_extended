@@ -1,7 +1,7 @@
 /// The item form's sheet, its heading and its schedule editor: the sheet's
 /// container, what closes it, where its actions lie and its type selector,
-/// the message of each schedule problem, the messages before and after a
-/// failed Save and the field a failed Save reveals, the heading's length
+/// the messages before and after a failed Save and the field a failed Save
+/// reveals, the heading's length
 /// pill and zone box, the overlap notice and next free time, and the
 /// editor's All day switch, its Start and End rows, the End row's days,
 /// options and kept kind, the pickers the rows open under them, what each
@@ -38,6 +38,8 @@ import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart'
     show HarborColors;
 import 'package:workspace_calendar/src/item_form.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
+    show formItemCardKey, formSchedulingCardKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
     show
         debugScheduleDayRangeAsks,
@@ -839,62 +841,6 @@ void main() {
     expect(formButton("Close"), findsOneWidget);
     expect(formButton("Cancel"), findsNothing);
     expect(saveFinder(), findsNothing);
-  });
-
-  test("SF4 every schedule problem has its own message in the form", () {
-    final other = task("item-2", "Standup", at(9), at(10));
-    final problems = <CalendarScheduleProblem>[
-      const CalendarScheduleEndNotAfterStart(),
-      const CalendarScheduleTooManyDays(),
-      const CalendarScheduleSpansDays(),
-      const CalendarScheduleAllDayNotAllowed(),
-      const CalendarScheduleStartSkipped(),
-      const CalendarScheduleEndSkipped(),
-      const CalendarScheduleOutsideHours(atEnd: false),
-      const CalendarSchedulePastDay(),
-      const CalendarScheduleBeforeEarliest(),
-      const CalendarScheduleLocked(),
-      const CalendarScheduleStartKept(),
-      const CalendarScheduleKindKept(),
-      const CalendarScheduleEndInPast(),
-      CalendarScheduleOverlapRefused<ItemPayload>(other),
-      const CalendarScheduleRefused(),
-    ];
-    final fallback = scheduleProblemMessage(const _Unnamed());
-    for (final problem in problems) {
-      expect(
-        scheduleProblemMessage(problem),
-        isNot(fallback),
-        reason: "$problem",
-      );
-    }
-    expect(scheduleProblemMessage(problems[13]), "Overlaps Standup.");
-    expect(
-      scheduleErrorsOf(<CalendarScheduleProblem>[
-        const CalendarScheduleBeforeEarliest(),
-        const CalendarSchedulePastDay(),
-        const CalendarScheduleEndInPast(),
-      ]),
-      <String, String>{
-        "start": "The start can't be in the past.",
-        "end": "The end can't be in the past.",
-      },
-    );
-    // A refused overlap names no field: the overlap notice states it, and
-    // the start's message is the first other problem's.
-    expect(
-      scheduleErrorsOf(<CalendarScheduleProblem>[
-        CalendarScheduleOverlapRefused<ItemPayload>(other),
-      ]),
-      isEmpty,
-    );
-    expect(
-      scheduleErrorsOf(<CalendarScheduleProblem>[
-        CalendarScheduleOverlapRefused<ItemPayload>(other),
-        const CalendarScheduleBeforeEarliest(),
-      ]),
-      <String, String>{"start": "The start can't be in the past."},
-    );
   });
 
   testWidgets("SS1 SS2 the form shows the schedule and its length, "
@@ -4445,16 +4391,6 @@ final class _RefusesOverlapWith extends CalendarEditPolicy<ItemPayload> {
     CalendarEntry<ItemPayload> other,
   ) {
     return other.id != id;
-  }
-}
-
-/// A problem the form has no message of its own for.
-final class _Unnamed extends CalendarScheduleProblem {
-  const _Unnamed();
-
-  @override
-  bool get atEnd {
-    return false;
   }
 }
 

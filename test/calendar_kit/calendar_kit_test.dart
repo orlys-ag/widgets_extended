@@ -406,7 +406,7 @@ void main() {
       }
     }
     expect(missing, isEmpty);
-  }, skip: true);
+  });
 
   test("KA1 each Dart file of the kit and of its tests is plain ASCII", () {
     final result = Process.runSync("git", <String>[
