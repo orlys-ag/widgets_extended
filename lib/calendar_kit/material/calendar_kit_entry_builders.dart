@@ -107,10 +107,14 @@ final class CalendarKitEntryBuilders<T> {
 }
 
 /// The colour drawn behind an entry of [style]: its tint, or where it has
-/// none its edge at 14% over [theme]'s surface.
+/// none its edge at [theme]'s [CalendarThemeData.entryTintOpacity] over its
+/// surface.
 Color _tintOf(CalendarKitEntryStyle style, CalendarThemeData theme) {
   return style.tint ??
-      Color.alphaBlend(style.edge.withValues(alpha: 0.14), theme.surface);
+      Color.alphaBlend(
+        style.edge.withValues(alpha: theme.entryTintOpacity),
+        theme.surface,
+      );
 }
 
 /// What the styled entries draw with, made from one [CalendarThemeData] by
@@ -272,13 +276,15 @@ const double _entryEdgeWidth = 4.0;
 const double _entryTextGap = 4.0;
 
 /// One entry's block in Week's or Day's timed grid: its [style]'s tint,
-/// or where the style has none its edge at 14% over the calendar theme's
-/// surface, with a 4 px edge in the style's edge colour down its leading
-/// side, its text, and an arrow at each end the grid's hours cut. Rounded
-/// as a [CalendarKitEntryChip] is, at an end where the entry starts or
-/// ends, and square at an end it continues past or the hours cut. Dimmed
-/// with a progress indicator while [CalendarShownEntry.pending]. It draws
-/// no icon.
+/// or where the style has none its edge at the calendar theme's
+/// [CalendarThemeData.entryTintOpacity] over its surface, with a 4 px edge
+/// in the style's edge colour down its leading side, its text, and an
+/// arrow at each end the grid's hours cut. Rounded as a
+/// [CalendarKitEntryChip] is, at an end where the entry starts or ends,
+/// and square at an end it continues past or the hours cut. Drawn at the
+/// calendar theme's [CalendarThemeData.pendingEntryOpacity] with a
+/// progress indicator while [CalendarShownEntry.pending]. It draws no
+/// icon.
 ///
 /// A [CalendarBlockDetails.detailed] block, which a grid of one day column
 /// shows, has its title and its times on its first line, the times
@@ -353,7 +359,7 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
       content = Stack(
         fit: StackFit.passthrough,
         children: <Widget>[
-          Opacity(opacity: 0.5, child: content),
+          Opacity(opacity: styles.theme.pendingEntryOpacity, child: content),
           const Positioned(
             top: 2.0,
             right: 2.0,
@@ -499,13 +505,15 @@ class _BlockLinesDelegate extends FlowDelegate {
 
 /// One entry's bar in one week of Month, or across its shown days in the
 /// all-day strip of Week and Day: its [style]'s tint, or where the style
-/// has none its edge at 14% over the calendar theme's surface, with a 4 px
-/// bar in the style's edge colour along its leading side, rounded at an
+/// has none its edge at the calendar theme's
+/// [CalendarThemeData.entryTintOpacity] over its surface, with a 4 px bar
+/// in the style's edge colour along its leading side, rounded at an
 /// end where the entry starts or ends and square where it continues. A
 /// chip holds the title on one line; a [CalendarChipDetails.card] holds
 /// the title over the style's icon, in its edge colour, and the entry's
 /// times, the times alone where the style has no icon. It draws none of
-/// the style's summaries. Dimmed while pending.
+/// the style's summaries. Drawn at the calendar theme's
+/// [CalendarThemeData.pendingEntryOpacity] while pending.
 ///
 /// Its text draws in the [CalendarTheme] above it, as the view around it
 /// does.
@@ -576,7 +584,7 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
       ),
     );
     if (entry.pending) {
-      bar = Opacity(opacity: 0.5, child: bar);
+      bar = Opacity(opacity: styles.theme.pendingEntryOpacity, child: bar);
     }
     return bar;
   }
@@ -626,8 +634,9 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
 enum _CardAction { edit, delete }
 
 /// One entry's card in Agenda's day list: a rounded box in its [style]'s
-/// tint, or where the style has none its edge at 14% over the calendar
-/// theme's surface, holding the style's icon in its edge colour and the
+/// tint, or where the style has none its edge at the calendar theme's
+/// [CalendarThemeData.entryTintOpacity] over its surface, holding the
+/// style's icon in its edge colour and the
 /// title, beside them a compact menu of Edit, for [onEdit], and Delete, for
 /// [onDelete], holding those of the two given, and the style's summaries
 /// joined by ", " on a line under them. Where the style has no icon, the
@@ -640,8 +649,9 @@ enum _CardAction { edit, delete }
 /// [CalendarKitLocalizations.editLabel] and
 /// [CalendarKitLocalizations.deleteLabel]. The menu comes in and leaves on
 /// the kit theme's [CalendarKitThemeData.quickMotion]. While
-/// [CalendarShownEntry.pending] the card is dimmed with a progress
-/// indicator and its menu is disabled. A strip [stripHeight] tall across
+/// [CalendarShownEntry.pending] the card is drawn at the calendar theme's
+/// [CalendarThemeData.pendingEntryOpacity] with a progress indicator, and
+/// its menu is disabled. A strip [stripHeight] tall across
 /// the card's top states [startsAt], and one across its bottom [endsAt],
 /// where given, in the calendar's words (`CalendarLocalizations.startsAt`
 /// and `CalendarLocalizations.endsAt`).
@@ -851,7 +861,7 @@ class CalendarKitEntryCard<T> extends StatelessWidget {
     if (pending) {
       card = Stack(
         children: <Widget>[
-          Opacity(opacity: 0.5, child: card),
+          Opacity(opacity: styles.theme.pendingEntryOpacity, child: card),
           Positioned(
             top: startsAt == null ? 8.0 : 8.0 + stripHeight,
             right: 48.0,

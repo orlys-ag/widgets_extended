@@ -1043,6 +1043,207 @@ void main() {
     expect(identical(reloaded[0], first[0]), isFalse);
     expect(reloaded[0], first[0]);
   });
+
+  testWidgets("EB9 the entries take the calendar theme's tint and pending "
+      "opacities: a null tint is the edge at its tint opacity over its "
+      "surface, and a pending block, bar or card draws at its pending "
+      "opacity, the block beside a progress indicator and the card with its "
+      "menu disabled", (tester) async {
+    final calendar = CalendarThemeData.builtIn.copyWith(
+      entryTintOpacity: 0.3,
+      pendingEntryOpacity: 0.25,
+    );
+    final fill = Color.alphaBlend(
+      noteColor.withValues(alpha: 0.3),
+      calendar.surface,
+    );
+    Future<void> pumpUnder(Widget entry, {double height = 60.0}) {
+      return tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(splashFactory: NoSplash.splashFactory),
+          home: CalendarTheme(
+            data: calendar,
+            child: Scaffold(
+              body: UnconstrainedBox(
+                child: SizedBox(width: 300.0, height: height, child: entry),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    CalendarShownEntry<String> shown({required bool pending}) {
+      return CalendarShownEntry<String>(
+        note("item-1", title, at(9), at(10)),
+        pending: pending,
+      );
+    }
+
+    List<double> opacitiesIn(Finder entry) {
+      return tester
+          .widgetList<Opacity>(
+            find.descendant(of: entry, matching: find.byType(Opacity)),
+          )
+          .map((widget) {
+            return widget.opacity;
+          })
+          .toList();
+    }
+
+    Finder indicatorIn(Finder entry) {
+      return find.descendant(
+        of: entry,
+        matching: find.byType(CalendarActivityIndicator),
+      );
+    }
+
+    final block = find.byType(CalendarKitEntryBlock<String>);
+    for (final pending in <bool>[false, true]) {
+      await pumpUnder(
+        CalendarKitEntryBlock<String>(
+          entry: shown(pending: pending),
+          style: noteStyle,
+          details: blockDetails(),
+        ),
+      );
+      expect(drawsColour(tester, block, fill), isTrue);
+      expect(opacitiesIn(block), pending ? <double>[0.25] : isEmpty);
+      expect(indicatorIn(block), pending ? findsOneWidget : findsNothing);
+    }
+
+    final chip = find.byType(CalendarKitEntryChip<String>);
+    for (final pending in <bool>[false, true]) {
+      await pumpUnder(
+        CalendarKitEntryChip<String>(
+          entry: shown(pending: pending),
+          style: noteStyle,
+          details: const CalendarChipDetails(
+            card: false,
+            continuesBefore: false,
+            continuesAfter: false,
+          ),
+        ),
+        height: 24.0,
+      );
+      expect(hasColoredBox(tester, chip, fill), isTrue);
+      expect(opacitiesIn(chip), pending ? <double>[0.25] : isEmpty);
+    }
+
+    final card = find.byType(CalendarKitEntryCard<String>);
+    for (final pending in <bool>[false, true]) {
+      await pumpUnder(
+        CalendarKitEntryCard<String>(
+          entry: shown(pending: pending),
+          style: noteStyle,
+          onEdit: () {},
+          onDelete: () {},
+        ),
+        height: 54.0,
+      );
+      expect(drawsColour(tester, card, fill), isTrue);
+      expect(opacitiesIn(card), pending ? <double>[0.25] : isEmpty);
+      expect(menuOf(tester).enabled, !pending);
+    }
+  });
+
+  testWidgets("EB10 a block draws the calendar theme's before-hours arrow at "
+      "its top where the hours cut its start and its after-hours arrow at "
+      "its bottom where they cut its end, and no arrow at an end they do not "
+      "cut", (tester) async {
+    const calendar = CalendarThemeData.builtIn;
+    // Setup sanity: the two arrows are told apart.
+    expect(calendar.beforeHoursIcon, isNot(calendar.afterHoursIcon));
+    final block = find.byType(CalendarKitEntryBlock<String>);
+    Future<void> pumpCut({required bool start, required bool end}) {
+      return pumpEntry(
+        tester,
+        CalendarKitEntryBlock<String>(
+          entry: shownTask(),
+          style: noteStyle,
+          details: blockDetails(cutAtStart: start, cutAtEnd: end),
+        ),
+      );
+    }
+
+    int arrows(IconData icon) {
+      return iconsIn(tester, block, icon).length;
+    }
+
+    await pumpCut(start: false, end: false);
+    expect(arrows(calendar.beforeHoursIcon), 0);
+    expect(arrows(calendar.afterHoursIcon), 0);
+
+    await pumpCut(start: true, end: false);
+    expect(arrows(calendar.beforeHoursIcon), 1);
+    expect(arrows(calendar.afterHoursIcon), 0);
+
+    await pumpCut(start: false, end: true);
+    expect(arrows(calendar.beforeHoursIcon), 0);
+    expect(arrows(calendar.afterHoursIcon), 1);
+
+    await pumpCut(start: true, end: true);
+    final box = tester.getRect(block);
+    expect(tester.getRect(find.byIcon(calendar.beforeHoursIcon)).top, box.top);
+    expect(
+      tester.getRect(find.byIcon(calendar.afterHoursIcon)).bottom,
+      box.bottom,
+    );
+  });
+
+  testWidgets("EB11 a detailed block paints its first line, clipped where "
+      "the block is shorter, and each summary line under it while the lines "
+      "down to its bottom fit whole", (tester) async {
+    const style = CalendarKitEntryStyle(
+      edge: noteColor,
+      summaries: <String>["One", "Two"],
+    );
+    final block = find.byType(CalendarKitEntryBlock<String>);
+    Future<void> pumpAt(double height) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: CalendarTheme(
+            data: CalendarThemeData.builtIn,
+            child: Center(
+              child: SizedBox(
+                width: 300.0,
+                height: height,
+                child: CalendarKitEntryBlock<String>(
+                  entry: shownTask(),
+                  style: style,
+                  details: blockDetails(detailed: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    /// The paragraphs the block's lines paint: the title and its times on
+    /// the first line, then one per summary line.
+    Matcher paragraphs(int count) {
+      return paintsExactlyCountTimes(#drawParagraph, count);
+    }
+
+    // The lines' padding is 3 px above and below.
+    const padding = 6.0;
+    await pumpAt(400.0);
+    final first = tester
+        .getSize(find.descendant(of: block, matching: find.byType(Wrap)))
+        .height;
+    final line = tester.getSize(textIn(block, "One")).height;
+    expect(find.byType(Flow), paragraphs(4));
+
+    await pumpAt(padding + first + line * 1.5);
+    expect(find.byType(Flow), paragraphs(3));
+
+    await pumpAt(padding + first + line * 0.5);
+    expect(find.byType(Flow), paragraphs(2));
+
+    await pumpAt(padding + first * 0.5);
+    expect(find.byType(Flow), paragraphs(2));
+  });
 }
 
 /// A plain-styled bundle for EB8's notes, whose ids EB1's styles lack.
