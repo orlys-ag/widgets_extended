@@ -15,7 +15,16 @@ import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_settings.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
-import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
+    show
+        zoneChoicesKey,
+        zoneChipKey,
+        manageZonesKey,
+        zoneSearchKey,
+        zoneListKey,
+        zoneRowKey,
+        slotLengthKey,
+        allowsOverlapsKey;
 
 import 'calendar_harness.dart';
 
@@ -743,44 +752,6 @@ void main() {
         );
       }
     },
-  );
-
-  testWidgets(
-    "MZ6 Manage, Done and Manage again within the standard motion show two "
-    "manage columns, the leaving one and the coming one, each holding a "
-    "search field of its own, and throw nothing",
-    (tester) async {
-      await pumpCalendar(tester, clock: noonClock);
-      await openManaging(tester);
-      final columns = find.byKey(const ValueKey<String>("settings-managing"));
-      // Setup sanity: the manage mode settled with one column.
-      expect(columns, findsOneWidget);
-
-      await tester.tap(find.byKey(manageZonesKey));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(manageZonesKey));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(columns, findsNWidgets(2));
-      for (var index = 0; index < 2; index++) {
-        expect(
-          find.descendant(
-            of: columns.at(index),
-            matching: find.byKey(zoneSearchKey),
-          ),
-          findsOneWidget,
-          reason: "column $index",
-        );
-      }
-      while (tester.binding.hasScheduledFrame) {
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(tester.takeException(), isNull);
-      }
-    },
-    skip: true,
   );
 
   testWidgets(

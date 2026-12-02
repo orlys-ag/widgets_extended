@@ -1,5 +1,6 @@
 /// The Harbor palette's contrast and tints, computed here from the hex
-/// values with the WCAG 2 formula, and the theme built from it.
+/// values with the WCAG 2 formula, the theme built from it, and the kit
+/// theme it gives the settings sheet and the form's schedule parts.
 library;
 
 import 'dart:math' as math;
@@ -140,5 +141,47 @@ void main() {
       const Color(0xFF5B6677),
     );
     expect(foreground.resolve(<WidgetState>{}), isNull);
+  });
+
+  test("HK1 the kit theme takes each colour role from the Harbor colour of "
+      "its name, the notice outlines from the edges, the zone box's fill "
+      "from a light grey, and its motions from Harbor's groups", () {
+    final theme = harborKitTheme;
+    final roles = <String, (Color, Color)>{
+      "primary": (theme.primary, HarborColors.primary),
+      "onPrimary": (theme.onPrimary, HarborColors.onPrimary),
+      "primaryTint": (theme.primaryTint, HarborColors.primaryTint),
+      "surface": (theme.surface, HarborColors.surface),
+      "outline": (theme.outline, HarborColors.outline),
+      "text": (theme.text, HarborColors.text),
+      "textSecondary": (theme.textSecondary, HarborColors.textSecondary),
+      "textMuted": (theme.textMuted, HarborColors.textMuted),
+      "error": (theme.error, HarborColors.error),
+      "notice": (theme.notice, HarborColors.notice),
+      "noticeOutline": (theme.noticeOutline, HarborColors.noticeEdge),
+      "onNotice": (theme.onNotice, HarborColors.onNotice),
+      "fieldOutline": (theme.fieldOutline, HarborColors.fieldOutline),
+      "fieldText": (theme.fieldText, HarborColors.fieldText),
+      "fieldTextDisabled": (
+        theme.fieldTextDisabled,
+        HarborColors.fieldTextDisabled,
+      ),
+      "fieldLabel": (theme.fieldLabel, HarborColors.fieldLabel),
+      "errorNotice": (theme.errorNotice, HarborColors.errorNotice),
+      "errorNoticeOutline": (
+        theme.errorNoticeOutline,
+        HarborColors.errorNoticeEdge,
+      ),
+      "onErrorNotice": (theme.onErrorNotice, HarborColors.onErrorNotice),
+      "zoneBoxFill": (theme.zoneBoxFill, Colors.grey.shade100),
+    };
+    for (final MapEntry(key: name, value: (actual, expected))
+        in roles.entries) {
+      expect(actual, expected, reason: name);
+    }
+    expect(theme.quickMotion, same(HarborMotion.quick));
+    expect(theme.standardMotion, same(HarborMotion.standard));
+    expect(theme.surfaceMotion, same(HarborMotion.surface));
+    expect(theme.dialogMotion, same(HarborMotion.dialog));
   });
 }

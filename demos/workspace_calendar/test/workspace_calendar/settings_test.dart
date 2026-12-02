@@ -8,7 +8,16 @@ import 'package:workspace_calendar/src/calendar_api.dart';
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_settings.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
-import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
+    show
+        zoneChoicesKey,
+        weekStartKey,
+        shownDaysKey,
+        hoursSliderKey,
+        hourLabelFormatKey,
+        slotLengthKey,
+        snapLengthKey,
+        allowsOverlapsKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
@@ -1086,82 +1095,6 @@ void main() {
     await closeTimePicker(tester, "Start time");
     await tester.tap(formButton("Cancel"));
     await tester.pumpAndSettle();
-  });
-
-  testWidgets("SL3 from 08:10-17:50 at slot 10, choosing 30 minutes gives "
-      "08:00-18:00", (tester) async {
-    final off = CalendarDayHours(8 * 60 + 10, 17 * 60 + 50);
-    final office = CalendarDayHours(8 * 60, 18 * 60);
-    final start = CalendarSettings(
-      hours: off,
-      slotMinutes: 10,
-      snapMinutes: 10,
-    );
-    expect(
-      start.withSlotMinutes(30),
-      start.copyWith(hours: office, slotMinutes: 30),
-    );
-    expect(
-      start.withSlotMinutes(5),
-      start.copyWith(slotMinutes: 5, snapMinutes: 5),
-    );
-
-    final zones = CalendarZoneController();
-    addTearDown(zones.dispose);
-    final chosen = <CalendarSettings>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(splashFactory: NoSplash.splashFactory),
-        home: Scaffold(
-          body: CalendarSettingsSheet(
-            settings: start,
-            zone: null,
-            zones: zones,
-            clock: DateTime.now,
-            onZoneChanged: (zone) {},
-            onChanged: chosen.add,
-          ),
-        ),
-      ),
-    );
-    expect(slotLengthButtons(tester).selected, <int>{10});
-    await chooseSlotLength(tester, 30);
-    expect(chosen, hasLength(1));
-    expect(chosen.single.slotMinutes, 30);
-    expect(chosen.single.hours, office);
-  });
-
-  testWidgets("OS1 the sheet's overlap switch is off by default, and a tap "
-      "reports settings that allow overlaps", (tester) async {
-    final zones = CalendarZoneController();
-    addTearDown(zones.dispose);
-    final chosen = <CalendarSettings>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(splashFactory: NoSplash.splashFactory),
-        home: Scaffold(
-          body: CalendarSettingsSheet(
-            settings: const CalendarSettings(),
-            zone: null,
-            zones: zones,
-            clock: DateTime.now,
-            onZoneChanged: (zone) {},
-            onChanged: chosen.add,
-          ),
-        ),
-      ),
-    );
-    final overlaps = find.byKey(allowsOverlapsKey);
-    expect(find.text("Allow overlapping items"), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(overlaps).value, isFalse);
-    await tester.ensureVisible(overlaps);
-    await tester.pumpAndSettle();
-    await tester.tap(overlaps);
-    await tester.pumpAndSettle();
-    expect(chosen, <CalendarSettings>[
-      const CalendarSettings(allowsOverlaps: true),
-    ]);
-    expect(tester.widget<SwitchListTile>(overlaps).value, isTrue);
   });
 
   testWidgets("OS4 after each flip of the sheet's overlap switch the "

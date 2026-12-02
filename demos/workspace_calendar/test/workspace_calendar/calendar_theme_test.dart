@@ -13,7 +13,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/widgets_extended.dart';
 import 'package:workspace_calendar/src/calendar_api.dart';
-import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
+    show
+        hoursSliderKey;
 import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
 import 'package:widgets_extended/calendar/views/month_board.dart';

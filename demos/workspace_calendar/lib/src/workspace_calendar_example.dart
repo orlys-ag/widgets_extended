@@ -7,8 +7,8 @@
 /// writes one change per item at a time, over a [MockCalendarApi] seeded
 /// around today where no API is given. It draws its items with
 /// [harborItemBuilders], unless given others, in the Harbor theme,
-/// [harborCalendarTheme], and a screen reader hears each of Month's chips
-/// name its item's type.
+/// [harborCalendarTheme], with the kit's parts in [harborKitTheme], and a
+/// screen reader hears each of Month's chips name its item's type.
 ///
 /// The calendar's header holds, beside the month's title, the Today button,
 /// which shows while a tap on it would change what the calendar shows and
@@ -31,8 +31,8 @@
 /// last slot and their last week clear of it, above the screen's bottom
 /// inset too, while Agenda's rows pass under it.
 ///
-/// The settings sheet, which opens from the header's settings button,
-/// holds the time zone, the weekday a week starts on, which every view's
+/// The settings sheet, the kit's [CalendarSettingsSheet], which opens from
+/// the header's settings button, holds the time zone, the weekday a week starts on, which every view's
 /// weeks and columns follow, and which weekdays show, the length of the
 /// calendar's slots, which the item form's times step by too, and the
 /// hours the calendar shows and schedules in, with whether Week and Day
@@ -85,7 +85,6 @@ import 'harbor_theme.dart';
 import 'item_builders.dart';
 import 'item_form.dart';
 import 'mock_calendar_api.dart';
-import 'settings_sheet.dart';
 
 /// The calendar under its own Harbor theme, whatever the host's theme.
 class WorkspaceCalendarExample extends StatelessWidget {
@@ -150,8 +149,8 @@ class WorkspaceCalendarExample extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Above the calendar's state, so every dialog and menu it opens from
-    // its own context captures both themes.
+    // Above the calendar's state, so every dialog, menu and sheet it opens
+    // from its own context captures the three themes.
     final theme = calendarTheme ?? harborCalendarTheme;
     return Theme(
       data: _theme,
@@ -159,13 +158,16 @@ class WorkspaceCalendarExample extends StatelessWidget {
         data: HarborMotion.animates(context)
             ? theme
             : theme.copyWith(motionDuration: Duration.zero),
-        child: _WorkspaceCalendar(
-          today: today,
-          api: api,
-          clock: clock ?? DateTime.now,
-          settings: settings,
-          builders: builders,
-          readAhead: readAhead,
+        child: CalendarKitTheme(
+          data: harborKitTheme,
+          child: _WorkspaceCalendar(
+            today: today,
+            api: api,
+            clock: clock ?? DateTime.now,
+            settings: settings,
+            builders: builders,
+            readAhead: readAhead,
+          ),
         ),
       ),
     );

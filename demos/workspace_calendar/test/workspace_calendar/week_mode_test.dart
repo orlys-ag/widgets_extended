@@ -10,7 +10,9 @@ import 'package:workspace_calendar/src/harbor_theme.dart';
 import 'package:workspace_calendar/src/mock_calendar_api.dart';
 import 'package:workspace_calendar/src/schedule_section.dart'
     show debugScheduleDayRangeAsks, scheduleOverlapKey;
-import 'package:workspace_calendar/src/settings_sheet.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
+    show
+        allowsOverlapsKey;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';

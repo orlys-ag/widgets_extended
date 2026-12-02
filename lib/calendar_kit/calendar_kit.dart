@@ -5,7 +5,9 @@
 /// from the ambient calendar theme and colour scheme; its words from
 /// [CalendarKitLocalizations], with an English default; and
 /// [CalendarSettings] holds a calendar's settings and builds the edit
-/// policy they give.
+/// policy they give, which [showCalendarSettings] opens a
+/// [CalendarSettingsSheet] on, a sheet of six sections an app may also
+/// place on their own.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -21,5 +23,17 @@ export 'foundation/calendar_kit_localizations.dart'
     show CalendarKitLocalizations, DefaultCalendarKitLocalizations;
 export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
+export 'foundation/calendar_zone_managing_controller.dart'
+    show CalendarZoneManagingController;
 export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
+export 'material/calendar_settings_sheet.dart'
+    show
+        CalendarSettingsDaysSection,
+        CalendarSettingsHoursSection,
+        CalendarSettingsOverlapSection,
+        CalendarSettingsSheet,
+        CalendarSettingsSlotSection,
+        CalendarSettingsStepSection,
+        CalendarSettingsZoneSection,
+        showCalendarSettings;
