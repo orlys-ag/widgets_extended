@@ -14,7 +14,13 @@
 /// schedule overlaps. A view's entries draw in the [CalendarKitEntryStyle]
 /// an app gives each through the builders of a [CalendarKitEntryBuilders],
 /// as a [CalendarKitEntryBlock], a [CalendarKitEntryChip] and a
-/// [CalendarKitEntryCard].
+/// [CalendarKitEntryCard]. A [CalendarEntryForm] creates, edits or shows an
+/// entry over those schedule parts, its fields made by a
+/// [CalendarEntryFormDelegate] through a [CalendarEntryFormSession], a
+/// refused write worded by a [CalendarEntryFormRefusal]; it opens in a
+/// sheet through [showCalendarEntryCreateForm], [showCalendarEntryEditForm]
+/// and [showCalendarEntryDetails], and asks before a delete as
+/// [showCalendarEntryDeleteConfirmation] does.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -24,6 +30,12 @@
 /// release included, until it is declared stable.
 library;
 
+export 'foundation/calendar_entry_form_delegate.dart'
+    show
+        CalendarEntryFormDelegate,
+        CalendarEntryFormFields,
+        CalendarEntryFormRefusal,
+        CalendarEntryFormSession;
 export 'foundation/calendar_kit_entry_style.dart'
     show CalendarKitEntryStyle, CalendarKitEntryStyleOf;
 export 'foundation/calendar_kit_localizations.dart'
@@ -32,6 +44,13 @@ export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
+export 'material/calendar_entry_form.dart'
+    show
+        CalendarEntryForm,
+        showCalendarEntryCreateForm,
+        showCalendarEntryDeleteConfirmation,
+        showCalendarEntryDetails,
+        showCalendarEntryEditForm;
 export 'material/calendar_kit_entry_builders.dart'
     show
         CalendarKitEntryBlock,

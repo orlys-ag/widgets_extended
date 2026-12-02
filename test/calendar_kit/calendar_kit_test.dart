@@ -151,6 +151,8 @@ void main() {
     const bases = <String>{
       "CalendarKitLocalizations",
       "DefaultCalendarKitLocalizations",
+      "CalendarEntryFormDelegate",
+      "CalendarEntryFormFields",
     };
     const widgetBases = <String>{
       "StatelessWidget",

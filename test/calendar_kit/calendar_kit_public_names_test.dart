@@ -32,8 +32,10 @@ void main() {
       "kit theme, its strings, the settings value, the ready settings sheet "
       "and its opener, each settings section, the zone section's "
       "controller, the schedule editor, heading, summary and overlap "
-      "notice, and the styled entry builders with their block, chip and "
-      "card: every name the kit barrel shows", () {
+      "notice, the styled entry builders with their block, chip and card, "
+      "and the entry form with its delegate, fields, session, refusal, "
+      "openers and delete confirmation: every name the kit barrel "
+      "shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -77,6 +79,11 @@ void main() {
       CalendarKitEntryBlock<String>,
       CalendarKitEntryChip<String>,
       CalendarKitEntryCard<String>,
+      CalendarEntryFormDelegate<String>,
+      CalendarEntryFormFields<String>,
+      CalendarEntryFormSession<String>,
+      CalendarEntryFormRefusal,
+      CalendarEntryForm<String>,
     ];
     CalendarKitEntryStyle edgeOf(CalendarEntry<String> entry) {
       return CalendarKitEntryStyle(edge: entry.color);
@@ -86,6 +93,11 @@ void main() {
     final others = <String, Object>{
       "CalendarKitEntryStyleOf": styleOf,
       "showCalendarSettings": showCalendarSettings,
+      "showCalendarEntryCreateForm": showCalendarEntryCreateForm<String>,
+      "showCalendarEntryEditForm": showCalendarEntryEditForm<String>,
+      "showCalendarEntryDetails": showCalendarEntryDetails<String>,
+      "showCalendarEntryDeleteConfirmation":
+          showCalendarEntryDeleteConfirmation,
     };
 
     expect(<String>{

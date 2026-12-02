@@ -12,8 +12,8 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
 
 | Layer | Directory | Imports | Holds |
 |---|---|---|---|
-| Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController` |
-| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card |
+| Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController`, the form delegate, `CalendarEntryFormDelegate`, with its fields, session and refusal |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers and delete confirmation |
 
 ## Conventions that cut across every layer
 
@@ -41,8 +41,8 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   test imports them from the kit file that declares them.
 - **Class modifiers.** Each class the barrel shows says how a host builds
   on it: one a host extends (`CalendarKitLocalizations` and its English
-  default) is `base`, the widgets are neither, and every other class is
-  `final`.
+  default, `CalendarEntryFormDelegate` and `CalendarEntryFormFields`) is
+  `base`, the widgets are neither, and every other class is `final`.
 - **The kit theme.** A part draws with the theme `CalendarKitTheme.of`
   gives: the nearest `CalendarKitTheme`'s, else the Material theme's
   `CalendarKitThemeExtension`, else defaults derived from the colour scheme
@@ -56,18 +56,19 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   `build`, or its State's `build` or `didChangeDependencies`; a method or
   builder takes what its widget read, and no read lies in a handler, an
   animation builder, a paint or a layout. A handler that starts a motion
-  after a build runs on the standard motion its State's
+  after a build runs on the motion of its family that its State's
   `didChangeDependencies` resolved.
 - **Motion families.** The kit theme holds four `AnimationStyle`s:
   `quickMotion` for the Material parts' small motions, a menu's and a
   chip's delete button; `standardMotion` for every motion the parts run
   themselves, each over its `duration` both ways, forward on its `curve`
   and, where a part reverses a curve, back on `standardReverseCurve`;
-  `surfaceMotion` for the settings sheet's route; and `dialogMotion`, which
-  no part reads yet, for a part's dialogs. A standard motion of zero
-  duration is off in every part, which then shows each change at once: it
-  builds no `AnimatedSize` for it, its tree rows take
-  `TreeAnimationStyle.disabled`, and a scroll that would animate jumps.
+  `surfaceMotion` for the settings sheet's and the entry form's routes and
+  the form's snack bar; and `dialogMotion` for the delete confirmation. A
+  standard motion of zero duration is off in every part, which then shows
+  each change at once: it builds no `AnimatedSize` for it, its tree rows
+  take `TreeAnimationStyle.disabled`, and a scroll that would animate
+  jumps.
 - **The kit strings.** Each word a part shows that the calendar's strings
   lack is a whole label of `CalendarKitLocalizations`, read through
   `CalendarKitLocalizations.of`, whose English default is

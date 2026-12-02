@@ -44,11 +44,7 @@ class CalendarKitTheme extends InheritedTheme {
   /// Makes [context] depend on each source it reads, so it rebuilds when
   /// the theme it draws with changes. Never null.
   static CalendarKitThemeData of(BuildContext context) {
-    final data = _resolve(context, null);
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      return _withoutMotion(data);
-    }
-    return data;
+    return calendarKitThemeOnPlatform(context, _resolve(context, null));
   }
 
   /// The theme [of] gives before it applies the platform's animation
@@ -140,6 +136,23 @@ class CalendarKitTheme extends InheritedTheme {
     super.debugFillProperties(properties);
     data.debugFillProperties(properties);
   }
+}
+
+/// [data] with the platform's animation setting at [context] applied, as
+/// [CalendarKitTheme.of] applies it to the theme it resolves: where the
+/// platform asks for no animations ([MediaQuery.maybeDisableAnimationsOf]),
+/// [data] with its quick, surface and dialog motions
+/// [AnimationStyle.noAnimation] and its standard motion of zero duration,
+/// its curves kept; else [data] itself. Makes [context] depend on that
+/// setting.
+CalendarKitThemeData calendarKitThemeOnPlatform(
+  BuildContext context,
+  CalendarKitThemeData data,
+) {
+  if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    return CalendarKitTheme._withoutMotion(data);
+  }
+  return data;
 }
 
 /// Reads the theme [CalendarKitTheme.of] gives, keeping what that read
