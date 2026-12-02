@@ -88,4 +88,32 @@ void main() {
       ...others.keys,
     }, shownNames(File(barrelPath).readAsStringSync()));
   });
+
+  test("KP2 the kit barrel shows the entry form with its openers, delete "
+      "confirmation, delegate, fields, session and refusal, the schema "
+      "delegate with its field specs and choices, and the styled entry "
+      "builders with their block, chip and card", () {
+    const entryParts = <String>{
+      "CalendarEntryFormDelegate",
+      "CalendarEntryFormFields",
+      "CalendarEntryFormRefusal",
+      "CalendarEntryFormSession",
+      "CalendarEntryForm",
+      "showCalendarEntryCreateForm",
+      "showCalendarEntryDeleteConfirmation",
+      "showCalendarEntryDetails",
+      "showCalendarEntryEditForm",
+      "CalendarKitEntryBlock",
+      "CalendarKitEntryBuilders",
+      "CalendarKitEntryCard",
+      "CalendarKitEntryChip",
+      "CalendarFormChoice",
+      "CalendarFormFieldSpec",
+      "CalendarSchemaFormDelegate",
+    };
+    expect(
+      entryParts.difference(shownNames(File(barrelPath).readAsStringSync())),
+      isEmpty,
+    );
+  }, skip: true);
 }
