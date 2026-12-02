@@ -156,6 +156,22 @@ Future<void> fill(
   await tester.pumpAndSettle();
 }
 
+/// What [SlotStore]'s writes fail with: a store refusal, whose default
+/// message the form shows where the delegate's refusal function gives none.
+final class SlotTaken extends CalendarStoreException {
+  const SlotTaken();
+}
+
+/// A store whose updates fail with [SlotTaken].
+final class SlotStore extends MemoryCalendarStore<Values> {
+  SlotStore({super.entries});
+
+  @override
+  Future<CalendarEntry<Values>> update(CalendarEntry<Values> entry) async {
+    throw const SlotTaken();
+  }
+}
+
 void main() {
   testWidgets("SD1 each kind of field shows its control: a dropdown of its "
       "options, a one-line text, a text of two to four lines, a one-line "
@@ -203,7 +219,8 @@ void main() {
   });
 
   testWidgets("SD2 Save with a required choice blank shows its message "
-      "under its dropdown and writes nothing", (tester) async {
+      "under its dropdown and writes nothing; once it is chosen, Save writes "
+      "the entry and closes the form", (tester) async {
     final store = MemoryCalendarStore<Values>();
     addTearDown(store.dispose);
     await pumpOpener(tester, createOver(store, schemaOf()));
@@ -228,6 +245,15 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    await choose(tester, "Done");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CalendarEntryForm<Values>), findsNothing);
+    final saved = store.entriesOn(wednesday).single.entry;
+    expect(saved.title, "Review");
+    expect(saved.payload, <String, Object?>{"status": "done"});
   });
 
   testWidgets("SD3 the payload holds a choice's and a switch's value, each "
@@ -470,5 +496,134 @@ void main() {
           .onChanged,
       isNull,
     );
+  });
+
+  testWidgets("SD8 the delegate gives the form its kind label, its schedule "
+      "options and the messages of its refusal function", (tester) async {
+    final store = SlotStore(
+      entries: <CalendarEntry<Values>>[
+        stored("a", "Review", <String, Object?>{"status": "done"}),
+      ],
+    );
+    addTearDown(store.dispose);
+    await pumpOpener(tester, (context) {
+      return showCalendarEntryEditForm<Values>(
+        context,
+        store: store,
+        id: "a",
+        delegate: CalendarSchemaFormDelegate<Values>(
+          fields: sixKinds,
+          payloadOf: (values) {
+            return values;
+          },
+          valuesOf: (payload) {
+            return payload;
+          },
+          scheduleOptions: const CalendarScheduleOptions(allowsAllDay: false),
+          kindLabel: "Meeting",
+          refusalOf: (error) {
+            return error is SlotTaken
+                ? const CalendarEntryFormRefusal(message: "Slot taken.")
+                : null;
+          },
+        ),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        now: wednesdayStart,
+      );
+    });
+
+    expect(find.text("Edit Meeting"), findsOneWidget);
+    expect(allDaySwitch(), findsNothing);
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+
+    expect(find.text("Slot taken."), findsOneWidget);
+  });
+
+  testWidgets("SD9 a required switch never set shows its message under its "
+      "label in the kit theme's error colour after Save, and none before", (
+    tester,
+  ) async {
+    const fields = <CalendarFormFieldSpec>[
+      CalendarFormFieldSpec.boolean(
+        key: "consent",
+        label: "Consent",
+        required: true,
+      ),
+    ];
+    final store = MemoryCalendarStore<Values>();
+    addTearDown(store.dispose);
+    // Setup sanity: the kit theme's error colour is not the default's.
+    expect(testKitTheme.error, isNot(CalendarKitThemeData.builtIn.error));
+    await pumpOpener(tester, (context) {
+      return showCalendarEntryCreateForm<Values>(
+        context,
+        store: store,
+        range: CalendarCreateRange(start: at(9), end: at(10)),
+        payload: const <String, Object?>{},
+        color: noteColor,
+        delegate: schemaOf(fields: fields),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        now: wednesdayStart,
+        theme: testKitTheme,
+      );
+    });
+    await tester.enterText(fieldFinder("Title"), "Review");
+    final tile = find.widgetWithText(SwitchListTile, "Consent");
+    final message = find.descendant(
+      of: tile,
+      matching: find.text("Consent is required."),
+    );
+    expect(message, findsNothing);
+
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+
+    expect(store.entriesOn(wednesday), isEmpty);
+    expect(message, findsOneWidget);
+    expect(
+      tester.getRect(message).top,
+      greaterThanOrEqualTo(
+        tester
+            .getRect(find.descendant(of: tile, matching: find.text("Consent")))
+            .bottom,
+      ),
+    );
+    expect(tester.widget<Text>(message).style!.color, testKitTheme.error);
+  });
+
+  testWidgets("SD10 after a failed Save a text field's message follows each "
+      "keystroke: a required text's and a link's go once fixed and come back "
+      "once broken again", (tester) async {
+    const fields = <CalendarFormFieldSpec>[
+      CalendarFormFieldSpec.text(key: "owner", label: "Owner", required: true),
+      CalendarFormFieldSpec.url(key: "link", label: "Link"),
+    ];
+    final store = MemoryCalendarStore<Values>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createOver(store, schemaOf(fields: fields)));
+    await tester.enterText(fieldFinder("Title"), "Review");
+    await tester.enterText(fieldFinder("Link"), "ftp://example.org");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    final owner = messageUnder("Owner", "Owner is required.");
+    final link = messageUnder("Link", strings.urlInvalidMessage);
+    expect(owner, findsOneWidget);
+    expect(link, findsOneWidget);
+
+    await tester.enterText(fieldFinder("Owner"), "Kim");
+    await tester.pump();
+    expect(owner, findsNothing);
+
+    await tester.enterText(fieldFinder("Link"), "https://example.org");
+    await tester.pump();
+    expect(link, findsNothing);
+
+    await tester.enterText(fieldFinder("Owner"), " ");
+    await tester.enterText(fieldFinder("Link"), "example.org");
+    await tester.pump();
+    expect(owner, findsOneWidget);
+    expect(link, findsOneWidget);
   });
 }
