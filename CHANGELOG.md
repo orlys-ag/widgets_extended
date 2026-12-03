@@ -1569,6 +1569,34 @@ messages that a day takes no new entry or could not be read.
 `CalendarView` under a context draws with: the nearest `CalendarTheme`'s,
 else the Material theme's `CalendarThemeExtension` or the theme its
 `ColorScheme` gives, else `CalendarThemeData.builtIn`.
+- Added a create's kind picker to the kit: `showCalendarEntryCreateForm`
+takes `kinds`, a list of `CalendarEntryKind`s, each a label, a payload, a
+colour and an optional icon and description, and where it is not empty
+opens the sheet on a picker of them under the new entry's heading and the
+range's days and times; a tap on a kind grows the same sheet into the form
+on a draft of that kind's payload and colour, over the kit theme's
+standard motion. The form's action beside Save is then Back, which runs
+that motion back to the picker, keeping the times the form held for the
+next pick's draft; `CalendarEntryForm.onBack` gives any form that Back,
+called with the schedule the form holds. `CalendarWorkspace.draftKindsOf`
+gives the kinds of each create the workspace opens. A draft's form is
+headed `CalendarKitLocalizations.newEntryHeadingOf` the kind its fields'
+`kindLabel` names, "New Task" for a Task, and the kit strings gain it and
+`backLabel`. The entry form's title, and the schema
+delegate's text fields and dropdowns, now show under a label as the
+schedule editor's Start and End rows do, in boxes of the same outline,
+corners, height and text, through `CalendarLabeledFormField` and its
+`decorationThemeOf`, `dropdownContentPadding` and `inputStyleOf`; a schema
+switch's label lies beside it in a box of that outline. Code that found a
+title or schema field through its `InputDecoration.labelText` finds it under
+its `CalendarLabeledFormField` instead. The settings sheet's overlap switch
+is now the small switch its AM/PM switch is, right after the section's
+title.
+- Changed `CalendarSettings.allowsOverlaps` to default to true, so a
+calendar's settings, the kit's settings sheet and a
+`CalendarWorkspaceController` made without settings let entries overlap
+unless told otherwise; `CalendarSettings()` now builds an edit policy of no
+part, where it built one of `NoOverlapsPolicy`.
 
 ## 0.0.35
 

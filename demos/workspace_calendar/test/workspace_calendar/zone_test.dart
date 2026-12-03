@@ -159,7 +159,7 @@ Future<void> createTaskAt(WidgetTester tester, int minute) async {
   expect(find.text("New item"), findsOneWidget);
   await tester.tap(find.text("Task").last);
   await tester.pumpAndSettle();
-  expect(find.text("New item"), findsOneWidget);
+  expect(find.text("New Task"), findsOneWidget);
 }
 
 /// Creates "Zoned" through the form at 09:00 on Tuesday of Week, over a
@@ -178,7 +178,7 @@ Future<({String id, MockCalendarApi api})> createAtNine(
   await pickMode(tester, "Week");
   await createTaskAt(tester, 9 * 60);
   expect(timeFieldShows("Start time", "09:00"), findsOneWidget);
-  await tester.enterText(find.widgetWithText(TextField, "Title"), "Zoned");
+  await tester.enterText(fieldFinder("Title"), "Zoned");
   await tester.tap(find.widgetWithText(FilledButton, "Save"));
   await tester.pump(api.latency);
   await tester.pumpAndSettle();
@@ -572,7 +572,7 @@ void main() {
       await zoneStore(tester, api, west);
       await pickMode(tester, "Week");
       await createTaskAt(tester, 8 * 60);
-      await tester.enterText(find.widgetWithText(TextField, "Title"), "Early");
+      await tester.enterText(fieldFinder("Title"), "Early");
       storeOf(tester).hours = CalendarDayHours(9 * 60, 17 * 60);
       await tester.tap(find.widgetWithText(FilledButton, "Save"));
       await tester.pump(api.latency);
@@ -590,7 +590,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text("New item"), findsOneWidget);
+      expect(find.text("New Task"), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       // The lock: the store on a zone 12 or more hours from the device, the
@@ -651,7 +651,7 @@ void main() {
       await zoneStore(tester, lockApi, far);
       await pickMode(tester, "Week");
       await createTaskAt(tester, (hour + 1) * 60);
-      await tester.enterText(find.widgetWithText(TextField, "Title"), "Lock");
+      await tester.enterText(fieldFinder("Title"), "Lock");
       String hourText(int value) {
         return "${value.toString().padLeft(2, "0")}:00";
       }

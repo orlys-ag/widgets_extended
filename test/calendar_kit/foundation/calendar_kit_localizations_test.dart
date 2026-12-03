@@ -127,12 +127,15 @@ void main() {
     expect(strings.titleLabel, "Title");
     expect(strings.titleRequiredMessage, "Enter a title.");
     expect(strings.newEntryHeading, "New item");
+    expect(strings.newEntryHeadingOf("Task"), "New Task");
+    expect(strings.newEntryHeadingOf(null), "New item");
     expect(strings.editEntryHeading("Task"), "Edit Task");
     expect(strings.editEntryHeading(null), "Edit item");
     expect(strings.entryDetailsHeading("Task"), "Task");
     expect(strings.entryDetailsHeading(null), "Item");
     expect(strings.saveLabel, "Save");
     expect(strings.cancelLabel, "Cancel");
+    expect(strings.backLabel, "Back");
     expect(strings.closeLabel, "Close");
     expect(strings.deleteLabel, "Delete");
     expect(strings.editLabel, "Edit");

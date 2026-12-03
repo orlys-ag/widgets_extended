@@ -821,7 +821,8 @@ API may change in any release, a patch release included, until it is
 declared stable.
 
 **Settings.** `CalendarSettings` holds a calendar's settings: the history
-lock, whether entries may overlap, the weekdays shown and the one weeks
+lock, whether entries may overlap (they may unless you say otherwise), the
+weekdays shown and the one weeks
 start on, the hours, the slot and step lengths, the hour labels and Month's
 layout. `editPolicyFor<T>()` builds the `CalendarEditPolicy<T>` they give,
 with a day limit where you pass one. `showCalendarSettings` opens a
@@ -867,7 +868,14 @@ the settings, and your add button calls its `createOnSelectedDay()`. You
 supply the store or data source, the payload type, a form delegate, the
 entry style and your theme values, with a draft payload and colour for new
 entries and the view builders beside them, and you keep your own
-`Scaffold`, app bar and add button around it.
+`Scaffold`, app bar and add button around it. Where you give
+`draftKindsOf`, each create opens on a picker of the `CalendarEntryKind`s
+it returns, each a label, a payload, a colour and an optional icon and
+description, and a tap on one grows the sheet into the form on a draft of
+that kind, headed with the kind's name, whose Back returns to the picker
+keeping the times. The form's fields show under their labels, in boxes
+like the schedule's Start and End rows, through `CalendarLabeledFormField`,
+which a delegate of your own can use for its fields too.
 
 `demos/workspace_calendar/` is the reference app built that way: its screen
 is a `CalendarWorkspace` in its own `Scaffold`, under its app bar, with its

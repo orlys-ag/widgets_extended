@@ -28,9 +28,24 @@ import 'package:widgets_extended/scheduling/dates/calendar_dates.dart'
     show parseIsoDate;
 import 'package:widgets_extended/widgets_extended.dart';
 
-/// The text field labelled [label].
+/// The text field labelled [label]: the one under a
+/// [CalendarLabeledFormField] of [label], as the form's title and the
+/// schema delegate's fields lie, or the one whose decoration names it, as
+/// a host's own field may.
 Finder fieldFinder(String label) {
-  return find.widgetWithText(TextField, label);
+  return find.byElementPredicate((element) {
+    final widget = element.widget;
+    if (widget is! TextField) {
+      return false;
+    }
+    if (widget.decoration?.labelText == label) {
+      return true;
+    }
+    return element
+            .findAncestorWidgetOfExactType<CalendarLabeledFormField>()
+            ?.label ==
+        label;
+  }, description: 'text field labelled "$label"');
 }
 
 /// The text of the text field labelled [label].

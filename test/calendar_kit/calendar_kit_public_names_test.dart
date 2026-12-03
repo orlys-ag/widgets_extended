@@ -44,10 +44,10 @@ void main() {
       "and its opener, each settings section, the zone section's "
       "controller, the schedule editor, heading, summary and overlap "
       "notice, the styled entry builders with their block, chip and card, "
-      "the entry form with its delegate, fields, session, refusal, openers "
-      "and delete confirmation, the schema delegate with its field specs "
-      "and choices, and the workspace with its controller: every name the "
-      "kit barrel shows", () {
+      "the entry form with its delegate, fields, session, refusal, entry "
+      "kinds, labeled field, openers and delete confirmation, the schema "
+      "delegate with its field specs and choices, and the workspace with "
+      "its controller: every name the kit barrel shows", () {
     final directives = <String>[
       for (final match in RegExp(
         r"^(?:import|export)\s+'([^']+)'",
@@ -95,6 +95,8 @@ void main() {
       CalendarEntryFormFields<String>,
       CalendarEntryFormSession<String>,
       CalendarEntryFormRefusal,
+      CalendarEntryKind<String>,
+      CalendarLabeledFormField,
       CalendarEntryForm<String>,
       CalendarSchemaFormDelegate<String>,
       CalendarFormFieldSpec,
@@ -124,14 +126,17 @@ void main() {
   });
 
   test("KP2 the kit barrel shows the entry form with its openers, delete "
-      "confirmation, delegate, fields, session and refusal, the schema "
-      "delegate with its field specs and choices, and the styled entry "
-      "builders with their block, chip and card", () {
+      "confirmation, delegate, fields, session, refusal, entry kinds and "
+      "labeled field, the schema delegate with its field specs and "
+      "choices, and the styled entry builders with their block, chip and "
+      "card", () {
     const entryParts = <String>{
       "CalendarEntryFormDelegate",
       "CalendarEntryFormFields",
       "CalendarEntryFormRefusal",
       "CalendarEntryFormSession",
+      "CalendarEntryKind",
+      "CalendarLabeledFormField",
       "CalendarEntryForm",
       "showCalendarEntryCreateForm",
       "showCalendarEntryDeleteConfirmation",
@@ -185,6 +190,7 @@ void main() {
       "CalendarZoneController": CalendarZoneController,
       "CalendarEntryFormDelegate": CalendarEntryFormDelegate<String>,
       "CalendarCreateRange": CalendarCreateRange,
+      "CalendarEntryKind": CalendarEntryKind<String>,
       "CalendarKitEntryStyleOf": CalendarKitEntryStyleOf<String>,
       "CalendarKitThemeData": CalendarKitThemeData,
       "CalendarBlockBuilder": CalendarBlockBuilder<String>,

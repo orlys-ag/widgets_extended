@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar.dart';
 import '../foundation/calendar_entry_form_delegate.dart';
+import '../foundation/calendar_entry_kind.dart';
 import '../foundation/calendar_kit_entry_style.dart';
 import '../foundation/calendar_kit_localizations.dart';
 import '../foundation/calendar_kit_theme_data.dart';
@@ -278,7 +279,10 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// gestures or [CalendarWorkspaceController.createOnSelectedDay] pick opens
 /// the create form on a draft of [draftPayloadOf]'s payload and
 /// [draftColor], booked on the create's [CalendarCreateDetails.resources],
-/// which are [createResources]; an Agenda card's Edit opens the edit form,
+/// which are [createResources], or where [draftKindsOf] gives kinds for the
+/// create's range, opens the sheet on a picker of them, whose pick opens
+/// the form on a draft of the picked kind's payload and colour
+/// ([showCalendarEntryCreateForm]); an Agenda card's Edit opens the edit form,
 /// and its Delete asks first ([showCalendarEntryDeleteConfirmation]), then
 /// deletes. Each form takes the store, [delegate], [entryStyleOf], the
 /// forms' theme, the settings' hour labels, and where it takes them the
@@ -320,6 +324,7 @@ class CalendarWorkspace<T> extends StatefulWidget {
     required this.delegate,
     required this.draftPayloadOf,
     required this.draftColor,
+    this.draftKindsOf,
     this.entryStyleOf,
     this.formTheme,
     this.blockBuilder,
@@ -351,6 +356,14 @@ class CalendarWorkspace<T> extends StatefulWidget {
 
   /// The colour of a new entry's draft.
   final Color draftColor;
+
+  /// The kinds a create over a range may start as, called once per create:
+  /// where it gives some, the create's sheet opens on a picker of them, and
+  /// the form opens on a draft of the picked kind's payload and colour in
+  /// place of [draftPayloadOf]'s and [draftColor]. Null, or an empty list,
+  /// opens the form at once.
+  final List<CalendarEntryKind<T>> Function(CalendarCreateRange range)?
+  draftKindsOf;
 
   /// The style of each card of the forms' overlap notice; null for the
   /// notice's own. The calendar's blocks, chips and cards take their style
@@ -565,6 +578,9 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       entryStyleOf: widget.entryStyleOf,
       theme: _formTheme,
       resources: details.resources,
+      kinds:
+          widget.draftKindsOf?.call(details.range) ??
+          const <CalendarEntryKind<Never>>[],
     );
   }
 

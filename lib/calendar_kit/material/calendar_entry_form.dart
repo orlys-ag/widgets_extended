@@ -17,10 +17,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar.dart';
 import '../foundation/calendar_entry_form_delegate.dart';
+import '../foundation/calendar_entry_kind.dart';
 import '../foundation/calendar_kit_entry_style.dart';
 import '../foundation/calendar_kit_localizations.dart';
 import '../foundation/calendar_kit_theme_data.dart';
 import 'calendar_kit_theme.dart';
+import 'calendar_labeled_form_field.dart';
 import 'calendar_schedule_editor.dart';
 import 'calendar_schedule_heading.dart';
 import 'calendar_schedule_overlap_notice.dart';
@@ -36,12 +38,44 @@ const ValueKey<String> formSchedulingCardKey = ValueKey<String>(
 /// fields, with no card around them.
 const ValueKey<String> formItemCardKey = ValueKey<String>("form-item-card");
 
+/// The key of a create's kind picker, the page its sheet opens on where it
+/// is given kinds.
+const ValueKey<String> formKindPickerKey = ValueKey<String>("form-kind-picker");
+
+/// The key of the kind picker's row of the kind at [index] in the kinds it
+/// was given.
+ValueKey<(String, int)> formKindKey(int index) {
+  return ValueKey<(String, int)>(("form-kind", index));
+}
+
 /// Opens [CalendarEntryForm] on a draft over [range], with All day on for
 /// an all-day range, of [payload] and [color], booked on [resources], its
 /// fields made by [delegate]; completes with the entry the store holds once
 /// Save created it, or null where the form closed without it. The form
 /// checks the draft's schedule as booking [resources], and Save creates it
 /// booked on them.
+///
+/// Where [kinds] is not empty, the sheet opens on a picker of them in
+/// place of the form: under the [CalendarKitLocalizations.newEntryHeading]
+/// and the range's days and times on [hourLabelFormat]'s clock, a row for
+/// each kind in their order, of its icon in a badge of its colour, its
+/// label and its description, and Cancel, which closes the sheet. A tap on
+/// a row opens the form in the same sheet on a draft of that kind's
+/// payload and colour, in place of [payload] and [color]: over the kit
+/// theme's [CalendarKitThemeData.standardMotion] the sheet grows from the
+/// picker's height to the form's as the picker fades out over the first
+/// 35% of it and the form fades in over the rest, taking no tap until it
+/// is in; where that motion's duration is zero the form shows at once. The
+/// picker takes no second pick. The form's action beside Save is Back
+/// ([CalendarEntryForm.onBack]), which drops the form and shows the picker
+/// again in the same sheet, on the same motion run back: the form fades
+/// out over its first 65%, on the theme's
+/// [CalendarKitThemeData.standardReverseCurve], and the picker fades in
+/// over the rest as the sheet shrinks to the picker's height, or at once
+/// where the motion's duration is zero. The picker then shows the times
+/// the form held, which the next pick's draft takes, with an empty title,
+/// or the times it showed before where the form's times are not ones the
+/// store's clock reads with an end after the start.
 ///
 /// The form shows in a modal bottom sheet that its barrier does not close,
 /// whose route comes in and leaves on the [CalendarKitThemeData.surfaceMotion]
@@ -66,20 +100,24 @@ Future<CalendarEntry<T>?> showCalendarEntryCreateForm<T>(
   CalendarKitEntryStyleOf<T>? entryStyleOf,
   CalendarKitThemeData? theme,
   Set<CalendarResource> resources = const <CalendarResource>{},
+  List<CalendarEntryKind<T>> kinds = const <Never>[],
 }) {
-  final draft = CalendarEntry<T>(
-    start: range.start,
-    end: range.end,
-    title: "",
-    color: color,
-    payload: payload,
-    isAllDay: range.isAllDay,
-    resources: resources,
-  );
+  CalendarEntry<T> draftOf(T payload, Color color, CalendarCreateRange range) {
+    return CalendarEntry<T>(
+      start: range.start,
+      end: range.end,
+      title: "",
+      color: color,
+      payload: payload,
+      isAllDay: range.isAllDay,
+      resources: resources,
+    );
+  }
+
   return _showForm<T>(
     context,
     store: store,
-    entry: draft,
+    entry: draftOf(payload, color, range),
     delegate: delegate,
     hourLabelFormat: hourLabelFormat,
     policy: policy,
@@ -88,6 +126,15 @@ Future<CalendarEntry<T>?> showCalendarEntryCreateForm<T>(
     firstColumn: firstColumn,
     entryStyleOf: entryStyleOf,
     theme: theme,
+    kindPicker: kinds.isEmpty
+        ? null
+        : (
+            kinds: List<CalendarEntryKind<T>>.unmodifiable(kinds),
+            range: range,
+            draftOf: (kind, range) {
+              return draftOf(kind.payload, kind.color, range);
+            },
+          ),
   );
 }
 
@@ -283,8 +330,23 @@ void showCalendarKitWriteFailure(
   }
 }
 
+/// What a create's sheet opens on before its form: the [kinds] its picker
+/// offers over [range], and the draft of a kind over a range that a pick
+/// opens the form on, [draftOf].
+typedef _KindPicker<T> = ({
+  List<CalendarEntryKind<T>> kinds,
+  CalendarCreateRange range,
+  CalendarEntry<T> Function(
+    CalendarEntryKind<T> kind,
+    CalendarCreateRange range,
+  )
+  draftOf,
+});
+
 /// Shows the form on [entry] in a modal bottom sheet, as
-/// [showCalendarEntryCreateForm] gives it.
+/// [showCalendarEntryCreateForm] gives it, or where [kindPicker] is given
+/// its picker first, whose pick gives the form its entry in place of
+/// [entry].
 Future<CalendarEntry<T>?> _showForm<T>(
   BuildContext context, {
   required CalendarStore<T> store,
@@ -298,6 +360,7 @@ Future<CalendarEntry<T>?> _showForm<T>(
   int firstColumn = 0,
   CalendarKitEntryStyleOf<T>? entryStyleOf,
   CalendarKitThemeData? theme,
+  _KindPicker<T>? kindPicker,
 }) {
   final resolved = theme == null
       ? CalendarKitTheme.of(context)
@@ -313,24 +376,481 @@ Future<CalendarEntry<T>?> _showForm<T>(
     isDismissible: false,
     sheetAnimationStyle: resolved.surfaceMotion,
     builder: (context) {
-      final Widget form = CalendarEntryForm<T>(
-        store: store,
-        entry: entry,
-        delegate: delegate,
-        hourLabelFormat: hourLabelFormat,
-        readOnly: readOnly,
-        policy: policy,
-        now: now,
-        minuteStep: minuteStep,
-        firstColumn: firstColumn,
-        entryStyleOf: entryStyleOf,
-      );
-      if (theme == null) {
-        return form;
+      Widget formOf(
+        CalendarEntry<T> entry, {
+        Key? key,
+        ValueChanged<CalendarSchedule>? onBack,
+      }) {
+        return CalendarEntryForm<T>(
+          key: key,
+          store: store,
+          entry: entry,
+          delegate: delegate,
+          hourLabelFormat: hourLabelFormat,
+          readOnly: readOnly,
+          policy: policy,
+          now: now,
+          minuteStep: minuteStep,
+          firstColumn: firstColumn,
+          entryStyleOf: entryStyleOf,
+          onBack: onBack,
+        );
       }
-      return CalendarKitTheme(data: theme, child: form);
+
+      final Widget sheet = kindPicker == null
+          ? formOf(entry)
+          : _CreateFlow<T>(
+              store: store,
+              kinds: kindPicker.kinds,
+              range: kindPicker.range,
+              hourLabelFormat: hourLabelFormat,
+              formOf: (kind, range, onBack) {
+                return formOf(
+                  kindPicker.draftOf(kind, range),
+                  key: ObjectKey(kind),
+                  onBack: onBack,
+                );
+              },
+            );
+      if (theme == null) {
+        return sheet;
+      }
+      return CalendarKitTheme(data: theme, child: sheet);
     },
   );
+}
+
+/// A create's sheet that opens on a picker of [kinds] over [range], and on
+/// a pick of one shows the form [formOf] gives for it over the picker's
+/// times, whose Back calls the callback it is given, as
+/// [showCalendarEntryCreateForm] gives them; the form's schedule is read on
+/// [store]'s clock.
+class _CreateFlow<T> extends StatefulWidget {
+  const _CreateFlow({
+    required this.store,
+    required this.kinds,
+    required this.range,
+    required this.hourLabelFormat,
+    required this.formOf,
+  });
+
+  final CalendarStore<T> store;
+  final List<CalendarEntryKind<T>> kinds;
+  final CalendarCreateRange range;
+  final CalendarHourLabelFormat hourLabelFormat;
+  final Widget Function(
+    CalendarEntryKind<T> kind,
+    CalendarCreateRange range,
+    ValueChanged<CalendarSchedule> onBack,
+  )
+  formOf;
+
+  @override
+  State<_CreateFlow<T>> createState() {
+    return _CreateFlowState<T>();
+  }
+}
+
+class _CreateFlowState<T> extends State<_CreateFlow<T>>
+    with SingleTickerProviderStateMixin {
+  /// The switch from the picker to the form, over the kit theme's standard
+  /// motion, and back: 0 shows the picker, 1 the form.
+  late final AnimationController _switch = AnimationController(vsync: this)
+    ..addStatusListener(_switchEnded);
+
+  /// The picker fades out over the switch's first part and the form fades
+  /// in over the rest, so the two never show over each other at once; run
+  /// back, the form fades out first.
+  late final CurvedAnimation _pickerFade = CurvedAnimation(
+    parent: _switch,
+    curve: const Interval(0.0, _fadeOutEnd),
+  );
+  late final Animation<double> _pickerOpacity = ReverseAnimation(_pickerFade);
+  late final CurvedAnimation _formOpacity = CurvedAnimation(
+    parent: _switch,
+    curve: const Interval(_fadeOutEnd, 1.0),
+  );
+
+  /// The part of the switch the picker fades out over.
+  static const double _fadeOutEnd = 0.35;
+
+  /// The form of the kind picked, made once at the pick; null while the
+  /// picker shows.
+  Widget? _form;
+
+  /// The times the picker shows and the next pick's draft takes: the
+  /// range's, then those of each form Back left.
+  late CalendarCreateRange _range = widget.range;
+
+  /// Whether the form is leaving for the picker, from Back until the
+  /// switch has run back.
+  bool _backing = false;
+
+  /// Whether the leaving form no longer sets the box's height, which then
+  /// shrinks to the picker's; false for the frame after Back, in which the
+  /// box first takes the form's height.
+  bool _formLeaves = false;
+
+  /// The form's height as Back was tapped, which it keeps as it leaves.
+  double _leavingHeight = 0.0;
+
+  /// Keeps the form's state as the sheet drops the switch's widgets around
+  /// it once the switch ends.
+  final GlobalKey _formKey = GlobalKey(debugLabel: "create form");
+
+  /// The size motion's duration and curve, resolved in
+  /// [didChangeDependencies].
+  late Duration _duration;
+  late Curve _curve;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final theme = CalendarKitTheme.of(context);
+    final standard = theme.standardMotion;
+    _duration = standard.duration!;
+    _curve = standard.curve!;
+    _formOpacity
+      ..curve = Interval(_fadeOutEnd, 1.0, curve: _curve)
+      ..reverseCurve = Interval(
+        _fadeOutEnd,
+        1.0,
+        curve: theme.standardReverseCurve,
+      );
+    retimeCalendarKitMotion(_switch, _duration);
+  }
+
+  @override
+  void dispose() {
+    _pickerFade.dispose();
+    _formOpacity.dispose();
+    _switch.dispose();
+    super.dispose();
+  }
+
+  void _pick(CalendarEntryKind<T> kind) {
+    if (_form != null) {
+      return;
+    }
+    setState(() {
+      _form = widget.formOf(kind, _range, _back);
+    });
+    _switch.forward();
+  }
+
+  /// Drops the form for the picker, which then shows [schedule]'s times
+  /// where the store's clock reads them with an end after the start.
+  void _back(CalendarSchedule schedule) {
+    if (_form == null || _backing) {
+      return;
+    }
+    final times = schedule.timesOn(widget.store.zone);
+    final range = times != null && times.end.isAfter(times.start)
+        ? CalendarCreateRange(
+            start: times.start,
+            end: times.end,
+            isAllDay: schedule.isAllDay,
+          )
+        : _range;
+    FocusScope.of(context).unfocus();
+    if (_duration == Duration.zero) {
+      _switch.value = 0.0;
+      setState(() {
+        _range = range;
+        _form = null;
+      });
+      return;
+    }
+    _leavingHeight = _formKey.currentContext!.size!.height;
+    setState(() {
+      _range = range;
+      _backing = true;
+    });
+    // An AnimatedSize takes its first size at once, so the box first lays
+    // out around the form for a frame; the form stops setting its height
+    // after it, and the box then shrinks to the picker's on its motion.
+    SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
+      if (!mounted || !_backing) {
+        return;
+      }
+      setState(() {
+        _formLeaves = true;
+      });
+      _switch.reverse();
+    });
+  }
+
+  void _switchEnded(AnimationStatus status) {
+    if (!mounted) {
+      return;
+    }
+    if (status.isCompleted) {
+      setState(() {});
+    } else if (status.isDismissed && _backing) {
+      setState(() {
+        _form = null;
+        _backing = false;
+        _formLeaves = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final made = _form;
+    final form = made == null ? null : KeyedSubtree(key: _formKey, child: made);
+    final picker = _KindPickerPage<T>(
+      key: formKindPickerKey,
+      kinds: widget.kinds,
+      range: _range,
+      hourLabelFormat: widget.hourLabelFormat,
+      onPicked: _pick,
+    );
+    if (_duration == Duration.zero) {
+      return form ?? picker;
+    }
+    if (form != null && _switch.isCompleted && !_backing) {
+      return form;
+    }
+    // The sheet lies along the screen's bottom, so both pages align to its
+    // top and the box, laid out around the picker from the start, grows
+    // upward from the picker's height to the form's as the picker fades
+    // out and then the form fades in. Once the switch ends the sheet builds
+    // the form alone, which its key moves out of the box, so no later
+    // change of the form's height runs the box's motion. A leaving form
+    // keeps its height over the picker's, unclipped by the stack, and the
+    // box clips it as it shrinks.
+    final leaves = _formLeaves;
+    return AnimatedSize(
+      duration: _duration,
+      curve: _curve,
+      alignment: Alignment.topCenter,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          IgnorePointer(
+            ignoring: form != null,
+            child: FadeTransition(opacity: _pickerOpacity, child: picker),
+          ),
+          // The form takes no tap while it comes in or leaves, so no tap
+          // lands on it while it cannot be wholly seen.
+          if (form != null)
+            Positioned(
+              top: leaves ? 0.0 : null,
+              left: leaves ? 0.0 : null,
+              right: leaves ? 0.0 : null,
+              height: leaves ? _leavingHeight : null,
+              child: IgnorePointer(
+                child: FadeTransition(opacity: _formOpacity, child: form),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A create's kind picker: the [CalendarKitLocalizations.newEntryHeading]
+/// over [range]'s days and times on [hourLabelFormat]'s clock, a row for
+/// each of [kinds], whose tap calls [onPicked] with it, and Cancel.
+class _KindPickerPage<T> extends StatelessWidget {
+  const _KindPickerPage({
+    super.key,
+    required this.kinds,
+    required this.range,
+    required this.hourLabelFormat,
+    required this.onPicked,
+  });
+
+  final List<CalendarEntryKind<T>> kinds;
+  final CalendarCreateRange range;
+  final CalendarHourLabelFormat hourLabelFormat;
+  final ValueChanged<CalendarEntryKind<T>> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = CalendarKitTheme.of(context);
+    final strings = CalendarKitLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final when = calendarScheduleSummaryOf(
+      CalendarSchedule.of(range.start, range.end, isAllDay: range.isAllDay),
+      MaterialLocalizations.of(context),
+      CalendarLocalizations.of(context),
+      strings,
+      hourLabelFormat,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 20.0, bottom: 12.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24.0),
+            child: Text(
+              strings.newEntryHeading,
+              style: TextStyle(
+                fontSize: 20.0,
+                fontWeight: FontWeight.w600,
+                color: theme.text,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24.0, 4.0, 24.0, 0.0),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  Icons.access_time_rounded,
+                  size: 16.0,
+                  color: theme.textSecondary,
+                ),
+                const SizedBox(width: 6.0),
+                Expanded(
+                  child: Text(
+                    when,
+                    style: (textTheme.bodyMedium ?? const TextStyle()).copyWith(
+                      color: theme.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 8.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (final (index, kind) in kinds.indexed) ...<Widget>[
+                    if (index > 0) const SizedBox(height: 8.0),
+                    _KindRow(
+                      key: formKindKey(index),
+                      kind: kind,
+                      theme: theme,
+                      textTheme: textTheme,
+                      onTap: () {
+                        onPicked(kind);
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24.0),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                },
+                child: Text(strings.cancelLabel),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The kind picker's row of [kind]: a rounded box of [theme]'s surface
+/// colour and field outline, holding the kind's icon in a badge of its
+/// colour, its label over its description, and a chevron, which a screen
+/// reader hears as one button.
+class _KindRow<T> extends StatelessWidget {
+  const _KindRow({
+    super.key,
+    required this.kind,
+    required this.theme,
+    required this.textTheme,
+    required this.onTap,
+  });
+
+  final CalendarEntryKind<T> kind;
+  final CalendarKitThemeData theme;
+  final TextTheme textTheme;
+  final VoidCallback onTap;
+
+  static const BorderRadius _corners = BorderRadius.all(Radius.circular(12.0));
+
+  /// The opacity of the kind's colour in the badge behind its icon.
+  static const double _badgeOpacity = 0.14;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = kind.description;
+    final icon = kind.icon;
+    return Semantics(
+      container: true,
+      button: true,
+      child: Material(
+        color: theme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: _corners,
+          side: BorderSide(color: theme.fieldOutline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12.0,
+              vertical: 12.0,
+            ),
+            child: Row(
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: kind.color.withValues(
+                      alpha: kind.color.a * _badgeOpacity,
+                    ),
+                    borderRadius: const BorderRadius.all(Radius.circular(10.0)),
+                  ),
+                  child: SizedBox.square(
+                    dimension: 40.0,
+                    child: icon == null
+                        ? null
+                        : Icon(icon, size: 22.0, color: kind.color),
+                  ),
+                ),
+                const SizedBox(width: 14.0),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        kind.label,
+                        style: (textTheme.titleSmall ?? const TextStyle())
+                            .copyWith(
+                              color: theme.text,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      if (description != null) ...<Widget>[
+                        const SizedBox(height: 2.0),
+                        Text(
+                          description,
+                          style: (textTheme.bodySmall ?? const TextStyle())
+                              .copyWith(color: theme.textSecondary),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8.0),
+                Icon(Icons.chevron_right, color: theme.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The length of the times an all-day entry takes when All day is turned
@@ -351,7 +871,16 @@ CalendarNow _clockNow() {
 /// entries, and the entry's kind, title and fields, which [delegate]'s
 /// [CalendarEntryFormFields] give; once the page has scrolled the Start row
 /// wholly out of view, a summary of the schedule
-/// ([CalendarScheduleSummary]) grows in under the heading.
+/// ([CalendarScheduleSummary]) grows in under the heading. The heading
+/// names the kind of [CalendarEntryFormFields.kindLabel]: a draft's
+/// [CalendarKitLocalizations.newEntryHeadingOf] it, a stored entry's
+/// [CalendarKitLocalizations.editEntryHeading] and, where the form only
+/// shows the entry, [CalendarKitLocalizations.entryDetailsHeading]. The
+/// title shows under its label as the editor's rows do
+/// ([CalendarLabeledFormField]),
+/// and the text fields and dropdowns of the kind, title and fields draw
+/// their boxes as those rows do
+/// ([CalendarLabeledFormField.decorationThemeOf] of the kit theme).
 ///
 /// [entry] is a draft where its id is null, which Save creates, and a
 /// stored entry otherwise, which Save updates and Delete deletes, or which
@@ -410,6 +939,7 @@ class CalendarEntryForm<T> extends StatefulWidget {
     this.minuteStep = CalendarDates.defaultSlotMinutes,
     this.firstColumn = 0,
     this.entryStyleOf,
+    this.onBack,
   });
 
   /// The store the form checks the schedule against and writes to.
@@ -446,6 +976,13 @@ class CalendarEntryForm<T> extends StatefulWidget {
   /// The style of each card of the overlap notice; null for the notice's
   /// own.
   final CalendarKitEntryStyleOf<T>? entryStyleOf;
+
+  /// Where non-null, the action beside Save reads
+  /// [CalendarKitLocalizations.backLabel] in place of Cancel, and a tap on
+  /// it calls this with the schedule the form holds, which may name a time
+  /// its store's clock skips or an end not after its start, and leaves the
+  /// route open; unused where the form is [readOnly]. Null by default.
+  final ValueChanged<CalendarSchedule>? onBack;
 
   /// The form's message for [problem], in [strings] and, for the All day
   /// word, [calendarStrings]: each problem the scheduling module names has
@@ -1355,26 +1892,34 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (_readOnly) {
       heading = strings.entryDetailsHeading(kindLabel);
     } else if (_isDraft) {
-      heading = strings.newEntryHeading;
+      heading = strings.newEntryHeadingOf(kindLabel);
     } else {
       heading = strings.editEntryHeading(kindLabel);
     }
     final kind = _fields.buildKind(context);
+    final titleStyle = CalendarLabeledFormField.inputStyleOf(
+      theme,
+      Theme.of(context).textTheme,
+      enabled: !_locked,
+    );
     final itemFields = <Widget>[
       ?kind,
       // A keystroke rebuilds the title alone, whose message follows it.
       ListenableBuilder(
         listenable: _title,
         builder: (context, child) {
-          return TextField(
-            key: _titleKey,
-            controller: _title,
-            focusNode: _titleFocus,
-            scrollPadding: entryFormScrollPadding,
-            enabled: !_locked,
-            decoration: InputDecoration(
-              labelText: strings.titleLabel,
-              errorText: _titleMessage(),
+          final titleMessage = _titleMessage();
+          return CalendarLabeledFormField(
+            label: strings.titleLabel,
+            error: titleMessage != null,
+            child: TextField(
+              key: _titleKey,
+              controller: _title,
+              focusNode: _titleFocus,
+              scrollPadding: entryFormScrollPadding,
+              enabled: !_locked,
+              style: titleStyle,
+              decoration: InputDecoration(errorText: titleMessage),
             ),
           );
         },
@@ -1397,16 +1942,21 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         onChanged: _scheduleChanged,
       ),
     );
+    // The item part's text fields and dropdowns draw their boxes as the
+    // schedule editor's rows above them do.
     final itemCard = KeyedSubtree(
       key: formItemCardKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          for (var index = 0; index < itemFields.length; index++) ...<Widget>[
-            if (index > 0) const SizedBox(height: 12.0),
-            itemFields[index],
+      child: InputDecorationTheme(
+        data: CalendarLabeledFormField.decorationThemeOf(theme),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            for (var index = 0; index < itemFields.length; index++) ...<Widget>[
+              if (index > 0) const SizedBox(height: 12.0),
+              itemFields[index],
+            ],
           ],
-        ],
+        ),
       ),
     );
     return PopScope(
@@ -1524,14 +2074,24 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
                           spacing: 8.0,
                           overflowAlignment: OverflowBarAlignment.end,
                           children: <Widget>[
-                            TextButton(
-                              onPressed: _saving
-                                  ? null
-                                  : () {
-                                      Navigator.of(context).pop();
-                                    },
-                              child: Text(strings.cancelLabel),
-                            ),
+                            if (widget.onBack case final onBack?)
+                              TextButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () {
+                                        onBack(_schedule);
+                                      },
+                                child: Text(strings.backLabel),
+                              )
+                            else
+                              TextButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () {
+                                        Navigator.of(context).pop();
+                                      },
+                                child: Text(strings.cancelLabel),
+                              ),
                             FilledButton(
                               onPressed: _saving ? null : _save,
                               child: _saving

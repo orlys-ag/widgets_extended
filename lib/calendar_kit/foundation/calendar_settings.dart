@@ -27,7 +27,7 @@ final class CalendarSettings {
   const CalendarSettings({
     this.lockPast = false,
     this.lockEarlierToday = false,
-    this.allowsOverlaps = false,
+    this.allowsOverlaps = true,
     this.weekdays = CalendarWeekdaySet.all,
     this.hours = CalendarDayHours.allDay,
     this.slotMinutes = 30,
@@ -70,8 +70,9 @@ final class CalendarSettings {
   /// time after now. Without [lockPast] it holds nothing.
   final bool lockEarlierToday;
 
-  /// Whether entries may share time: Week's and Day's moves, resizes and
-  /// creates go over other entries' times. Off, they keep to free time.
+  /// Whether entries may share time, true unless given: Week's and Day's
+  /// moves, resizes and creates go over other entries' times. Off, they
+  /// keep to free time.
   final bool allowsOverlaps;
 
   /// The weekdays the calendar shows, at least one, which the month grid

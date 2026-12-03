@@ -1314,8 +1314,9 @@ class CalendarSettingsHoursSection extends StatelessWidget {
   }
 }
 
-/// The overlap section of a settings sheet: a switch that lets entries
-/// overlap, over a note on what that allows.
+/// The overlap section of a settings sheet: its title, in a section's
+/// title style, with a small switch that lets entries overlap right after
+/// it, which a tap on the title flips too, over a note on what that allows.
 ///
 /// It reports through [onChanged] each change that leaves [settings]
 /// unequal.
@@ -1336,21 +1337,31 @@ class CalendarSettingsOverlapSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = CalendarKitTheme.of(context);
     final kit = CalendarKitLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SwitchListTile(
-          key: allowsOverlapsKey,
-          contentPadding: EdgeInsets.zero,
-          title: Text(kit.allowOverlapsTitle),
-          value: settings.allowsOverlaps,
-          onChanged: (allowsOverlaps) {
-            final changed = settings.copyWith(allowsOverlaps: allowsOverlaps);
-            if (changed != settings) {
-              onChanged(changed);
-            }
-          },
+        SizedBox(
+          height: _Part.rowHeight,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _LabeledSwitch(
+              switchKey: allowsOverlapsKey,
+              label: kit.allowOverlapsTitle,
+              labelStyle: _Part.titleStyleOf(theme),
+              labelPadding: const EdgeInsetsDirectional.only(end: 8.0),
+              value: settings.allowsOverlaps,
+              onChanged: (allowsOverlaps) {
+                final changed = settings.copyWith(
+                  allowsOverlaps: allowsOverlaps,
+                );
+                if (changed != settings) {
+                  onChanged(changed);
+                }
+              },
+            ),
+          ),
         ),
         _Note(kit.allowOverlapsNote),
       ],
@@ -1567,17 +1578,23 @@ class _SmallSwitch extends StatelessWidget {
 
 /// [label] before a small switch of [value], keyed [switchKey]: a screen
 /// reader hears the two as one switch, and a tap on the label flips it as
-/// a tap on the switch does.
+/// a tap on the switch does. The label is in [labelStyle], a control's
+/// label style ([_Part.labelStyleOf]) where it is null, with
+/// [labelPadding] around it.
 class _LabeledSwitch extends StatelessWidget {
   const _LabeledSwitch({
     required this.switchKey,
     required this.label,
+    this.labelStyle,
+    this.labelPadding = const EdgeInsets.symmetric(horizontal: 8.0),
     required this.value,
     required this.onChanged,
   });
 
   final Key switchKey;
   final String label;
+  final TextStyle? labelStyle;
+  final EdgeInsetsGeometry labelPadding;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -1595,12 +1612,12 @@ class _LabeledSwitch extends StatelessWidget {
           children: <Widget>[
             Flexible(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                padding: labelPadding,
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _Part.labelStyleOf(theme),
+                  style: labelStyle ?? _Part.labelStyleOf(theme),
                 ),
               ),
             ),

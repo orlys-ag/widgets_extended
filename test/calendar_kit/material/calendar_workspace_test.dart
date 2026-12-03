@@ -15,6 +15,8 @@ import 'package:widgets_extended/calendar/composition/calendar_header.dart'
     show calendarViewButtonKey;
 import 'package:widgets_extended/calendar/views/timed_grid.dart' show TimedGrid;
 import 'package:widgets_extended/calendar/views/day_cell.dart' show dayCellKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
+    show formKindKey, formKindPickerKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.dart'
     show hoursSliderKey, slotLengthKey, zoneChipKey;
 import 'package:widgets_extended/widgets_extended.dart';
@@ -1336,5 +1338,60 @@ void main() {
     await moveBlockDown(tester, blockOf("a"));
     expect(find.byType(SnackBar), findsOneWidget);
     expect(snackBarText("Moved back."), findsOneWidget);
+  });
+
+  testWidgets("WK14 a create where draftKindsOf gives kinds for its range "
+      "opens the sheet on a picker of them, whose pick opens the form on a "
+      "draft of the picked kind's payload and colour; where it gives none, "
+      "the form opens at once on the app's draft", (tester) async {
+    const kindColor = Color(0xFF7A3E9D);
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    final controller = controllerOf(store);
+    final asked = <CalendarCreateRange>[];
+    var kinds = const <CalendarEntryKind<String>>[
+      CalendarEntryKind<String>(
+        label: "Visit",
+        payload: "Lobby",
+        color: kindColor,
+      ),
+      CalendarEntryKind<String>(
+        label: "Call",
+        payload: "Phone",
+        color: draftColor,
+      ),
+    ];
+    await pumpWorkspace(
+      tester,
+      controller,
+      kindsOf: (range) {
+        asked.add(range);
+        return kinds;
+      },
+    );
+    controller.createOnSelectedDay();
+    await tester.pumpAndSettle();
+    expect(find.byKey(formKindPickerKey), findsOneWidget);
+    expect(formFinder(), findsNothing);
+    expect(asked, hasLength(1));
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pumpAndSettle();
+    final draft = openForm(tester).entry;
+    expect(draft.payload, "Lobby");
+    expect(draft.color, kindColor);
+    expect(draft.start, asked.single.start);
+    expect(draft.end, asked.single.end);
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Cancel"));
+    await tester.pumpAndSettle();
+
+    kinds = const <CalendarEntryKind<String>>[];
+    controller.createOnSelectedDay();
+    await tester.pumpAndSettle();
+    expect(asked, hasLength(2));
+    expect(find.byKey(formKindPickerKey), findsNothing);
+    expect(openForm(tester).entry.payload, "Draft");
+    expect(openForm(tester).entry.color, draftColor);
   });
 }

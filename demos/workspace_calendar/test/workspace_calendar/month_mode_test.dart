@@ -577,8 +577,7 @@ void main() {
       await tester.pumpAndSettle();
       await pickTask(tester);
       expectFormDays("2026-04-22", 1);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
     },
   );
 
@@ -709,8 +708,7 @@ void main() {
       expectFormDays("2026-04-22", 1);
       expect(timeFieldShows("Start time", "01:00"), findsOneWidget);
       expect(timeFieldShows("End time", "01:15"), findsOneWidget);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
       expect(pilledDays(tester), <DateTime>[april(22)]);
     },
   );
@@ -728,8 +726,7 @@ void main() {
       await pickTask(tester);
       expect(timeFieldShows("Start time", "23:45"), findsOneWidget);
       expect(timeFieldShows("End time", "24:00"), findsOneWidget);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
     },
   );
 
@@ -744,8 +741,7 @@ void main() {
       await pickTask(tester);
       expect(timeFieldShows("Start time", "00:00"), findsOneWidget);
       expect(timeFieldShows("End time", "00:15"), findsOneWidget);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
     },
   );
 
@@ -757,8 +753,7 @@ void main() {
       await longPressDay(tester, DateTime(2026, 3, 31));
       await pickTask(tester);
       expectFormDays("2026-03-31", 1);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
       expect(find.text("Apr 2026"), findsOneWidget);
       expect(pilledDays(tester), <DateTime>[april(21)]);
     },
@@ -1663,8 +1658,7 @@ void main() {
       await tester.pumpAndSettle();
       await pickTask(tester);
       expectFormDays("2026-04-22", 1);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
 
       tester.semantics.tap(find.semantics.byLabel("Wednesday, April 22"));
       await tester.pumpAndSettle();

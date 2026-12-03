@@ -85,12 +85,7 @@ Future<void> createAt(
 ) async {
   await holdCell(tester, row, col);
   expect(find.text("New item"), findsOneWidget);
-  // The type selector sits in the item card, the page's last, which can
-  // lie below the form's view.
-  await tester.ensureVisible(find.text(type).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(type).last);
-  await tester.pumpAndSettle();
+  await pickType(tester, type);
 }
 
 /// The opacity the pending fade gives [finder]'s content: the first
@@ -358,7 +353,7 @@ void main() {
     await pickMode(tester, "Week");
 
     await createAt(tester, rowOf(14 * 60), colOf(2), "Task");
-    expect(find.text("New item"), findsOneWidget);
+    expect(find.text("New Task"), findsOneWidget);
     expectFormDays("2026-04-22", 1);
     expect(timeFieldShows("Start time", "14:00"), findsOneWidget);
     expect(timeFieldShows("End time", "14:15"), findsOneWidget);
@@ -374,13 +369,13 @@ void main() {
     expect(api.requests, hasLength(requests + 1));
     // The form's controls stay disabled while the save runs, and the back
     // gesture leaves it open.
-    expect(isEnabled(tester, formButton("Cancel")), isFalse);
+    expect(isEnabled(tester, formButton("Back")), isFalse);
     await tester.binding.handlePopRoute();
     await tester.pump();
-    expect(find.text("New item"), findsOneWidget);
+    expect(find.text("New Task"), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 998));
-    expect(find.text("New item"), findsOneWidget);
+    expect(find.text("New Task"), findsOneWidget);
     expect(
       find.descendant(
         of: saveFinder(),
@@ -400,7 +395,7 @@ void main() {
             .value;
     final created = key.substring("block-".length, key.indexOf("@"));
     await tester.pumpAndSettle();
-    expect(find.text("New item"), findsNothing);
+    expect(find.text("New Task"), findsNothing);
     final slot = cellRect(tester, rowOf(14 * 60), colOf(2));
     final rect = tester.getRect(blockFinder(created));
     expect(rect.topLeft, nearOffset(slot.topLeft));
@@ -425,8 +420,7 @@ void main() {
     await createAt(tester, rowOf(23 * 60 + 45), colOf(2), "Task");
     expect(timeFieldShows("Start time", "23:45"), findsOneWidget);
     expect(timeFieldShows("End time", "24:00"), findsOneWidget);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
   });
 
   testWidgets("W3 a range across empty cells creates its continuous range", (
@@ -451,8 +445,7 @@ void main() {
       expectFormDays(day, int.parse(days));
       expect(timeFieldShows("Start time", start), findsOneWidget);
       expect(timeFieldShows("End time", end), findsOneWidget);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
     }
 
     // A mouse drags at once, the whole move in one event.
@@ -613,8 +606,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Task").last);
     await tester.pumpAndSettle();
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     // A scroll under a held range moves its focus with the content.
     gesture = await tester.startGesture(
@@ -674,8 +666,7 @@ void main() {
     await tester.tap(find.text("Task").last);
     await tester.pumpAndSettle();
     expectFormDays("2026-04-25", 2);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
     expect(find.text("New item"), findsNothing);
     canvas = paintGridBackground(tester);
     final saturdayColumn = viewport.rectOfCell(from, saturday)!;
@@ -705,8 +696,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     await createAt(tester, rowOf(14 * 60), colOf(5), "Task");
     await tester.enterText(fieldFinder("Title"), "  ");
@@ -719,8 +709,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     // End time offers only times after the start, so an end before it
     // cannot be picked.
@@ -731,8 +720,7 @@ void main() {
       for (final minute in offeredTimes(tester, "End time"))
         if (minute <= 14 * 60) minute,
     ], isEmpty);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
     expect(api.requests, hasLength(requests));
   });
 
@@ -890,16 +878,8 @@ void main() {
     await tester.tap(blockFinder(releaseRiskId));
     await tester.pumpAndSettle();
     expect(find.text("Edit Risk"), findsOneWidget);
-    expect(textColorOf(tester, find.text("Risk")), HarborColors.text);
-    expect(
-      find.ancestor(
-        of: find.text("Risk"),
-        matching: find.byWidgetPredicate((widget) {
-          return widget is DropdownButtonFormField || widget is DropdownButton;
-        }),
-      ),
-      findsNothing,
-    );
+    // The heading alone names the type: the form shows no type field.
+    expect(find.text("Risk"), findsNothing);
 
     await tester.enterText(fieldFinder("Title"), "Design review");
     await tester.tap(saveFinder());
@@ -1298,7 +1278,7 @@ void main() {
       findsOneWidget,
     );
     expect(api.requests, hasLength(sent));
-    expect(find.text("New item"), findsOneWidget);
+    expect(find.text("New Task"), findsOneWidget);
     expect(fieldText(tester, "Title"), "Dentist");
 
     await pickTime(tester, "Start time", "18:00");
@@ -1462,8 +1442,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Task").last);
     await tester.pumpAndSettle();
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
   });
 
   testWidgets("W16 the frozen bands and the fit", (tester) async {
@@ -2378,8 +2357,8 @@ void main() {
     }
 
     expect(find.text("Edit Task"), findsNothing);
-    // The title, and the type beside its icon.
-    expect(inDialog(find.text("Task")), findsNWidgets(2));
+    // The heading alone names the type: the form shows no type field.
+    expect(inDialog(find.text("Task")), findsOneWidget);
     // Title, Assignee and Notes.
     expect(
       tester.widgetList<TextField>(inDialog(find.byType(TextField))).map((
@@ -2683,8 +2662,7 @@ void main() {
       expectFormDays(day, int.parse(days));
       expect(timeFieldShows("Start time", start), findsOneWidget);
       expect(timeFieldShows("End time", end), findsOneWidget);
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      await leaveCreate(tester);
     }
 
     // Tuesday holds 10:00 to 13:00 and 14:00 to 15:00.

@@ -250,8 +250,7 @@ void main() {
     await tester.tap(find.text("Task").last);
     await tester.pumpAndSettle();
     expect(timeFieldShows("Start time", "12:45"), findsOneWidget);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     gesture = await tester.startGesture(centerOf(tester, 13 * 60 + 30, 1));
     await tester.pump(const Duration(milliseconds: 600));

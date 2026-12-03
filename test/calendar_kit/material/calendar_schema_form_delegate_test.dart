@@ -5,6 +5,8 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
+    show scheduleStartKey;
 import 'package:widgets_extended/widgets_extended.dart';
 
 import 'schedule_driver.dart';
@@ -193,7 +195,10 @@ void main() {
       <String>["Active", "Done"],
     );
     expect(
-      find.descendant(of: dropdownFinder(), matching: find.text("Status")),
+      find.descendant(
+        of: find.widgetWithText(CalendarLabeledFormField, "Status"),
+        matching: dropdownFinder(),
+      ),
       findsOneWidget,
     );
 
@@ -625,5 +630,130 @@ void main() {
     await tester.pump();
     expect(owner, findsOneWidget);
     expect(link, findsOneWidget);
+  });
+
+  testWidgets("SD11 the title, the dropdown and each one-line text field lie "
+      "under their labels, their boxes as tall as the Start row's, their "
+      "text in the kit theme's field text style; a switch's label lies "
+      "beside it in a box of the surface colour and the field outline, or "
+      "the error colour while it shows its message", (tester) async {
+    const fields = <CalendarFormFieldSpec>[
+      ...sixKinds,
+      CalendarFormFieldSpec.boolean(
+        key: "consent",
+        label: "Consent",
+        required: true,
+      ),
+    ];
+    final store = MemoryCalendarStore<Values>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, (context) {
+      return showCalendarEntryCreateForm<Values>(
+        context,
+        store: store,
+        range: CalendarCreateRange(start: at(9), end: at(10)),
+        payload: const <String, Object?>{},
+        color: noteColor,
+        delegate: schemaOf(fields: fields),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        now: wednesdayStart,
+        theme: testKitTheme,
+      );
+    });
+    final rowHeight = tester
+        .getSize(
+          find.descendant(
+            of: find.byKey(scheduleStartKey),
+            matching: find.byType(InkWell),
+          ),
+        )
+        .height;
+    double boxHeight(Finder field) {
+      return tester
+          .getSize(
+            find.descendant(of: field, matching: find.byType(InputDecorator)),
+          )
+          .height;
+    }
+
+    Finder labeled(String label) {
+      return find.widgetWithText(CalendarLabeledFormField, label);
+    }
+
+    final inputStyle = CalendarLabeledFormField.inputStyleOf(
+      testKitTheme,
+      Theme.of(tester.element(fieldFinder("Title"))).textTheme,
+    );
+    for (final label in <String>["Title", "Owner", "Link"]) {
+      expect(
+        find.descendant(of: labeled(label), matching: find.byType(TextField)),
+        findsOneWidget,
+        reason: label,
+      );
+      expect(boxHeight(fieldFinder(label)), rowHeight, reason: label);
+      expect(
+        tester.widget<TextField>(fieldFinder(label)).style,
+        inputStyle,
+        reason: label,
+      );
+    }
+    final dropdown = find.descendant(
+      of: labeled("Status"),
+      matching: dropdownFinder(),
+    );
+    expect(dropdown, findsOneWidget);
+    expect(boxHeight(dropdown), rowHeight);
+    expect(
+      tester
+          .widget<DropdownButton<Object>>(
+            find.descendant(
+              of: dropdown,
+              matching: find.byType(DropdownButton<Object>),
+            ),
+          )
+          .style,
+      inputStyle,
+    );
+
+    final consent = find.widgetWithText(SwitchListTile, "Consent");
+    expect(labeled("Consent"), findsNothing);
+    ShapeBorder boxOf() {
+      return tester
+          .widget<Material>(
+            find.ancestor(of: consent, matching: find.byType(Material)).first,
+          )
+          .shape!;
+    }
+
+    expect(
+      tester
+          .widget<Material>(
+            find.ancestor(of: consent, matching: find.byType(Material)).first,
+          )
+          .color,
+      testKitTheme.surface,
+    );
+    expect(
+      boxOf(),
+      RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+        side: BorderSide(color: testKitTheme.fieldOutline),
+      ),
+    );
+    await tester.enterText(fieldFinder("Title"), "Review");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    // Setup sanity: the switch shows its message.
+    expect(
+      find.descendant(of: consent, matching: find.text("Consent is required.")),
+      findsOneWidget,
+    );
+    expect(
+      boxOf(),
+      RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+        side: BorderSide(color: testKitTheme.error),
+      ),
+    );
   });
 }

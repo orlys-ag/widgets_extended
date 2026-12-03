@@ -1,13 +1,18 @@
 /// The calendar's create flow, its item form, which also shows an item
 /// read-only, over the kit's entry form ([CalendarEntryForm]).
 ///
-/// The kit's form opens in a modal bottom sheet: a heading over a scrolling
-/// page of the schedule editor, the overlap notice while the schedule
-/// overlaps other entries, and the item's type, title and fields, with the
-/// schedule's summary growing in under the heading once the page has
-/// scrolled the Start row out of view. The demo gives it the parts an item
-/// decides, through a form delegate: the type, chosen in a new item's form
-/// and shown in any other, the type's fields, generated from its schema
+/// A create opens a modal bottom sheet on the kit's kind picker, a row for
+/// each item type ([itemKinds]) under the new item's days and times; a tap
+/// on a type grows the sheet into the kit's form on a new item of that
+/// type, headed "New" and the type's name, whose Back returns to the picker
+/// keeping the times. The form is a heading over a scrolling page of the
+/// schedule editor, the overlap notice while the schedule overlaps other
+/// entries, and the item's title and fields, each under its label as the
+/// schedule's Start and End rows are, with the schedule's summary growing
+/// in under the heading once the page has scrolled the Start row out of
+/// view. The demo gives it the parts an item decides, through a form
+/// delegate: the type's name, which every heading reads, the type's
+/// fields, generated from its schema
 /// through the kit's schema delegate ([CalendarSchemaFormDelegate]), the
 /// type's colour and schedule options, the start's and the end's messages
 /// of the validator the API runs and of the calendar's hours, and the words
@@ -20,8 +25,9 @@
 ///
 /// The demo's screen hands the kit's workspace the same parts: the form
 /// delegate ([itemFormDelegate]), which also words a failed move and a
-/// failed delete, a new item's payload and colour ([newItemPayload] and
-/// [newItemColor]), and the form's theme.
+/// failed delete, the item types a create picks from ([itemKindsOf]), a
+/// new item's payload and colour where none is picked ([newItemPayload]
+/// and [newItemColor]), and the form's theme.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -35,13 +41,13 @@ import 'calendar_schema.dart';
 import 'harbor_theme.dart';
 import 'item_builders.dart';
 
-/// Opens the form for a new item over the range [range] picked, with All
-/// day on for an all-day range, its type chosen in the form, Task first;
-/// its Save [policy] checks at the time [now] reads then, its times step
-/// by [slotMinutes], and it writes them on [hourLabelFormat]'s clock. Its
-/// rows' day pickers start their weeks on the weekday column
-/// [firstColumn], 0 for Monday to 6 for Sunday. Completes when the form
-/// closes, whether or not an item was created.
+/// Opens the create flow over the range [range] picked: the type picker of
+/// [itemKinds], then the form for a new item of the picked type, with All
+/// day on for an all-day range; its Save [policy] checks at the time [now]
+/// reads then, its times step by [slotMinutes], and it writes them on
+/// [hourLabelFormat]'s clock. Its rows' day pickers start their weeks on
+/// the weekday column [firstColumn], 0 for Monday to 6 for Sunday.
+/// Completes when the sheet closes, whether or not an item was created.
 Future<void> showCreateFlow(
   BuildContext context, {
   required CalendarStore<ItemPayload> store,
@@ -66,6 +72,7 @@ Future<void> showCreateFlow(
     firstColumn: firstColumn,
     entryStyleOf: harborEntryStyleOf,
     theme: _formTheme(context),
+    kinds: itemKindsOf(range),
   );
 }
 
@@ -139,11 +146,50 @@ CalendarKitThemeData itemFormThemeOf(CalendarThemeData calendar) {
   );
 }
 
-/// The payload of a new item over [range]: a Task, its type chosen first in
-/// the form, with its fields at their defaults.
+/// The payload of a new item over [range] where no type is picked: a Task
+/// with its fields at their defaults ([newPayloadOf]).
 ItemPayload newItemPayload(CalendarCreateRange range) {
-  const type = CalendarItemType.task;
+  return newPayloadOf(CalendarItemType.task);
+}
+
+/// The payload of a new item of [type], with its fields at their defaults.
+ItemPayload newPayloadOf(CalendarItemType type) {
   return ItemPayload(type, withFieldDefaults(type, const <String, Object?>{}));
+}
+
+/// What the type picker says each type is for.
+String _purposeOf(CalendarItemType type) {
+  switch (type) {
+    case CalendarItemType.task:
+      return "Work to get done, with a status and an assignee.";
+    case CalendarItemType.risk:
+      return "Something that could go wrong, and how it is mitigated.";
+    case CalendarItemType.request:
+      return "Something to approve, such as time off or travel.";
+  }
+}
+
+/// The types a create picks from, in [CalendarItemType]'s order: each of
+/// its label, icon and edge colour ([harborTypeStyleOf]), what it is for,
+/// and a new item's payload of that type ([newPayloadOf]).
+final List<CalendarEntryKind<ItemPayload>> itemKinds =
+    List<CalendarEntryKind<ItemPayload>>.unmodifiable(
+      <CalendarEntryKind<ItemPayload>>[
+        for (final type in CalendarItemType.values)
+          CalendarEntryKind<ItemPayload>(
+            label: type.label,
+            description: _purposeOf(type),
+            icon: harborTypeStyleOf(type).icon,
+            color: harborTypeStyleOf(type).edge,
+            payload: newPayloadOf(type),
+          ),
+      ],
+    );
+
+/// The types a create over [range] picks from: [itemKinds], whatever the
+/// range.
+List<CalendarEntryKind<ItemPayload>> itemKindsOf(CalendarCreateRange range) {
+  return itemKinds;
 }
 
 /// The colour of a new item's draft: a Task's edge ([harborTypeStyleOf]).
@@ -281,15 +327,16 @@ final class _HarborFormDelegate extends CalendarEntryFormDelegate<ItemPayload> {
   }
 }
 
-/// The fields of one form: the item's type, and that type's fields
-/// ([_typeFields]), which a new type replaces.
+/// The fields of one form: those of the item's type ([_typeFields]), which
+/// the form's heading names; the type is picked before a new item's form
+/// opens, and no form changes it.
 final class _HarborFormFields extends CalendarEntryFormFields<ItemPayload> {
-  _HarborFormFields(super.session) : _type = session.entry.payload.type {
-    _fields = _typeFields[_type]!.createFields(session);
-  }
+  _HarborFormFields(super.session)
+    : _type = session.entry.payload.type,
+      _fields = _typeFields[session.entry.payload.type]!.createFields(session);
 
-  CalendarItemType _type;
-  late CalendarEntryFormFields<ItemPayload> _fields;
+  final CalendarItemType _type;
+  final CalendarEntryFormFields<ItemPayload> _fields;
 
   @override
   ItemPayload get payload {
@@ -366,54 +413,6 @@ final class _HarborFormFields extends CalendarEntryFormFields<ItemPayload> {
       "start": textOf(times?.start, schedule.startDay, schedule.startMinute),
       "end": textOf(times?.end, schedule.endDay, schedule.endMinute),
     };
-  }
-
-  /// A new item's type: the type's fields at their defaults, the title and
-  /// the schedule kept.
-  void _selectType(CalendarItemType type) {
-    if (type == _type) {
-      return;
-    }
-    _fields.dispose();
-    _type = type;
-    _fields = _typeFields[type]!.createFields(session);
-    session.kindChanged();
-  }
-
-  /// The type selector of a new item's form that takes input, and the
-  /// type's row in any other.
-  @override
-  Widget buildKind(BuildContext context) {
-    if (session.isDraft && !session.readOnly) {
-      return SegmentedButton<CalendarItemType>(
-        showSelectedIcon: false,
-        segments: <ButtonSegment<CalendarItemType>>[
-          for (final type in CalendarItemType.values)
-            ButtonSegment<CalendarItemType>(
-              value: type,
-              icon: Icon(harborTypeStyleOf(type).icon),
-              label: Text(type.label),
-            ),
-        ],
-        selected: <CalendarItemType>{_type},
-        onSelectionChanged: session.locked
-            ? null
-            : (selected) {
-                _selectType(selected.single);
-              },
-      );
-    }
-    final style = harborTypeStyleOf(_type);
-    return Row(
-      children: <Widget>[
-        Icon(style.icon, color: style.edge),
-        const SizedBox(width: 8.0),
-        Text(
-          _type.label,
-          style: const TextStyle(fontSize: 15.0, color: HarborColors.text),
-        ),
-      ],
-    );
   }
 
   @override

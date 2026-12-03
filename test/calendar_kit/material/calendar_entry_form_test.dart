@@ -19,6 +19,8 @@ import 'package:widgets_extended/calendar/views/week_strip.dart'
     show weekStripDayKey;
 import 'package:widgets_extended/calendar_kit/foundation/calendar_entry_form_delegate.dart'
     show entryFormScrollPadding;
+import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
+    show formKindKey, formKindPickerKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
     show
         scheduleEndErrorKey,
@@ -218,6 +220,82 @@ class WordsDelegate extends LocalizationsDelegate<CalendarKitLocalizations> {
 
 /// What the last tap on Open answered.
 late Future<Object?> opened;
+
+const Color meetingColor = Color(0xFF1188AA);
+const Color callColor = Color(0xFFAA3311);
+
+/// The kinds the picker tests offer: a Meeting in Room A, described, and a
+/// Call on the phone, not.
+const List<CalendarEntryKind<String>> pickerKinds = <CalendarEntryKind<String>>[
+  CalendarEntryKind<String>(
+    label: "Meeting",
+    payload: "Room A",
+    color: meetingColor,
+    icon: Icons.groups,
+    description: "Talk it through.",
+  ),
+  CalendarEntryKind<String>(
+    label: "Call",
+    payload: "Phone",
+    color: callColor,
+    icon: Icons.call,
+  ),
+];
+
+/// Place fields that name their kind after their payload: a Meeting in
+/// Room A and a Call on the phone, as [pickerKinds] give them.
+final class NamedKindFields extends PlaceFields {
+  NamedKindFields(super.session);
+
+  @override
+  String? get kindLabel {
+    return switch (session.entry.payload) {
+      "Room A" => "Meeting",
+      "Phone" => "Call",
+      _ => null,
+    };
+  }
+}
+
+/// The create form over [store] from Wednesday's 9:00 to 10:00 that opens
+/// on a picker of [kinds], its fields made by [delegate] or else a
+/// [TestDelegate]'s, drawn and moving as [theme] says.
+Future<Object?> Function(BuildContext context) createPicking(
+  CalendarStore<String> store, {
+  List<CalendarEntryKind<String>> kinds = pickerKinds,
+  CalendarEntryFormDelegate<String>? delegate,
+  CalendarKitThemeData? theme,
+}) {
+  return (context) {
+    return showCalendarEntryCreateForm<String>(
+      context,
+      store: store,
+      range: CalendarCreateRange(start: at(9), end: at(10)),
+      payload: "Unpicked",
+      color: placeColor,
+      delegate: delegate ?? TestDelegate(),
+      hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+      now: wednesdayStart,
+      theme: theme,
+      kinds: kinds,
+    );
+  };
+}
+
+/// The opacity of the nearest fade around [finder]'s widget now.
+double fadeAround(WidgetTester tester, Finder finder) {
+  return tester
+      .widget<FadeTransition>(
+        find.ancestor(of: finder, matching: find.byType(FadeTransition)).first,
+      )
+      .opacity
+      .value;
+}
+
+/// The box around [finder]'s widget that runs a size motion, if any.
+Finder sizeMotionAround(Finder finder) {
+  return find.ancestor(of: finder, matching: find.byType(AnimatedSize));
+}
 
 /// An app of one Open button, which runs [open] at its context, under the
 /// kit strings [words] where given.
@@ -1731,6 +1809,511 @@ void main() {
     await tester.tapAt(above);
     await tester.pumpAndSettle();
     expect(formFinder(), findsOneWidget);
+  });
+
+  testWidgets("EF27 a create given kinds opens on a picker of them: the new "
+      "entry's heading over the range's day and times, a row for each kind "
+      "in order of its icon in its colour, its label and its description, "
+      "and Cancel, which closes the sheet with nothing stored", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store));
+    final picker = find.byKey(formKindPickerKey);
+    expect(picker, findsOneWidget);
+    expect(formFinder(), findsNothing);
+    expect(
+      find.descendant(of: picker, matching: find.text("New item")),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: picker,
+        matching: find.text("Wed,\u00A0Apr\u00A022,\u00A009:00-10:00"),
+      ),
+      findsOneWidget,
+    );
+    final meeting = find.byKey(formKindKey(0));
+    final call = find.byKey(formKindKey(1));
+    expect(
+      find.descendant(of: meeting, matching: find.text("Meeting")),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: meeting, matching: find.text("Talk it through.")),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: call, matching: find.text("Call")),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: call, matching: find.byType(Text)),
+      findsOneWidget,
+    );
+    expect(tester.getRect(meeting).bottom, lessThan(tester.getRect(call).top));
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(of: meeting, matching: find.byIcon(Icons.groups)),
+          )
+          .color,
+      meetingColor,
+    );
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(of: call, matching: find.byIcon(Icons.call)),
+          )
+          .color,
+      callColor,
+    );
+
+    await tester.tap(
+      find.descendant(of: picker, matching: find.text("Cancel")),
+    );
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(await completionOf(tester, opened), (true, null));
+    expect(store.entries, isEmpty);
+  });
+
+  testWidgets("EF28 a tap on a kind opens the form in the same sheet on a "
+      "draft of that kind's payload and colour, which Save stores", (
+    tester,
+  ) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store));
+    final route = routeOf(tester, find.byKey(formKindPickerKey));
+    await tester.tap(find.byKey(formKindKey(1)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(formKindPickerKey), findsNothing);
+    expect(identical(routeOf(tester, formFinder()), route), isTrue);
+    final draft = tester.widget<CalendarEntryForm<String>>(formFinder()).entry;
+    expect(draft.id, isNull);
+    expect(draft.payload, "Phone");
+    expect(draft.color, callColor);
+    expect(draft.start, at(9));
+    expect(draft.end, at(10));
+
+    await tester.enterText(fieldFinder("Title"), "Catch up");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    final stored = store.entries.single;
+    expect(await opened, same(stored));
+    expect(stored.payload, "Phone");
+    expect(stored.color, callColor);
+  });
+
+  testWidgets("EF29 the switch from the picker to the form runs the kit "
+      "theme's standard motion: the sheet grows from the picker's height to "
+      "the form's as the picker fades out over its first 35% and the form "
+      "fades in over the rest on its curve, and once it ends no size motion "
+      "lies around the form", (tester) async {
+    const standard = AnimationStyle(
+      duration: Duration(milliseconds: 400),
+      curve: Curves.easeIn,
+    );
+    final theme = testKitTheme.copyWith(standardMotion: standard);
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store, theme: theme));
+    final sheet = find.byType(BottomSheet);
+    final pickerHeight = tester.getSize(sheet).height;
+    final picker = find.byKey(formKindPickerKey);
+
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pump();
+    final motion = tester.widget<AnimatedSize>(sizeMotionAround(formFinder()));
+    expect(motion.duration, standard.duration);
+    expect(motion.curve, standard.curve);
+    expect(fadeAround(tester, picker), 1.0);
+    expect(fadeAround(tester, formFinder()), 0.0);
+    expect(tester.getSize(sheet).height, pickerHeight);
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fadeAround(tester, picker), closeTo(1.0 - 0.25 / 0.35, 1e-9));
+    expect(fadeAround(tester, formFinder()), 0.0);
+    final growing = tester.getSize(sheet).height;
+    expect(growing, greaterThan(pickerHeight));
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fadeAround(tester, picker), 0.0);
+    expect(
+      fadeAround(tester, formFinder()),
+      closeTo(Curves.easeIn.transform(0.15 / 0.65), 1e-9),
+    );
+    expect(tester.getSize(sheet).height, greaterThan(growing));
+
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(sizeMotionAround(formFinder()), findsNothing);
+    expect(
+      tester.getSize(sheet).height,
+      tester.getSize(find.byType(CalendarEntryForm<String>)).height,
+    );
+  });
+
+  testWidgets("EF30 with a standard motion of zero duration, or where the "
+      "platform asks for no animations, the picker has no size motion "
+      "around it, and a pick shows the form at once, with none around it", (
+    tester,
+  ) async {
+    final still = testKitTheme.copyWith(
+      standardMotion: const AnimationStyle(
+        duration: Duration.zero,
+        curve: Curves.easeIn,
+      ),
+    );
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    for (final platform in const <bool>[false, true]) {
+      if (platform) {
+        disableAnimations(tester);
+      }
+      await pumpOpener(
+        tester,
+        createPicking(store, theme: platform ? testKitTheme : still),
+      );
+      expect(
+        sizeMotionAround(find.byKey(formKindPickerKey)),
+        findsNothing,
+        reason: "platform $platform",
+      );
+      await tester.tap(find.byKey(formKindKey(0)));
+      await tester.pump();
+      expect(formFinder(), findsOneWidget, reason: "platform $platform");
+      expect(
+        find.byKey(formKindPickerKey),
+        findsNothing,
+        reason: "platform $platform",
+      );
+      expect(
+        sizeMotionAround(formFinder()),
+        findsNothing,
+        reason: "platform $platform",
+      );
+      await tester.tap(formButton("Back"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Cancel"));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets("EF31 the picker takes no second pick: a second tap before "
+      "the sheet builds again leaves the form on the first kind", (
+    tester,
+  ) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store));
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.tap(find.byKey(formKindKey(1)));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CalendarEntryForm<String>>(formFinder()).entry.payload,
+      "Room A",
+    );
+  });
+
+  testWidgets("EF32 the form takes no tap while it fades in, and keeps its "
+      "state as the switch ends", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store));
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    // Setup sanity: the switch runs, and the Start row lies inside the
+    // sheet, where a tap would reach it.
+    expect(sizeMotionAround(formFinder()), findsOneWidget);
+    final start = tester.getCenter(find.byKey(scheduleStartKey));
+    expect(tester.getRect(find.byType(BottomSheet)).contains(start), isTrue);
+    await tester.tapAt(start);
+    final state = tester.state(formFinder());
+    tester.widget<TextField>(fieldFinder("Title")).controller!.text = "Kept";
+
+    await tester.pumpAndSettle();
+    expect(sizeMotionAround(formFinder()), findsNothing);
+    expect(find.byType(CalendarDateTimePicker<String>), findsNothing);
+    expect(tester.state(formFinder()), same(state));
+    expect(fieldText(tester, "Title"), "Kept");
+
+    await tester.tap(find.byKey(scheduleStartKey));
+    await tester.pumpAndSettle();
+    // Setup sanity: once in, the form takes the tap the switch refused.
+    expect(find.byType(CalendarDateTimePicker<String>), findsOneWidget);
+  });
+
+  testWidgets("EF33 a draft's form is headed New and the kind its fields "
+      "name, and New item where they name none", (tester) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(
+      tester,
+      createPicking(store, delegate: TestDelegate(fields: NamedKindFields.new)),
+    );
+    await tester.tap(find.byKey(formKindKey(1)));
+    await tester.pumpAndSettle();
+    expect(find.text("New Call"), findsOneWidget);
+    expect(find.text("New item"), findsNothing);
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Cancel"));
+    await tester.pumpAndSettle();
+
+    await pumpOpener(tester, createOver(store));
+    expect(find.text("New item"), findsOneWidget);
+  });
+
+  testWidgets("EF34 a form a pick opened offers Back beside Save in place "
+      "of Cancel, which shows the picker again in the same sheet, headed "
+      "New item, over the times the form held; a pick then opens its form "
+      "on those times with an empty title, and nothing is stored", (
+    tester,
+  ) async {
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store));
+    final picker = find.byKey(formKindPickerKey);
+    final route = routeOf(tester, picker);
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pumpAndSettle();
+    expect(formButton("Back"), findsOneWidget);
+    expect(formButton("Cancel"), findsNothing);
+    await openTimePicker(tester, "End time");
+    final hour = inPicker("End time", find.byKey(timePickerHourRowKey(11)));
+    await revealForTap(tester, hour);
+    await tester.tap(hour);
+    await tester.pumpAndSettle();
+    await tester.enterText(fieldFinder("Title"), "Plan");
+    // Setup sanity: the form holds the new end.
+    expect(timeFieldShows("End time", "11:00"), findsOneWidget);
+
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    expect(await completionOf(tester, opened), (false, null));
+    expect(formFinder(), findsNothing);
+    expect(picker, findsOneWidget);
+    expect(identical(routeOf(tester, picker), route), isTrue);
+    expect(
+      find.descendant(of: picker, matching: find.text("New item")),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: picker,
+        matching: find.text("Wed,\u00A0Apr\u00A022,\u00A009:00-11:00"),
+      ),
+      findsOneWidget,
+    );
+    expect(store.entries, isEmpty);
+
+    await tester.tap(find.byKey(formKindKey(1)));
+    await tester.pumpAndSettle();
+    final draft = tester.widget<CalendarEntryForm<String>>(formFinder()).entry;
+    expect(draft.payload, "Phone");
+    expect(draft.color, callColor);
+    expect(draft.start, at(9));
+    expect(draft.end, at(11));
+    expect(draft.title, "");
+    expect(fieldText(tester, "Title"), "");
+  });
+
+  testWidgets("EF35 Back runs the switch back on the kit theme's standard "
+      "motion: the sheet shrinks from the form's height to the picker's as "
+      "the form fades out over its first 65% on the reverse curve and the "
+      "picker fades in over the rest, and then takes a pick", (tester) async {
+    const standard = AnimationStyle(
+      duration: Duration(milliseconds: 400),
+      curve: Curves.easeIn,
+    );
+    final theme = testKitTheme.copyWith(standardMotion: standard);
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createPicking(store, theme: theme));
+    final sheet = find.byType(BottomSheet);
+    final pickerHeight = tester.getSize(sheet).height;
+    final picker = find.byKey(formKindPickerKey);
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pumpAndSettle();
+    final formHeight = tester.getSize(sheet).height;
+    // Setup sanity: the form is taller than the picker.
+    expect(formHeight, greaterThan(pickerHeight));
+
+    await tester.tap(formButton("Back"));
+    await tester.pump();
+    await tester.pump();
+    expect(fadeAround(tester, formFinder()), 1.0);
+    expect(fadeAround(tester, picker), 0.0);
+    expect(tester.getSize(sheet).height, formHeight);
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      fadeAround(tester, formFinder()),
+      closeTo(theme.standardReverseCurve.transform(0.40 / 0.65), 1e-9),
+    );
+    expect(fadeAround(tester, picker), 0.0);
+    final shrinking = tester.getSize(sheet).height;
+    expect(shrinking, lessThan(formHeight));
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(fadeAround(tester, formFinder()), 0.0);
+    expect(fadeAround(tester, picker), closeTo(1.0 - 0.25 / 0.35, 1e-9));
+    expect(tester.getSize(sheet).height, lessThan(shrinking));
+
+    await tester.pumpAndSettle();
+    expect(formFinder(), findsNothing);
+    expect(tester.getSize(sheet).height, pickerHeight);
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CalendarEntryForm<String>>(formFinder()).entry.payload,
+      "Room A",
+    );
+  });
+
+  testWidgets("EF36 with a standard motion of zero duration, or where the "
+      "platform asks for no animations, Back shows the picker at once", (
+    tester,
+  ) async {
+    final still = testKitTheme.copyWith(
+      standardMotion: const AnimationStyle(
+        duration: Duration.zero,
+        curve: Curves.easeIn,
+      ),
+    );
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    for (final platform in const <bool>[false, true]) {
+      if (platform) {
+        disableAnimations(tester);
+      }
+      await pumpOpener(
+        tester,
+        createPicking(store, theme: platform ? testKitTheme : still),
+      );
+      await tester.tap(find.byKey(formKindKey(0)));
+      await tester.pump();
+      await tester.tap(formButton("Back"));
+      await tester.pump();
+      expect(formFinder(), findsNothing, reason: "platform $platform");
+      expect(
+        find.byKey(formKindPickerKey),
+        findsOneWidget,
+        reason: "platform $platform",
+      );
+      await tester.tap(find.text("Cancel"));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets("EF37 Back from a form whose start its store's clock skips "
+      "shows the picker over the times it showed before, which the next "
+      "pick's draft takes", (tester) async {
+    ensureZones();
+    final store = MemoryCalendarStore<String>(zone: tz.UTC);
+    addTearDown(store.dispose);
+    final start = tz.TZDateTime(tz.UTC, 2026, 3, 8, 2, 30);
+    final end = tz.TZDateTime(tz.UTC, 2026, 3, 8, 3, 30);
+    await pumpOpener(tester, (context) {
+      return showCalendarEntryCreateForm<String>(
+        context,
+        store: store,
+        range: CalendarCreateRange(start: start, end: end),
+        payload: "Unpicked",
+        color: placeColor,
+        delegate: TestDelegate(),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        // The check judges a skipped time on the clock of the time now
+        // gives, so now follows the store's zone.
+        now: () {
+          final time = tz.TZDateTime(store.zone!, 2026, 4, 22);
+          return CalendarNow(time: time, today: time);
+        },
+        kinds: pickerKinds,
+      );
+    });
+    final picker = find.byKey(formKindPickerKey);
+    const shown = "Sun,\u00A0Mar\u00A08,\u00A002:30-03:30";
+    // Setup sanity: the picker shows the range on the store's clock.
+    expect(find.descendant(of: picker, matching: find.text(shown)), findsOne);
+    await tester.tap(find.byKey(formKindKey(0)));
+    await tester.pumpAndSettle();
+    // New York's clock skips 02:00 to 03:00 on 2026-03-08, so the form's
+    // 02:30 start is a time the store's clock no longer reads.
+    store.zone = tz.getLocation("America/New_York");
+    await tester.pumpAndSettle();
+    // Setup sanity: the form still holds that start, and says its clock
+    // skips it.
+    expect(timeFieldShows("Start time", "02:30"), findsOneWidget);
+    expect(find.byKey(scheduleStartErrorKey), findsOneWidget);
+
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: picker, matching: find.text(shown)), findsOne);
+    await tester.tap(find.byKey(formKindKey(1)));
+    await tester.pumpAndSettle();
+    final draft = tester.widget<CalendarEntryForm<String>>(formFinder()).entry;
+    expect(draft.start, start);
+    expect(draft.end, end);
+  });
+
+  testWidgets("EF38 a form given onBack offers Back in place of Cancel, "
+      "whose tap calls it with the form's schedule and leaves the route "
+      "open; a read-only form offers Close alone", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", at(9), at(10)),
+    ]);
+    addTearDown(store.dispose);
+    final backs = <CalendarSchedule>[];
+    Future<Object?> Function(BuildContext context) push(
+      CalendarEntry<String> entry, {
+      bool readOnly = false,
+    }) {
+      return (context) {
+        return Navigator.of(context).push<Object?>(
+          MaterialPageRoute<Object?>(
+            builder: (context) {
+              return Scaffold(
+                body: CalendarEntryForm<String>(
+                  store: store,
+                  entry: entry,
+                  delegate: TestDelegate(),
+                  hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+                  now: wednesdayStart,
+                  readOnly: readOnly,
+                  onBack: backs.add,
+                ),
+              );
+            },
+          ),
+        );
+      };
+    }
+
+    final draft = CalendarEntry<String>(
+      start: at(11),
+      end: at(12, 30),
+      title: "",
+      color: placeColor,
+      payload: "",
+    );
+    await pumpOpener(tester, push(draft));
+    expect(formButton("Back"), findsOneWidget);
+    expect(formButton("Cancel"), findsNothing);
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    expect(backs, <CalendarSchedule>[
+      CalendarSchedule.of(at(11), at(12, 30), isAllDay: false),
+    ]);
+    expect(formFinder(), findsOneWidget);
+    expect(await completionOf(tester, opened), (false, null));
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpOpener(tester, push(store.storedEntry("a")!, readOnly: true));
+    expect(formButton("Back"), findsNothing);
+    expect(formButton("Close"), findsOneWidget);
   });
 }
 
