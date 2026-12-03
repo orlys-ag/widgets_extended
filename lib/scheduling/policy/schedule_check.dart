@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
 import '../entries/calendar_schedule.dart';
+import 'booking.dart';
 import 'edit_policy.dart';
 import 'edit_rules.dart';
 import 'schedule_problem.dart';
@@ -68,6 +70,11 @@ final class CalendarScheduleCheck<T> {
   /// [entry], or for a new entry where it is null, with [others] the
   /// entries to test for overlaps and [options], or
   /// [CalendarScheduleOptions.standard] where it is null, the kind's.
+  ///
+  /// The schedule books [resources], or where that is null the stored
+  /// entry's, or none. Where [booked] is given, the overlap questions read
+  /// the entries booked on [resources] through it, as the edit rules'
+  /// [CalendarEditRules.refusesOverlapsByResource] lets them.
   CalendarScheduleCheck({
     required this.schedule,
     required this.rules,
@@ -75,8 +82,11 @@ final class CalendarScheduleCheck<T> {
     Iterable<CalendarEntry<T>> others = const <Never>[],
     this.entry,
     CalendarScheduleOptions? options,
+    Set<CalendarResource>? resources,
+    this.booked,
   }) : _others = others,
-       options = options ?? CalendarScheduleOptions.standard {
+       options = options ?? CalendarScheduleOptions.standard,
+       resources = resources ?? entry?.resources ?? const <CalendarResource>{} {
     _times = schedule.timesOn(zoneOf(now.time));
     problems = List<CalendarScheduleProblem>.unmodifiable(_findProblems());
   }
@@ -95,6 +105,15 @@ final class CalendarScheduleCheck<T> {
 
   /// The kind's options.
   final CalendarScheduleOptions options;
+
+  /// The resources the schedule books: those given, or the stored entry's,
+  /// or none.
+  final Set<CalendarResource> resources;
+
+  /// The reader the overlap questions read the entries booked on
+  /// [resources] through, where [CalendarEditRules.refusesOverlapsByResource]
+  /// lets them; null to read [others]'s entries alone.
+  final CalendarBookingReader<T>? booked;
 
   final Iterable<CalendarEntry<T>> _others;
 
@@ -157,6 +176,8 @@ final class CalendarScheduleCheck<T> {
       others: _others,
       entry: entry,
       options: options,
+      resources: resources,
+      booked: booked,
     );
   }
 
@@ -174,7 +195,10 @@ final class CalendarScheduleCheck<T> {
   /// The timed entries of the others, the stored entry left out, that
   /// share the timed schedule's time ([NoOverlapsPolicy.rangeSharesTime]);
   /// none for an all-day schedule, which shares time with nothing, or one
-  /// whose times are not times. Unmodifiable.
+  /// whose times are not times. Where the rules'
+  /// [CalendarEditRules.refusesOverlapsByResource], only those booked on
+  /// [resources]: the entries [booked] visits where it is given, and
+  /// otherwise those of the others so booked. Unmodifiable.
   late final List<CalendarEntry<T>> overlaps = _findOverlaps();
 
   List<CalendarEntry<T>> _findOverlaps() {
@@ -183,12 +207,30 @@ final class CalendarScheduleCheck<T> {
       return const <Never>[];
     }
     final id = entry?.id;
-    return List<CalendarEntry<T>>.unmodifiable(
-      _others.where((other) {
-        return (id == null || other.id != id) &&
-            NoOverlapsPolicy.rangeSharesTime(times.start, times.end, other);
-      }),
-    );
+    bool shares(CalendarEntry<T> other) {
+      return (id == null || other.id != id) &&
+          NoOverlapsPolicy.rangeSharesTime(times.start, times.end, other);
+    }
+
+    if (!rules.refusesOverlapsByResource) {
+      return List<CalendarEntry<T>>.unmodifiable(_others.where(shares));
+    }
+    final reader = booked;
+    if (reader == null) {
+      return List<CalendarEntry<T>>.unmodifiable(
+        _others.where((other) {
+          return entryBooksAny(other, resources) && shares(other);
+        }),
+      );
+    }
+    final found = <CalendarEntry<T>>[];
+    reader.visitBooked(resources, times.start, times.end, (other) {
+      if (shares(other)) {
+        found.add(other);
+      }
+      return false;
+    });
+    return List<CalendarEntry<T>>.unmodifiable(found);
   }
 
   /// The first minute of the schedule's start day a start may take, the
@@ -226,6 +268,10 @@ final class CalendarScheduleCheck<T> {
   /// stretch's second pass is searched for in that pass; and a search from
   /// the first pass reads the second after it, before the time after the
   /// stretch, as the instants come.
+  ///
+  /// The search books [resources], so where the rules'
+  /// [CalendarEditRules.refusesOverlapsByResource] the other entries it
+  /// tests, as [overlaps] reads them, are only those booked on them.
   late final CalendarSchedule? nextFree = _findNextFree();
 
   CalendarSchedule? _findNextFree() {
@@ -256,6 +302,9 @@ final class CalendarScheduleCheck<T> {
     final slot = rules.firstSlot(
       earliest,
       clearOf: clear,
+      resources: resources,
+      booked: booked,
+      excludedId: id,
       from: from,
       occurrence: occurrence,
       elapsedMinutes: schedule.lengthMinutes,
@@ -281,10 +330,21 @@ final class CalendarScheduleCheck<T> {
     }
     // [CalendarEditRules.firstSlot] takes a slot whose sharing entries the
     // policy all allows only where no slot is free.
-    for (final other in clear) {
-      if (NoOverlapsPolicy.rangeSharesTime(slot.start, slot.end, other)) {
-        return null;
-      }
+    bool sharesSlot(CalendarEntry<T> other) {
+      return (id == null || other.id != id) &&
+          NoOverlapsPolicy.rangeSharesTime(slot.start, slot.end, other);
+    }
+
+    final reader = booked;
+    final shared = !rules.refusesOverlapsByResource
+        ? clear.any(sharesSlot)
+        : reader != null
+        ? reader.visitBooked(resources, slot.start, slot.end, sharesSlot)
+        : clear.any((other) {
+            return entryBooksAny(other, resources) && sharesSlot(other);
+          });
+    if (shared) {
+      return null;
     }
     return CalendarSchedule.of(slot.start, slot.end, isAllDay: false);
   }
@@ -455,6 +515,7 @@ final class CalendarScheduleCheck<T> {
         start: times.start,
         end: times.end,
         entry: entry,
+        resources: resources,
       );
       for (final other in overlaps) {
         if (!policy.mayOverlap(candidate, other)) {

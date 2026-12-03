@@ -637,9 +637,12 @@ void main() {
     expect(store.storedEntry("kept")!.resources, booked);
 
     final created = await store.create(
-      task(null, day, 600, 660).copyWith(resources: <CalendarResource>{
-        stylistB,
-      }),
+      task(
+        null,
+        day,
+        600,
+        660,
+      ).copyWith(resources: <CalendarResource>{stylistB}),
     );
     expect(created.resources, <CalendarResource>{stylistB});
     expect(store.storedEntry(created.id!)!.resources, <CalendarResource>{
@@ -653,32 +656,35 @@ void main() {
     expect(store.storedEntry("kept")!.resources, booked);
 
     final updated = await store.update(
-      store.storedEntry(created.id!)!.copyWith(
-        resources: <CalendarResource>{stylistA},
-      ),
+      store
+          .storedEntry(created.id!)!
+          .copyWith(resources: <CalendarResource>{stylistA}),
     );
     expect(updated.resources, <CalendarResource>{stylistA});
     expect(store.storedEntry(created.id!)!.resources, <CalendarResource>{
       stylistA,
     });
 
-    expect(<String, Set<CalendarResource>>{
-      for (final shown in store.entriesOn(day))
-        shown.id: shown.entry.resources,
-    }, <String, Set<CalendarResource>>{
-      created.id!: <CalendarResource>{stylistA},
-      "kept": booked,
-    });
-    expect(<String, Set<CalendarResource>>{
-      for (final shown in store.entriesBetween(
-        day,
-        DateTime(2026, 4, 22),
-      ))
-        shown.id: shown.entry.resources,
-    }, <String, Set<CalendarResource>>{
-      created.id!: <CalendarResource>{stylistA},
-      "kept": booked,
-    });
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesOn(day))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        created.id!: <CalendarResource>{stylistA},
+        "kept": booked,
+      },
+    );
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesBetween(day, DateTime(2026, 4, 22)))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        created.id!: <CalendarResource>{stylistA},
+        "kept": booked,
+      },
+    );
   });
 
   group("time zones", () {

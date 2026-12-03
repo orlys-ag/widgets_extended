@@ -324,15 +324,12 @@ void main() {
 
     var calls = 0;
     expect(
-      reader.visitBooked(
-        <CalendarResource>{stylistB},
-        april(21),
-        april(23),
-        (entry) {
-          calls++;
-          return true;
-        },
-      ),
+      reader.visitBooked(<CalendarResource>{stylistB}, april(21), april(23), (
+        entry,
+      ) {
+        calls++;
+        return true;
+      }),
       isTrue,
     );
     expect(calls, 1);

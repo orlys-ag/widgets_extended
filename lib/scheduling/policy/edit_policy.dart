@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
 import 'schedule_problem.dart';
 
 /// The time a [CalendarEditPolicy] answers at: the clock reading [time],
@@ -180,20 +181,23 @@ void noteOverlapCandidate() {
 }
 
 /// A change [CalendarEditPolicy.mayOverlap] is asked about: the times it
-/// gives, [start] to [end], and the [entry] it changes, none for a create.
+/// gives, [start] to [end], the [entry] it changes, none for a create, and
+/// the [resources] it books.
 ///
-/// Compared and hashed by [start], [end] and [entry]. Its constructor is
-/// not const because it counts each candidate built, in a debug build
-/// (`noteOverlapCandidate`).
+/// Compared and hashed by [start], [end], [entry] and [resources]. Its
+/// constructor is not const because it counts each candidate built, in a
+/// debug build (`noteOverlapCandidate`).
 @immutable
 final class CalendarOverlapCandidate<T> {
   /// The change of [entry], or with none a create, to the times [start] to
-  /// [end]. It checks neither time.
+  /// [end], booking [resources], or where that is null the entry's
+  /// resources. It checks neither time, and holds [resources] as given.
   CalendarOverlapCandidate({
     required this.start,
     required this.end,
     this.entry,
-  }) {
+    Set<CalendarResource>? resources,
+  }) : _resources = resources {
     noteOverlapCandidate();
   }
 
@@ -209,27 +213,42 @@ final class CalendarOverlapCandidate<T> {
   /// null for a create.
   final CalendarEntry<T>? entry;
 
+  final Set<CalendarResource>? _resources;
+
+  /// The resources the change books: those it was given, or with none its
+  /// [entry]'s ([CalendarEntry.resources]), or with no entry none.
+  Set<CalendarResource> get resources {
+    return _resources ?? entry?.resources ?? const <CalendarResource>{};
+  }
+
   @override
   bool operator ==(Object other) {
     return other is CalendarOverlapCandidate<T> &&
         sameTime(other.start, start) &&
         sameTime(other.end, end) &&
-        other.entry == entry;
+        other.entry == entry &&
+        setEquals(other.resources, resources);
   }
 
   @override
   int get hashCode {
-    return Object.hash(start, end, entry);
+    final resources = this.resources;
+    if (resources.isEmpty) {
+      return Object.hash(start, end, entry);
+    }
+    return Object.hash(start, end, entry, Object.hashAllUnordered(resources));
   }
 
   @override
   String toString() {
+    final resources = this.resources;
     return "CalendarOverlapCandidate("
         "${CalendarDates.isoDate(start)} "
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(start))} "
         "to ${CalendarDates.isoDate(end)} "
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(end))}, "
-        "${entry ?? "a create"})";
+        "${entry ?? "a create"}"
+        "${resources.isEmpty ? "" : ", booked on $resources"})";
   }
 }
 
@@ -321,9 +340,10 @@ final class CalendarChange<T> {
 /// policy's own final fields alone. An answer that throws is the host's
 /// error. A subclass with fields compares them in `==` and `hashCode`.
 ///
-/// The views ask it only where they are editable, and read [dayLimit] and
-/// [allowsOverlaps], and Week and Day [refusesEveryOverlap] where
-/// [allowsOverlaps] is false, each time they take a policy. They ask
+/// The views ask it only where they are editable, and read [dayLimit],
+/// [allowsOverlaps] and [refusesOverlapsByResource], and Week and Day
+/// [refusesEveryOverlap] where [allowsOverlaps] is false, each time they
+/// take a policy. They ask
 /// [mayOverlap] only where [allowsOverlaps] is false, and a per-pair ask
 /// through [mayOverlap]'s default, or through [CalendarEditPolicy.all], reads
 /// [allowsOverlaps] again. An answer that throws in a drag's gates, which the
@@ -351,6 +371,8 @@ abstract base class CalendarEditPolicy<T> {
   /// [mayOverlap] is true where every one's is, a policy whose
   /// [allowsOverlaps] is true allowing every pair and not being asked;
   /// [refusesEveryOverlap] is true where that of any one whose
+  /// [allowsOverlaps] is false is; [refusesOverlapsByResource] is true
+  /// where its [allowsOverlaps] is false and that of every one whose
   /// [allowsOverlaps] is false is; [resizableEdges] are the edges every
   /// one gives; [earliestStartOn] is the latest instant they give, and
   /// null where any gives null; and [dayLimit] is the least limit they
@@ -481,7 +503,9 @@ abstract base class CalendarEditPolicy<T> {
   ///
   /// It is the fast path of [mayOverlap]: where it is true nothing asks
   /// [mayOverlap], and where it is false the askers [mayOverlap] names ask
-  /// it about each entry sharing the times of a change.
+  /// it about each entry sharing the times of a change, or under
+  /// [refusesOverlapsByResource] about each such entry booked on the
+  /// change's resources, as each asker's entry there says.
   bool get allowsOverlaps {
     return true;
   }
@@ -509,6 +533,25 @@ abstract base class CalendarEditPolicy<T> {
     return false;
   }
 
+  /// Whether [mayOverlap] allows every pair whose candidate's resources
+  /// ([CalendarOverlapCandidate.resources]) and the other entry's
+  /// ([CalendarEntry.resources]) share none, where [allowsOverlaps] is
+  /// false: true promises it, so an asker may read only the entries booked
+  /// on the change's resources (`CalendarBookingReader.visitBooked`), treat
+  /// every other entry as absent to every overlap question, and treat a
+  /// change booked on no resource as sharing time with none. False here,
+  /// which is correct for every policy; a [NoResourceOverlapsPolicy]
+  /// answers true, and [CalendarEditPolicy.all] answers true where its
+  /// [allowsOverlaps] is false and every one of its policies whose
+  /// [allowsOverlaps] is false does.
+  ///
+  /// Read once when `CalendarEditRules` are made, never per pair. A policy
+  /// that answers true while [mayOverlap] refuses a pair sharing no
+  /// resource lets the askers pass that pair unasked.
+  bool get refusesOverlapsByResource {
+    return false;
+  }
+
   /// Whether the change [candidate] gives may share time with [other]:
   /// true lets the two share it. Here it answers [allowsOverlaps], so a
   /// policy that overrides only [allowsOverlaps], to false, refuses every
@@ -523,8 +566,11 @@ abstract base class CalendarEditPolicy<T> {
   /// - `CalendarEditRules.firstSlot`, which Agenda's add buttons and
   ///   Month's long press take, takes the first slot no entry it is given
   ///   shares, and where none is, asks about each entry sharing a slot's
-  ///   time, with a candidate of the slot's times and no entry, and takes
-  ///   the first slot that shares time with none it refuses.
+  ///   time, with a candidate of the slot's times, the create's resources
+  ///   and no entry, and takes the first slot that shares time with none it
+  ///   refuses. Under [refusesOverlapsByResource] the entries it tests are
+  ///   only those booked on the create's resources, read through the
+  ///   booking reader it is given or else from the entries it is given.
   /// - Week's and Day's moves and resizes, a bar dropped on the slots and
   ///   an end handle dragged into a later day ask, at each placement they
   ///   test, about each entry sharing the times the change would give,
@@ -697,6 +743,80 @@ final class NoOverlapsPolicy<T> extends CalendarEditPolicy<T> {
   }
 }
 
+/// A policy that forbids two timed entries to share time only where they
+/// share a resource of the kind [R], and allows everything else: an entry
+/// booked on no resource of [R] shares time with any other, so one booked
+/// on none conflicts with nothing. Combined with other policies
+/// ([CalendarEditPolicy.all]), it keeps the bookings of each resource of
+/// [R] apart under them.
+///
+/// [R] is the kind of resource whose bookings may not share time, such as
+/// `NoResourceOverlapsPolicy<T, Stylist>()`; where a host names no type
+/// arguments, as `const NoResourceOverlapsPolicy()` given as a
+/// `CalendarEditPolicy<T>`, [R] is inferred as [CalendarResource], every
+/// kind. It answers false to [allowsOverlaps] and [refusesEveryOverlap],
+/// and true to [refusesOverlapsByResource], so the askers read only the
+/// entries booked on a change's resources.
+///
+/// Two compare equal where their runtime types, which hold [R], are the
+/// same.
+final class NoResourceOverlapsPolicy<T, R extends CalendarResource>
+    extends CalendarEditPolicy<T> {
+  /// Forbids two bookings of a resource of [R] to share time.
+  const NoResourceOverlapsPolicy();
+
+  @override
+  bool get allowsOverlaps {
+    return false;
+  }
+
+  @override
+  bool get refusesEveryOverlap {
+    return false;
+  }
+
+  @override
+  bool get refusesOverlapsByResource {
+    return true;
+  }
+
+  /// False where a resource of [R] is among both [candidate]'s resources
+  /// and [other]'s, testing the smaller set's members against the larger;
+  /// true otherwise.
+  @override
+  bool mayOverlap(
+    CalendarOverlapCandidate<T> candidate,
+    CalendarEntry<T> other,
+  ) {
+    final mine = candidate.resources;
+    final theirs = other.resources;
+    final mineSmaller = mine.length <= theirs.length;
+    final smaller = mineSmaller ? mine : theirs;
+    final larger = mineSmaller ? theirs : mine;
+    for (final resource in smaller) {
+      if (resource is R && larger.contains(resource)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other.runtimeType == runtimeType;
+  }
+
+  @override
+  int get hashCode {
+    return runtimeType.hashCode;
+  }
+
+  @override
+  String toString() {
+    return "NoResourceOverlapsPolicy<$R>()";
+  }
+}
+
 /// The policy [CalendarEditPolicy.all] makes of [policies].
 final class _AllEditPolicies<T> extends CalendarEditPolicy<T> {
   const _AllEditPolicies(this.policies);
@@ -812,6 +932,21 @@ final class _AllEditPolicies<T> extends CalendarEditPolicy<T> {
       }
     }
     return false;
+  }
+
+  @override
+  bool get refusesOverlapsByResource {
+    var forbids = false;
+    for (final policy in policies) {
+      if (policy.allowsOverlaps) {
+        continue;
+      }
+      if (!policy.refusesOverlapsByResource) {
+        return false;
+      }
+      forbids = true;
+    }
+    return forbids;
   }
 
   @override

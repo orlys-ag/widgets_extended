@@ -5495,9 +5495,12 @@ void main() {
     );
     expect(harness.lastCall.entry!.resources, <CalendarResource>{stylistB});
     harness.lastCall.succeed(
-      task("created", day, 600, 660).copyWith(
-        resources: <CalendarResource>{stylistB},
-      ),
+      task(
+        "created",
+        day,
+        600,
+        660,
+      ).copyWith(resources: <CalendarResource>{stylistB}),
     );
     final created = await creating;
     expect(created.resources, <CalendarResource>{stylistB});
@@ -5512,45 +5515,49 @@ void main() {
     expect((await moving).resources, booked);
     expect(store.storedEntry("read")!.resources, booked);
 
-    final updated = store.storedEntry("created")!.copyWith(
-      resources: <CalendarResource>{stylistA},
-    );
+    final updated = store
+        .storedEntry("created")!
+        .copyWith(resources: <CalendarResource>{stylistA});
     final updating = store.update(updated);
     expect(harness.lastCall.entry!.resources, <CalendarResource>{stylistA});
     harness.lastCall.succeed(updated);
     expect((await updating).resources, <CalendarResource>{stylistA});
 
-    expect(<String, Set<CalendarResource>>{
-      for (final shown in store.entriesOn(day)) shown.id: shown.entry.resources,
-    }, <String, Set<CalendarResource>>{
-      "created": <CalendarResource>{stylistA},
-      "read": booked,
-    });
-    expect(<String, Set<CalendarResource>>{
-      for (final shown in store.entriesBetween(weekFirst, weekLast))
-        shown.id: shown.entry.resources,
-    }, <String, Set<CalendarResource>>{
-      "created": <CalendarResource>{stylistA},
-      "read": booked,
-    });
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesOn(day))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        "created": <CalendarResource>{stylistA},
+        "read": booked,
+      },
+    );
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesBetween(weekFirst, weekLast))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        "created": <CalendarResource>{stylistA},
+        "read": booked,
+      },
+    );
 
     // Another client books the entry on another stylist alone.
     final notifications = harness.notifications;
     changes.add(
       CalendarEntryPut<String>(
-        store.storedEntry("read")!.copyWith(
-          resources: <CalendarResource>{stylistB},
-        ),
+        store
+            .storedEntry("read")!
+            .copyWith(resources: <CalendarResource>{stylistB}),
       ),
     );
     await settle();
-    expect(store.storedEntry("read")!.resources, <CalendarResource>{
+    expect(store.storedEntry("read")!.resources, <CalendarResource>{stylistB});
+    expect(store.entriesOn(day).last.entry.resources, <CalendarResource>{
       stylistB,
     });
-    expect(
-      store.entriesOn(day).last.entry.resources,
-      <CalendarResource>{stylistB},
-    );
     expect(harness.notifications, notifications + 1);
   });
 

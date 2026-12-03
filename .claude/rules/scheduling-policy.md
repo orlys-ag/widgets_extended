@@ -26,16 +26,29 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **Single-purpose policies.** `DayLimitPolicy` limits only the days a
   gesture's range covers, and `NoOverlapsPolicy` forbids only overlaps;
   each gives its limit to the policies it is combined with.
+- **Per-resource conflicts.** `NoResourceOverlapsPolicy<T, R>` forbids two
+  timed entries to share time only where they share a resource of the kind
+  `R`, every kind where a host names none, so an entry booked on no
+  resource conflicts with nothing; `NoOverlapsPolicy` still refuses every
+  overlap whatever the resources. Its `refusesOverlapsByResource`, true, is
+  a promise that `mayOverlap` allows every pair sharing no resource, under
+  which each asker reads only the entries booked on the change's
+  resources, through a `CalendarBookingReader`, and treats every other
+  entry as absent. A change's resources reach `mayOverlap` as the
+  candidate's `resources`, its entry's unless given others.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
-  and its answer on overlaps once, when made. They answer whether the hours
-  and the policy admit a change's times, where the day limit holds a range,
-  and which slot a create takes.
+  and its answers on overlaps, `allowsOverlaps` and
+  `refusesOverlapsByResource`, once, when made. They answer whether the
+  hours and the policy admit a change's times, where the day limit holds a
+  range, and which slot a create booking a set of resources takes.
 - **The schedule check** (`CalendarScheduleCheck`) decides nothing
   itself: it reports a policy's refusals of a stored entry's change as
   given, and for every other rule names which answer of the edit rules or
   their policy refused, as a `CalendarScheduleProblem`, a class hierarchy
-  the module and a host grow.
+  the module and a host grow. Under `refusesOverlapsByResource` its
+  overlaps and its next free range read only the entries booked on the
+  schedule's resources.
 - **The history lock** keeps the past as it is: before its boundary, the
   start of today or the time of day now rounded up to a whole minute, no
   entry moves, resizes or is created. An entry that ends at the boundary or

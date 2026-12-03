@@ -206,10 +206,7 @@ void main() {
 
         index.putAll(<CalendarEntry<String>>[
           // Over midnight into the next day, on both stylists.
-          booked("a-and-b", 1320, 1560, <CalendarResource>{
-            stylistA,
-            stylistB,
-          }),
+          booked("a-and-b", 1320, 1560, <CalendarResource>{stylistA, stylistB}),
           booked("b-only", 600, 660, <CalendarResource>{
             stylistB,
           }, dayOffset: 1),
@@ -243,9 +240,7 @@ void main() {
         expectBookedVisits(index, 0, 2, step("forget"));
 
         index.put(
-          booked("late", 600, 660, <CalendarResource>{
-            stylistA,
-          }, dayOffset: 3),
+          booked("late", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3),
         );
         index.open(<int>[day(3)]);
         expectBookedVisits(index, 0, 3, step("open"));

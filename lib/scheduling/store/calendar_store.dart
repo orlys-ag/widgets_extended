@@ -846,10 +846,7 @@ class CalendarEntryIndex<T> {
           }
           list.add(entry);
           if (entry.resources.isNotEmpty) {
-            _fileBooked(
-              filed ??= _Filed<T>(entry, entryFirst, entryLast),
-              day,
-            );
+            _fileBooked(filed ??= _Filed<T>(entry, entryFirst, entryLast), day);
           }
         }
       }

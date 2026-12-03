@@ -246,9 +246,7 @@ void main() {
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
         },
-        "lib/scheduling/policy/booking.dart": <String>{
-          "CalendarBookingReader",
-        },
+        "lib/scheduling/policy/booking.dart": <String>{"CalendarBookingReader"},
         "lib/scheduling/policy/edit_policy.dart": <String>{
           "CalendarChange",
           "CalendarEditPolicy",
@@ -257,6 +255,7 @@ void main() {
           "CalendarResizeEdges",
           "DayLimitPolicy",
           "NoOverlapsPolicy",
+          "NoResourceOverlapsPolicy",
           "UnrestrictedEditPolicy",
         },
         "lib/scheduling/policy/edit_rules.dart": <String>{

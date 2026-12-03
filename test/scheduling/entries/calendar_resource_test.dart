@@ -43,10 +43,10 @@ void main() {
     expect(const Stylist("7"), isNot(const Room("7")));
     expect(const Room("7"), isNot(const Stylist("7")));
     expect(const Stylist("7").hashCode, Stylist("7".toString()).hashCode);
-    expect(
-      <CalendarResource>{const Stylist("7"), const Room("7")},
-      hasLength(2),
-    );
+    expect(<CalendarResource>{
+      const Stylist("7"),
+      const Room("7"),
+    }, hasLength(2));
     // Fields of a host's own beside the id take no part in its identity.
     expect(const NamedStylist("7", "Ana"), const NamedStylist("7", "Bea"));
     expect(

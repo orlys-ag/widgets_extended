@@ -69,6 +69,7 @@ export '../scheduling/scheduling.dart'
         Location,
         MemoryCalendarStore,
         NoOverlapsPolicy,
+        NoResourceOverlapsPolicy,
         UnrestrictedEditPolicy,
         compareCalendarEntries;
 export 'composition/calendar_date_time_picker.dart' show CalendarDateTimePicker;

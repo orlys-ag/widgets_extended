@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
+import 'booking.dart';
 import 'edit_policy.dart';
 
 /// Where a new entry may start on [day]: [earliest], what
@@ -171,6 +173,7 @@ final class CalendarEditRules<T> {
          slotMinutes,
          policy.dayLimit,
          policy.allowsOverlaps,
+         policy.refusesOverlapsByResource,
        );
 
   CalendarEditRules._(
@@ -179,6 +182,7 @@ final class CalendarEditRules<T> {
     this.slotMinutes,
     this.dayLimit,
     this.allowsOverlaps,
+    this.refusesOverlapsByResource,
   ) {
     if (!CalendarDates.slotMinuteChoices.contains(slotMinutes)) {
       throw ArgumentError.value(
@@ -221,10 +225,15 @@ final class CalendarEditRules<T> {
   /// these rules were made.
   final bool allowsOverlaps;
 
+  /// [policy]'s [CalendarEditPolicy.refusesOverlapsByResource], as it
+  /// answered when these rules were made: where true, the overlap questions
+  /// of [firstSlot] read only the entries booked on the create's resources.
+  final bool refusesOverlapsByResource;
+
   /// The rules of [policy] in [hours] and slots of [slotMinutes]: these
   /// rules where all three equal theirs; where only [policy] does, these
   /// rules' policy in the new hours and slots, with the day limit and the
-  /// answer on overlaps these rules read, so asking nothing; and otherwise
+  /// answers on overlaps these rules read, so asking nothing; and otherwise
   /// new rules, which read them of [policy].
   ///
   /// Throws an [ArgumentError], in every build, as the constructor does,
@@ -251,6 +260,7 @@ final class CalendarEditRules<T> {
       slotMinutes,
       dayLimit,
       allowsOverlaps,
+      refusesOverlapsByResource,
     );
   }
 
@@ -412,6 +422,16 @@ final class CalendarEditRules<T> {
   /// taken as the paragraph on [allowsOverlaps] allows, in turn, before the
   /// slot is taken.
   ///
+  /// The create books [resources], none where it is null: each candidate
+  /// the search asks [policy] about carries them. Where
+  /// [refusesOverlapsByResource], the entries a slot is tested against are
+  /// only those booked on [resources]: those [booked] visits over the slot
+  /// (`CalendarBookingReader.visitBooked`), or with no [booked] those of
+  /// [clearOf] booked on one of them; every other entry is absent to the
+  /// search, so a create booked on no resource takes the first slot. The
+  /// entry [excludedId] names, a stored entry the create's times change,
+  /// is never tested. Each slot tested builds at most one candidate.
+  ///
   /// Throws an [ArgumentError], in every build, for a [lengthMinutes] or
   /// an [elapsedMinutes] under 1, and for an [elapsedMinutes] given beside
   /// a [lengthMinutes].
@@ -425,6 +445,9 @@ final class CalendarEditRules<T> {
     int? elapsedMinutes,
     bool Function(DateTime start, DateTime end)? admits,
     bool throughSecondPass = false,
+    Set<CalendarResource>? resources,
+    CalendarBookingReader<T>? booked,
+    String? excludedId,
   }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
@@ -452,9 +475,40 @@ final class CalendarEditRules<T> {
     final secondPass = throughSecondPass
         ? _secondPassOf(start, reading, from)
         : null;
+    final created = resources ?? const <CalendarResource>{};
+    final byResource = refusesOverlapsByResource;
     // The first slot whose sharing entries the policy all allows, which the
     // scan holds while it looks on for a slot no entry shares.
     ({DateTime start, DateTime end})? held;
+    // The slot [blocks] tests, its candidate, built at its first ask, and
+    // whether an entry blocks it; set per slot, so the one [blocks] closure
+    // serves every slot.
+    late DateTime slotStart;
+    late DateTime slotEnd;
+    CalendarOverlapCandidate<T>? candidate;
+    // Whether [other] blocks the slot: true ends the test there.
+    bool blocks(CalendarEntry<T> other) {
+      if (excludedId != null && other.id == excludedId) {
+        return false;
+      }
+      if (!NoOverlapsPolicy.rangeSharesTime(slotStart, slotEnd, other)) {
+        return false;
+      }
+      if (allowsOverlaps || held != null) {
+        return true;
+      }
+      final asked = candidate ??= CalendarOverlapCandidate<T>(
+        start: slotStart,
+        end: slotEnd,
+        resources: created,
+      );
+      return !policy.mayOverlap(asked, other);
+    }
+
+    bool blocksBooked(CalendarEntry<T> other) {
+      return entryBooksAny(other, created) && blocks(other);
+    }
+
     final free = firstReadableSlot(
       start.day,
       math.max(math.max(from ?? hours.start, hours.start), floor),
@@ -464,28 +518,23 @@ final class CalendarEditRules<T> {
       elapsed: elapsedMinutes != null,
       occurrence: reading,
       secondPass: secondPass,
-      isFree: (slotStart, slotEnd) {
-        CalendarOverlapCandidate<T>? candidate;
-        for (final other in clearOf) {
-          if (!NoOverlapsPolicy.rangeSharesTime(slotStart, slotEnd, other)) {
-            continue;
-          }
-          if (allowsOverlaps || held != null) {
-            return false;
-          }
-          candidate ??= CalendarOverlapCandidate<T>(
-            start: slotStart,
-            end: slotEnd,
-          );
-          if (!policy.mayOverlap(candidate, other)) {
-            return false;
-          }
+      isFree: (start, end) {
+        slotStart = start;
+        slotEnd = end;
+        candidate = null;
+        final blocked = !byResource
+            ? clearOf.any(blocks)
+            : booked != null
+            ? booked.visitBooked(created, start, end, blocks)
+            : clearOf.any(blocksBooked);
+        if (blocked) {
+          return false;
         }
-        if (admits != null && !admits(slotStart, slotEnd)) {
+        if (admits != null && !admits(start, end)) {
           return false;
         }
         if (candidate != null) {
-          held = (start: slotStart, end: slotEnd);
+          held = (start: start, end: end);
           return false;
         }
         return true;
@@ -510,11 +559,16 @@ final class CalendarEditRules<T> {
   /// ([CalendarNow.today]), the start is the later of that start and the
   /// current time ([CalendarNow.timeOnToday]). Null where the hours leave
   /// no such slot from that start, as on a day the policy closes.
+  ///
+  /// The first search books [resources] and reads through [booked], as
+  /// [firstSlot] states; the fallback passes neither, as it asks nothing.
   ({DateTime start, DateTime end})? createSlotOn(
     DateTime day,
     CalendarNow now, {
     Iterable<CalendarEntry<T>> entries = const <Never>[],
     bool notBeforeNow = false,
+    Set<CalendarResource>? resources,
+    CalendarBookingReader<T>? booked,
   }) {
     var start = earliestStartOn(day, now);
     final earliest = start.earliest;
@@ -525,7 +579,13 @@ final class CalendarEditRules<T> {
         earliest.isBefore(now.timeOnToday)) {
       start = CalendarEarliestStart(start.day, now.timeOnToday);
     }
-    return firstSlot(start, clearOf: entries, throughSecondPass: true) ??
+    return firstSlot(
+          start,
+          clearOf: entries,
+          throughSecondPass: true,
+          resources: resources,
+          booked: booked,
+        ) ??
         firstSlot(start, throughSecondPass: true);
   }
 

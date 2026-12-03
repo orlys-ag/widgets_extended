@@ -43,6 +43,7 @@ export 'policy/edit_policy.dart'
         CalendarResizeEdges,
         DayLimitPolicy,
         NoOverlapsPolicy,
+        NoResourceOverlapsPolicy,
         UnrestrictedEditPolicy;
 export 'policy/edit_rules.dart' show CalendarEarliestStart, CalendarEditRules;
 export 'policy/history_lock_policy.dart' show HistoryLockPolicy;
