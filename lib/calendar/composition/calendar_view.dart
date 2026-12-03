@@ -124,9 +124,11 @@ CalendarViewKind calendarOpeningView(
 ///   booked on one of [createResources], which the report books, count as
 ///   sharing a step. Where the policy holds booking rules
 ///   ([CalendarEditPolicy.bookingRules]), a step is taken only where they
-///   admit it, so a rule whose range holds a day the store has not read
-///   leaves none and the report takes the first step of the hours from
-///   the earliest start.
+///   admit it, and they refuse a step whose range for a rule holds a day
+///   the store has not read ([CalendarScheduleUnreadDays]); where they
+///   leave no step, as where that range holds such a day for every step,
+///   the report takes the first step of the hours from the earliest
+///   start.
 ///
 /// The calendar card opens on its month, in every view. A change of view,
 /// whether a menu pick, the view shown picked again, a set of
