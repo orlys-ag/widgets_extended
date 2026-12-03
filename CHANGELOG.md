@@ -1527,7 +1527,16 @@ bundle of a view's block, chip and card builders, which build a
 `CalendarKitEntryCard`, each drawing these parts of an entry's
 `CalendarKitEntryStyle`: its tint behind it, its edge down a block's or a
 chip's leading side, its icon in a card and in a chip's card form, and its
-summary lines in a block and a card.
+summary lines in a block and a card; and `CalendarWorkspace`, the body of a
+calendar screen, a `CalendarView` with a settings button in its header, the
+settings sheet, the entry forms and the delete confirmation, whose state,
+`CalendarWorkspaceController`, holds the store, given or made over a data
+source, the calendar's controller, the zones and the settings, and whose
+`createOnSelectedDay` an app's add button calls. The form delegate's
+`moveFailureMessageOf` words a failed move the workspace shows, and the kit
+strings' `settingsTooltip`, `createRefusedMessage` and
+`createReadFailedMessage` give its settings button's tooltip and its
+messages that a day takes no new entry or could not be read.
 - Added `CalendarThemeExtension.themeOf`, the calendar theme a
 `CalendarView` under a context draws with: the nearest `CalendarTheme`'s,
 else the Material theme's `CalendarThemeExtension` or the theme its
