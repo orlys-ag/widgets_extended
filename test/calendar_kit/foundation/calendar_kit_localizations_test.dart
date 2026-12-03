@@ -1,5 +1,5 @@
-/// The kit's words: the instance `of` reads, and the English of each
-/// member that takes an argument.
+/// The kit's words: the instance `of` reads, the English of each member
+/// that takes an argument, of the form's words and of the workspace's.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -201,5 +201,16 @@ void main() {
       "The calendar's rules refuse this time.",
     );
     expect(strings.scheduleOtherProblemMessage, "This time isn't allowed.");
+  });
+
+  test("LC4 the English default of the workspace's settings tooltip and "
+      "its messages that a day takes no new item or could not be read", () {
+    const strings = DefaultCalendarKitLocalizations();
+    expect(strings.settingsTooltip, "Calendar settings");
+    expect(strings.createRefusedMessage, "No new item can start on this day.");
+    expect(
+      strings.createReadFailedMessage,
+      "This day's items could not be read.",
+    );
   });
 }

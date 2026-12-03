@@ -13,7 +13,7 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
 | Layer | Directory | Imports | Holds |
 |---|---|---|---|
 | Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController`, the form delegate, `CalendarEntryFormDelegate`, with its fields, session and refusal |
-| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers and delete confirmation, the schema delegate, `CalendarSchemaFormDelegate`, with its field specs |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers and delete confirmation, the schema delegate, `CalendarSchemaFormDelegate`, with its field specs, the workspace, `CalendarWorkspace`, with its controller, `CalendarWorkspaceController` |
 
 ## Conventions that cut across every layer
 
@@ -56,19 +56,20 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   `build`, or its State's `build` or `didChangeDependencies`; a method or
   builder takes what its widget read, and no read lies in a handler, an
   animation builder, a paint or a layout. A handler that starts a motion
-  after a build runs on the motion of its family that its State's
-  `didChangeDependencies` resolved.
+  after a build runs on the motion of its family that its State's `build`
+  or `didChangeDependencies` resolved, from the kit theme or from a theme
+  its widget takes.
 - **Motion families.** The kit theme holds four `AnimationStyle`s:
   `quickMotion` for the Material parts' small motions, a menu's and a
   chip's delete button; `standardMotion` for every motion the parts run
   themselves, each over its `duration` both ways, forward on its `curve`
   and, where a part reverses a curve, back on `standardReverseCurve`;
-  `surfaceMotion` for the settings sheet's and the entry form's routes and
-  the form's snack bar; and `dialogMotion` for the delete confirmation. A
-  standard motion of zero duration is off in every part, which then shows
-  each change at once: it builds no `AnimatedSize` for it, its tree rows
-  take `TreeAnimationStyle.disabled`, and a scroll that would animate
-  jumps.
+  `surfaceMotion` for the settings sheet's and the entry form's routes,
+  the form's snack bar and the workspace's snack bars; and `dialogMotion`
+  for the delete confirmation. A standard motion of zero duration is off
+  in every part, which then shows each change at once: it builds no
+  `AnimatedSize` for it, its tree rows take `TreeAnimationStyle.disabled`,
+  and a scroll that would animate jumps.
 - **The kit strings.** Each word a part shows that the calendar's strings
   lack is a whole label of `CalendarKitLocalizations`, read through
   `CalendarKitLocalizations.of`, whose English default is

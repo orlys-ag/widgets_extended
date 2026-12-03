@@ -155,6 +155,14 @@ CalendarKitThemeData calendarKitThemeOnPlatform(
   return data;
 }
 
+/// The theme [CalendarKitTheme.of] gives at [context] before it applies the
+/// platform's animation setting, so that a part handed it applies that
+/// setting where it draws, as it changes. Makes [context] depend on each
+/// source it reads, as [CalendarKitTheme.of] does, except the setting.
+CalendarKitThemeData calendarKitThemeBeforePlatform(BuildContext context) {
+  return CalendarKitTheme._resolve(context, null);
+}
+
 /// Reads the theme [CalendarKitTheme.of] gives, keeping what that read
 /// would make again at each call while its sources stay as they were: a
 /// widget that builds often, as an entry of a view does, reads its kit

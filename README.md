@@ -739,8 +739,23 @@ declare `final` or `base` and add a `LocalizationsDelegate` of it to your
 app's delegates. The words the calendar already has, such as the zone search
 hint and All day, come from `CalendarLocalizations`.
 
-`demos/workspace_calendar/` builds its settings sheet and its item form's
-schedule on these parts, with its own colours and motions as its kit theme.
+**Workspace.** `CalendarWorkspace<T>` is the body of a calendar screen: a
+`CalendarView` with the built-in header and a settings button, the settings
+sheet, the entry forms, the delete confirmation, and snack bars that say why
+a create or a write failed. It builds no `Scaffold` or app bar. Its state
+that outlives a build is a `CalendarWorkspaceController<T>`, which you make
+over your store, or with `CalendarWorkspaceController.caching` over your
+data source, and dispose; it holds the calendar's controller, the zones and
+the settings, and your add button calls its `createOnSelectedDay()`. You
+supply the store or data source, the payload type, a form delegate, the
+entry style and your theme values, with a draft payload and colour for new
+entries and the view builders beside them, and you keep your own
+`Scaffold`, app bar and add button around it.
+
+`demos/workspace_calendar/` is the reference app built that way: its screen
+is a `CalendarWorkspace` in its own `Scaffold`, under its app bar, with its
+add button, over its mock API's data source, with its own item types, form
+delegate, colours and motions.
 
 ## Also in the box
 
