@@ -37,9 +37,11 @@ const ValueKey<String> formSchedulingCardKey = ValueKey<String>(
 const ValueKey<String> formItemCardKey = ValueKey<String>("form-item-card");
 
 /// Opens [CalendarEntryForm] on a draft over [range], with All day on for
-/// an all-day range, of [payload] and [color], its fields made by
-/// [delegate]; completes with the entry the store holds once Save created
-/// it, or null where the form closed without it.
+/// an all-day range, of [payload] and [color], booked on [resources], its
+/// fields made by [delegate]; completes with the entry the store holds once
+/// Save created it, or null where the form closed without it. The form
+/// checks the draft's schedule as booking [resources], and Save creates it
+/// booked on them.
 ///
 /// The form shows in a modal bottom sheet that its barrier does not close,
 /// whose route comes in and leaves on the [CalendarKitThemeData.surfaceMotion]
@@ -63,6 +65,7 @@ Future<CalendarEntry<T>?> showCalendarEntryCreateForm<T>(
   int firstColumn = 0,
   CalendarKitEntryStyleOf<T>? entryStyleOf,
   CalendarKitThemeData? theme,
+  Set<CalendarResource> resources = const <CalendarResource>{},
 }) {
   final draft = CalendarEntry<T>(
     start: range.start,
@@ -71,6 +74,7 @@ Future<CalendarEntry<T>?> showCalendarEntryCreateForm<T>(
     color: color,
     payload: payload,
     isAllDay: range.isAllDay,
+    resources: resources,
   );
   return _showForm<T>(
     context,
@@ -355,10 +359,14 @@ CalendarNow _clockNow() {
 /// ([CalendarScheduleCheck]) under rules of [policy], a null one
 /// [UnrestrictedEditPolicy], the store's hours and [minuteStep] as they are
 /// when it opens, at the time [now] reads, a null one the device's clock
-/// read once per call; it checks again at each edit, at each change of the
+/// read once per call, booking [entry]'s resources
+/// ([CalendarEntry.resources]) and reading the entries booked on them
+/// through the store; it checks again at each edit, at each change of the
 /// store that moves the entries over the schedule's days, the store's zone
-/// or its hours, at the start of each minute, after a refused write and at
-/// a change of the entry's kind. The start's and the end's messages follow
+/// or its hours, or at every change of the store where the policy holds
+/// booking rules ([CalendarEditPolicy.bookingRules]), at the start of each
+/// minute, after a refused write and at a change of the entry's kind. Save
+/// keeps the entry's resources. The start's and the end's messages follow
 /// the check from the opening ([scheduleMessagesOf], then
 /// [CalendarEntryFormFields.scheduleMessagesOf]); a refused overlap shows
 /// in the notice. Save sends nothing while the title is blank, the fields'
@@ -446,8 +454,13 @@ class CalendarEntryForm<T> extends StatefulWidget {
   /// [CalendarKitLocalizations.scheduleOverlapRefusedMessage] of the other
   /// entry's title, too many days
   /// [CalendarKitLocalizations.scheduleTooManyDaysMessage] of [dayLimit],
-  /// and any other problem
-  /// [CalendarKitLocalizations.scheduleOtherProblemMessage].
+  /// a booking rule's buffer
+  /// [CalendarKitLocalizations.scheduleBufferRefusedMessage] of the other
+  /// entry's title, a booking rule's capacity
+  /// [CalendarKitLocalizations.scheduleCapacityRefusedMessage] of that
+  /// capacity, a booking rule's range over days the store has not read
+  /// [CalendarKitLocalizations.scheduleUnreadDaysMessage], and any other
+  /// problem [CalendarKitLocalizations.scheduleOtherProblemMessage].
   static String scheduleProblemMessage(
     CalendarScheduleProblem problem, {
     CalendarKitLocalizations strings = const DefaultCalendarKitLocalizations(),
@@ -485,6 +498,12 @@ class CalendarEntryForm<T> extends StatefulWidget {
         return strings.scheduleOverlapRefusedMessage(other.title);
       case CalendarScheduleRefused():
         return strings.scheduleRefusedMessage;
+      case CalendarScheduleBufferRefused(:final other):
+        return strings.scheduleBufferRefusedMessage(other.title);
+      case CalendarScheduleCapacityRefused(:final capacity):
+        return strings.scheduleCapacityRefusedMessage(capacity);
+      case CalendarScheduleUnreadDays():
+        return strings.scheduleUnreadDaysMessage;
       default:
         return strings.scheduleOtherProblemMessage;
     }
@@ -560,7 +579,10 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// instants, the second pass of a stretch the day's clock repeats after
   /// the first ([CalendarEditRules.firstSlot]'s `throughSecondPass`); and
   /// its first day's 00:00 to its last day's 24:00 where the start day
-  /// leaves no hour.
+  /// leaves no hour. The first search books the entry's resources, reads
+  /// the entries booked on them through the store and passes over an hour
+  /// the policy's booking rules refuse; the search for the first hour where
+  /// each is shared asks nothing of them.
   CalendarSchedule _openingSchedule() {
     final entry = _entry;
     final schedule = CalendarSchedule.of(
@@ -572,7 +594,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       return schedule;
     }
     final day = schedule.startDay;
-    final start = _rules.earliestStartOn(day, _now());
+    final now = _now();
+    final start = _rules.earliestStartOn(day, now);
     final shown = widget.store.entriesOn(day).map((shown) {
       return shown.entry;
     });
@@ -582,6 +605,9 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
           clearOf: shown,
           lengthMinutes: _timedLengthMinutes,
           throughSecondPass: true,
+          resources: entry.resources,
+          booked: widget.store,
+          now: now,
         ) ??
         _rules.firstSlot(
           start,
@@ -762,7 +788,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       oldWidget.store.removeListener(_storeChanged);
       widget.store.addListener(_storeChanged);
       // The build that follows shows the check; no setState is needed.
-      if (!_saving && _storeMoved()) {
+      if (!_saving && _storeAsksAgain()) {
         _recheck();
       }
     }
@@ -789,15 +815,23 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         !listEquals(_othersNow(), _checkedOthers);
   }
 
-  /// Checks the schedule again where the change moves what the check or
-  /// the build reads of the store ([_storeMoved]). So an entry another
-  /// write puts over or off the entry's days shows while the form is open,
-  /// and a read of other days, as a day picker browses, checks nothing. Not
-  /// while a send is in flight, whose own write notifies before it
-  /// completes, and which a draft's check would count as an overlap of its
-  /// own.
+  /// Whether a change of the store may move the check's answers: where the
+  /// policy holds booking rules, whose ranges reach past the schedule's
+  /// days, always; otherwise where it moves what the check or the build
+  /// reads of the store ([_storeMoved]).
+  bool _storeAsksAgain() {
+    return _rules.bookingRules.isNotEmpty || _storeMoved();
+  }
+
+  /// Checks the schedule again where the change may move its answers
+  /// ([_storeAsksAgain]). So an entry another write puts over or off the
+  /// entry's days, or anywhere in a booking rule's range, shows while the
+  /// form is open, and with no booking rules a read of other days, as a
+  /// day picker browses, checks nothing. Not while a send is in flight,
+  /// whose own write notifies before it completes, and which a draft's
+  /// check would count as an overlap of its own.
   void _storeChanged() {
-    if (_saving || !_storeMoved()) {
+    if (_saving || !_storeAsksAgain()) {
       return;
     }
     setState(_recheck);
@@ -892,8 +926,10 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   }
 
   /// The check of the schedule now, against [_othersNow], under the fields'
-  /// [CalendarEntryFormFields.scheduleOptions]; keeps what it read of the
-  /// store as [_checkedOthers], [_checkedZone] and [_checkedHours].
+  /// [CalendarEntryFormFields.scheduleOptions], booking the entry's
+  /// resources and reading the entries booked on them through the store;
+  /// keeps what it read of the store as [_checkedOthers], [_checkedZone]
+  /// and [_checkedHours].
   CalendarScheduleCheck<T> _checkNow() {
     final store = widget.store;
     final others = _othersNow();
@@ -907,6 +943,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       others: others,
       entry: _isDraft ? null : _entry,
       options: _fields.scheduleOptions,
+      resources: _entry.resources,
+      booked: store,
     );
   }
 
@@ -1047,6 +1085,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       color: _fields.color,
       payload: _fields.payload,
       isAllDay: check.schedule.isAllDay,
+      resources: _entry.resources,
     );
     final CalendarEntry<T> stored;
     try {

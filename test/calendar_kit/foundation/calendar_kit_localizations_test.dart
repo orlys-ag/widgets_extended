@@ -200,6 +200,19 @@ void main() {
       strings.scheduleRefusedMessage,
       "The calendar's rules refuse this time.",
     );
+    expect(
+      strings.scheduleBufferRefusedMessage("Standup"),
+      "Too close to Standup.",
+    );
+    expect(
+      strings.scheduleCapacityRefusedMessage(2),
+      "No more than 2 bookings at a time.",
+    );
+    expect(
+      strings.scheduleUnreadDaysMessage,
+      "This time can't be checked: the calendar hasn't loaded the days it "
+      "needs.",
+    );
     expect(strings.scheduleOtherProblemMessage, "This time isn't allowed.");
   });
 

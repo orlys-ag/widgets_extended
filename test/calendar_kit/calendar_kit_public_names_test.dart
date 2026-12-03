@@ -208,4 +208,27 @@ void main() {
       );
     }
   });
+
+  test("KP5 a file that imports of this package only its barrel names the "
+      "types the workspace's booking members take, each shown by the "
+      "calendar or scheduling barrel, which the package barrel "
+      "re-exports", () {
+    // Each reference compiles only where the package barrel shows its name.
+    final types = <String, Type>{
+      "CalendarResource": CalendarResource,
+      "CalendarMoveRequest": CalendarMoveRequest<String>,
+    };
+    final shown = <String>{
+      for (final path in moduleBarrelPaths)
+        ...shownNames(File(path).readAsStringSync()),
+    };
+    expect(types.keys.toSet().difference(shown), isEmpty);
+    final packageBarrel = File(packageBarrelPath).readAsLinesSync();
+    for (final path in moduleBarrelPaths) {
+      expect(
+        packageBarrel,
+        contains("export '${path.substring("lib/".length)}';"),
+      );
+    }
+  });
 }

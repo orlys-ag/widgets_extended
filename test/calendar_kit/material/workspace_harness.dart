@@ -267,10 +267,12 @@ CalendarWorkspaceController<String> controllerOf(
 /// [builders], its loading and failure states by [loadingBuilder] and
 /// [failureBuilder], its chips' kinds named by [entryKindOf], its clock
 /// [clock], its today [today] and its bottom room [bottomPadding], its
-/// forms' theme [formTheme], its drafts' payloads [payloadOf] and its
-/// settings sheet's barrier [settingsBarrierColor]. Under [kitTheme], where given, it lies under that
-/// [CalendarKitTheme]; [localizationsDelegates] go to the app, and
-/// [modalBarrierColor] to its theme's bottom sheet theme.
+/// forms' theme [formTheme], its drafts' payloads [payloadOf], its
+/// settings sheet's barrier [settingsBarrierColor], its creates' resources
+/// [createResources] and its moves' warnings' callback [onMoveWarnings].
+/// Under [kitTheme], where given, it lies under that [CalendarKitTheme];
+/// [localizationsDelegates] go to the app, and [modalBarrierColor] to its
+/// theme's bottom sheet theme.
 Future<void> pumpWorkspace(
   WidgetTester tester,
   CalendarWorkspaceController<String> controller, {
@@ -290,6 +292,8 @@ Future<void> pumpWorkspace(
       const <LocalizationsDelegate<Object?>>[],
   Color? modalBarrierColor,
   String Function(CalendarCreateRange range) payloadOf = draftPayloadOf,
+  Set<CalendarResource> createResources = const <CalendarResource>{},
+  ValueChanged<CalendarMoveRequest<String>>? onMoveWarnings,
 }) async {
   Widget body = shown
       ? CalendarWorkspace<String>(
@@ -310,6 +314,8 @@ Future<void> pumpWorkspace(
           today: today,
           bottomPadding: bottomPadding,
           settingsBarrierColor: settingsBarrierColor,
+          createResources: createResources,
+          onMoveWarnings: onMoveWarnings,
         )
       : const SizedBox.shrink();
   if (kitTheme != null) {

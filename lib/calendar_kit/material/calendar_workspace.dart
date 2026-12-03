@@ -277,14 +277,17 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// form, and on any other the read-only form; a create the calendar's
 /// gestures or [CalendarWorkspaceController.createOnSelectedDay] pick opens
 /// the create form on a draft of [draftPayloadOf]'s payload and
-/// [draftColor]; an Agenda card's Edit opens the edit form, and its Delete
-/// asks first ([showCalendarEntryDeleteConfirmation]), then deletes. Each
-/// form takes the store, [delegate], [entryStyleOf], the forms' theme, the
-/// settings' hour labels, and where it takes them the controller's edit
-/// policy, the settings' step and first weekday, and the time now on the
-/// store's zone's clock, read from [clock], its day [today] where given.
+/// [draftColor], booked on the create's [CalendarCreateDetails.resources],
+/// which are [createResources]; an Agenda card's Edit opens the edit form,
+/// and its Delete asks first ([showCalendarEntryDeleteConfirmation]), then
+/// deletes. Each form takes the store, [delegate], [entryStyleOf], the
+/// forms' theme, the settings' hour labels, and where it takes them the
+/// controller's edit policy, the settings' step and first weekday, and the
+/// time now on the store's zone's clock, read from [clock], its day
+/// [today] where given.
 ///
-/// A move or a resize writes [CalendarStore.requestMove]; where it, or a
+/// A move or a resize writes [CalendarStore.requestMove], and once it is
+/// written hands a request with warnings to [onMoveWarnings]; where it, or a
 /// card's delete, fails, a snack bar says why in [delegate]'s words
 /// ([CalendarEntryFormDelegate.moveFailureMessageOf] or
 /// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's
@@ -307,7 +310,8 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// The workspace builds again only at a notify of [controller] or a build
 /// of its parent: a zoom, a scroll, a selection or a store notify builds
 /// only inside the calendar, and a build that changes no setting hands the
-/// calendar `==` callbacks and header builder, and the same edit policy.
+/// calendar `==` callbacks and header builder, the same edit policy, and
+/// the [createResources] it was given.
 class CalendarWorkspace<T> extends StatefulWidget {
   /// A workspace showing [controller].
   const CalendarWorkspace({
@@ -329,6 +333,8 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.today,
     this.bottomPadding = 0.0,
     this.settingsBarrierColor,
+    this.createResources = const <CalendarResource>{},
+    this.onMoveWarnings,
   });
 
   /// The state the workspace shows: its store, calendar controller, zones
@@ -397,6 +403,20 @@ class CalendarWorkspace<T> extends StatefulWidget {
   /// The colour of the settings sheet's barrier; null for the Material
   /// theme's `BottomSheetThemeData.modalBarrierColor`.
   final Color? settingsBarrierColor;
+
+  /// The resources each create the calendar reports books
+  /// ([CalendarView.createResources]): the calendar tests a create's slot
+  /// as booking them, and the create form opens on a draft booked on them.
+  /// Read as given, so an app replaces the set rather than changing it.
+  final Set<CalendarResource> createResources;
+
+  /// Called with each grid move or resize request whose
+  /// [CalendarMoveRequest.warnings] are not empty, once the store has
+  /// written it ([CalendarStore.requestMove]), where the workspace is still
+  /// mounted and shows the controller the request came through; never for
+  /// a write that fails. The callback called is the one the workspace held
+  /// when the request came. Null hands the warnings to no one.
+  final ValueChanged<CalendarMoveRequest<T>>? onMoveWarnings;
 
   @override
   State<CalendarWorkspace<T>> createState() {
@@ -544,14 +564,20 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       firstColumn: settings.weekdays.firstColumn,
       entryStyleOf: widget.entryStyleOf,
       theme: _formTheme,
+      resources: details.resources,
     );
   }
 
-  /// Writes a grid move or resize, and says why where it fails.
+  /// Writes a grid move or resize, and says why where it fails; once it is
+  /// written, hands a request with warnings to the
+  /// [CalendarWorkspace.onMoveWarnings] read before the write, where the
+  /// workspace still shows the controller the request came through.
   Future<void> _move(CalendarMoveRequest<T> request) async {
+    final controller = widget.controller;
     final delegate = widget.delegate;
+    final onMoveWarnings = widget.onMoveWarnings;
     try {
-      await widget.controller.store.requestMove(request.requested);
+      await controller.store.requestMove(request.requested);
     } on Object catch (error) {
       if (mounted) {
         showCalendarKitWriteFailure(
@@ -563,6 +589,12 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
           theme: _messageTheme,
         );
       }
+      return;
+    }
+    if (onMoveWarnings != null &&
+        request.warnings.isNotEmpty &&
+        _shows(controller)) {
+      onMoveWarnings(request);
     }
   }
 
@@ -695,6 +727,7 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       onCreateReadFailed: _createReadFailed,
       headerBuilder: _buildHeader,
       bottomPadding: widget.bottomPadding,
+      createResources: widget.createResources,
     );
   }
 }
