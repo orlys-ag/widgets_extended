@@ -1,11 +1,18 @@
-/// What a booking read answers: [CalendarBookingReader], the entries booked
-/// on a set of resources over a range of days, which every calendar reader
-/// is.
+/// What a booking rule reads and answers: [CalendarBookingReader], the
+/// entries booked on a set of resources over a range of days, which every
+/// calendar reader is; the range a rule names, [CalendarBookingRange], and
+/// the entries booked over it, [CalendarBookedEntries]; and its answer,
+/// [CalendarBookingAnswer], of refusals and [CalendarScheduleWarning]s,
+/// with the refusal of a range the reader has not read,
+/// [CalendarScheduleUnreadDays].
 library;
+
+import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import 'schedule_problem.dart';
 
 /// The entries the booked reads have examined, in a debug build: each
 /// entry a [CalendarBookingReader.visitBooked] looks at, visited or passed
@@ -140,4 +147,234 @@ bool entryBooksAny<T>(CalendarEntry<T> entry, Set<CalendarResource> resources) {
     }
   }
   return false;
+}
+
+/// The range a booking rule reads around a change: from [start] to [end],
+/// instants on the reader's clock, over the [resources] of the change's
+/// whose entries to read, or all of them where it is null.
+///
+/// Compared by both times as instants and by [resources] as a set.
+@immutable
+final class CalendarBookingRange {
+  /// The range from [start] to [end] over [resources], held as given.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `end` where [end]
+  /// is not after [start].
+  CalendarBookingRange({
+    required this.start,
+    required this.end,
+    this.resources,
+  }) {
+    if (!end.isAfter(start)) {
+      throw ArgumentError.value(
+        end,
+        "end",
+        "A booking range ends after its start, $start",
+      );
+    }
+  }
+
+  /// Where the range starts, on the reader's clock.
+  final DateTime start;
+
+  /// Where the range ends, an exclusive end, on the reader's clock.
+  final DateTime end;
+
+  /// The resources of the change's whose entries to read, null for all of
+  /// them; a resource the change does not book reads nothing.
+  final Set<CalendarResource>? resources;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarBookingRange &&
+        sameTime(other.start, start) &&
+        sameTime(other.end, end) &&
+        setEquals(other.resources, resources);
+  }
+
+  @override
+  int get hashCode {
+    final resources = this.resources;
+    return Object.hash(
+      start.microsecondsSinceEpoch,
+      end.microsecondsSinceEpoch,
+      resources == null ? null : Object.hashAllUnordered(resources),
+    );
+  }
+
+  @override
+  String toString() {
+    final resources = this.resources;
+    return "CalendarBookingRange(${CalendarDates.isoDate(start)} "
+        "${CalendarDates.isoTime(CalendarDates.minuteOfDay(start))} to "
+        "${CalendarDates.isoDate(end)} "
+        "${CalendarDates.isoTime(CalendarDates.minuteOfDay(end))}"
+        "${resources == null ? "" : ", over $resources"})";
+  }
+}
+
+/// The entries booked over a booking rule's range, which the rule visits
+/// in place: those its reader shows booked on [resources] whose times meet
+/// the [range]'s, the entry [excludedId] names left out.
+///
+/// A rule keeps it no longer than the ask it was given for.
+final class CalendarBookedEntries<T> {
+  /// The entries [reader] shows booked on [resources] over [range], less
+  /// the entry [excludedId].
+  CalendarBookedEntries(
+    CalendarBookingReader<T> reader,
+    this.range, {
+    required this.resources,
+    this.excludedId,
+  }) : _reader = reader;
+
+  final CalendarBookingReader<T> _reader;
+
+  /// The range read.
+  final CalendarBookingRange range;
+
+  /// The resources read, as the edit rules give them: those of the
+  /// change's the range names, or all of the change's where it names none.
+  final Set<CalendarResource> resources;
+
+  /// The id of the entry the change moves or resizes, which is never
+  /// visited; null for a create.
+  final String? excludedId;
+
+  /// Calls [visit] with each entry the reader shows booked on [resources]
+  /// whose times meet the [range]'s, a start before its end and an end
+  /// after its start, all-day ones included, the entry [excludedId] left
+  /// out, each once, in no set order, up to the first for which [visit]
+  /// returns true; returns whether one did. It allocates nothing per
+  /// entry.
+  bool visit(bool Function(CalendarEntry<T> entry) visit) {
+    final start = range.start;
+    final end = range.end;
+    final excluded = excludedId;
+    return _reader.visitBooked(resources, start, end, (entry) {
+      if (excluded != null && entry.id == excluded) {
+        return false;
+      }
+      if (!entry.start.isBefore(end) || !start.isBefore(entry.end)) {
+        return false;
+      }
+      return visit(entry);
+    });
+  }
+}
+
+/// What a booking rule answers of a change: the [refusals] that refuse it,
+/// and the [warnings] that let it go ahead with a note for the host.
+///
+/// Compared by both lists, in order.
+@immutable
+final class CalendarBookingAnswer {
+  /// An answer of [refusals] and [warnings], each empty by default.
+  const CalendarBookingAnswer({
+    this.refusals = const <CalendarScheduleProblem>[],
+    this.warnings = const <CalendarScheduleWarning>[],
+  });
+
+  /// The answer that neither refuses nor warns.
+  static const CalendarBookingAnswer admitted = CalendarBookingAnswer();
+
+  /// Why the change is refused; empty where it is not.
+  final List<CalendarScheduleProblem> refusals;
+
+  /// The notes the change goes ahead with.
+  final List<CalendarScheduleWarning> warnings;
+
+  /// Whether [refusals] is not empty.
+  bool get refuses {
+    return refusals.isNotEmpty;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarBookingAnswer &&
+        listEquals(other.refusals, refusals) &&
+        listEquals(other.warnings, warnings);
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(Object.hashAll(refusals), Object.hashAll(warnings));
+  }
+
+  @override
+  String toString() {
+    return "CalendarBookingAnswer(refusals: $refusals, warnings: $warnings)";
+  }
+}
+
+/// Why a booking rule lets a change go ahead with a note for the host, such
+/// as overtime: answered beside a rule's refusals
+/// ([CalendarBookingAnswer.warnings]), it refuses nothing. A host extends
+/// it, in a class it declares `final` or `base`, and names each in its own
+/// words.
+///
+/// Compared by type, and by the data a subclass carries.
+@immutable
+abstract base class CalendarScheduleWarning {
+  /// Const, so a subclass can be const.
+  const CalendarScheduleWarning();
+
+  @override
+  bool operator ==(Object other) {
+    return other.runtimeType == runtimeType;
+  }
+
+  @override
+  int get hashCode {
+    return runtimeType.hashCode;
+  }
+
+  @override
+  String toString() {
+    return "$runtimeType";
+  }
+}
+
+/// A booking rule's range holds a day the reader has not read, from
+/// [first] to [last], so the rule is not asked and the change is refused:
+/// a rule never answers over entries the reader does not hold.
+final class CalendarScheduleUnreadDays extends CalendarScheduleProblem {
+  /// The refusal of a range whose first unread day is [first] and whose
+  /// last is [last].
+  const CalendarScheduleUnreadDays(this.first, this.last);
+
+  /// The first day of the range the reader has not read, a day start on
+  /// the reader's clock, so a host can prefetch from it.
+  final DateTime first;
+
+  /// The last day of the range the reader has not read, a day start on the
+  /// reader's clock.
+  final DateTime last;
+
+  @override
+  bool get atEnd {
+    return false;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other.runtimeType == runtimeType &&
+        other is CalendarScheduleUnreadDays &&
+        sameTime(other.first, first) &&
+        sameTime(other.last, last);
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      first.microsecondsSinceEpoch,
+      last.microsecondsSinceEpoch,
+    );
+  }
+
+  @override
+  String toString() {
+    return "CalendarScheduleUnreadDays(${CalendarDates.isoDate(first)} to "
+        "${CalendarDates.isoDate(last)})";
+  }
 }

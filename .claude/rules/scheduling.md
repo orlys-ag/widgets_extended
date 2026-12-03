@@ -14,7 +14,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
 |---|---|---|---|---|
 | Dates | `lib/scheduling/dates/` | `scheduling-dates.md` | Of Flutter, only `package:flutter/foundation.dart`; of packages, `calendar_dates.dart` alone imports `package:timezone/timezone.dart` and re-exports its `Location` and `TZDateTime` to the layers above; of the module, nothing outside this layer | `CalendarDates`, day numbers, wall minutes, month grids, weekday sets, day hours and the hour label format |
 | Entries | `lib/scheduling/entries/` | `scheduling-entries.md` | `dart:ui` for `Color`, and of Flutter only `package:flutter/foundation.dart` | `CalendarEntry<T>`, the `CalendarResource`s it is booked on, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract |
-| Policy | `lib/scheduling/policy/` | `scheduling-policy.md` | Of Flutter, only `package:flutter/foundation.dart` | The overlap rule, the per-resource conflict policy `NoResourceOverlapsPolicy`, the history lock, `CalendarEditPolicy`, `CalendarEditRules`, the schedule check |
+| Policy | `lib/scheduling/policy/` | `scheduling-policy.md` | Of Flutter, only `package:flutter/foundation.dart` | The overlap rule, the per-resource conflict policy `NoResourceOverlapsPolicy`, the history lock, `CalendarEditPolicy`, the booking rules on `CalendarBookingRule` with their `CalendarScheduleWarning`s, `CalendarEditRules`, the schedule check |
 | Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores |
 
 ## Conventions of the module
@@ -35,8 +35,9 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `shared-calendar-conventions.md` states. Each class the barrel shows says
   how a host builds on it: `CalendarEntryReader`, `CalendarStore`, its two
   stores, `CalendarEditPolicy`, `CalendarScheduleProblem`,
-  `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource` and
-  `CalendarBookingReader` are `base`,
+  `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource`,
+  `CalendarBookingReader`, `CalendarBookingRule` and
+  `CalendarScheduleWarning` are `base`,
   `CalendarDataSource` is an `interface`,
   and every other class is `final` or `sealed`. A vocabulary that will
   grow, such as item kinds, refusal reasons, resource kinds or recurrence

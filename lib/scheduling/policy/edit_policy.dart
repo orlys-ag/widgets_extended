@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import 'booking.dart';
 import 'schedule_problem.dart';
 
 /// The time a [CalendarEditPolicy] answers at: the clock reading [time],
@@ -341,9 +342,9 @@ final class CalendarChange<T> {
 /// error. A subclass with fields compares them in `==` and `hashCode`.
 ///
 /// The views ask it only where they are editable, and read [dayLimit],
-/// [allowsOverlaps] and [refusesOverlapsByResource], and Week and Day
-/// [refusesEveryOverlap] where [allowsOverlaps] is false, each time they
-/// take a policy. They ask
+/// [allowsOverlaps], [refusesOverlapsByResource] and [bookingRules], and
+/// Week and Day [refusesEveryOverlap] where [allowsOverlaps] is false, each
+/// time they take a policy. They ask
 /// [mayOverlap] only where [allowsOverlaps] is false, and a per-pair ask
 /// through [mayOverlap]'s default, or through [CalendarEditPolicy.all], reads
 /// [allowsOverlaps] again. An answer that throws in a drag's gates, which the
@@ -373,7 +374,8 @@ abstract base class CalendarEditPolicy<T> {
   /// [refusesEveryOverlap] is true where that of any one whose
   /// [allowsOverlaps] is false is; [refusesOverlapsByResource] is true
   /// where its [allowsOverlaps] is false and that of every one whose
-  /// [allowsOverlaps] is false is; [resizableEdges] are the edges every
+  /// [allowsOverlaps] is false is; [bookingRules] are every one's rules,
+  /// in their order; [resizableEdges] are the edges every
   /// one gives; [earliestStartOn] is the latest instant they give, and
   /// null where any gives null; and [dayLimit] is the least limit they
   /// give, and null where none gives one. A plain day given to
@@ -550,6 +552,15 @@ abstract base class CalendarEditPolicy<T> {
   /// resource lets the askers pass that pair unasked.
   bool get refusesOverlapsByResource {
     return false;
+  }
+
+  /// The booking rules the askers ask of each timed change and create,
+  /// beside the policy's other answers: none here. A [CalendarBookingRule]
+  /// answers itself, and [CalendarEditPolicy.all] every one of its
+  /// policies' rules in their order. Read once when `CalendarEditRules` are
+  /// made, never per change.
+  List<CalendarBookingRule<T>> get bookingRules {
+    return const <Never>[];
   }
 
   /// Whether the change [candidate] gives may share time with [other]:
@@ -817,6 +828,92 @@ final class NoResourceOverlapsPolicy<T, R extends CalendarResource>
   }
 }
 
+/// What a booking rule is asked about: the change's [candidate], its times,
+/// its stored entry for a move or a resize and the resources it books, and
+/// the time [now] it is asked at. One is made per test of a change and
+/// shared by every rule asked; a later release tells a rule more as a field
+/// of it.
+///
+/// Compared by both fields.
+@immutable
+final class CalendarBookingAsk<T> {
+  /// The ask about [candidate] at [now].
+  const CalendarBookingAsk({required this.candidate, required this.now});
+
+  /// The change asked about.
+  final CalendarOverlapCandidate<T> candidate;
+
+  /// The time it is asked at.
+  final CalendarNow now;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarBookingAsk<T> &&
+        other.candidate == candidate &&
+        other.now == now;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(candidate, now);
+  }
+
+  @override
+  String toString() {
+    return "CalendarBookingAsk($candidate, $now)";
+  }
+}
+
+/// A policy that limits bookings through one range hook: around each timed
+/// change or create it names a range ([rangeOf]), and answers from the
+/// entries booked on the change's resources over it ([answerOf]), with
+/// refusals that refuse the change and warnings that let it go ahead.
+///
+/// A host extends it, in a class it declares `final` or `base`, and passes
+/// it as a policy, alone or combined with others
+/// ([CalendarEditPolicy.all]), whose [bookingRules] the askers read: the
+/// edit rules (`CalendarEditRules.admitsBooking`,
+/// `CalendarEditRules.bookingAnswerOf` and `CalendarEditRules.firstSlot`
+/// where it is told the time), the schedule check, and a calendar's views
+/// at each gate, crossing and create of a timed change. It is asked only of
+/// a timed change or create, never of an all-day one, which shares time
+/// with nothing.
+///
+/// A null [rangeOf] means the rule does not apply: it reads nothing and is
+/// asked no [answerOf]. A range holding a day the reader has not read
+/// (`CalendarBookingReader.isRead`) refuses the change with a
+/// [CalendarScheduleUnreadDays] without asking [answerOf], so a host whose
+/// rules reach past the days the calendar shows gives its
+/// `CachingCalendarStore` a `readAhead` that covers them. The entries
+/// [answerOf] visits are those booked on the candidate's resources that
+/// the range names, or on all of them where it names none, and never
+/// another resource's, the changed entry left out. Both answers are
+/// questions, as every answer of the policy is, and keep neither the ask
+/// nor the booked entries past the call.
+abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
+  /// Const, so a subclass can be const.
+  const CalendarBookingRule();
+
+  /// This rule alone.
+  @override
+  @nonVirtual
+  List<CalendarBookingRule<T>> get bookingRules {
+    return <CalendarBookingRule<T>>[this];
+  }
+
+  /// The range this rule reads around [ask]'s change, on the change's
+  /// clock; null where the rule does not apply to it.
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<T> ask);
+
+  /// This rule's answer of [ask]'s change, from the entries [booked] over
+  /// the range [rangeOf] named: [CalendarBookingAnswer.admitted] where it
+  /// neither refuses nor warns.
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<T> ask,
+    CalendarBookedEntries<T> booked,
+  );
+}
+
 /// The policy [CalendarEditPolicy.all] makes of [policies].
 final class _AllEditPolicies<T> extends CalendarEditPolicy<T> {
   const _AllEditPolicies(this.policies);
@@ -932,6 +1029,13 @@ final class _AllEditPolicies<T> extends CalendarEditPolicy<T> {
       }
     }
     return false;
+  }
+
+  @override
+  List<CalendarBookingRule<T>> get bookingRules {
+    return List<CalendarBookingRule<T>>.unmodifiable(<CalendarBookingRule<T>>[
+      for (final policy in policies) ...policy.bookingRules,
+    ]);
   }
 
   @override

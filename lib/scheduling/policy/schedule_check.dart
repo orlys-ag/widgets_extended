@@ -62,9 +62,9 @@ final class CalendarScheduleOptions {
 /// made on [now]'s clock, as [CalendarEditRules.earliestStartOn] reads a
 /// plain day ([CalendarSchedule.timesOn]).
 ///
-/// [problems] is answered when the check is made; [overlaps],
-/// [firstStartMinute], [nextFree], [startFixed], [firstStartDay] and
-/// [endDays] on their first read, each once.
+/// [problems] and [warnings] are answered when the check is made;
+/// [overlaps], [firstStartMinute], [nextFree], [startFixed],
+/// [firstStartDay] and [endDays] on their first read, each once.
 final class CalendarScheduleCheck<T> {
   /// The check of [schedule] under [rules] at [now], for the stored
   /// [entry], or for a new entry where it is null, with [others] the
@@ -89,6 +89,7 @@ final class CalendarScheduleCheck<T> {
        resources = resources ?? entry?.resources ?? const <CalendarResource>{} {
     _times = schedule.timesOn(zoneOf(now.time));
     problems = List<CalendarScheduleProblem>.unmodifiable(_findProblems());
+    warnings = _foundWarnings;
   }
 
   /// The schedule checked.
@@ -148,9 +149,23 @@ final class CalendarScheduleCheck<T> {
   /// skipped, end skipped, outside the hours; for a new entry past day or
   /// before the earliest start, and for a stored one the policy's refusals
   /// of the change in the order it gives them
-  /// ([CalendarEditPolicy.refusalsOf]); then each refused overlap. Empty
-  /// where it is admitted. Unmodifiable.
+  /// ([CalendarEditPolicy.refusalsOf]); then each refused overlap; then,
+  /// for a timed schedule where [timesChecked], the refusals of the rules'
+  /// booking rules ([CalendarEditRules.bookingAnswerOf]) in their order,
+  /// read through [booked], or with none through a
+  /// [CalendarBookingReader.of] of the others holding the days from the
+  /// schedule's start day to its last. Empty where it is admitted.
+  /// Unmodifiable.
   late final List<CalendarScheduleProblem> problems;
+
+  /// The warnings the rules' booking rules answer for a timed schedule
+  /// where [timesChecked], in their order, beside [problems]
+  /// ([CalendarEditRules.bookingAnswerOf]); none otherwise. A warning
+  /// refuses nothing. Unmodifiable.
+  late final List<CalendarScheduleWarning> warnings;
+
+  List<CalendarScheduleWarning> _foundWarnings =
+      const <CalendarScheduleWarning>[];
 
   /// Whether the schedule has no problems.
   bool get admitted {
@@ -304,6 +319,7 @@ final class CalendarScheduleCheck<T> {
       clearOf: clear,
       resources: resources,
       booked: booked,
+      now: now,
       excludedId: id,
       from: from,
       occurrence: occurrence,
@@ -510,17 +526,41 @@ final class CalendarScheduleCheck<T> {
         ),
       );
     }
-    if (!rules.allowsOverlaps && overlaps.isNotEmpty) {
-      final candidate = CalendarOverlapCandidate<T>(
+    // One candidate of the times, shared by the overlap asks and the rule
+    // asks.
+    CalendarOverlapCandidate<T>? candidate;
+    CalendarOverlapCandidate<T> candidateOfTimes() {
+      return candidate ??= CalendarOverlapCandidate<T>(
         start: times.start,
         end: times.end,
         entry: entry,
         resources: resources,
       );
+    }
+
+    if (!rules.allowsOverlaps && overlaps.isNotEmpty) {
       for (final other in overlaps) {
-        if (!policy.mayOverlap(candidate, other)) {
+        if (!policy.mayOverlap(candidateOfTimes(), other)) {
           found.add(CalendarScheduleOverlapRefused<T>(other));
         }
+      }
+    }
+    if (!isAllDay && rules.bookingRules.isNotEmpty) {
+      final reader =
+          booked ??
+          CalendarBookingReader<T>.of(
+            _others,
+            first: times.start,
+            last: CalendarDates.dateOfDayNumber(
+              CalendarDates.lastDayNumberOf(times.start, times.end),
+            ),
+          );
+      final answer = rules.bookingAnswerOf(candidateOfTimes(), reader, now);
+      found.addAll(answer.refusals);
+      if (answer.warnings.isNotEmpty) {
+        _foundWarnings = List<CalendarScheduleWarning>.unmodifiable(
+          answer.warnings,
+        );
       }
     }
     return found;

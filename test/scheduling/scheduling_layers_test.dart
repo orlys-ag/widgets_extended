@@ -246,8 +246,23 @@ void main() {
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
         },
-        "lib/scheduling/policy/booking.dart": <String>{"CalendarBookingReader"},
+        "lib/scheduling/policy/booking.dart": <String>{
+          "CalendarBookedEntries",
+          "CalendarBookingAnswer",
+          "CalendarBookingRange",
+          "CalendarBookingReader",
+          "CalendarScheduleUnreadDays",
+          "CalendarScheduleWarning",
+        },
+        "lib/scheduling/policy/booking_rules.dart": <String>{
+          "CalendarBufferRule",
+          "CalendarCapacityRule",
+          "CalendarScheduleBufferRefused",
+          "CalendarScheduleCapacityRefused",
+        },
         "lib/scheduling/policy/edit_policy.dart": <String>{
+          "CalendarBookingAsk",
+          "CalendarBookingRule",
           "CalendarChange",
           "CalendarEditPolicy",
           "CalendarNow",
@@ -352,6 +367,8 @@ void main() {
       "CalendarSourceChange",
       "CalendarResource",
       "CalendarBookingReader",
+      "CalendarBookingRule",
+      "CalendarScheduleWarning",
     };
     const interfaces = <String>{"CalendarDataSource"};
     final shown = <String>{
@@ -1000,5 +1017,27 @@ void main() {
       for (final name in booking)
         if (!shown.contains(name)) name,
     ], isEmpty);
-  }, skip: true);
+  });
+
+  test("SY17 the booking file names nothing of the edit policy's file in a "
+      "directive, and the edit policy's file imports it, so the two hold "
+      "no import cycle", () {
+    const booking = "lib/scheduling/policy/booking.dart";
+    const editPolicy = "lib/scheduling/policy/edit_policy.dart";
+    Set<String> targetsOf(String path) {
+      return <String>{
+        for (final uri in directiveUris(File(path).readAsStringSync()))
+          if (!Uri.parse(uri).hasScheme) Uri.parse(path).resolve(uri).path,
+      };
+    }
+
+    final fromBooking = targetsOf(booking);
+    // Setup sanity: the scan reads the booking file's relative imports.
+    expect(
+      fromBooking,
+      contains("lib/scheduling/policy/schedule_problem.dart"),
+    );
+    expect(fromBooking, isNot(contains(editPolicy)));
+    expect(targetsOf(editPolicy), contains(booking));
+  });
 }
