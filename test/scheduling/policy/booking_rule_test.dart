@@ -800,7 +800,7 @@ void main() {
     );
   });
 
-  test("BR10 the reader a list makes answers isRead for its days alone", () {
+  test("BR11 the reader a list makes answers isRead for its days alone", () {
     final reader = CalendarBookingReader<String>.of(
       const <CalendarEntry<String>>[],
       first: DateTime(2026, 4, 21),
@@ -810,5 +810,94 @@ void main() {
     expect(reader.isRead(DateTime(2026, 4, 21)), isTrue);
     expect(reader.isRead(DateTime(2026, 4, 22)), isTrue);
     expect(reader.isRead(DateTime(2026, 4, 23)), isFalse);
+  });
+
+  test("BR12 a stored entry's next free range, read through a store, never "
+      "counts the entry at its stored times in a buffer or a capacity "
+      "rule's range, as the check of that range does not", () {
+    // A buffer of 15 minutes beside the per-resource policy: A's entry to
+    // 11:00 keeps the stored entry, moved over it, from 11:15 on.
+    final aEarly = booking("a-early", on(1, 10), on(1, 11), <CalendarResource>{
+      stylistA,
+    });
+    final storedOnA = booking(
+      "stored",
+      on(1, 12),
+      on(1, 13),
+      <CalendarResource>{stylistA},
+    );
+    final buffered = rulesOf(
+      CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        CalendarBufferRule<String, Stylist>(
+          buffer: const Duration(minutes: 15),
+        ),
+      ]),
+    );
+    // A capacity of 1 per room alone: room 1's entry to 11:00 keeps the
+    // stored entry, moved over it, from 11:00 on, though the stored entry
+    // at its stored times, from 11:30, would fill the room.
+    const roomOne = Room("1");
+    final roomEarly = booking(
+      "room-early",
+      on(1, 10),
+      on(1, 11),
+      <CalendarResource>{roomOne},
+    );
+    final storedInRoom = booking(
+      "stored",
+      on(1, 11, 30),
+      on(1, 12, 30),
+      <CalendarResource>{roomOne},
+    );
+    final capped = rulesOf(CalendarCapacityRule<String, Room>(capacity: 1));
+    final cases =
+        <
+          (
+            String,
+            CalendarEditRules<String>,
+            List<CalendarEntry<String>>,
+            DateTime,
+          )
+        >[
+          (
+            "buffer",
+            buffered,
+            <CalendarEntry<String>>[aEarly, storedOnA],
+            on(1, 11, 15),
+          ),
+          (
+            "capacity",
+            capped,
+            <CalendarEntry<String>>[roomEarly, storedInRoom],
+            on(1, 11),
+          ),
+        ];
+    for (final (name, rules, entries, freeAt) in cases) {
+      final store = storeOf(entries);
+      for (final reader in <CalendarBookingReader<String>?>[null, store]) {
+        final how = "$name, ${reader == null ? "others" : "booked"}";
+        final check = CalendarScheduleCheck<String>(
+          schedule: CalendarSchedule.of(
+            on(1, 10, 30),
+            on(1, 11, 30),
+            isAllDay: false,
+          ),
+          rules: rules,
+          now: earlier,
+          others: entries,
+          entry: entries.last,
+          booked: reader,
+        );
+        final free = CalendarSchedule.of(
+          freeAt,
+          freeAt.add(const Duration(hours: 1)),
+          isAllDay: false,
+        );
+        expect(check.problems, isNotEmpty, reason: how);
+        expect(check.nextFree, free, reason: how);
+        expect(check.withSchedule(free).problems, isEmpty, reason: how);
+      }
+    }
   });
 }

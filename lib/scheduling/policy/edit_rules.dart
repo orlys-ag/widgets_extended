@@ -317,12 +317,23 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T> booked,
     CalendarNow now,
   ) {
+    return _admitsBooking(candidate, booked, now, candidate.entry?.id);
+  }
+
+  /// [admitsBooking], each rule's reads leaving out the entry [excludedId]
+  /// names.
+  bool _admitsBooking(
+    CalendarOverlapCandidate<T> candidate,
+    CalendarBookingReader<T> booked,
+    CalendarNow now,
+    String? excludedId,
+  ) {
     if (bookingRules.isEmpty) {
       return true;
     }
     final ask = CalendarBookingAsk<T>(candidate: candidate, now: now);
     for (final rule in bookingRules) {
-      final answer = _answerOf(rule, ask, booked);
+      final answer = _answerOf(rule, ask, booked, excludedId);
       if (answer != null && answer.refuses) {
         return false;
       }
@@ -358,7 +369,7 @@ final class CalendarEditRules<T> {
     List<CalendarScheduleProblem>? refusals;
     List<CalendarScheduleWarning>? warnings;
     for (final rule in bookingRules) {
-      final answer = _answerOf(rule, ask, booked);
+      final answer = _answerOf(rule, ask, booked, candidate.entry?.id);
       if (answer == null) {
         continue;
       }
@@ -382,12 +393,14 @@ final class CalendarEditRules<T> {
     );
   }
 
-  /// [rule]'s answer of [ask], as [bookingAnswerOf] states; null where the
-  /// rule does not apply.
+  /// [rule]'s answer of [ask], as [bookingAnswerOf] states, its entries
+  /// read less the entry [excludedId] names; null where the rule does not
+  /// apply.
   CalendarBookingAnswer? _answerOf(
     CalendarBookingRule<T> rule,
     CalendarBookingAsk<T> ask,
     CalendarBookingReader<T> booked,
+    String? excludedId,
   ) {
     final range = rule.rangeOf(ask);
     if (range == null) {
@@ -420,7 +433,7 @@ final class CalendarEditRules<T> {
         booked,
         range,
         resources: _resourcesToRead(candidate.resources, range.resources),
-        excludedId: candidate.entry?.id,
+        excludedId: excludedId,
       ),
     );
   }
@@ -578,7 +591,7 @@ final class CalendarEditRules<T> {
   /// [clearOf] booked on one of them; every other entry is absent to the
   /// search, so a create booked on no resource takes the first slot. The
   /// entry [excludedId] names, a stored entry the create's times change,
-  /// is never tested.
+  /// is never tested, by the overlap test or by a rule's reads.
   ///
   /// Where [now] is given and [bookingRules] is not empty, a slot
   /// [admitsBooking] refuses is passed over, asked after the overlap test
@@ -710,7 +723,7 @@ final class CalendarEditRules<T> {
           return false;
         }
         if (ruleReader != null &&
-            !admitsBooking(candidateOfSlot(), ruleReader, now!)) {
+            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excludedId)) {
           return false;
         }
         if (sharesAllowed) {
