@@ -884,7 +884,12 @@ final class CalendarBookingAsk<T> {
 /// (`CalendarBookingReader.isRead`) refuses the change with a
 /// [CalendarScheduleUnreadDays] without asking [answerOf], so a host whose
 /// rules reach past the days the calendar shows gives its
-/// `CachingCalendarStore` a `readAhead` that covers them. The entries
+/// `CachingCalendarStore` a `readAhead` that covers them. A read-ahead
+/// reads only around the range the store shows, so it cannot cover the
+/// days a calendar's views or a form reach beyond that range, such as
+/// Agenda's rows past the month the store shows or a day a form's day
+/// picker browses to: a host whose rules reach past those reads their days
+/// itself (`CalendarEntryReader.prefetch`). The entries
 /// [answerOf] visits are those booked on the candidate's resources that
 /// the range names, or on all of them where it names none, and never
 /// another resource's, the changed entry left out. Both answers are
