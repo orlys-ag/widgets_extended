@@ -281,7 +281,10 @@ void main() {
     await tester.enterText(
       find.descendant(
         of: find.byType(CalendarEntryForm<Visit>),
-        matching: find.widgetWithText(TextField, "Title"),
+        matching: find.descendant(
+          of: find.widgetWithText(CalendarLabeledFormField, "Title"),
+          matching: find.byType(TextField),
+        ),
       ),
       "Delivery",
     );

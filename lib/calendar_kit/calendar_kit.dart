@@ -17,10 +17,12 @@
 /// [CalendarKitEntryCard]. A [CalendarEntryForm] creates, edits or shows an
 /// entry over those schedule parts, its fields made by a
 /// [CalendarEntryFormDelegate] through a [CalendarEntryFormSession], a
-/// refused write worded by a [CalendarEntryFormRefusal]; it opens in a
-/// sheet through [showCalendarEntryCreateForm], [showCalendarEntryEditForm]
-/// and [showCalendarEntryDetails], and asks before a delete as
-/// [showCalendarEntryDeleteConfirmation] does. A
+/// refused write worded by a [CalendarEntryFormRefusal], its fields under
+/// their labels as a [CalendarLabeledFormField] draws them; it opens in a
+/// sheet through [showCalendarEntryCreateForm], which may first offer the
+/// [CalendarEntryKind]s a new entry may start as,
+/// [showCalendarEntryEditForm] and [showCalendarEntryDetails], and asks
+/// before a delete as [showCalendarEntryDeleteConfirmation] does. A
 /// [CalendarSchemaFormDelegate] makes an entry's fields from a list of
 /// [CalendarFormFieldSpec]s, a choice's options [CalendarFormChoice]s, and
 /// converts their values to and from the entry's payload. A
@@ -43,6 +45,7 @@ export 'foundation/calendar_entry_form_delegate.dart'
         CalendarEntryFormFields,
         CalendarEntryFormRefusal,
         CalendarEntryFormSession;
+export 'foundation/calendar_entry_kind.dart' show CalendarEntryKind;
 export 'foundation/calendar_kit_entry_style.dart'
     show CalendarKitEntryStyle, CalendarKitEntryStyleOf;
 export 'foundation/calendar_kit_localizations.dart'
@@ -66,6 +69,8 @@ export 'material/calendar_kit_entry_builders.dart'
         CalendarKitEntryChip;
 export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
+export 'material/calendar_labeled_form_field.dart'
+    show CalendarLabeledFormField;
 export 'material/calendar_schedule_editor.dart'
     show CalendarScheduleEditor, CalendarScheduleEditorState;
 export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;

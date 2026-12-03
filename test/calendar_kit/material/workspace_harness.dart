@@ -269,7 +269,8 @@ CalendarWorkspaceController<String> controllerOf(
 /// [clock], its today [today] and its bottom room [bottomPadding], its
 /// forms' theme [formTheme], its drafts' payloads [payloadOf], its
 /// settings sheet's barrier [settingsBarrierColor], its creates' resources
-/// [createResources] and its moves' warnings' callback [onMoveWarnings].
+/// [createResources], its moves' warnings' callback [onMoveWarnings] and
+/// its drafts' kinds [kindsOf].
 /// Under [kitTheme], where given, it lies under that [CalendarKitTheme];
 /// [localizationsDelegates] go to the app, and [modalBarrierColor] to its
 /// theme's bottom sheet theme.
@@ -294,6 +295,7 @@ Future<void> pumpWorkspace(
   String Function(CalendarCreateRange range) payloadOf = draftPayloadOf,
   Set<CalendarResource> createResources = const <CalendarResource>{},
   ValueChanged<CalendarMoveRequest<String>>? onMoveWarnings,
+  List<CalendarEntryKind<String>> Function(CalendarCreateRange range)? kindsOf,
 }) async {
   Widget body = shown
       ? CalendarWorkspace<String>(
@@ -301,6 +303,7 @@ Future<void> pumpWorkspace(
           delegate: delegate,
           draftPayloadOf: payloadOf,
           draftColor: draftColor,
+          draftKindsOf: kindsOf,
           entryStyleOf: builders ? noteStyleOf : null,
           formTheme: formTheme,
           blockBuilder: builders ? noteBuilders.block : null,

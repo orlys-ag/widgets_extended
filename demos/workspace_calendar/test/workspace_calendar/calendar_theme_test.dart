@@ -3943,7 +3943,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Task").last);
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, "Title"), "New");
+    await tester.enterText(fieldFinder("Title"), "New");
     await tester.tap(find.byType(FilledButton));
     await tester.pump(api.latency);
     await tester.pump(const Duration(milliseconds: 16));

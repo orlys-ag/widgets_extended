@@ -18,6 +18,46 @@ const ValueKey<String> scheduleSummaryKey = ValueKey<String>(
   "schedule-summary",
 );
 
+/// [schedule] as a [CalendarScheduleSummary] band writes it, in [kit]'s
+/// words, its days in [dates]' medium date and its times in [strings]'
+/// times on [format]'s clock.
+String calendarScheduleSummaryOf(
+  CalendarSchedule schedule,
+  MaterialLocalizations dates,
+  CalendarLocalizations strings,
+  CalendarKitLocalizations kit,
+  CalendarHourLabelFormat format,
+) {
+  String unbroken(String text) {
+    return text.replaceAll(" ", "\u00A0");
+  }
+
+  final start = dates.formatMediumDate(schedule.startDay);
+  final end = dates.formatMediumDate(schedule.endDay);
+  final oneDay =
+      CalendarDates.dayNumber(schedule.startDay) ==
+      CalendarDates.dayNumber(schedule.endDay);
+  if (schedule.isAllDay) {
+    return oneDay
+        ? unbroken(start)
+        : kit.summaryRange(unbroken(start), unbroken(end));
+  }
+  if (oneDay) {
+    final times = strings.formatTimeRange(
+      schedule.startMinute,
+      schedule.endMinute,
+      format,
+    );
+    return unbroken(kit.summaryDayTime(start, times));
+  }
+  final from = strings.formatTime(schedule.startMinute, format);
+  final to = strings.formatTime(schedule.endMinute, format);
+  return kit.summaryRange(
+    unbroken(kit.summaryDayTime(start, from)),
+    unbroken(kit.summaryDayTime(end, to)),
+  );
+}
+
 /// A schedule form's page, [child], under a band that writes [check]'s
 /// schedule where [shown]: its first day as the editor's rows write it
 /// ([MaterialLocalizations.formatMediumDate]) and, for a timed schedule,
@@ -132,48 +172,10 @@ class _CalendarScheduleSummaryState<T> extends State<CalendarScheduleSummary<T>>
     super.dispose();
   }
 
-  /// [schedule] as the band writes it.
-  static String _summaryOf(
-    CalendarSchedule schedule,
-    MaterialLocalizations dates,
-    CalendarLocalizations strings,
-    CalendarKitLocalizations kit,
-    CalendarHourLabelFormat format,
-  ) {
-    String unbroken(String text) {
-      return text.replaceAll(" ", "\u00A0");
-    }
-
-    final start = dates.formatMediumDate(schedule.startDay);
-    final end = dates.formatMediumDate(schedule.endDay);
-    final oneDay =
-        CalendarDates.dayNumber(schedule.startDay) ==
-        CalendarDates.dayNumber(schedule.endDay);
-    if (schedule.isAllDay) {
-      return oneDay
-          ? unbroken(start)
-          : kit.summaryRange(unbroken(start), unbroken(end));
-    }
-    if (oneDay) {
-      final times = strings.formatTimeRange(
-        schedule.startMinute,
-        schedule.endMinute,
-        format,
-      );
-      return unbroken(kit.summaryDayTime(start, times));
-    }
-    final from = strings.formatTime(schedule.startMinute, format);
-    final to = strings.formatTime(schedule.endMinute, format);
-    return kit.summaryRange(
-      unbroken(kit.summaryDayTime(start, from)),
-      unbroken(kit.summaryDayTime(end, to)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = CalendarKitTheme.of(context);
-    final summary = _summaryOf(
+    final summary = calendarScheduleSummaryOf(
       widget.check.schedule,
       MaterialLocalizations.of(context),
       CalendarLocalizations.of(context),

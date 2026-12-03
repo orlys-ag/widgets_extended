@@ -304,8 +304,8 @@ void main() {
     expect(chosen.single.hours, office);
   });
 
-  testWidgets("OS1 the sheet's overlap switch is off by default, and a tap "
-      "reports settings that allow overlaps", (tester) async {
+  testWidgets("OS1 the sheet's overlap switch is on by default, and a tap "
+      "reports settings that refuse overlaps", (tester) async {
     final zones = CalendarZoneController();
     addTearDown(zones.dispose);
     final chosen = <CalendarSettings>[];
@@ -326,20 +326,80 @@ void main() {
     );
     final overlaps = find.byKey(allowsOverlapsKey);
     expect(find.text("Allow overlapping items"), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(overlaps).value, isFalse);
+    expect(tester.widget<Switch>(overlaps).value, isTrue);
     await tester.ensureVisible(overlaps);
     await tester.pumpAndSettle();
     await tester.tap(overlaps);
     await tester.pumpAndSettle();
     expect(chosen, <CalendarSettings>[
-      const CalendarSettings(allowsOverlaps: true),
+      const CalendarSettings(allowsOverlaps: false),
     ]);
-    expect(tester.widget<SwitchListTile>(overlaps).value, isTrue);
+    expect(tester.widget<Switch>(overlaps).value, isFalse);
+  });
+
+  testWidgets("OS5 the overlap switch is as small as the AM/PM switch and "
+      "lies 8 px after its title, which is in the sections' title style and "
+      "starts where the note under it does; a tap on the title flips it, and "
+      "a screen reader hears the two as one switch", (tester) async {
+    final handle = tester.ensureSemantics();
+    final zones = CalendarZoneController();
+    addTearDown(zones.dispose);
+    final chosen = <CalendarSettings>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
+        home: Scaffold(
+          body: CalendarSettingsSheet(
+            settings: const CalendarSettings(),
+            zone: null,
+            zones: zones,
+            clock: DateTime.now,
+            onZoneChanged: (zone) {},
+            onChanged: chosen.add,
+          ),
+        ),
+      ),
+    );
+    final overlaps = find.byKey(allowsOverlapsKey);
+    final title = find.text("Allow overlapping items");
+    await tester.ensureVisible(overlaps);
+    await tester.pumpAndSettle();
+    final shown = tester.getRect(overlaps);
+    final amPm = tester.getRect(find.byKey(hourLabelFormatKey));
+    expect(shown.width, moreOrLessEquals(amPm.width));
+    expect(shown.height, moreOrLessEquals(amPm.height));
+    final titleBox = tester.getRect(title);
+    expect(shown.left, moreOrLessEquals(titleBox.right + 8.0));
+    expect(shown.center.dy, moreOrLessEquals(titleBox.center.dy));
+    expect(
+      titleBox.left,
+      tester.getRect(find.textContaining("Items can be moved")).left,
+    );
+    final style = tester.widget<Text>(title).style!;
+    final theme = CalendarKitTheme.of(tester.element(title));
+    expect(style.fontSize, 14.0);
+    expect(style.fontWeight, FontWeight.w600);
+    expect(style.color, theme.text);
+    expect(
+      tester.getSemantics(overlaps),
+      isSemantics(
+        label: "Allow overlapping items",
+        hasToggledState: true,
+        isToggled: true,
+      ),
+    );
+
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(chosen, <CalendarSettings>[
+      const CalendarSettings(allowsOverlaps: false),
+    ]);
+    handle.dispose();
   });
 
   testWidgets("SH1 a host of the zone section over the overlap section "
       "alone adds a zone through Manage, a search, a row tap and Done; the "
-      "zone's chip reports it; the switch reports settings that allow "
+      "zone's chip reports it; the switch reports settings that refuse "
       "overlaps", (tester) async {
     final zones = zoneController();
     final chosen = <Location?>[];
@@ -406,7 +466,7 @@ void main() {
     await tester.tap(find.byKey(allowsOverlapsKey));
     await tester.pumpAndSettle();
     expect(reported, <CalendarSettings>[
-      const CalendarSettings(allowsOverlaps: true),
+      const CalendarSettings(allowsOverlaps: false),
     ]);
   });
 
@@ -1408,7 +1468,7 @@ void main() {
     final zones = zoneController(<Location>[lima]);
     final overlaps = find.byKey(allowsOverlapsKey);
     bool overlapsOn() {
-      return tester.widget<SwitchListTile>(overlaps).value;
+      return tester.widget<Switch>(overlaps).value;
     }
 
     bool chipSelected(String name) {
@@ -1424,12 +1484,12 @@ void main() {
     await tester.pumpAndSettle();
     // Setup sanity: the user's choices took.
     expect(reports.settings, <CalendarSettings>[
-      const CalendarSettings(allowsOverlaps: true),
+      const CalendarSettings(allowsOverlaps: false),
     ]);
     expect(reports.zones, <Location?>[lima]);
 
     await pumpSheet(tester, zones: zones);
-    expect(overlapsOn(), isTrue);
+    expect(overlapsOn(), isFalse);
     expect(chipSelected("America/Lima"), isTrue);
 
     await pumpSheet(
@@ -1438,7 +1498,7 @@ void main() {
       zone: lima,
       zones: zones,
     );
-    expect(overlapsOn(), isFalse);
+    expect(overlapsOn(), isTrue);
 
     await pumpSheet(
       tester,

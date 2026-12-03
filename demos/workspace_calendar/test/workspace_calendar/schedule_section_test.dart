@@ -36,7 +36,7 @@ import 'package:workspace_calendar/src/calendar_api.dart'
 import 'package:workspace_calendar/src/calendar_item.dart';
 import 'package:workspace_calendar/src/calendar_schema.dart';
 import 'package:workspace_calendar/src/harbor_theme.dart'
-    show HarborColors;
+    show HarborColors, harborTypeStyleOf;
 import 'package:workspace_calendar/src/item_form.dart';
 import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
     show formItemCardKey, formSchedulingCardKey;
@@ -151,13 +151,14 @@ Future<void> openEdit(
   }, theme: theme);
 }
 
-/// Opens the create flow over [range].
+/// Opens the create flow over [range] and picks [type] in its type picker.
 Future<void> openCreate(
   WidgetTester tester,
   CalendarStore<ItemPayload> store,
-  CalendarCreateRange range,
-) {
-  return openWith(tester, (context) {
+  CalendarCreateRange range, {
+  String type = "Task",
+}) async {
+  await openWith(tester, (context) {
     showCreateFlow(
       context,
       store: store,
@@ -167,6 +168,7 @@ Future<void> openCreate(
       hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
     );
   });
+  await pickType(tester, type);
 }
 
 MemoryCalendarStore<ItemPayload> storeOf(List<CalendarItem> items) {
@@ -724,18 +726,17 @@ void main() {
   });
 
   testWidgets("SF6 Delete lies at the actions' start and Cancel and Save "
-      "at their end, as do Cancel and Save with no Delete; where the sheet "
-      "cannot fit them in a row, Delete stacks above Cancel and Save", (
-    tester,
-  ) async {
+      "at their end, as do a new item's Back and Save with no Delete; where "
+      "the sheet cannot fit them in a row, Delete stacks above Cancel and "
+      "Save", (tester) async {
     final store = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
     ]);
     addTearDown(store.dispose);
-    // Expects Save at the item card's end and Cancel beside it.
-    void expectEndActions(String step) {
+    // Expects Save at the item card's end and [leave] beside it.
+    void expectEndActions(String step, {String leave = "Cancel"}) {
       final save = tester.getRect(saveFinder());
-      final cancel = tester.getRect(formButton("Cancel"));
+      final cancel = tester.getRect(formButton(leave));
       expect(
         save.right,
         tester.getRect(find.byKey(formItemCardKey)).right,
@@ -760,9 +761,8 @@ void main() {
     );
     // Setup sanity: a new item has no Delete.
     expect(formButton("Delete"), findsNothing);
-    expectEndActions("no Delete");
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    expectEndActions("no Delete", leave: "Back");
+    await leaveCreate(tester);
 
     tester.view.physicalSize = const Size(360.0, 800.0);
     tester.view.devicePixelRatio = 1.0;
@@ -774,32 +774,79 @@ void main() {
     expect(stacked.bottom, lessThanOrEqualTo(tester.getRect(saveFinder()).top));
   });
 
-  testWidgets("SF2 a create picks its type in the sheet, Task first, and a "
-      "new type keeps the title and the schedule and shows its own fields", (
-    tester,
-  ) async {
+  testWidgets("SF2 a create opens on the type picker, a row for each type "
+      "in order with its icon in its edge colour and what it is for; a tap "
+      "on a type opens that type's form, headed New and its name, with no "
+      "type field and Back in place of Cancel; Back shows the picker again, "
+      "headed New item over the times the form held, and a new pick opens "
+      "the new type's form on those times with an empty title", (tester) async {
     final store = storeOf(<CalendarItem>[]);
     addTearDown(store.dispose);
-    await openCreate(
-      tester,
-      store,
-      CalendarCreateRange(start: at(9), end: at(10)),
-    );
+    await openWith(tester, (context) {
+      showCreateFlow(
+        context,
+        store: store,
+        range: CalendarCreateRange(start: at(9), end: at(10)),
+        policy: const UnrestrictedEditPolicy<ItemPayload>(),
+        now: wednesdayStart,
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+      );
+    });
     expect(find.text("New item"), findsOneWidget);
-    final selector = tester.widget<SegmentedButton<CalendarItemType>>(
-      find.byType(SegmentedButton<CalendarItemType>),
+    expect(saveFinder(), findsNothing);
+    Finder inPicker(Finder finder) {
+      return find.descendant(of: typePickerFinder(), matching: finder);
+    }
+
+    final tops = <double>[];
+    for (final type in CalendarItemType.values) {
+      final style = harborTypeStyleOf(type);
+      tops.add(tester.getTopLeft(inPicker(find.text(type.label))).dy);
+      expect(
+        tester.widget<Icon>(inPicker(find.byIcon(style.icon))).color,
+        style.edge,
+        reason: type.label,
+      );
+    }
+    expect(tops, orderedEquals(<double>[...tops]..sort()));
+    expect(
+      inPicker(find.text("Work to get done, with a status and an assignee.")),
+      findsOneWidget,
     );
-    expect(selector.selected, <CalendarItemType>{CalendarItemType.task});
+    expect(
+      inPicker(
+        find.text("Something that could go wrong, and how it is mitigated."),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      inPicker(find.text("Something to approve, such as time off or travel.")),
+      findsOneWidget,
+    );
+
+    await pickType(tester, "Task");
+    expect(typePickerFinder(), findsNothing);
+    expect(find.text("New Task"), findsOneWidget);
+    expect(find.text("New item"), findsNothing);
+    expect(find.widgetWithText(CalendarLabeledFormField, "Type"), findsNothing);
     expect(dropdownFinder("Status"), findsOneWidget);
+    expect(formButton("Back"), findsOneWidget);
+    expect(formButton("Cancel"), findsNothing);
 
     await tester.enterText(fieldFinder("Title"), "Launch");
     await pickTime(tester, "Start time", "11:00");
-    // The open picker scrolled the form to reveal it.
-    await tester.ensureVisible(find.text("Risk").last);
+    await tester.tap(formButton("Back"));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
-    expect(fieldText(tester, "Title"), "Launch");
+    expect(saveFinder(), findsNothing);
+    expect(inPicker(find.text("New item")), findsOneWidget);
+    expect(
+      inPicker(find.text("Wed,\u00A0Apr\u00A022,\u00A011:00-12:00")),
+      findsOneWidget,
+    );
+
+    await pickType(tester, "Risk");
+    expect(find.text("New Risk"), findsOneWidget);
+    expect(fieldText(tester, "Title"), "");
     expect(timeFieldShows("Start time", "11:00"), findsOneWidget);
     expect(timeFieldShows("End time", "12:00"), findsOneWidget);
     expect(fieldFinder("Project"), findsOneWidget);
@@ -807,23 +854,22 @@ void main() {
     expect(dropdownShows("Severity", "Medium"), findsOneWidget);
   });
 
-  testWidgets("SF3 an edit shows no type selector but its type in the item "
-      "card, and a read-only item its schedule and Close alone", (
-    tester,
-  ) async {
+  testWidgets("SF3 an edit and a read-only item show no type field, their "
+      "headings naming the type, and a read-only item its schedule and "
+      "Close alone", (tester) async {
     final store = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
     ]);
     addTearDown(store.dispose);
     await openEdit(tester, store);
     expect(find.text("Edit Task"), findsOneWidget);
-    expect(find.byType(SegmentedButton<CalendarItemType>), findsNothing);
+    expect(find.widgetWithText(CalendarLabeledFormField, "Type"), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(formItemCardKey),
         matching: find.text("Task"),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     await tester.tap(formButton("Cancel"));
     await tester.pumpAndSettle();
@@ -836,7 +882,8 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     });
-    expect(find.byType(SegmentedButton<CalendarItemType>), findsNothing);
+    expect(find.text("Task"), findsOneWidget);
+    expect(find.widgetWithText(CalendarLabeledFormField, "Type"), findsNothing);
     expect(formSchedule(tester), "Wed, Apr 22, 09:00\nWed, Apr 22, 10:00\n1h");
     expect(formButton("Close"), findsOneWidget);
     expect(formButton("Cancel"), findsNothing);
@@ -1045,8 +1092,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(formSchedule(tester), "Wed, Apr 22, 09:30\nWed, Apr 22, 10:30\n1h");
 
-    await tester.ensureVisible(timeFieldFinder("End time"));
-    await tester.pumpAndSettle();
+    // Brought in at the page's bottom: a row scrolled to its top lies under
+    // the schedule's summary, which grows in once the Start row is gone.
+    await revealForTap(tester, timeFieldFinder("End time"));
     await tester.tap(timeFieldFinder("End time"));
     await tester.pumpAndSettle();
     expect(panelPicker("End time"), findsOneWidget);
@@ -1060,8 +1108,13 @@ void main() {
     );
     expect(timePickerFinder("Start time"), findsNothing);
     expect(panelHeight(tester), 0.0);
-    // The reveal of End's picker leaves its row where a tap misses it.
-    await tester.ensureVisible(timeFieldFinder("End time"));
+    // The reveal of End's picker leaves its row where a tap misses it. The
+    // row comes back to the page's middle: at its top it would lie under
+    // the schedule's summary.
+    await Scrollable.ensureVisible(
+      tester.element(timeFieldFinder("End time")),
+      alignment: 0.5,
+    );
     await tester.pumpAndSettle();
     await tester.tap(timeFieldFinder("End time"));
     await tester.pumpAndSettle();
@@ -1456,27 +1509,8 @@ void main() {
     expect(find.text("Enter a title."), findsNothing);
   });
 
-  testWidgets("FA3 a type change keeps the title's message, and the start "
-      "message of a store's refusal stays through a title or an end edit "
-      "until the start changes", (tester) async {
-    final empty = storeOf(<CalendarItem>[]);
-    addTearDown(empty.dispose);
-    await openCreate(
-      tester,
-      empty,
-      CalendarCreateRange(start: at(9), end: at(10)),
-    );
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
-    await tester.tap(saveFinder());
-    await tester.pumpAndSettle();
-    expect(find.text("Enter a title."), findsOneWidget);
-    await tester.tap(find.text("Task").last);
-    await tester.pumpAndSettle();
-    expect(find.text("Enter a title."), findsOneWidget);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
-
+  testWidgets("FA3 the start message of a store's refusal stays through a "
+      "title or an end edit until the start changes", (tester) async {
     final store = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
     ]);
@@ -1502,18 +1536,16 @@ void main() {
   });
 
   testWidgets("FA2 after a failed Save a type field's message follows its "
-      "value: Project's as it is typed and cleared; and a type change shows "
-      "the new type's at once, Link's following its text and Kind's its "
-      "choice", (tester) async {
+      "value: a Risk's Project as it is typed and cleared, and a Request's "
+      "Link as its text changes and Kind as it is chosen", (tester) async {
     final store = storeOf(<CalendarItem>[]);
     addTearDown(store.dispose);
     await openCreate(
       tester,
       store,
       CalendarCreateRange(start: at(9), end: at(10)),
+      type: "Risk",
     );
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
     await tester.tap(saveFinder());
     await tester.pumpAndSettle();
     expect(find.text("Project is required."), findsOneWidget);
@@ -1524,8 +1556,14 @@ void main() {
     await tester.pump();
     expect(find.text("Project is required."), findsOneWidget);
 
-    await revealForTap(tester, find.text("Request").last);
-    await tester.tap(find.text("Request").last);
+    await leaveCreate(tester);
+    await openCreate(
+      tester,
+      store,
+      CalendarCreateRange(start: at(9), end: at(10)),
+      type: "Request",
+    );
+    await tester.tap(saveFinder());
     await tester.pumpAndSettle();
     expect(find.text("Kind is required."), findsOneWidget);
     expect(find.text("Enter an http or https link."), findsNothing);
@@ -1542,7 +1580,7 @@ void main() {
 
   testWidgets("FA5 a refused send's message of a type field stays through "
       "other edits and a move of its field's selection until its own value "
-      "changes, and a type change drops it", (tester) async {
+      "changes, and Back with a new pick drops it", (tester) async {
     final store = _RefusedCreates(const <String, String>{
       "fields.severity": "Severity is under review.",
       "fields.project": "Apollo is closed.",
@@ -1552,9 +1590,8 @@ void main() {
       tester,
       store,
       CalendarCreateRange(start: at(9), end: at(10)),
+      type: "Risk",
     );
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
     await tester.enterText(fieldFinder("Title"), "Plan");
     await tester.enterText(fieldFinder("Project"), "Apollo");
     await tester.tap(saveFinder());
@@ -1582,12 +1619,9 @@ void main() {
     await tester.pumpAndSettle();
     // Setup sanity: the send is refused again.
     expect(find.text("Apollo is closed."), findsOneWidget);
-    for (final type in <String>["Task", "Risk"]) {
-      await tester.ensureVisible(find.text(type).last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(type).last);
-      await tester.pumpAndSettle();
-    }
+    await tester.tap(formButton("Back"));
+    await tester.pumpAndSettle();
+    await pickType(tester, "Risk");
     expect(find.text("Apollo is closed."), findsNothing);
   });
 
@@ -1612,13 +1646,13 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     });
+    await pickType(tester, "Task");
     final past = rowMessage("Start", "The start can't be in the past.");
     expect(past, findsNothing);
     clock = at(10, 1);
     await tester.pump(const Duration(minutes: 1));
     expect(past, findsOneWidget);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     final shared = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
@@ -1655,9 +1689,8 @@ void main() {
       tester,
       store,
       CalendarCreateRange(start: at(9), end: at(10)),
+      type: "Risk",
     );
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
     final page = pagePosition(tester);
     final view = tester.getRect(formPage());
     page.jumpTo(page.maxScrollExtent);
@@ -1699,9 +1732,8 @@ void main() {
       tester,
       store,
       CalendarCreateRange(start: at(9), end: at(10)),
+      type: "Risk",
     );
-    await tester.tap(find.text("Risk").last);
-    await tester.pumpAndSettle();
     await tester.enterText(fieldFinder("Title"), "Plan");
     final page = pagePosition(tester);
     page.jumpTo(0.0);
@@ -1822,8 +1854,7 @@ void main() {
           hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
         );
       }, theme: motionTheme);
-      await tester.tap(find.text("Risk").last);
-      await tester.pumpAndSettle();
+      await pickType(tester, "Risk");
       await tester.enterText(fieldFinder("Title"), "Plan");
       final page = pagePosition(tester);
       page.jumpTo(0.0);
@@ -1845,8 +1876,7 @@ void main() {
     // Setup sanity: the reveal scrolls.
     expect(end, greaterThan(start));
     expect(half, closeTo((start + end) / 2, 1.0));
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     disableAnimations(tester);
     page = await open();
@@ -1869,6 +1899,7 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     });
+    await pickType(tester, "Task");
     await tester.tap(saveFinder());
     await tester.pumpAndSettle();
     expect(find.text("Enter a title."), findsOneWidget);
@@ -2005,6 +2036,7 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     });
+    await pickType(tester, "Task");
     await openTimePicker(tester, "Start time");
     // Setup sanity: the start lies before now, which the lock refuses.
     expect(timeEnabled(tester, "Start time", "09:00"), isFalse);
@@ -2013,8 +2045,7 @@ void main() {
     expect(offeredTimes(tester, "End time"), <int>[
       for (var minute = 9 * 60 + 15; minute <= 24 * 60; minute += 15) minute,
     ]);
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
 
     final havana = tz.getLocation("America/Havana");
     await pumpSection(
@@ -2061,6 +2092,7 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     });
+    await pickType(tester, "Task");
     await openTimePicker(tester, "Start time");
     await tester.tap(saveFinder());
     await tester.pumpAndSettle();
@@ -2331,7 +2363,7 @@ void main() {
     // A view short enough that the page scrolls End's row to its top, and
     // tall enough to hold End's field and its open panel.
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(800.0, 560.0);
+    tester.view.physicalSize = const Size(800.0, 520.0);
     addTearDown(tester.view.reset);
     final store = storeOf(<CalendarItem>[
       task("item-1", "Write", at(9), at(10)),
@@ -2406,10 +2438,10 @@ void main() {
     ]);
     addTearDown(store.dispose);
     for (final (title, length) in <(String, String)>[
-      ("New item", "1h"),
+      ("New Task", "1h"),
       ("Edit Task", "1h 30m"),
     ]) {
-      if (title == "New item") {
+      if (title == "New Task") {
         await openCreate(
           tester,
           store,
@@ -2442,8 +2474,12 @@ void main() {
         moreOrLessEquals(zone.center.dy),
         reason: title,
       );
-      await tester.tap(formButton("Cancel"));
-      await tester.pumpAndSettle();
+      if (title == "New Task") {
+        await leaveCreate(tester);
+      } else {
+        await tester.tap(formButton("Cancel"));
+        await tester.pumpAndSettle();
+      }
     }
   });
 
@@ -3645,6 +3681,7 @@ void main() {
         hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       );
     }, theme: motionTheme);
+    await pickType(tester, "Task");
     final picker = dayPickerFinder("Start date");
     Finder inDayPicker(Finder finder) {
       return find.descendant(of: picker, matching: finder);

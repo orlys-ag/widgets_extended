@@ -37,13 +37,21 @@ import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.
         scheduleStartKey,
         scheduleStartPanelKey,
         scheduleStartTimeKey;
+import 'package:widgets_extended/calendar_kit/material/calendar_entry_form.dart'
+    show formKindPickerKey;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_heading.dart'
     show
         scheduleLengthKey;
 
+/// The form's labelled field of [label]: the one under a
+/// [CalendarLabeledFormField] of [label].
+Finder _labeled(String label) {
+  return find.widgetWithText(CalendarLabeledFormField, label);
+}
+
 /// The form's text field labelled [label].
 Finder fieldFinder(String label) {
-  return find.widgetWithText(TextField, label);
+  return find.descendant(of: _labeled(label), matching: find.byType(TextField));
 }
 
 /// The text of the form's text field labelled [label].
@@ -53,8 +61,8 @@ String fieldText(WidgetTester tester, String label) {
 
 /// The form's dropdown labelled [label].
 Finder dropdownFinder(String label) {
-  return find.ancestor(
-    of: find.text(label),
+  return find.descendant(
+    of: _labeled(label),
     matching: find.byWidgetPredicate((widget) {
       return widget is DropdownButtonFormField;
     }),
@@ -67,6 +75,32 @@ Finder dropdownShows(String label, String option) {
     of: dropdownFinder(label),
     matching: find.text(option),
   );
+}
+
+/// The create flow's type picker, the sheet's first page.
+Finder typePickerFinder() {
+  return find.byKey(formKindPickerKey);
+}
+
+/// Taps [type]'s row in the create flow's type picker, which grows the
+/// sheet into the form for a new item of that type.
+Future<void> pickType(WidgetTester tester, String type) async {
+  expect(typePickerFinder(), findsOneWidget);
+  await tester.tap(
+    find.descendant(of: typePickerFinder(), matching: find.text(type)),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Leaves a new item's open form and closes its sheet: Back to the type
+/// picker, then the picker's Cancel; each settles.
+Future<void> leaveCreate(WidgetTester tester) async {
+  await tester.tap(formButton("Back"));
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(of: typePickerFinder(), matching: find.text("Cancel")),
+  );
+  await tester.pumpAndSettle();
 }
 
 /// The form's Save button.
@@ -585,7 +619,7 @@ bool formAllDayOn() {
 }
 
 /// Expects the create flow, picks [type], and expects its form prefilled
-/// with [day], [start] to [end], ending on [day]; then cancels it.
+/// with [day], [start] to [end], ending on [day]; then leaves it.
 Future<void> expectCreateForm(
   WidgetTester tester, {
   required String type,
@@ -594,17 +628,11 @@ Future<void> expectCreateForm(
   required String end,
 }) async {
   expect(find.text("New item"), findsOneWidget);
-  // The type selector sits in the item card, the page's last, which can
-  // lie below the form's view.
-  await tester.ensureVisible(find.text(type).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(type).last);
-  await tester.pumpAndSettle();
+  await pickType(tester, type);
   expectFormDays(day, 1);
   expect(timeFieldShows("Start time", start), findsOneWidget);
   expect(timeFieldShows("End time", end), findsOneWidget);
-  await tester.tap(formButton("Cancel"));
-  await tester.pumpAndSettle();
+  await leaveCreate(tester);
 }
 
 /// The form's errors, keyed `start` and `end`, for a change of the stored

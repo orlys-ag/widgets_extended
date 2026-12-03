@@ -27,17 +27,21 @@
 /// resize or get created there, and an item in progress changes only its
 /// end. A create with no time left after the lock on its day says so.
 ///
-/// The settings sheet's overlap switch lets items overlap: Week's and Day's
-/// moves, resizes and creates then go over other items' times, the items
-/// sharing a time side by side, and a [MockCalendarApi] stores them. Off,
-/// the gestures keep to free time and the mock API refuses an item whose
-/// new times share time with another.
+/// The settings sheet's overlap switch, on unless [settings] turn it off,
+/// lets items overlap: Week's and Day's moves, resizes and creates then go
+/// over other items' times, the items sharing a time side by side, and a
+/// [MockCalendarApi] stores them. Off, the gestures keep to free time and
+/// the mock API refuses an item whose new times share time with another.
 ///
 /// The settings sheet's time zone part lists the zones of the loaded zone
 /// database, which the calendar loads when it opens where its host has
 /// loaded none. The store reads [WorkspaceCalendarExample.readAhead] days
 /// on each side of the range it shows, so a change of zone finds the shown
 /// days read.
+///
+/// A create, from the add button or a gesture, opens a sheet on the item
+/// types ([itemKindsOf]) and, once one is tapped, grows it into the item
+/// form for a new item of that type.
 ///
 /// The rest is the workspace's: its header, with the Today button, the view
 /// button and the settings button, its settings sheet, the item form a tap,
@@ -306,6 +310,7 @@ class _WorkspaceScreenState extends State<_WorkspaceScreen> {
               delegate: itemFormDelegate,
               draftPayloadOf: newItemPayload,
               draftColor: newItemColor,
+              draftKindsOf: itemKindsOf,
               entryStyleOf: harborEntryStyleOf,
               formTheme: widget.formTheme,
               blockBuilder: builders.block,

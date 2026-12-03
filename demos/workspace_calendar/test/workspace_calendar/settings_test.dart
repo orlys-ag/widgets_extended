@@ -392,7 +392,7 @@ void main() {
 
     final updates = updateCount(api);
     // Keeping the stored times, a new title saves.
-    await tester.enterText(find.widgetWithText(TextField, "Title"), "Earlier");
+    await tester.enterText(fieldFinder("Title"), "Earlier");
     await tester.tap(find.widgetWithText(FilledButton, "Save"));
     await tester.pump(api.latency);
     await tester.pumpAndSettle();
@@ -1083,7 +1083,8 @@ void main() {
       cellRect(tester, gridRowOf(16 * 60 + 15), 1).center,
     );
     await tester.pumpAndSettle();
-    expect(find.text("New item"), findsOneWidget);
+    await pickType(tester, "Task");
+    expect(find.text("New Task"), findsOneWidget);
     expect(timeFieldShows("Start time", "16:15"), findsOneWidget);
     expect(timeFieldShows("End time", "16:30"), findsOneWidget);
     await openTimePicker(tester, "Start time");
@@ -1093,8 +1094,7 @@ void main() {
     );
     expect(offeredTimes(tester, "Start time"), isNot(contains(16 * 60 + 5)));
     await closeTimePicker(tester, "Start time");
-    await tester.tap(formButton("Cancel"));
-    await tester.pumpAndSettle();
+    await leaveCreate(tester);
   });
 
   testWidgets("OS4 after each flip of the sheet's overlap switch the "
@@ -1109,7 +1109,7 @@ void main() {
           .editPolicy;
     }
 
-    var settings = const CalendarSettings();
+    var settings = harnessSettings;
     expect(shownPolicy(), settings.editPolicy);
     await openSettings(tester);
     Future<void> flip(Key key, CalendarSettings next) async {

@@ -10,6 +10,7 @@ import '../../scheduling/scheduling.dart';
 import '../foundation/calendar_entry_form_delegate.dart';
 import '../foundation/calendar_kit_localizations.dart';
 import '../foundation/calendar_kit_theme_data.dart';
+import 'calendar_labeled_form_field.dart';
 
 /// An option of a choice field ([CalendarFormFieldSpec.choice]): the
 /// [value] the field's values hold and the [label] its dropdown shows.
@@ -152,7 +153,12 @@ final class CalendarFormFieldSpec {
 /// field of two to four lines; a list a one-line text field with the kit
 /// strings' [CalendarKitLocalizations.textListHelper] under it; and a
 /// boolean a switch, its message under its label in the kit theme's error
-/// colour. No control takes input while the form is locked
+/// colour. A dropdown and a text field show under their labels as the
+/// schedule editor's rows do ([CalendarLabeledFormField]), their text in
+/// [CalendarLabeledFormField.inputStyleOf] the kit theme; a switch's label
+/// lies beside it in a box of the kit theme's surface colour and field
+/// outline, or its error colour while it shows a message, with the corners
+/// of the others' boxes. No control takes input while the form is locked
 /// ([CalendarEntryFormSession.locked]). After a failed Save a required
 /// field whose value is blank shows
 /// [CalendarKitLocalizations.fieldRequiredMessage] of its label, and a link
@@ -423,8 +429,12 @@ final class _CalendarSchemaFormFields<T> extends CalendarEntryFormFields<T> {
     if (message == null) {
       return null;
     }
-    return Text(message, style: TextStyle(color: theme.error));
+    return Text(message, style: TextStyle(color: theme.error, fontSize: 12.0));
   }
+
+  /// The corners of a switch's box and of a dropdown's menu, those of the
+  /// other fields' boxes.
+  static const BorderRadius _corners = BorderRadius.all(Radius.circular(8.0));
 
   @override
   List<Widget> buildFields(BuildContext context) {
@@ -432,43 +442,76 @@ final class _CalendarSchemaFormFields<T> extends CalendarEntryFormFields<T> {
     final strings = session.strings;
     final theme = session.theme;
     final scrollPadding = session.scrollPadding;
+    final inputStyle = CalendarLabeledFormField.inputStyleOf(
+      theme,
+      Theme.of(context).textTheme,
+      enabled: !locked,
+    );
     return <Widget>[
       for (final spec in _delegate._fields)
         switch (spec._kind) {
           _CalendarFormFieldKind.choice => session.field(
             spec.key,
-            child: DropdownButtonFormField<Object>(
-              initialValue: _values[spec.key],
-              decoration: InputDecoration(
-                labelText: spec.label,
-                errorText: session.messageOf(spec.key),
+            child: CalendarLabeledFormField(
+              label: spec.label,
+              error: session.messageOf(spec.key) != null,
+              child: DropdownButtonFormField<Object>(
+                initialValue: _values[spec.key],
+                style: inputStyle,
+                borderRadius: _corners,
+                decoration: InputDecoration(
+                  contentPadding:
+                      CalendarLabeledFormField.dropdownContentPadding,
+                  errorText: session.messageOf(spec.key),
+                ),
+                items: <DropdownMenuItem<Object>>[
+                  for (final choice in spec.choices)
+                    DropdownMenuItem<Object>(
+                      value: choice.value,
+                      child: Text(choice.label),
+                    ),
+                ],
+                onChanged: locked
+                    ? null
+                    : (value) {
+                        _setValue(spec, value);
+                      },
               ),
-              items: <DropdownMenuItem<Object>>[
-                for (final choice in spec.choices)
-                  DropdownMenuItem<Object>(
-                    value: choice.value,
-                    child: Text(choice.label),
-                  ),
-              ],
-              onChanged: locked
-                  ? null
-                  : (value) {
-                      _setValue(spec, value);
-                    },
             ),
           ),
+          // A switch's label lies in its box, beside it, as the schedule
+          // editor's All day label lies beside its switch.
           _CalendarFormFieldKind.boolean => session.field(
             spec.key,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(spec.label),
-              subtitle: _subtitleOf(spec, theme),
-              value: _values[spec.key] == true,
-              onChanged: locked
-                  ? null
-                  : (on) {
-                      _setValue(spec, on);
-                    },
+            // A ListTile inks the nearest Material, so the box is one.
+            child: Material(
+              color: theme.surface,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: _corners,
+                side: BorderSide(
+                  color: session.messageOf(spec.key) == null
+                      ? theme.fieldOutline
+                      : theme.error,
+                ),
+              ),
+              child: SwitchListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 9.0,
+                  end: 4.0,
+                ),
+                shape: const RoundedRectangleBorder(borderRadius: _corners),
+                title: Text(spec.label, style: inputStyle),
+                subtitle: _subtitleOf(spec, theme),
+                value: _values[spec.key] == true,
+                onChanged: locked
+                    ? null
+                    : (on) {
+                        _setValue(spec, on);
+                      },
+              ),
             ),
           ),
           _CalendarFormFieldKind.text ||
@@ -483,22 +526,27 @@ final class _CalendarSchemaFormFields<T> extends CalendarEntryFormFields<T> {
               listenable: _texts[spec.key]!,
               builder: (context, child) {
                 final long = spec._kind == _CalendarFormFieldKind.longText;
-                return TextField(
-                  controller: _texts[spec.key],
-                  focusNode: _focus[spec.key],
-                  scrollPadding: scrollPadding,
-                  enabled: !locked,
-                  minLines: long ? 2 : null,
-                  maxLines: long ? 4 : 1,
-                  keyboardType: spec._kind == _CalendarFormFieldKind.url
-                      ? TextInputType.url
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: spec.label,
-                    helperText: spec._kind == _CalendarFormFieldKind.textList
-                        ? strings.textListHelper
+                final message = session.messageOf(spec.key);
+                return CalendarLabeledFormField(
+                  label: spec.label,
+                  error: message != null,
+                  child: TextField(
+                    controller: _texts[spec.key],
+                    focusNode: _focus[spec.key],
+                    scrollPadding: scrollPadding,
+                    enabled: !locked,
+                    style: inputStyle,
+                    minLines: long ? 2 : null,
+                    maxLines: long ? 4 : 1,
+                    keyboardType: spec._kind == _CalendarFormFieldKind.url
+                        ? TextInputType.url
                         : null,
-                    errorText: session.messageOf(spec.key),
+                    decoration: InputDecoration(
+                      helperText: spec._kind == _CalendarFormFieldKind.textList
+                          ? strings.textListHelper
+                          : null,
+                      errorText: message,
+                    ),
                   ),
                 );
               },

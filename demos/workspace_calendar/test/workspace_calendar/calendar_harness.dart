@@ -46,11 +46,13 @@ const Size roomyPhone = Size(390.0, 844.0 + addButtonRoom);
 const Duration harnessLatency = Duration(milliseconds: 100);
 
 /// The settings the suite's tests run under unless they choose others:
-/// the app's defaults on 15-minute slots and the 24-hour clock, which the
-/// tests' times and labels are written in.
+/// the app's defaults on 15-minute slots, the 24-hour clock and overlaps
+/// refused, which the tests' times, labels and free-time landings are
+/// written in.
 const CalendarSettings harnessSettings = CalendarSettings(
   slotMinutes: 15,
   hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+  allowsOverlaps: false,
 );
 
 // The ids of the seed around [today]: `defaultCalendarSeed` lists the kept

@@ -198,6 +198,13 @@ abstract base class CalendarKitLocalizations {
     return "New item";
   }
 
+  /// The heading of the form that creates an entry of the [kind] it names,
+  /// or of no named kind where [kind] is null: "New $kind", or
+  /// [newEntryHeading].
+  String newEntryHeadingOf(String? kind) {
+    return kind == null ? newEntryHeading : "New $kind";
+  }
+
   /// The heading of the form that edits an entry of the [kind] it names,
   /// or of no named kind where [kind] is null: "Edit $kind", or
   /// "Edit item".
@@ -221,6 +228,12 @@ abstract base class CalendarKitLocalizations {
   /// confirmation, without its change: "Cancel".
   String get cancelLabel {
     return "Cancel";
+  }
+
+  /// The label of the button that leaves a create's form for the step
+  /// before it, such as its kind picker: "Back".
+  String get backLabel {
+    return "Back";
   }
 
   /// The label of the button that closes the form that shows an entry

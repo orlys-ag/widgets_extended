@@ -190,29 +190,29 @@ void main() {
   });
 
   group("OS3 CalendarSettings overlaps", () {
-    test("start refused, take part in copyWith, == and hashCode, and leave "
-        "the default's text as it is", () {
+    test("start allowed, take part in copyWith, == and hashCode, and name "
+        "themselves in the text only where allowed", () {
       const settings = CalendarSettings();
-      expect(settings.allowsOverlaps, isFalse);
-      final allowing = settings.copyWith(allowsOverlaps: true);
-      expect(allowing.allowsOverlaps, isTrue);
+      expect(settings.allowsOverlaps, isTrue);
+      final refusing = settings.copyWith(allowsOverlaps: false);
+      expect(refusing.allowsOverlaps, isFalse);
       expect(
-        allowing
+        refusing
             .copyWith(hours: CalendarDayHours(8 * 60, 18 * 60))
             .allowsOverlaps,
-        isTrue,
+        isFalse,
       );
-      expect(allowing == settings, isFalse);
-      expect(allowing == settings.copyWith(allowsOverlaps: true), isTrue);
-      expect(allowing.hashCode == settings.hashCode, isFalse);
+      expect(refusing == settings, isFalse);
+      expect(refusing == settings.copyWith(allowsOverlaps: false), isTrue);
+      expect(refusing.hashCode == settings.hashCode, isFalse);
       expect(
-        settings.toString(),
+        refusing.toString(),
         "CalendarSettings("
         "CalendarWeekdaySet(Mo, Tu, We, Th, Fr, Sa, Su; from Mo), "
         "CalendarDayHours(00:00-24:00), 30-minute slots, 15-minute steps, "
         "twelveHour, fitScreen)",
       );
-      expect(allowing.toString(), contains("overlaps allowed"));
+      expect(settings.toString(), contains("overlaps allowed"));
     });
 
     test("give the edit policy: the history lock under lockPast, a day "
@@ -283,7 +283,7 @@ void main() {
     final moved = stored("moved", onDay(0, 10), onDay(0, 11));
     final other = stored("other", onDay(0, 14), onDay(0, 15));
     final now = CalendarNow(time: wednesday, today: wednesday);
-    const locking = CalendarSettings(lockPast: true);
+    const locking = CalendarSettings(lockPast: true, allowsOverlaps: false);
 
     /// The problems of [moved] rescheduled from [start] to [end] under the
     /// policy [settings] give with [limit].
@@ -351,13 +351,18 @@ void main() {
     });
   });
 
-  test("CS2 with no limit the policy holds no day limit, and equal "
-      "settings give equal policies", () {
+  test("CS2 with no limit the policy holds no day limit, the default "
+      "settings give a policy of no part, and equal settings give equal "
+      "policies", () {
     const settings = CalendarSettings();
     final policy = settings.editPolicyFor<String>();
     expect(policy.dayLimit, isNull);
     expect(
       policy,
+      CalendarEditPolicy<String>.all(const <CalendarEditPolicy<String>>[]),
+    );
+    expect(
+      settings.copyWith(allowsOverlaps: false).editPolicyFor<String>(),
       CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
         NoOverlapsPolicy<String>(),
       ]),
