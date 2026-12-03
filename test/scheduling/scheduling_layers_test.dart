@@ -240,8 +240,14 @@ void main() {
           "CalendarCreateRange",
           "CalendarEntry",
         },
+        "lib/scheduling/entries/calendar_resource.dart": <String>{
+          "CalendarResource",
+        },
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
+        },
+        "lib/scheduling/policy/booking.dart": <String>{
+          "CalendarBookingReader",
         },
         "lib/scheduling/policy/edit_policy.dart": <String>{
           "CalendarChange",
@@ -345,6 +351,8 @@ void main() {
       "CalendarScheduleProblem",
       "CalendarStoreException",
       "CalendarSourceChange",
+      "CalendarResource",
+      "CalendarBookingReader",
     };
     const interfaces = <String>{"CalendarDataSource"};
     final shown = <String>{
@@ -912,6 +920,7 @@ void main() {
         "isPending",
         "storedEntry",
         "isRead",
+        "visitBooked",
         "readFailed",
         "prefetch",
         "retry",

@@ -24,7 +24,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores. The l
   only a `prefetch` reads again, true by default. `CalendarStore` extends
   it; a host's reader extends it in a `final` or `base` class and is kept
   across builds, and one over other readers forwards the stale-days
-  registrations to them and answers `isStale` from theirs.
+  registrations to them and answers `isStale` from theirs. A reader is a
+  `CalendarBookingReader`: its `visitBooked` visits the entries it shows
+  booked on a set of resources over a range of days, each once, by
+  default from `entriesBetween` of those days, examining every entry of
+  them; a reader over a larger source overrides it.
 - **`CalendarStore`** is listenable, and answers the entries covering a
   range, the load state of the range the calendar shows, and writes. A
   shown range holds one day or more: `show` throws an `ArgumentError` for
@@ -118,6 +122,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores. The l
   shown range. `isStale` answers true for a read day outside the shown
   range that is changed, unmarked and under no read in flight, and false
   for every shown day, whose changed days the store reads again itself.
+- **Booked reads.** Both stores answer `visitBooked` from their index,
+  which files each resource's entries per open day beside the day lists,
+  and its pending entries beside the pending list, so a read examines only
+  the entries of the resources it is given, on the days it reads.
 - **The in-memory store** holds the entries the host gives it, and is
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do

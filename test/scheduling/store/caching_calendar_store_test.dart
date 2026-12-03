@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
+import '../policy/booking_doubles.dart';
 import '../zones.dart';
 import 'zone_support.dart';
 
@@ -5471,6 +5472,86 @@ void main() {
       expect(readsOf["all changed"], readsOf["a kind of its own"]);
       expect(readsOf["none"], isEmpty);
     });
+  });
+
+  test("RE4 the store answers every entry with the resources it is booked "
+      "on after a read, a create, a move and an update, and through "
+      "entriesOn and entriesBetween, and applies a put that changes only "
+      "the resources", () async {
+    final changes = StreamController<CalendarSourceChange<String>>();
+    addTearDown(changes.close);
+    final harness = Harness(changes: changes.stream);
+    final store = harness.store;
+    final day = DateTime(2026, 4, 21);
+    final booked = <CalendarResource>{stylistA, const Room("1")};
+    final read = task("read", day, 540, 600).copyWith(resources: booked);
+    store.show(weekFirst, weekLast);
+    harness.lastCall.succeed(<CalendarEntry<String>>[read]);
+    await settle();
+    expect(store.storedEntry("read")!.resources, booked);
+
+    final creating = store.create(
+      draft(day, 600, 660).copyWith(resources: <CalendarResource>{stylistB}),
+    );
+    expect(harness.lastCall.entry!.resources, <CalendarResource>{stylistB});
+    harness.lastCall.succeed(
+      task("created", day, 600, 660).copyWith(
+        resources: <CalendarResource>{stylistB},
+      ),
+    );
+    final created = await creating;
+    expect(created.resources, <CalendarResource>{stylistB});
+    expect(store.storedEntry("created")!.resources, <CalendarResource>{
+      stylistB,
+    });
+
+    final moving = store.requestMove(retimed(read, 720, 780));
+    expect(harness.lastCall.entry!.resources, booked);
+    expect(store.entriesOn(day).last.entry.resources, booked);
+    harness.lastCall.succeed(retimed(read, 720, 780));
+    expect((await moving).resources, booked);
+    expect(store.storedEntry("read")!.resources, booked);
+
+    final updated = store.storedEntry("created")!.copyWith(
+      resources: <CalendarResource>{stylistA},
+    );
+    final updating = store.update(updated);
+    expect(harness.lastCall.entry!.resources, <CalendarResource>{stylistA});
+    harness.lastCall.succeed(updated);
+    expect((await updating).resources, <CalendarResource>{stylistA});
+
+    expect(<String, Set<CalendarResource>>{
+      for (final shown in store.entriesOn(day)) shown.id: shown.entry.resources,
+    }, <String, Set<CalendarResource>>{
+      "created": <CalendarResource>{stylistA},
+      "read": booked,
+    });
+    expect(<String, Set<CalendarResource>>{
+      for (final shown in store.entriesBetween(weekFirst, weekLast))
+        shown.id: shown.entry.resources,
+    }, <String, Set<CalendarResource>>{
+      "created": <CalendarResource>{stylistA},
+      "read": booked,
+    });
+
+    // Another client books the entry on another stylist alone.
+    final notifications = harness.notifications;
+    changes.add(
+      CalendarEntryPut<String>(
+        store.storedEntry("read")!.copyWith(
+          resources: <CalendarResource>{stylistB},
+        ),
+      ),
+    );
+    await settle();
+    expect(store.storedEntry("read")!.resources, <CalendarResource>{
+      stylistB,
+    });
+    expect(
+      store.entriesOn(day).last.entry.resources,
+      <CalendarResource>{stylistB},
+    );
+    expect(harness.notifications, notifications + 1);
   });
 
   _zoneTests();

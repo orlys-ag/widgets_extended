@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_data_source.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
 import 'calendar_store.dart';
 
 /// One `read` call in flight, over the store's own [CalendarDates.dayNumber]s
@@ -1792,6 +1793,24 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return _index.entriesBetween(
       CalendarDates.dayNumber(first),
       CalendarDates.dayNumber(last),
+    );
+  }
+
+  /// Visits the entries booked on [resources] that [entriesBetween] shows,
+  /// from the store's filings of each resource, examining no entry booked
+  /// on none of them.
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _index.visitBooked(
+      resources,
+      CalendarDates.dayNumber(start),
+      CalendarDates.lastDayNumberOf(start, end),
+      visit,
     );
   }
 

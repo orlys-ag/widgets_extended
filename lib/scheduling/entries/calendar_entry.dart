@@ -1,7 +1,7 @@
 /// One calendar entry, [CalendarEntry]: its id, its start and end, whether
-/// it is all-day, its title, its colour and the host's payload; and the
-/// range of time a create gesture picks, [CalendarCreateRange], whose times
-/// an entry takes.
+/// it is all-day, its title, its colour, the host's payload and the
+/// resources it is booked on; and the range of time a create gesture picks,
+/// [CalendarCreateRange], whose times an entry takes.
 library;
 
 import 'dart:ui' show Color;
@@ -9,6 +9,7 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
+import 'calendar_resource.dart';
 
 /// One entry of a calendar, carrying a payload of the host's type [T].
 ///
@@ -19,8 +20,9 @@ import '../dates/calendar_dates.dart';
 /// instants the zone's clock reads those dates, dates rather than instants,
 /// so a day of 23 or 25 hours is one whole day. Every other entry is timed,
 /// whatever its times. It is immutable, and two entries are equal when
-/// every field is, the payload compared by its own `==` and times compared
-/// as instants where either carries a zone.
+/// every field is, the [resources] compared as sets, the payload compared
+/// by its own `==` and times compared as instants where either carries a
+/// zone.
 @immutable
 final class CalendarEntry<T> {
   /// An entry from [start] to [end], all-day where [isAllDay].
@@ -31,6 +33,9 @@ final class CalendarEntry<T> {
   /// has no second, millisecond or microsecond on its clock; [end] is after
   /// [start]; and for an all-day entry, [start] and then [end] is the start
   /// of its day on its clock ([CalendarDates.isDayStart]).
+  ///
+  /// The entry keeps a copy of [resources], which it cannot change, so a
+  /// later change of the given set changes nothing of the entry.
   CalendarEntry({
     this.id,
     required this.start,
@@ -39,7 +44,10 @@ final class CalendarEntry<T> {
     required this.color,
     required this.payload,
     this.isAllDay = false,
-  }) {
+    Set<CalendarResource> resources = const <CalendarResource>{},
+  }) : resources = resources.isEmpty
+           ? const <CalendarResource>{}
+           : Set<CalendarResource>.unmodifiable(resources) {
     if (start.isUtc && start is! TZDateTime) {
       throw ArgumentError.value(
         start,
@@ -118,6 +126,10 @@ final class CalendarEntry<T> {
   /// entry, whatever its times.
   final bool isAllDay;
 
+  /// The resources the entry is booked on, in no set order: none for an
+  /// entry no one is assigned to, as by default. Unmodifiable.
+  final Set<CalendarResource> resources;
+
   /// This entry with each field given replaced. A null argument keeps the
   /// field, so a nullable [T] payload cannot be cleared through it. It
   /// constructs the copy, so it throws the constructor's [ArgumentError]s.
@@ -129,6 +141,7 @@ final class CalendarEntry<T> {
     Color? color,
     T? payload,
     bool? isAllDay,
+    Set<CalendarResource>? resources,
   }) {
     return CalendarEntry<T>(
       id: id ?? this.id,
@@ -138,6 +151,7 @@ final class CalendarEntry<T> {
       color: color ?? this.color,
       payload: payload ?? this.payload,
       isAllDay: isAllDay ?? this.isAllDay,
+      resources: resources ?? this.resources,
     );
   }
 
@@ -150,26 +164,41 @@ final class CalendarEntry<T> {
         other.isAllDay == isAllDay &&
         other.title == title &&
         other.color == color &&
+        setEquals(other.resources, resources) &&
         other.payload == payload;
   }
 
   @override
   int get hashCode {
-    return Object.hash(id, start, end, isAllDay, title, color, payload);
+    if (resources.isEmpty) {
+      return Object.hash(id, start, end, isAllDay, title, color, payload);
+    }
+    return Object.hash(
+      id,
+      start,
+      end,
+      isAllDay,
+      title,
+      color,
+      payload,
+      Object.hashAllUnordered(resources),
+    );
   }
 
   @override
   String toString() {
+    final booked = resources.isEmpty ? "" : ", booked on $resources";
     if (isAllDay) {
       return "CalendarEntry(${id ?? "draft"}, "
           "${CalendarDates.isoDate(start)} to "
-          "${CalendarDates.isoDate(end)}, all day, \"$title\", $payload)";
+          "${CalendarDates.isoDate(end)}, all day, \"$title\", "
+          "$payload$booked)";
     }
     return "CalendarEntry(${id ?? "draft"}, ${CalendarDates.isoDate(start)} "
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(start))} to "
         "${CalendarDates.isoDate(end)} "
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(end))}, "
-        "\"$title\", $payload)";
+        "\"$title\", $payload$booked)";
   }
 }
 

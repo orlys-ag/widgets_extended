@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
 import 'calendar_store.dart';
 
 /// Receives each change a [MemoryCalendarStore] applies: the [old] entry
@@ -192,6 +193,23 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
   @override
   bool dayHasShownEntries(DateTime day) {
     return _index.hasShownOn(CalendarDates.dayNumber(day));
+  }
+
+  /// Visits the entries booked on [resources] from the store's filings of
+  /// each resource, examining no entry booked on none of them.
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _index.visitBooked(
+      resources,
+      CalendarDates.dayNumber(start),
+      CalendarDates.lastDayNumberOf(start, end),
+      visit,
+    );
   }
 
   /// False: every write applies within its call.

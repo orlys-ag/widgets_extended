@@ -386,18 +386,19 @@ files declare is internal.
 
 An entry is a `CalendarEntry<T>`: an id, null for a draft no store holds
 yet, a start and an exclusive end on whole minutes, on the device's clock
-or, in a store given a zone, on that zone's clock, a title, a colour, and a
-payload of your own type. An entry is timed unless you construct it with
-`isAllDay: true`. An all-day entry's start and end are the starts of their
-days, a local midnight on the device's clock and on a zone's clock the
-first instant it reads that date, its end the start of the day after its
-last day, so one over April 21 runs from `DateTime(2026, 4, 21)` to
-`DateTime(2026, 4, 22)`; a timed entry from a midnight to a midnight stays
-timed and draws in the grid. The constructor throws an `ArgumentError`, in
-a release build as in a debug one, for a plain UTC or part-minute time, an
-end not after its start, or an all-day time that is not the start of its
-day on its clock. The calendar reads its entries from a store, which you
-create and dispose:
+or, in a store given a zone, on that zone's clock, a title, a colour, a
+payload of your own type, and the resources it is booked on, a set of your
+own `CalendarResource` kinds, none by default. An entry is timed unless you
+construct it with `isAllDay: true`. An all-day entry's start and end are
+the starts of their days, a local midnight on the device's clock and on a
+zone's clock the first instant it reads that date, its end the start of the
+day after its last day, so one over April 21 runs from
+`DateTime(2026, 4, 21)` to `DateTime(2026, 4, 22)`; a timed entry from a
+midnight to a midnight stays timed and draws in the grid. The constructor
+throws an `ArgumentError`, in a release build as in a debug one, for a
+plain UTC or part-minute time, an end not after its start, or an all-day
+time that is not the start of its day on its clock. The calendar reads its
+entries from a store, which you create and dispose:
 
 ```dart
 final store = MemoryCalendarStore<String>(

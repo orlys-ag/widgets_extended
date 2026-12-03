@@ -31,7 +31,9 @@ export 'entries/calendar_data_source.dart'
         CalendarEntryRemoved,
         CalendarSourceChange;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
+export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'policy/booking.dart' show CalendarBookingReader;
 export 'policy/edit_policy.dart'
     show
         CalendarChange,

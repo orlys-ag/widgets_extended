@@ -15,6 +15,7 @@ export '../scheduling/scheduling.dart'
     show
         CachingCalendarStore,
         CalendarAllChanged,
+        CalendarBookingReader,
         CalendarChange,
         CalendarCreateRange,
         CalendarDataSource,
@@ -36,6 +37,7 @@ export '../scheduling/scheduling.dart'
         CalendarNow,
         CalendarOverlapCandidate,
         CalendarResizeEdges,
+        CalendarResource,
         CalendarSchedule,
         CalendarScheduleAllDayNotAllowed,
         CalendarScheduleBeforeEarliest,

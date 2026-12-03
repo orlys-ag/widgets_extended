@@ -1,14 +1,21 @@
 /// The read model's own answers: the load state of a range of days walked
 /// from what a reader answers of each day, no load error, the stale days
-/// it reports to its listeners, every day it is asked about stale, and the
-/// stale days' range check.
+/// it reports to its listeners, every day it is asked about stale, the
+/// stale days' range check, and the entries booked on resources read from
+/// the entries it shows.
 library;
+
+import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
+import 'package:widgets_extended/scheduling/policy/booking.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
+
+import '../policy/booking_doubles.dart';
 
 /// A reader that answers [isRead] and [readFailed] from the day numbers
 /// [read] and [failed], and nothing of entries: it shows none, asks for
@@ -73,6 +80,80 @@ final class SetReader extends CalendarEntryReader<String> {
   @override
   bool readFailed(DateTime day) {
     return failed.contains(CalendarDates.dayNumber(day));
+  }
+
+  @override
+  void prefetch(DateTime first, DateTime last) {}
+
+  @override
+  void retry([DateTime? first, DateTime? last]) {}
+}
+
+/// A reader that shows [entries], answering [entriesBetween] from them and
+/// recording each range it is asked for in [asked], and overrides nothing
+/// that has a body, so its [visitBooked] is the reader's own.
+final class ListReader extends CalendarEntryReader<String> {
+  ListReader(this.entries);
+
+  final List<CalendarEntry<String>> entries;
+
+  final List<(int, int)> asked = <(int, int)>[];
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  Location? get zone {
+    return null;
+  }
+
+  @override
+  List<CalendarShownEntry<String>> entriesOn(DateTime day) {
+    return entriesBetween(day, day);
+  }
+
+  @override
+  List<CalendarShownEntry<String>> entriesBetween(
+    DateTime first,
+    DateTime last,
+  ) {
+    final from = CalendarDates.dayNumber(first);
+    final to = CalendarDates.dayNumber(last);
+    asked.add((from, to));
+    return <CalendarShownEntry<String>>[
+      for (final entry in entries)
+        if (CalendarDates.dayNumber(entry.start) <= to &&
+            CalendarDates.lastDayNumberOf(entry.start, entry.end) >= from)
+          CalendarShownEntry<String>(entry, pending: false),
+    ];
+  }
+
+  @override
+  bool dayHasShownEntries(DateTime day) {
+    return entriesOn(day).isNotEmpty;
+  }
+
+  @override
+  bool isPending(String id) {
+    return false;
+  }
+
+  @override
+  CalendarEntry<String>? storedEntry(String id) {
+    return null;
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    return true;
+  }
+
+  @override
+  bool readFailed(DateTime day) {
+    return false;
   }
 
   @override
@@ -193,6 +274,74 @@ void main() {
     expect(<String>[for (final (name, _) in calls) name], <String>["remover"]);
 
     expect(reader.isStale(april(21)), isTrue);
+  });
+
+  test("RR5 a reader that overrides nothing answers visitBooked from "
+      "entriesBetween of the days the range covers, each entry booked on one "
+      "of the resources once, examining every entry of those days", () {
+    CalendarEntry<String> on(
+      String id,
+      int day,
+      int startHour,
+      int endHour,
+      Set<CalendarResource> resources,
+    ) {
+      return CalendarEntry<String>(
+        id: id,
+        start: DateTime(2026, 4, day, startHour),
+        end: DateTime(2026, 4, day, endHour),
+        title: id,
+        color: const Color(0xFF3060C0),
+        payload: id,
+        resources: resources,
+      );
+    }
+
+    final reader = ListReader(<CalendarEntry<String>>[
+      on("a-21", 21, 9, 10, <CalendarResource>{stylistA}),
+      on("ab-22", 22, 9, 10, <CalendarResource>{stylistA, stylistB}),
+      on("b-22", 22, 11, 12, <CalendarResource>{stylistB}),
+      on("room-22", 22, 13, 14, <CalendarResource>{const Room("a")}),
+      on("a-24", 24, 9, 10, <CalendarResource>{stylistA}),
+    ]);
+    final visited = <String>[];
+    final before = debugBookedEntryVisitCount;
+    // From 21 April 10:00 to 23 April 00:00, an end at a day start: the
+    // range covers the 21st and the 22nd.
+    final found = reader.visitBooked(
+      <CalendarResource>{stylistA, stylistB},
+      DateTime(2026, 4, 21, 10),
+      DateTime(2026, 4, 23),
+      (entry) {
+        visited.add(entry.id!);
+        return false;
+      },
+    );
+    expect(found, isFalse);
+    expect(reader.asked, <(int, int)>[(aprilDay(21), aprilDay(22))]);
+    expect(visited..sort(), <String>["a-21", "ab-22", "b-22"]);
+    expect(debugBookedEntryVisitCount - before, 4);
+
+    var calls = 0;
+    expect(
+      reader.visitBooked(
+        <CalendarResource>{stylistB},
+        april(21),
+        april(23),
+        (entry) {
+          calls++;
+          return true;
+        },
+      ),
+      isTrue,
+    );
+    expect(calls, 1);
+    expect(
+      reader.visitBooked(<CalendarResource>{}, april(21), april(25), (entry) {
+        fail("An empty set visited $entry");
+      }),
+      isFalse,
+    );
   });
 
   test("RR4 stale days hold one day or more, compared by their day "
