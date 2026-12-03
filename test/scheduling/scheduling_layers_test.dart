@@ -958,4 +958,39 @@ void main() {
       ]),
     );
   });
+
+  test("SY16 the barrel shows the resources, the per-resource policy, the "
+      "booking rules, their reader, ranges, answers and warnings, and the "
+      "refusals of the shipped rules and of unread days", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarEditPolicy"));
+    const booking = <String>[
+      "CalendarResource",
+      "NoResourceOverlapsPolicy",
+      "CalendarBufferRule",
+      "CalendarCapacityRule",
+      "CalendarBookingRule",
+      "CalendarBookingRange",
+      "CalendarBookingAnswer",
+      "CalendarBookingReader",
+      "CalendarBookingAsk",
+      "CalendarBookedEntries",
+      "CalendarScheduleWarning",
+      "CalendarScheduleUnreadDays",
+      "CalendarScheduleBufferRefused",
+      "CalendarScheduleCapacityRefused",
+    ];
+    expect(<String>[
+      for (final name in booking)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  }, skip: true);
 }

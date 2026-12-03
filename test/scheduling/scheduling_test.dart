@@ -404,4 +404,49 @@ void main() {
     expect((held.start as tz.TZDateTime).location, zone);
     expect(held.start.hour, 9);
   });
+
+  test("RS2 the README's Scheduling section, before the Calendar one, "
+      "names the resources, the per-resource policy, the booking rules, "
+      "the warnings and the read-ahead a rule's range needs", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final calendar = lines.indexOf("## Calendar");
+    // Setup sanity: the scan finds the Calendar heading.
+    expect(calendar, isNot(-1));
+    final scheduling = lines.indexOf("## Scheduling");
+    final missing = <String>[];
+    if (scheduling == -1 || scheduling > calendar) {
+      missing.add("## Scheduling before ## Calendar");
+    }
+    var end = lines.length;
+    if (scheduling != -1) {
+      for (var index = scheduling + 1; index < lines.length; index++) {
+        if (lines[index].startsWith("## ")) {
+          end = index;
+          break;
+        }
+      }
+    }
+    final section = scheduling == -1
+        ? ""
+        : lines.sublist(scheduling, end).join("\n");
+    for (final name in <String>[
+      "CalendarResource",
+      "NoResourceOverlapsPolicy",
+      "CalendarBookingRule",
+      "CalendarBufferRule",
+      "CalendarCapacityRule",
+      "CalendarScheduleWarning",
+      "readAhead",
+    ]) {
+      if (!section.contains("`$name`")) {
+        missing.add(name);
+      }
+    }
+    if (!section.contains("resources:")) {
+      missing.add("resources:");
+    }
+    expect(missing, isEmpty);
+  }, skip: true);
 }
