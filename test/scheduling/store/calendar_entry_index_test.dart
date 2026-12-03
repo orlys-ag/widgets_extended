@@ -292,7 +292,11 @@ void main() {
       // Setup sanity: the scan reads the method and its once-per-entry
       // test.
       expect(at, isNot(-1));
-      final method = body.substring(at, body.indexOf("\n  }\n", at));
+      // A checkout may end its lines with CRLF.
+      final method = body.substring(
+        at,
+        body.indexOf(RegExp(r"\r?\n  }\r?\n"), at),
+      );
       expect(method, contains("filed.firstDay"));
       for (final dayOfEntry in <String>[
         "_firstDayOf",
