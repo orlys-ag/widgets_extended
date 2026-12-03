@@ -69,6 +69,34 @@ there. These helpers become public: `CalendarDates.addMonths`,
 month occupies over the weekdays a `CalendarWeekdaySet` shows.
 `CalendarDates.nextShownDay` throws an `ArgumentError` naming `direction`, in
 every build, for a direction of 0.
+- Added resources, booking rules and warnings to `scheduling`. An entry
+carries the `resources` it is booked on, a set of an app's `CalendarResource`
+kinds, compared by kind and id and empty by default, which both stores keep
+and answer by resource from a per-resource index through
+`CalendarBookingReader.visitBooked`. `NoResourceOverlapsPolicy` refuses two
+timed entries that share time only where they share a resource of its kind, so
+an entry booked on no resource conflicts with nothing, and its
+`refusesOverlapsByResource` lets every asker read only the entries booked on a
+change's resources. A `CalendarBookingRule` is a policy with one range hook:
+`rangeOf` names a range around a timed change or create, and `answerOf`
+answers from the entries booked on the change's resources over it with
+refusals and `CalendarScheduleWarning`s, which let a change go ahead; a range
+over a day the reader has not read refuses as `CalendarScheduleUnreadDays`,
+asking the rule nothing. The module ships `CalendarBufferRule` and
+`CalendarCapacityRule`, which refuse with `CalendarScheduleBufferRefused` and
+`CalendarScheduleCapacityRefused`. `CalendarView.createResources` names the
+resources each create books, which Week's and Day's create gestures, Agenda's
+add buttons, Month's long press and `CalendarController.createOn` test their
+slots with and report as `CalendarCreateDetails.resources`; every timed gate
+and create path asks the booking rules, and `CalendarMoveRequest.warnings`,
+`CalendarCreateDetails.warnings`, `CalendarEditRules.bookingAnswerOf` and
+`CalendarScheduleCheck.warnings` carry their warnings. In the kit,
+`showCalendarEntryCreateForm` takes a draft's `resources`, the entry form
+checks a schedule's resources against the store and Save keeps them,
+`CalendarWorkspace` takes `createResources` and calls `onMoveWarnings` with
+each written move whose request carries warnings, and
+`CalendarKitLocalizations` gains `scheduleBufferRefusedMessage`,
+`scheduleCapacityRefusedMessage` and `scheduleUnreadDaysMessage`.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

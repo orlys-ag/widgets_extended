@@ -26,16 +26,53 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **Single-purpose policies.** `DayLimitPolicy` limits only the days a
   gesture's range covers, and `NoOverlapsPolicy` forbids only overlaps;
   each gives its limit to the policies it is combined with.
+- **Per-resource conflicts.** `NoResourceOverlapsPolicy<T, R>` forbids two
+  timed entries to share time only where they share a resource of the kind
+  `R`, every kind where a host names none, so an entry booked on no
+  resource conflicts with nothing; `NoOverlapsPolicy` still refuses every
+  overlap whatever the resources. Its `refusesOverlapsByResource`, true, is
+  a promise that `mayOverlap` allows every pair sharing no resource, under
+  which each asker reads only the entries booked on the change's
+  resources, through a `CalendarBookingReader`, and treats every other
+  entry as absent. A change's resources reach `mayOverlap` as the
+  candidate's `resources`, its entry's unless given others.
+- **Booking rules.** A `CalendarBookingRule` is a policy with one range
+  hook: `rangeOf` names a range around a timed change or create, null where
+  the rule does not apply, and `answerOf` answers from the entries booked
+  on the change's resources over it, which a `CalendarBookedEntries`
+  visits in place, the changed entry left out; it is never asked of an
+  all-day change. A policy's `bookingRules` surface its rules, which
+  `CalendarEditPolicy.all` joins in order. The module ships
+  `CalendarBufferRule` and `CalendarCapacityRule`.
+- **Warnings.** A rule answers refusals and `CalendarScheduleWarning`s in
+  a `CalendarBookingAnswer`: a warning lets the change go ahead, and every
+  asker that reports a change hands its warnings to the host.
+- **A range over unread days.** Before asking a rule's `answerOf`, the
+  edit rules test each civil day of its range with the reader's `isRead`;
+  an unread day refuses the change as `CalendarScheduleUnreadDays`, asking
+  the rule nothing more. The policy layer reads nothing: reading those
+  days is the store's, through its read-ahead or a host's prefetch.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
-  and its answer on overlaps once, when made. They answer whether the hours
-  and the policy admit a change's times, where the day limit holds a range,
-  and which slot a create takes.
+  and its answers on overlaps, `allowsOverlaps` and
+  `refusesOverlapsByResource`, once, when made. They answer whether the
+  hours and the policy admit a change's times, where the day limit holds a
+  range, and which slot a create booking a set of resources takes. They
+  read the policy's `bookingRules` once too, and ask them through
+  `admitsBooking` and `bookingAnswerOf`, and in `firstSlot` only where told
+  the time.
 - **The schedule check** (`CalendarScheduleCheck`) decides nothing
   itself: it reports a policy's refusals of a stored entry's change as
   given, and for every other rule names which answer of the edit rules or
   their policy refused, as a `CalendarScheduleProblem`, a class hierarchy
-  the module and a host grow.
+  the module and a host grow. Under `refusesOverlapsByResource` its
+  overlaps and its next free range read only the entries booked on the
+  schedule's resources, through the booking reader it is given or else
+  from its others; otherwise they read its others alone, whatever reader
+  it is given. Each read leaves out the stored entry, and each overlap is
+  asked with one candidate booking the schedule's resources. It reports
+  the booking rules' refusals after the refused overlaps, and their
+  warnings beside the problems.
 - **The history lock** keeps the past as it is: before its boundary, the
   start of today or the time of day now rounded up to a whole minute, no
   entry moves, resizes or is created. An entry that ends at the boundary or

@@ -391,6 +391,30 @@ abstract base class CalendarKitLocalizations {
     return "The calendar's rules refuse this time.";
   }
 
+  /// The message where a booking rule keeps a buffer between two bookings
+  /// of a resource and the schedule lies within that buffer of the entry
+  /// of [title] (`CalendarScheduleBufferRefused`): "Too close to $title.".
+  String scheduleBufferRefusedMessage(String title) {
+    return "Too close to $title.";
+  }
+
+  /// The message where a booking rule lets a resource hold at most
+  /// [capacity] bookings at a time and the schedule would book it past
+  /// that (`CalendarScheduleCapacityRefused`): "No more than $capacity
+  /// bookings at a time.".
+  String scheduleCapacityRefusedMessage(int capacity) {
+    return "No more than $capacity bookings at a time.";
+  }
+
+  /// The message where a booking rule checks the schedule against days the
+  /// calendar's store has not read (`CalendarScheduleUnreadDays`), which
+  /// stays until the store reads them: "This time can't be checked: the
+  /// calendar hasn't loaded the days it needs.".
+  String get scheduleUnreadDaysMessage {
+    return "This time can't be checked: the calendar hasn't loaded the days "
+        "it needs.";
+  }
+
   /// The message for a schedule problem no other message names:
   /// "This time isn't allowed.".
   String get scheduleOtherProblemMessage {

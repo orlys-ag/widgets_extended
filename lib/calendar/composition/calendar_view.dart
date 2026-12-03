@@ -120,6 +120,15 @@ CalendarViewKind calendarOpeningView(
 ///   start leaves no step of the store's hours that day whose start and
 ///   end the day's clock both read, as where the clock skips the start or
 ///   the end of each, it reports [onCreateRefused] and marks nothing.
+///   Under [CalendarEditPolicy.refusesOverlapsByResource] only entries
+///   booked on one of [createResources], which the report books, count as
+///   sharing a step. Where the policy holds booking rules
+///   ([CalendarEditPolicy.bookingRules]), a step is taken only where they
+///   admit it, and they refuse a step whose range for a rule holds a day
+///   the store has not read ([CalendarScheduleUnreadDays]); where they
+///   leave no step, as where that range holds such a day for every step,
+///   the report takes the first step of the hours from the earliest
+///   start.
 ///
 /// The calendar card opens on its month, in every view. A change of view,
 /// whether a menu pick, the view shown picked again, a set of
@@ -257,6 +266,7 @@ class CalendarView<T> extends StatefulWidget {
     this.editable = false,
     this.showsAgendaGapRows = false,
     this.editPolicy,
+    this.createResources = const <CalendarResource>{},
     this.weekdays = CalendarWeekdaySet.all,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
     this.snapMinutes,
@@ -366,6 +376,16 @@ class CalendarView<T> extends StatefulWidget {
   /// which then creates nothing: a host passes a policy whose class defines
   /// value equality, or the same instance in each build.
   final CalendarEditPolicy<T>? editPolicy;
+
+  /// The resources each create the calendar reports books: Week's and
+  /// Day's create drags and step presses, Agenda's add buttons, Month's
+  /// long press and [CalendarController.createOn] test their steps with a
+  /// candidate of them ([CalendarOverlapCandidate.resources]) and report
+  /// them as [CalendarCreateDetails.resources]. Under
+  /// [CalendarEditPolicy.refusesOverlapsByResource] only entries booked on
+  /// one of them hold a create's step. Read as given, so a host replaces
+  /// the set rather than changing it; none by default.
+  final Set<CalendarResource> createResources;
 
   /// The weekdays the calendar shows, and the one its weeks start on. A
   /// change moves a selected day it hides to the nearest shown one.
@@ -1533,31 +1553,56 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
   /// Reports a create on [day] at the step the rules of the moment give it
   /// over the entries the store shows on it
   /// ([CalendarEditRules.createSlotOn]), not before the current time where
-  /// [afterNow]. It takes [globalRect] as its rect and returns
-  /// [_createRange]'s future for the create. Where the rules give no step,
-  /// it reports [CalendarView.onCreateRefused] instead and returns null.
+  /// [afterNow], booking [CalendarView.createResources] and reading the
+  /// store as `booked`. It takes [globalRect] as its rect and returns
+  /// [_createRange]'s future for the create, whose details carry those
+  /// resources and the warnings the booking rules answer for the step
+  /// ([CalendarEditRules.bookingAnswerOf]); the step is the search's
+  /// fallback where the booking rules admit none. Where the rules give no
+  /// step, it reports [CalendarView.onCreateRefused] instead and returns
+  /// null. A throw of the rules' answer goes through.
   Future<void>? _openCreateFlow(
     DateTime day,
     Rect globalRect, {
     bool afterNow = false,
   }) {
-    final slot = _takeRules().createSlotOn(
+    final rules = _takeRules();
+    final now = _now.value;
+    final resources = widget.createResources;
+    final slot = rules.createSlotOn(
       day,
-      _now.value,
+      now,
       entries: widget.store.entriesOn(day).map((shown) {
         return shown.entry;
       }),
       notBeforeNow: afterNow,
+      resources: resources,
+      booked: widget.store,
     );
     if (slot == null) {
       widget.onCreateRefused?.call(day);
       return null;
     }
+    final warnings = rules.bookingRules.isEmpty
+        ? const <CalendarScheduleWarning>[]
+        : rules
+              .bookingAnswerOf(
+                CalendarOverlapCandidate<T>(
+                  start: slot.start,
+                  end: slot.end,
+                  resources: resources,
+                ),
+                widget.store,
+                now,
+              )
+              .warnings;
     return _createRange(
       CalendarCreateDetails(
         range: CalendarCreateRange(start: slot.start, end: slot.end),
         globalRect: globalRect,
         userChoseLength: false,
+        resources: resources,
+        warnings: warnings,
       ),
     );
   }
@@ -1676,6 +1721,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
               editable: widget.editable,
               showsGapRows: widget.showsAgendaGapRows,
               editPolicy: _policy,
+              createResources: widget.createResources,
               selectedDay: _day,
               now: _now,
               onTopDay: _select,
@@ -1767,6 +1813,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
                     },
                     editable: widget.editable,
                     editPolicy: _policy,
+                    createResources: widget.createResources,
                     weekdays: widget.weekdays,
                     hours: _hours,
                     slotMinutes: widget.slotMinutes,
@@ -1826,6 +1873,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
                     editable: widget.editable,
                     editPolicy: _policy,
                     takeRules: widget.editable ? _takeRules : null,
+                    createResources: widget.createResources,
                     onCreateRange: _createRange,
                     onCreateRefused: widget.onCreateRefused,
                     onEntryTap: widget.onEntryTap,

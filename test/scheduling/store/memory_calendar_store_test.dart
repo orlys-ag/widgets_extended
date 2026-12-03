@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
+import '../policy/booking_doubles.dart';
 import '../zones.dart';
 import 'zone_support.dart';
 
@@ -621,6 +622,69 @@ void main() {
     expect(created.start, tuesday);
     expect(created.end, DateTime(2026, 4, 22));
     expect(store.storedEntry(created.id!), created);
+  });
+
+  test("RE3 the store answers every entry with the resources it is booked "
+      "on after a create, a move and an update, and through entriesOn and "
+      "entriesBetween", () async {
+    final day = DateTime(2026, 4, 21);
+    final booked = <CalendarResource>{stylistA, const Room("1")};
+    final kept = task("kept", day, 540, 600).copyWith(resources: booked);
+    final store = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[kept],
+    );
+    addTearDown(store.dispose);
+    expect(store.storedEntry("kept")!.resources, booked);
+
+    final created = await store.create(
+      task(
+        null,
+        day,
+        600,
+        660,
+      ).copyWith(resources: <CalendarResource>{stylistB}),
+    );
+    expect(created.resources, <CalendarResource>{stylistB});
+    expect(store.storedEntry(created.id!)!.resources, <CalendarResource>{
+      stylistB,
+    });
+
+    final moved = await store.requestMove(
+      kept.copyWith(start: at(day, 720), end: at(day, 780)),
+    );
+    expect(moved.resources, booked);
+    expect(store.storedEntry("kept")!.resources, booked);
+
+    final updated = await store.update(
+      store
+          .storedEntry(created.id!)!
+          .copyWith(resources: <CalendarResource>{stylistA}),
+    );
+    expect(updated.resources, <CalendarResource>{stylistA});
+    expect(store.storedEntry(created.id!)!.resources, <CalendarResource>{
+      stylistA,
+    });
+
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesOn(day))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        created.id!: <CalendarResource>{stylistA},
+        "kept": booked,
+      },
+    );
+    expect(
+      <String, Set<CalendarResource>>{
+        for (final shown in store.entriesBetween(day, DateTime(2026, 4, 22)))
+          shown.id: shown.entry.resources,
+      },
+      <String, Set<CalendarResource>>{
+        created.id!: <CalendarResource>{stylistA},
+        "kept": booked,
+      },
+    );
   });
 
   group("time zones", () {

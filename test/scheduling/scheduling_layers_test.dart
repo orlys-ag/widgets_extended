@@ -240,10 +240,29 @@ void main() {
           "CalendarCreateRange",
           "CalendarEntry",
         },
+        "lib/scheduling/entries/calendar_resource.dart": <String>{
+          "CalendarResource",
+        },
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
         },
+        "lib/scheduling/policy/booking.dart": <String>{
+          "CalendarBookedEntries",
+          "CalendarBookingAnswer",
+          "CalendarBookingRange",
+          "CalendarBookingReader",
+          "CalendarScheduleUnreadDays",
+          "CalendarScheduleWarning",
+        },
+        "lib/scheduling/policy/booking_rules.dart": <String>{
+          "CalendarBufferRule",
+          "CalendarCapacityRule",
+          "CalendarScheduleBufferRefused",
+          "CalendarScheduleCapacityRefused",
+        },
         "lib/scheduling/policy/edit_policy.dart": <String>{
+          "CalendarBookingAsk",
+          "CalendarBookingRule",
           "CalendarChange",
           "CalendarEditPolicy",
           "CalendarNow",
@@ -251,6 +270,7 @@ void main() {
           "CalendarResizeEdges",
           "DayLimitPolicy",
           "NoOverlapsPolicy",
+          "NoResourceOverlapsPolicy",
           "UnrestrictedEditPolicy",
         },
         "lib/scheduling/policy/edit_rules.dart": <String>{
@@ -345,6 +365,10 @@ void main() {
       "CalendarScheduleProblem",
       "CalendarStoreException",
       "CalendarSourceChange",
+      "CalendarResource",
+      "CalendarBookingReader",
+      "CalendarBookingRule",
+      "CalendarScheduleWarning",
     };
     const interfaces = <String>{"CalendarDataSource"};
     final shown = <String>{
@@ -912,6 +936,7 @@ void main() {
         "isPending",
         "storedEntry",
         "isRead",
+        "visitBooked",
         "readFailed",
         "prefetch",
         "retry",
@@ -957,5 +982,62 @@ void main() {
         "../entries/calendar_entry.dart",
       ]),
     );
+  });
+
+  test("SY16 the barrel shows the resources, the per-resource policy, the "
+      "booking rules, their reader, ranges, answers and warnings, and the "
+      "refusals of the shipped rules and of unread days", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarEditPolicy"));
+    const booking = <String>[
+      "CalendarResource",
+      "NoResourceOverlapsPolicy",
+      "CalendarBufferRule",
+      "CalendarCapacityRule",
+      "CalendarBookingRule",
+      "CalendarBookingRange",
+      "CalendarBookingAnswer",
+      "CalendarBookingReader",
+      "CalendarBookingAsk",
+      "CalendarBookedEntries",
+      "CalendarScheduleWarning",
+      "CalendarScheduleUnreadDays",
+      "CalendarScheduleBufferRefused",
+      "CalendarScheduleCapacityRefused",
+    ];
+    expect(<String>[
+      for (final name in booking)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  });
+
+  test("SY17 the booking file names nothing of the edit policy's file in a "
+      "directive, and the edit policy's file imports it, so the two hold "
+      "no import cycle", () {
+    const booking = "lib/scheduling/policy/booking.dart";
+    const editPolicy = "lib/scheduling/policy/edit_policy.dart";
+    Set<String> targetsOf(String path) {
+      return <String>{
+        for (final uri in directiveUris(File(path).readAsStringSync()))
+          if (!Uri.parse(uri).hasScheme) Uri.parse(path).resolve(uri).path,
+      };
+    }
+
+    final fromBooking = targetsOf(booking);
+    // Setup sanity: the scan reads the booking file's relative imports.
+    expect(
+      fromBooking,
+      contains("lib/scheduling/policy/schedule_problem.dart"),
+    );
+    expect(fromBooking, isNot(contains(editPolicy)));
+    expect(targetsOf(editPolicy), contains(booking));
   });
 }

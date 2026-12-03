@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_resource.dart';
+import '../policy/booking.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
 /// [CalendarStore.readFailed] (ready), or a day of it is marked, a read of
@@ -207,7 +209,14 @@ final class _StaleDaysRegistration {
 /// over other readers forwards both kinds of registration to each of them,
 /// [addListener] and [addStaleDaysListener] with their removals, and
 /// answers [isStale] from theirs.
-abstract base class CalendarEntryReader<T> implements Listenable {
+///
+/// A reader is a [CalendarBookingReader]: its [visitBooked] answers the
+/// entries booked on a set of resources from [entriesBetween], examining
+/// every entry of the days it reads, whatever its resources, so a reader
+/// over a larger source overrides it with a read of those resources alone,
+/// as both stores do.
+abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
+    implements Listenable {
   /// The stale-days listeners, one entry per registration, in the order
   /// registered.
   final List<_StaleDaysRegistration> _staleDaysListeners =
@@ -244,7 +253,35 @@ abstract base class CalendarEntryReader<T> implements Listenable {
   CalendarEntry<T>? storedEntry(String id);
 
   /// Whether [day] is read.
+  @override
   bool isRead(DateTime day);
+
+  /// Calls [visit] with each entry [entriesBetween] shows over the days
+  /// from [start]'s to the last of [start] to [end] that is booked on one
+  /// of [resources], as [CalendarBookingReader.visitBooked] states,
+  /// counting each entry of those days it examines.
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    if (resources.isEmpty) {
+      return false;
+    }
+    final last = CalendarDates.dateOfDayNumber(
+      CalendarDates.lastDayNumberOf(start, end),
+      zone: zone,
+    );
+    for (final shown in entriesBetween(start, last)) {
+      noteBookedEntryVisit();
+      if (entryBooksAny(shown.entry, resources) && visit(shown.entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Whether a read of [day] failed before the reader read the day as its
   /// source holds it: while the day was unread, or read and taken to have
@@ -677,6 +714,11 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
 /// one sorted run and the pending list as another, and merges them, so it
 /// costs the entries it answers and a log of the runs, with no sort.
 ///
+/// Each resource keeps its own filings beside them: the entries booked on
+/// it per open day, as the open days' lists file them, and the pending
+/// entries booked on it, so [visitBooked] examines the entries of the
+/// resources it is given and no other.
+///
 /// Days are [CalendarDates.dayNumber]s, on the clock of the entries' times.
 class CalendarEntryIndex<T> {
   /// An empty index. With [opensEveryDay], [put] opens every day an entry
@@ -695,14 +737,26 @@ class CalendarEntryIndex<T> {
 
   /// An entry per pending id: what it files in [_pendingList], or null
   /// when it files none.
-  final Map<String, _PendingFiled<T>?> _pending = <String, _PendingFiled<T>?>{};
+  final Map<String, _Filed<T>?> _pending = <String, _Filed<T>?>{};
 
   /// The entries the pending ids show, in [compareCalendarEntries]'s order,
   /// each with the days it covers.
-  final List<_PendingFiled<T>> _pendingList = <_PendingFiled<T>>[];
+  final List<_Filed<T>> _pendingList = <_Filed<T>>[];
 
   /// The pending ids that show the stored entry, as it is stored meanwhile.
   final Set<String> _showsStored = <String>{};
+
+  /// Each resource's stored entries per open day, in no set order: exactly
+  /// the filings of [_byDay] of the entries booked on it, each with its
+  /// first and last day, so [visitBooked] reads an entry's first day
+  /// without working it out.
+  final Map<CalendarResource, Map<int, List<_Filed<T>>>> _byResource =
+      <CalendarResource, Map<int, List<_Filed<T>>>>{};
+
+  /// Each resource's entries of [_pendingList] booked on it, in no set
+  /// order.
+  final Map<CalendarResource, List<_Filed<T>>> _pendingByResource =
+      <CalendarResource, List<_Filed<T>>>{};
 
   /// The entry [id] as stored.
   CalendarEntry<T>? stored(String id) {
@@ -753,12 +807,17 @@ class CalendarEntryIndex<T> {
     final opened = <int, List<CalendarEntry<T>>>{};
     if (days == null) {
       for (final entry in _stored.values) {
+        final first = _firstDayOf(entry);
         final last = _lastDayOf(entry);
-        for (var day = _firstDayOf(entry); day <= last; day++) {
+        _Filed<T>? filed;
+        for (var day = first; day <= last; day++) {
           if (_byDay.containsKey(day)) {
             continue;
           }
           (opened[day] ??= <CalendarEntry<T>>[]).add(entry);
+          if (entry.resources.isNotEmpty) {
+            _fileBooked(filed ??= _Filed<T>(entry, first, last), day);
+          }
         }
       }
     } else {
@@ -775,10 +834,20 @@ class CalendarEntryIndex<T> {
         return;
       }
       for (final entry in _stored.values) {
-        final from = math.max(_firstDayOf(entry), first);
-        final to = math.min(_lastDayOf(entry), last);
+        final entryFirst = _firstDayOf(entry);
+        final entryLast = _lastDayOf(entry);
+        final from = math.max(entryFirst, first);
+        final to = math.min(entryLast, last);
+        _Filed<T>? filed;
         for (var day = from; day <= to; day++) {
-          opened[day]?.add(entry);
+          final list = opened[day];
+          if (list == null) {
+            continue;
+          }
+          list.add(entry);
+          if (entry.resources.isNotEmpty) {
+            _fileBooked(filed ??= _Filed<T>(entry, entryFirst, entryLast), day);
+          }
         }
       }
     }
@@ -797,8 +866,10 @@ class CalendarEntryIndex<T> {
     forget(id);
     _stored[id] = entry;
     _showStored(id, entry);
+    final first = _firstDayOf(entry);
     final last = _lastDayOf(entry);
-    for (var day = _firstDayOf(entry); day <= last; day++) {
+    _Filed<T>? filed;
+    for (var day = first; day <= last; day++) {
       var list = _byDay[day];
       if (list == null) {
         if (!opensEveryDay) {
@@ -807,6 +878,9 @@ class CalendarEntryIndex<T> {
         list = _byDay[day] = <CalendarEntry<T>>[];
       }
       _insert(list, entry);
+      if (entry.resources.isNotEmpty) {
+        _fileBooked(filed ??= _Filed<T>(entry, first, last), day);
+      }
     }
   }
 
@@ -828,15 +902,21 @@ class CalendarEntryIndex<T> {
         for (var day = _firstDayOf(old); day <= last; day++) {
           if (_byDay.containsKey(day)) {
             (removed[day] ??= <String>{}).add(id);
+            _unfileBooked(old, day);
           }
         }
       }
       _stored[id] = entry;
       _showStored(id, entry);
+      final first = _firstDayOf(entry);
       final last = _lastDayOf(entry);
-      for (var day = _firstDayOf(entry); day <= last; day++) {
+      _Filed<T>? filed;
+      for (var day = first; day <= last; day++) {
         if (opensEveryDay || _byDay.containsKey(day)) {
           (added[day] ??= <CalendarEntry<T>>[]).add(entry);
+          if (entry.resources.isNotEmpty) {
+            _fileBooked(filed ??= _Filed<T>(entry, first, last), day);
+          }
         }
       }
     }
@@ -869,6 +949,7 @@ class CalendarEntryIndex<T> {
         continue;
       }
       _remove(list, old);
+      _unfileBooked(old, day);
       if (opensEveryDay && list.isEmpty) {
         _byDay.remove(day);
       }
@@ -883,6 +964,8 @@ class CalendarEntryIndex<T> {
     _pending.clear();
     _pendingList.clear();
     _showsStored.clear();
+    _byResource.clear();
+    _pendingByResource.clear();
   }
 
   /// Whether a write on [id] runs.
@@ -963,6 +1046,7 @@ class CalendarEntryIndex<T> {
       next._pending[id] = refiled;
       if (refiled != null) {
         next._pendingList.add(refiled);
+        next._filePendingBooked(refiled);
       }
     }
     next._pendingList.sort(_compareFiled);
@@ -1044,6 +1128,150 @@ class CalendarEntryIndex<T> {
       runs = merged;
     }
     return runs;
+  }
+
+  /// Calls [visit] with each entry shown on a day from [first] to [last]
+  /// that is booked on one of [resources]: each stored one whose id is not
+  /// pending, and each pending one, once across days and resources, in no
+  /// set order, up to the first for which [visit] returns true; returns
+  /// whether one did.
+  ///
+  /// It reads only the filings of [resources], counting each it examines
+  /// (`noteBookedEntryVisit`), and builds no collection. An entry filed
+  /// under several of the days is visited on the first of them, which
+  /// need not be its first day or [first], as a day stays unopened until
+  /// [open] opens it where [opensEveryDay] is false; and one booked on
+  /// several of [resources] for the one [_Filed.isVisitedFor] picks.
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    int first,
+    int last,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    if (resources.isEmpty) {
+      return false;
+    }
+    final anyPending = _pending.isNotEmpty;
+    for (final resource in resources) {
+      final days = _byResource[resource];
+      if (days == null) {
+        continue;
+      }
+      // The last day read so far that holds a filing of [resource], or
+      // the day before [first] before any. [_byResource] files an entry
+      // on [resource] under every open day it covers, so an entry whose
+      // first day is not after that day was filed and examined there.
+      var previous = first - 1;
+      for (var day = first; day <= last; day++) {
+        final list = days[day];
+        if (list == null) {
+          continue;
+        }
+        for (var index = 0; index < list.length; index++) {
+          final filed = list[index];
+          noteBookedEntryVisit();
+          if (anyPending && _pending.containsKey(filed.entry.id)) {
+            continue;
+          }
+          if (previous >= math.max(filed.firstDay, first)) {
+            continue;
+          }
+          if (!filed.isVisitedFor(resource, resources)) {
+            continue;
+          }
+          if (visit(filed.entry)) {
+            return true;
+          }
+        }
+        previous = day;
+      }
+    }
+    if (!anyPending) {
+      return false;
+    }
+    for (final resource in resources) {
+      final list = _pendingByResource[resource];
+      if (list == null) {
+        continue;
+      }
+      for (var index = 0; index < list.length; index++) {
+        final filed = list[index];
+        noteBookedEntryVisit();
+        if (filed.firstDay > last || filed.lastDay < first) {
+          continue;
+        }
+        if (!filed.isVisitedFor(resource, resources)) {
+          continue;
+        }
+        if (visit(filed.entry)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Files [filed] under [day] for each resource its entry is booked on.
+  void _fileBooked(_Filed<T> filed, int day) {
+    for (final resource in filed.entry.resources) {
+      ((_byResource[resource] ??= <int, List<_Filed<T>>>{})[day] ??=
+              <_Filed<T>>[])
+          .add(filed);
+    }
+  }
+
+  /// Takes [entry]'s filing under [day], by its id, out of each resource
+  /// it is booked on, removing a list it empties and a resource left with
+  /// no day.
+  void _unfileBooked(CalendarEntry<T> entry, int day) {
+    for (final resource in entry.resources) {
+      final days = _byResource[resource];
+      final list = days?[day];
+      if (days == null || list == null) {
+        continue;
+      }
+      _removeFiled(list, entry.id);
+      if (list.isEmpty) {
+        days.remove(day);
+        if (days.isEmpty) {
+          _byResource.remove(resource);
+        }
+      }
+    }
+  }
+
+  /// Files [filed], a pending entry, for each resource it is booked on.
+  void _filePendingBooked(_Filed<T> filed) {
+    for (final resource in filed.entry.resources) {
+      (_pendingByResource[resource] ??= <_Filed<T>>[]).add(filed);
+    }
+  }
+
+  /// Takes [filed], a pending entry, by its id, out of each resource it is
+  /// booked on, removing a list it empties.
+  void _unfilePendingBooked(_Filed<T> filed) {
+    for (final resource in filed.entry.resources) {
+      final list = _pendingByResource[resource];
+      if (list == null) {
+        continue;
+      }
+      _removeFiled(list, filed.entry.id);
+      if (list.isEmpty) {
+        _pendingByResource.remove(resource);
+      }
+    }
+  }
+
+  /// Takes the filing of the entry [id] out of [list], an unordered list,
+  /// moving its last element into its place.
+  static void _removeFiled<T>(List<_Filed<T>> list, String? id) {
+    for (var index = 0; index < list.length; index++) {
+      if (list[index].entry.id == id) {
+        list[index] = list[list.length - 1];
+        list.removeLast();
+        return;
+      }
+    }
   }
 
   /// Whether [day] shows an entry: a stored one whose id is not pending, or
@@ -1162,34 +1390,36 @@ class CalendarEntryIndex<T> {
   }
 
   /// [entry] with the days it covers, or null for a null [entry].
-  _PendingFiled<T>? _filedOf(CalendarEntry<T>? entry) {
+  _Filed<T>? _filedOf(CalendarEntry<T>? entry) {
     return entry == null
         ? null
-        : _PendingFiled<T>(entry, _firstDayOf(entry), _lastDayOf(entry));
+        : _Filed<T>(entry, _firstDayOf(entry), _lastDayOf(entry));
   }
 
-  int _compareFiled(_PendingFiled<T> a, _PendingFiled<T> b) {
+  int _compareFiled(_Filed<T> a, _Filed<T> b) {
     return compareCalendarEntries(a.entry, b.entry);
   }
 
   /// Files [filed] in [_pendingList] at its place in
   /// [compareCalendarEntries]'s order.
-  void _insertPending(_PendingFiled<T> filed) {
+  void _insertPending(_Filed<T> filed) {
     _pendingList.insert(_lowerBoundPending(filed), filed);
+    _filePendingBooked(filed);
   }
 
   /// Takes [filed], which [_pendingList] holds, out of it.
-  void _removePending(_PendingFiled<T> filed) {
+  void _removePending(_Filed<T> filed) {
     final index = _lowerBoundPending(filed);
     if (index < _pendingList.length &&
         _pendingList[index].entry.id == filed.entry.id) {
       _pendingList.removeAt(index);
+      _unfilePendingBooked(filed);
     }
   }
 
   /// The first index of [_pendingList] whose entry does not sort before
   /// [filed]'s.
-  int _lowerBoundPending(_PendingFiled<T> filed) {
+  int _lowerBoundPending(_Filed<T> filed) {
     var low = 0;
     var high = _pendingList.length;
     while (low < high) {
@@ -1219,13 +1449,17 @@ class CalendarEntryIndex<T> {
   }
 }
 
-/// A pending entry filed with its first and last [CalendarDates.dayNumber],
-/// read once where it is filed, so a read of the pending entries asks no zone
-/// for the days they cover.
-final class _PendingFiled<T> {
-  const _PendingFiled(this.entry, this.firstDay, this.lastDay);
+/// An entry filed with its first and last [CalendarDates.dayNumber], read
+/// once where it is filed, so a read of the pending entries or of a
+/// resource's filings asks no zone for the days they cover; and, where it
+/// books several resources, with them in a list.
+final class _Filed<T> {
+  _Filed(this.entry, this.firstDay, this.lastDay)
+    : _booked = entry.resources.length < 2
+          ? null
+          : List<CalendarResource>.of(entry.resources, growable: false);
 
-  /// The entry the pending id shows.
+  /// The entry filed: the one a pending id shows, or a stored one.
   final CalendarEntry<T> entry;
 
   /// The first day [entry] has a part in.
@@ -1234,9 +1468,35 @@ final class _PendingFiled<T> {
   /// The last day [entry] has a part in.
   final int lastDay;
 
+  /// [entry]'s resources in the order of its set where it books two or
+  /// more, and null otherwise.
+  final List<CalendarResource>? _booked;
+
   /// Whether [entry] has a part in [day].
   bool covers(int day) {
     return day >= firstDay && day <= lastDay;
+  }
+
+  /// Whether a read of [resources] visits [entry] for [resource], one of
+  /// them that [entry] books: where it is the first of [entry]'s resources
+  /// in [_booked]'s order that [resources] holds, so a read that finds
+  /// [entry] under each of them visits it once, whatever order it reads
+  /// [resources] in, and builds no collection to tell.
+  bool isVisitedFor(
+    CalendarResource resource,
+    Set<CalendarResource> resources,
+  ) {
+    final booked = _booked;
+    if (booked == null) {
+      return true;
+    }
+    for (var index = 0; index < booked.length; index++) {
+      final candidate = booked[index];
+      if (resources.contains(candidate)) {
+        return candidate == resource;
+      }
+    }
+    return false;
   }
 }
 

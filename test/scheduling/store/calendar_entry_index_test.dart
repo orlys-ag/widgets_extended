@@ -1,13 +1,19 @@
 /// The entry index under both stores: filing a batch of entries under the
-/// days it holds open.
+/// days it holds open, and answering the entries booked on a set of
+/// resources from each resource's filings.
 library;
 
+import 'dart:io';
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
+
+import '../class_source.dart';
+import '../policy/booking_doubles.dart';
 
 /// An entry on the 21 April 2026 plus [dayOffset] days, from [start] to
 /// [end] minutes after its midnight.
@@ -31,6 +37,75 @@ CalendarEntry<String> task(
 /// The [CalendarDates.dayNumber] of the 21 April 2026 plus [offset] days.
 int day(int offset) {
   return CalendarDates.dayNumber(DateTime(2026, 4, 21 + offset));
+}
+
+/// [task] booked on [resources].
+CalendarEntry<String> booked(
+  String id,
+  int start,
+  int end,
+  Set<CalendarResource> resources, {
+  int dayOffset = 0,
+}) {
+  return task(
+    id,
+    start,
+    end,
+    dayOffset: dayOffset,
+  ).copyWith(resources: resources);
+}
+
+/// The resource sets [expectBookedVisits] asks about: each kind alone,
+/// two stylists, a stylist and the room sharing its id, and none.
+final List<Set<CalendarResource>> resourceSets = <Set<CalendarResource>>[
+  <CalendarResource>{stylistA},
+  <CalendarResource>{stylistB},
+  <CalendarResource>{const Room("a")},
+  <CalendarResource>{stylistA, stylistB},
+  <CalendarResource>{stylistB, stylistA},
+  <CalendarResource>{stylistA, const Room("a")},
+  <CalendarResource>{},
+];
+
+/// Checks that, for each of [resourceSets], [index]'s `visitBooked` from
+/// [firstOffset]'s day to [lastOffset]'s visits exactly the entries its
+/// `entriesBetween` shows that are booked on one of the set, each once,
+/// and that a visit answering true ends it there.
+void expectBookedVisits(
+  CalendarEntryIndex<String> index,
+  int firstOffset,
+  int lastOffset,
+  String after,
+) {
+  final first = day(firstOffset);
+  final last = day(lastOffset);
+  for (final resources in resourceSets) {
+    final reason = "after $after, $resources";
+    final visited = <CalendarEntry<String>>[];
+    final stopped = index.visitBooked(resources, first, last, (entry) {
+      visited.add(entry);
+      return false;
+    });
+    expect(stopped, isFalse, reason: reason);
+    final shown = <CalendarEntry<String>>[
+      for (final shown in index.entriesBetween(first, last))
+        if (shown.entry.resources.any(resources.contains)) shown.entry,
+    ];
+    int byId(CalendarEntry<String> a, CalendarEntry<String> b) {
+      return a.id!.compareTo(b.id!);
+    }
+
+    expect(visited..sort(byId), shown..sort(byId), reason: reason);
+    if (shown.isEmpty) {
+      continue;
+    }
+    var calls = 0;
+    final found = index.visitBooked(resources, first, last, (entry) {
+      calls++;
+      return true;
+    });
+    expect((found, calls), (true, 1), reason: reason);
+  }
 }
 
 /// The ids filed under [dayOffset]'s day, in order.
@@ -110,6 +185,210 @@ void main() {
     expect(index.isOpen(day(0)), isFalse);
     expect(idsOn(index, 1), <String>["b", "c"]);
     expect(idsOn(index, 2), <String>["a"]);
+  });
+
+  group("IX6 visitBooked answers the shown entries booked on a set of "
+      "resources", () {
+    test("after each write, open, lock, release, refile and clear, with "
+        "and without opensEveryDay, each once across days and resources, "
+        "ending at the first visit that answers true", () {
+      for (final opensEveryDay in <bool>[false, true]) {
+        var index = CalendarEntryIndex<String>(opensEveryDay: opensEveryDay);
+        String step(String name) {
+          return "$name (opensEveryDay $opensEveryDay)";
+        }
+
+        if (!opensEveryDay) {
+          index.open(<int>[day(0), day(1), day(2)]);
+        }
+        index.put(booked("a-only", 600, 660, <CalendarResource>{stylistA}));
+        expectBookedVisits(index, 0, 2, step("put"));
+
+        index.putAll(<CalendarEntry<String>>[
+          // Over midnight into the next day, on both stylists.
+          booked("a-and-b", 1320, 1560, <CalendarResource>{stylistA, stylistB}),
+          booked("b-only", 600, 660, <CalendarResource>{
+            stylistB,
+          }, dayOffset: 1),
+          booked("room-a", 600, 660, <CalendarResource>{const Room("a")}),
+          booked("none", 600, 660, <CalendarResource>{}),
+          CalendarEntry<String>(
+            id: "all-day",
+            start: DateTime(2026, 4, 22),
+            end: DateTime(2026, 4, 24),
+            isAllDay: true,
+            title: "Away",
+            color: const Color(0xFF3060C0),
+            payload: "away",
+            resources: <CalendarResource>{stylistA},
+          ),
+        ]);
+        expectBookedVisits(index, 0, 2, step("putAll"));
+        expectBookedVisits(index, 1, 1, step("putAll"));
+
+        // A replacement booked on other resources leaves its old ones.
+        index.putAll(<CalendarEntry<String>>[
+          booked("a-only", 600, 660, <CalendarResource>{
+            stylistB,
+          }, dayOffset: 2),
+        ]);
+        expectBookedVisits(index, 0, 2, step("putAll replacing"));
+        index.put(booked("a-only", 600, 660, <CalendarResource>{stylistA}));
+        expectBookedVisits(index, 0, 2, step("put replacing"));
+
+        index.forget("b-only");
+        expectBookedVisits(index, 0, 2, step("forget"));
+
+        index.put(
+          booked("late", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3),
+        );
+        index.open(<int>[day(3)]);
+        expectBookedVisits(index, 0, 3, step("open"));
+
+        index.lock(
+          "a-only",
+          booked("a-only", 720, 780, <CalendarResource>{
+            stylistA,
+            stylistB,
+          }, dayOffset: 1),
+        );
+        expectBookedVisits(index, 0, 3, step("lock with an entry"));
+        expectBookedVisits(index, 0, 0, step("lock with an entry"));
+        index.lock("room-a", null);
+        index.put(
+          booked("room-a", 600, 660, <CalendarResource>{
+            stylistA,
+          }, dayOffset: 2),
+        );
+        expectBookedVisits(index, 0, 3, step("lock showing the stored"));
+
+        index.release("a-only");
+        expectBookedVisits(index, 0, 3, step("release"));
+
+        index = index.refiled((entry) {
+          return entry;
+        }, days: opensEveryDay ? null : <int>[day(0), day(1), day(2)]);
+        expectBookedVisits(index, 0, 3, step("refiled"));
+
+        index.clear();
+        expect(
+          index.visitBooked(<CalendarResource>{stylistA}, day(0), day(3), (
+            entry,
+          ) {
+            fail("The cleared index visited $entry");
+          }),
+          isFalse,
+        );
+      }
+    });
+
+    test("with and without opensEveryDay, a read from a day the index has "
+        "not opened visits each entry it shows from a later open day, "
+        "across a day it has not opened", () {
+      for (final opensEveryDay in <bool>[false, true]) {
+        final index = CalendarEntryIndex<String>(opensEveryDay: opensEveryDay);
+        final step = "opensEveryDay $opensEveryDay";
+        if (!opensEveryDay) {
+          index.open(<int>[day(0), day(2)]);
+        }
+        index.putAll(<CalendarEntry<String>>[
+          // From 23:00 on the day before day 0 to 01:00 on day 0.
+          booked("from-unopened", 1380, 1500, <CalendarResource>{
+            stylistA,
+          }, dayOffset: -1),
+          // From 23:00 two days before day 0 to 01:00 on day 2.
+          booked("across", 1380, 5820, <CalendarResource>{
+            stylistA,
+            stylistB,
+          }, dayOffset: -2),
+          // From 22:00 on day 1 to 02:00 on day 2.
+          booked("after-gap", 1320, 1560, <CalendarResource>{
+            stylistB,
+          }, dayOffset: 1),
+          booked("inside", 600, 660, <CalendarResource>{stylistA}),
+        ]);
+        // Setup sanity: without opensEveryDay the reads start on days the
+        // index has not opened, and it shows every entry from day 0 or 2.
+        expect(index.isOpen(day(-1)), opensEveryDay, reason: step);
+        expect(index.isOpen(day(1)), opensEveryDay, reason: step);
+        expect(
+          <String>[
+            for (final shown in index.entriesBetween(day(-1), day(2)))
+              shown.entry.id!,
+          ]..sort(),
+          <String>["across", "after-gap", "from-unopened", "inside"],
+          reason: step,
+        );
+        expectBookedVisits(index, -1, 2, step);
+        expectBookedVisits(index, -2, 2, step);
+        expectBookedVisits(index, 1, 2, step);
+        expectBookedVisits(index, -1, 0, step);
+      }
+    });
+
+    test("examines an entry by the first day its filing holds, building "
+        "no day of its own per entry", () {
+      final body = classBody(
+        File("lib/scheduling/store/calendar_store.dart").readAsStringSync(),
+        "CalendarEntryIndex",
+      );
+      final at = body.indexOf("  bool visitBooked(");
+      // Setup sanity: the scan reads the method and its once-per-entry
+      // test.
+      expect(at, isNot(-1));
+      // A checkout may end its lines with CRLF.
+      final method = body.substring(
+        at,
+        body.indexOf(RegExp(r"\r?\n  }\r?\n"), at),
+      );
+      expect(method, contains("filed.firstDay"));
+      for (final dayOfEntry in <String>[
+        "_firstDayOf",
+        "_lastDayOf",
+        "dayNumber(",
+        "DateTime(",
+        "lastDayNumberOf(",
+      ]) {
+        expect(method, isNot(contains(dayOfEntry)), reason: dayOfEntry);
+      }
+    });
+
+    test("builds no list or set of the resources it reads", () {
+      final body = classBody(
+        File("lib/scheduling/store/calendar_store.dart").readAsStringSync(),
+        "CalendarEntryIndex",
+      );
+      final at = body.indexOf("  bool visitBooked(");
+      // Setup sanity: the scan reads the method, which reads the resources.
+      expect(at, isNot(-1));
+      final method = body.substring(
+        at,
+        body.indexOf(RegExp(r"\r?\n  }\r?\n"), at),
+      );
+      expect(method, contains("in resources"));
+      final collection = RegExp(
+        r"\b(?:List|Set)\b|\.(?:of|from|toList|toSet)\(|<\w+>\s*[\[{]",
+      );
+      // Setup sanity: the pattern finds each way to build one.
+      for (final built in <String>[
+        "List<CalendarResource>.of(resources, growable: false)",
+        "Set<CalendarResource>.from(resources)",
+        "resources.toList()",
+        "resources.toSet()",
+        "<CalendarResource>[...resources]",
+        "<CalendarResource>{...resources}",
+      ]) {
+        expect(collection.hasMatch(built), isTrue, reason: built);
+      }
+      // The body, past the parameters, which name the resources' type.
+      final code = method.substring(method.indexOf("{"));
+      expect(
+        <String>[
+          for (final match in collection.allMatches(code)) match.group(0)!,
+        ],
+        isEmpty,
+      );
+    });
   });
 
   test("IX5 a pending id locked with no entry shows the stored entry as "

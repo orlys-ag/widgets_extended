@@ -344,7 +344,16 @@ base class CalendarController extends ChangeNotifier {
   /// ([CalendarNow.timeOnToday]), so the step is the first after it. The
   /// report carries [globalRect], in global logical pixels, as its
   /// [CalendarCreateDetails.globalRect], such as the rect of the button
-  /// that asked, and [CalendarCreateDetails.userChoseLength] false.
+  /// that asked, and [CalendarCreateDetails.userChoseLength] false. Under
+  /// [CalendarEditPolicy.refusesOverlapsByResource] only entries booked on
+  /// one of [CalendarView.createResources], which the report books, count
+  /// as sharing a step. Where the policy holds booking rules
+  /// ([CalendarEditPolicy.bookingRules]), a step is taken only where they
+  /// admit it, and they refuse a step whose range for a rule holds a day
+  /// the store has not read ([CalendarScheduleUnreadDays]); where they
+  /// leave no step, as where that range holds such a day for every step,
+  /// the report takes the first step of the hours from the earliest
+  /// start.
   ///
   /// Where the store has not read [day] ([CalendarStore.isRead]), it asks
   /// the store to read it: through [CalendarStore.retry] of [day] where

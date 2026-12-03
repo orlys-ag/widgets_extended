@@ -801,6 +801,7 @@ class TimedGrid<T> extends StatefulWidget {
     required this.onMoveRequest,
     this.editable = false,
     this.editPolicy,
+    this.createResources = const <CalendarResource>{},
     this.weekdays = CalendarWeekdaySet.all,
     this.hours = CalendarDayHours.allDay,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
@@ -940,6 +941,14 @@ class TimedGrid<T> extends StatefulWidget {
   /// is reported and ends the range, which then creates nothing; and one
   /// that throws in a build or a press goes through.
   final CalendarEditPolicy<T>? editPolicy;
+
+  /// The resources each create the grid reports books: its create drags
+  /// and slot presses test their slots with a candidate of them
+  /// ([CalendarOverlapCandidate.resources]) and report them as
+  /// [CalendarCreateDetails.resources]. Read as given, so a host replaces
+  /// the set rather than changing it; a set not equal to the last places a
+  /// running create range again.
+  final Set<CalendarResource> createResources;
 
   /// The weekdays whose days the grid shows. At least one day of the range
   /// must fall on a shown weekday. With [dayCount] it decides whether the
@@ -1131,8 +1140,14 @@ final class _Ranging extends _GridMode {
   Offset point;
 
   /// Whether a refill left [anchor] on a day or a slot the range may not
-  /// start on, so the grid marks no range and the release creates nothing.
+  /// start on, or the booking rules refuse [anchor]'s slot, so the grid
+  /// marks no range and the release creates nothing.
   bool refused = false;
+
+  /// The last held focus whose range the booking rules admitted, on the
+  /// focus's side of [anchor], where the range is held short of a range
+  /// they refuse ([_TimedGridState._reach]); null where none is.
+  ({int row, int col})? ruleAdmitted;
 
   /// By column, `[c - 1]` for column `c`, from the first to [anchor]'s:
   /// the earliest start the policy gives the column's day where it lies
@@ -1580,6 +1595,57 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return _rules.allowsOverlaps;
   }
 
+  /// Whether [_policy] holds booking rules ([CalendarEditRules.bookingRules]),
+  /// which the grid asks at each timed gate, crossing, slot test, range
+  /// test and report, on a branch of their own after any overlap test.
+  bool get _hasRules {
+    return _rules.bookingRules.isNotEmpty;
+  }
+
+  /// [_policy]'s [CalendarEditPolicy.refusesOverlapsByResource], as the
+  /// grid read it when it took the policy: where true the overlap tests
+  /// read the entries booked on the change's resources ([_visitOthers]) in
+  /// place of the board walk.
+  bool get _byResource {
+    return _rules.refusesOverlapsByResource;
+  }
+
+  /// What the booking rules read: the store's entries with [_held]'s
+  /// requests in place of their stored entries, over the days the store
+  /// has read. Made once, in [initState].
+  late final _GridBookingReader<T> _booked;
+
+  /// The read [_visitOthers] runs, which [_visitOther] tests each entry
+  /// by: the id it leaves out, the range's times and the visit it hands
+  /// each entry sharing them. Set for the read and restored after it, so
+  /// a read inside another leaves the outer one's as it was.
+  String? _othersId;
+  DateTime? _othersStart;
+  DateTime? _othersEnd;
+  bool Function(CalendarEntry<T> other)? _othersVisit;
+
+  /// [_visitOther], torn off once, so [_visitOthers] builds no visitor per
+  /// read.
+  late final bool Function(CalendarEntry<T> other) _otherVisitor =
+      _visitOther;
+
+  /// The visit [_visitBooked] hands the store's entries that [_held] does
+  /// not hold, while it reads the store with a request held, which
+  /// [_visitUnheld] calls; set and restored as [_othersVisit] is.
+  bool Function(CalendarEntry<T> entry)? _unheldVisit;
+
+  /// [_visitUnheld], torn off once, so [_visitBooked] builds no visitor
+  /// per read.
+  late final bool Function(CalendarEntry<T> entry) _unheldVisitor =
+      _visitUnheld;
+
+  /// The last candidate [_candidateFor] built, which an ask of the same
+  /// times, entry and resources shares; cleared where an overlap test
+  /// begins ([_meetsOtherEntry], [_slotIsFree], [_rangeBoundOf]), so each
+  /// such test builds its own candidate, at its first ask, as one with no
+  /// booking rules does, and a rule ask after it shares that one.
+  CalendarOverlapCandidate<T>? _candidate;
+
   /// The time the gates and the gestures ask [_policy] at: [TimedGrid.now]
   /// as the grid last took it, at its notify ([_handleNow]) or in a build
   /// that gives the grid another clock.
@@ -1852,6 +1918,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     assert(_snapMinutesValid(widget), _snapMinutesMessage(widget));
     _takePolicy();
     _takeOverlapFit();
+    _booked = _GridBookingReader<T>(this);
     _calendarNow = widget.now.value;
     _limits = ValueNotifier<_EditLimits<T>?>(_limitsOf());
     _pinch.holding.addListener(_handleHolding);
@@ -1923,6 +1990,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     );
     if (policyChanged) {
       _takeOverlapFit();
+    }
+    if (!setEquals(widget.createResources, oldWidget.createResources)) {
+      _placeRangeAgain();
     }
     final blockBuilderChanged = widget.blockBuilder != oldWidget.blockBuilder;
     final chipBuilderChanged = widget.chipBuilder != oldWidget.chipBuilder;
@@ -3065,8 +3135,12 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// next needs them ([_offRange]), a create range in flight places its
   /// anchor again on the entries the sync placed and tests the range a
   /// release there would report ([_placeRangeAgain]), and where the policy
-  /// forbids overlaps a drag the board runs asks its gates again
-  /// ([_askDragAgain]).
+  /// forbids overlaps or holds booking rules a drag the board runs asks
+  /// its gates again ([_askDragAgain]). Where the policy holds booking
+  /// rules and no drag runs, the drag configs are made anew all the same,
+  /// so the board's item hosts ask the drop gate for their semantics move
+  /// actions again, as a rule's range can reach days whose change places
+  /// nothing.
   void _handleStore() {
     _takeZone(widget);
     _noteLoad();
@@ -3076,7 +3150,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     _offRange = null;
     _sync();
     _placeRangeAgain();
-    _askDragAgain(overlapsOnly: true);
+    if (!_askDragAgain(overlapsOnly: true) && _hasRules && _themed != null) {
+      _editConfig = _dragConfigOf(enabled: true);
+      _fitlessConfig = _dragConfigOf(enabled: true, fits: false);
+    }
     setState(() {});
   }
 
@@ -3163,7 +3240,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   }
 
   /// Where the board's drag session runs, and where [overlapsOnly] the
-  /// policy forbids overlaps, makes [_editConfig] and [_fitlessConfig]
+  /// policy forbids overlaps or holds booking rules, whose ranges read
+  /// entries too, makes [_editConfig] and [_fitlessConfig]
   /// again, which the next build hands the board, reads a crossing's cell
   /// again after the frame ([_scheduleCrossRead]), and returns true;
   /// elsewhere makes nothing and returns false. A store notify calls it
@@ -3182,7 +3260,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// it reports the drop, so a drop's own request makes no config.
   bool _askDragAgain({required bool overlapsOnly}) {
     final drag = _drag;
-    if ((overlapsOnly && _allowsOverlaps) ||
+    if ((overlapsOnly && _allowsOverlaps && !_hasRules) ||
         drag == null ||
         !_board.isDragging(drag.key)) {
       return false;
@@ -3525,7 +3603,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// none with another entry the policy does not let the change share
   /// ([_meetsOtherEntry]), which asks [CalendarEditPolicy.mayOverlap] about
   /// the neighbouring entries that share the times, up to the first it
-  /// refuses, with one candidate of the times and the entry.
+  /// refuses, with one candidate of the times and the entry. Where the
+  /// policy holds booking rules ([_hasRules]), the rules must then admit
+  /// the change ([CalendarEditRules.admitsBooking]), read through
+  /// [_booked], with the same candidate.
   bool _canDropAt(GridKey key, BoardSpan span) {
     noteDropGate();
     if (_drag?.spent ?? false) {
@@ -3573,10 +3654,51 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         )) {
       return false;
     }
-    if (_allowsOverlaps) {
-      return true;
+    if (!_allowsOverlaps &&
+        _meetsOtherEntry(key.id, entry, times.start, times.end)) {
+      return false;
     }
-    return !_meetsOtherEntry(key.id, entry, times.start, times.end);
+    return !_hasRules || _admitsBooking(entry, times.start, times.end);
+  }
+
+  /// Whether the booking rules admit the change of [entry] to the timed
+  /// range from [start] to [end], read through [_booked] at
+  /// [_calendarNow], with the candidate the overlap test of the same times
+  /// built ([_candidateFor]).
+  bool _admitsBooking(CalendarEntry<T> entry, DateTime start, DateTime end) {
+    return _rules.admitsBooking(
+      _candidateFor(start, end, entry, null),
+      _booked,
+      _calendarNow,
+    );
+  }
+
+  /// The candidate of the timed range from [start] to [end], the change of
+  /// [entry] or with none a create, booking [resources] or with none the
+  /// entry's: [_candidate] where its times, entry and resources are those,
+  /// so a test's overlap asks and the rule ask after them share one, and
+  /// otherwise a new one, which [_candidate] then holds.
+  CalendarOverlapCandidate<T> _candidateFor(
+    DateTime start,
+    DateTime end,
+    CalendarEntry<T>? entry,
+    Set<CalendarResource>? resources,
+  ) {
+    final booked = resources ?? entry?.resources ?? const <CalendarResource>{};
+    final last = _candidate;
+    if (last != null &&
+        identical(last.entry, entry) &&
+        identical(last.resources, booked) &&
+        last.start == start &&
+        last.end == end) {
+      return last;
+    }
+    return _candidate = CalendarOverlapCandidate<T>(
+      start: start,
+      end: end,
+      entry: entry,
+      resources: resources,
+    );
   }
 
   /// Whether [edges] let [entry] take [start] and [end]: each of its times
@@ -3780,10 +3902,12 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// shown or not ([NoOverlapsPolicy.rangeSharesTime]), and that [_policy]
   /// does not let it share ([CalendarEditPolicy.mayOverlap]), by
   /// [_visitSharing]'s walk, which visits an entry with a piece on several
-  /// columns, or both a piece and an indexed time, once for each. Asks the
-  /// policy about each entry visited, up to the first it refuses, with one
-  /// candidate of the times and [own], built at the first ask, so a range
-  /// no entry shares builds none.
+  /// columns, or both a piece and an indexed time, once for each; or where
+  /// [_byResource], by [_visitOthers]' read of the entries booked on
+  /// [own]'s resources, each once. Asks the policy about each entry
+  /// visited, up to the first it refuses, with one candidate of the times
+  /// and [own] ([_candidateFor]), built at the first ask, so a range no
+  /// entry shares builds none.
   bool _meetsOtherEntry(
     String id,
     CalendarEntry<T> own,
@@ -3791,15 +3915,125 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     DateTime end,
   ) {
     final policy = _policy;
-    CalendarOverlapCandidate<T>? candidate;
-    return _visitSharing(id, own, start, end, (other) {
-      final asked = candidate ??= CalendarOverlapCandidate<T>(
-        start: start,
-        end: end,
-        entry: own,
-      );
-      return !policy.mayOverlap(asked, other);
-    });
+    _candidate = null;
+    bool refuses(CalendarEntry<T> other) {
+      return !policy.mayOverlap(_candidateFor(start, end, own, null), other);
+    }
+
+    if (_byResource) {
+      return _visitOthers(id, own.resources, start, end, refuses);
+    }
+    return _visitSharing(id, own, start, end, refuses);
+  }
+
+  /// Calls [visit] with each entry booked on one of [resources] that the
+  /// store shows over the days from [start]'s to the last of [start] to
+  /// [end] ([CalendarEntryReader.visitBooked]), the store's entry of each
+  /// id [_held] holds left out, then each held request's entry booked on
+  /// one of them with a part in those days whose entry the store still
+  /// holds, as [_shownBetween] shows them; up to the first for which
+  /// [visit] returns true, and returns whether one did. No board query, no
+  /// loose index search and no read of days off the tracks, and no
+  /// visitor built: the store is handed [visit], or with a request held
+  /// [_unheldVisitor].
+  bool _visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    if (resources.isEmpty) {
+      return false;
+    }
+    final held = _held;
+    final store = widget.store;
+    if (held.isEmpty) {
+      return store.visitBooked(resources, start, end, visit);
+    }
+    final outer = _unheldVisit;
+    _unheldVisit = visit;
+    try {
+      if (store.visitBooked(resources, start, end, _unheldVisitor)) {
+        return true;
+      }
+    } finally {
+      _unheldVisit = outer;
+    }
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    for (final hold in held.values) {
+      final entry = hold.shown;
+      if (store.storedEntry(hold.request.entry.id!) == null ||
+          CalendarDates.dayNumber(entry.start) > last ||
+          CalendarDates.lastDayNumberOf(entry.start, entry.end) < first ||
+          !_booksAny(entry, resources)) {
+        continue;
+      }
+      if (visit(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// [_visitBooked]'s visit of a store entry while a request is held:
+  /// [_unheldVisit] of [entry] where [_held] does not hold its id.
+  bool _visitUnheld(CalendarEntry<T> entry) {
+    return !_held.containsKey(entry.id) && _unheldVisit!(entry);
+  }
+
+  /// Whether [entry] is booked on one of [resources].
+  static bool _booksAny<T>(
+    CalendarEntry<T> entry,
+    Set<CalendarResource> resources,
+  ) {
+    for (final resource in entry.resources) {
+      if (resources.contains(resource)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Calls [visit] with each entry [_visitBooked] gives for [resources]
+  /// over the range from [start] to [end] that is not the entry [id] and
+  /// shares the range's time ([NoOverlapsPolicy.rangeSharesTime]), up to
+  /// the first for which [visit] returns true, and returns whether one
+  /// did: the overlap read under [_byResource], each entry once. It hands
+  /// [_visitBooked] [_otherVisitor], over the fields that hold the read,
+  /// so it builds no visitor.
+  bool _visitOthers(
+    String? id,
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> other) visit,
+  ) {
+    final outerId = _othersId;
+    final outerStart = _othersStart;
+    final outerEnd = _othersEnd;
+    final outerVisit = _othersVisit;
+    _othersId = id;
+    _othersStart = start;
+    _othersEnd = end;
+    _othersVisit = visit;
+    try {
+      return _visitBooked(resources, start, end, _otherVisitor);
+    } finally {
+      _othersId = outerId;
+      _othersStart = outerStart;
+      _othersEnd = outerEnd;
+      _othersVisit = outerVisit;
+    }
+  }
+
+  /// [_visitOthers]' visit of [other]: [_othersVisit] of it where it is
+  /// not the entry [_othersId] and shares the time from [_othersStart] to
+  /// [_othersEnd] ([NoOverlapsPolicy.rangeSharesTime]).
+  bool _visitOther(CalendarEntry<T> other) {
+    return other.id != _othersId &&
+        NoOverlapsPolicy.rangeSharesTime(_othersStart!, _othersEnd!, other) &&
+        _othersVisit!(other);
   }
 
   /// Calls [visit] with each timed entry other than [id], whose entry is
@@ -4080,12 +4314,51 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         (times.start == stored.start && times.end == stored.end)) {
       return;
     }
-    _requestMove(
-      CalendarMoveRequest<T>(
-        entry: stored,
-        requested: stored.copyWith(start: times.start, end: times.end),
-        kind: move ? CalendarMoveKind.move : CalendarMoveKind.resize,
-      ),
+    final request = _moveRequestOf(
+      stored,
+      stored.copyWith(start: times.start, end: times.end),
+      move ? CalendarMoveKind.move : CalendarMoveKind.resize,
+    );
+    if (request != null) {
+      _requestMove(request);
+    }
+  }
+
+  /// The request of [kind] that gives [stored] the times and kind of
+  /// [requested], carrying the warnings the booking rules answer for a
+  /// timed [requested] ([CalendarEditRules.bookingAnswerOf]), read through
+  /// [_booked]; null, so nothing is requested and the block goes back,
+  /// where they refuse it, and where their answer throws, which is
+  /// reported ([_reportPolicyThrow]). Asks no rule where the policy holds
+  /// none, or of an all-day [requested].
+  CalendarMoveRequest<T>? _moveRequestOf(
+    CalendarEntry<T> stored,
+    CalendarEntry<T> requested,
+    CalendarMoveKind kind,
+  ) {
+    var warnings = const <CalendarScheduleWarning>[];
+    if (_hasRules && !requested.isAllDay) {
+      final CalendarBookingAnswer answer;
+      try {
+        answer = _rules.bookingAnswerOf(
+          _candidateFor(requested.start, requested.end, stored, null),
+          _booked,
+          _calendarNow,
+        );
+      } catch (exception, stack) {
+        _reportPolicyThrow(exception, stack);
+        return null;
+      }
+      if (answer.refuses) {
+        return null;
+      }
+      warnings = answer.warnings;
+    }
+    return CalendarMoveRequest<T>(
+      entry: stored,
+      requested: requested,
+      kind: kind,
+      warnings: warnings,
     );
   }
 
@@ -4323,9 +4596,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// ([_reportPolicyThrow]), or where the policy's
   /// [CalendarEditPolicy.allowsOverlaps] is false and the range shares time
   /// with another timed entry the store shows that the policy does not let
-  /// it share ([_meetsOtherEntry]). Three asks of the policy at most
-  /// besides [CalendarEditPolicy.mayOverlap]'s, the day's date read from
-  /// [_tracks], which holds it.
+  /// it share ([_meetsOtherEntry]), or where its booking rules refuse it
+  /// ([_admitsBooking]). Three asks of the policy at most besides
+  /// [CalendarEditPolicy.mayOverlap]'s and the rules', the day's date read
+  /// from [_tracks], which holds it.
   ({DateTime start, DateTime end})? _barLandingOf(
     GridKey key,
     int column,
@@ -4378,6 +4652,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         return null;
       }
     }
+    if (_hasRules) {
+      try {
+        if (!_admitsBooking(entry, start, end)) {
+          return null;
+        }
+      } catch (exception, stack) {
+        _reportPolicyThrow(exception, stack);
+        return null;
+      }
+    }
     return (start: start, end: end);
   }
 
@@ -4395,7 +4679,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// ([_reportPolicyThrow]), or where the policy's
   /// [CalendarEditPolicy.allowsOverlaps] is false and it shares time with
   /// another timed entry the store shows that the policy does not let it
-  /// share ([_meetsOtherEntry]).
+  /// share ([_meetsOtherEntry]), or where its booking rules refuse it
+  /// ([_admitsBooking]).
   DateTime? _laterDayEndOf(GridKey key, int column, int row) {
     noteDropGate();
     final shape = _board.itemOf(key);
@@ -4429,6 +4714,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (!_allowsOverlaps) {
       try {
         if (_meetsOtherEntry(key.id, entry, start, end)) {
+          return null;
+        }
+      } catch (exception, stack) {
+        _reportPolicyThrow(exception, stack);
+        return null;
+      }
+    }
+    if (_hasRules) {
+      try {
+        if (!_admitsBooking(entry, start, end)) {
           return null;
         }
       } catch (exception, stack) {
@@ -5045,31 +5340,46 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// shows, whose block may lie on other rows ([_sharesShownTime]). Asks
   /// the policy about each entry sharing the step's times, up to the first
   /// it refuses, with one candidate of those times and no entry, built at
-  /// the first ask, so a step no entry shares builds none. A press and a
-  /// create range's anchor placement ([_placeRangeAnchor]) both test it.
+  /// the first ask, so a step no entry shares builds none. Where
+  /// [_byResource], the entries tested are those booked on
+  /// [TimedGrid.createResources] ([_visitOthers]), and the candidate books
+  /// them. Where the policy holds booking rules, they must then admit the
+  /// step ([CalendarEditRules.admitsBooking]), with the same candidate,
+  /// whether or not the policy allows overlaps. A press and a create
+  /// range's anchor placement ([_placeRangeAnchor]) both test it.
   bool _slotIsFree(({int row, int col}) cell, CalendarCreateRange slot) {
-    if (_allowsOverlaps) {
-      return true;
-    }
-    final policy = _policy;
     final start = slot.start;
     final end = slot.end;
-    CalendarOverlapCandidate<T>? candidate;
-    bool refuses(CalendarEntry<T> other) {
-      final asked = candidate ??= CalendarOverlapCandidate<T>(
-        start: start,
-        end: end,
-      );
-      return !policy.mayOverlap(asked, other);
-    }
+    final resources = widget.createResources;
+    _candidate = null;
+    if (!_allowsOverlaps) {
+      final policy = _policy;
+      bool refuses(CalendarEntry<T> other) {
+        return !policy.mayOverlap(
+          _candidateFor(start, end, null, resources),
+          other,
+        );
+      }
 
-    return !_slotMeetsEntry(cell, start, end, refuses) &&
-        // A block lies on the rows of its wall minutes
-        // ([CalendarDates.wallSpanOf]), which order as its instants do except
-        // where the clock reads a stretch twice; only there can it hold the
-        // slot from other rows.
-        (!_tracks.repeatsStretchAt(cell.col) ||
-            !_sharesShownTime(null, start, end, refuses));
+      final blocked = _byResource
+          ? _visitOthers(null, resources, start, end, refuses)
+          : _slotMeetsEntry(cell, start, end, refuses) ||
+                // A block lies on the rows of its wall minutes
+                // ([CalendarDates.wallSpanOf]), which order as its instants
+                // do except where the clock reads a stretch twice; only
+                // there can it hold the slot from other rows.
+                (_tracks.repeatsStretchAt(cell.col) &&
+                    _sharesShownTime(null, start, end, refuses));
+      if (blocked) {
+        return false;
+      }
+    }
+    return !_hasRules ||
+        _rules.admitsBooking(
+          _candidateFor(start, end, null, resources),
+          _booked,
+          _calendarNow,
+        );
   }
 
   /// Calls [visit] with the entry of each board piece in [cell]'s row and
@@ -5293,19 +5603,16 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
             allDay == stored.isAllDay)) {
       return;
     }
-    _requestMove(
-      CalendarMoveRequest<T>(
-        entry: stored,
-        requested: stored.copyWith(
-          start: write.start,
-          end: write.end,
-          isAllDay: allDay,
-        ),
-        kind: drag.kind == BoardDragKind.move
-            ? CalendarMoveKind.move
-            : CalendarMoveKind.resize,
-      ),
+    final request = _moveRequestOf(
+      stored,
+      stored.copyWith(start: write.start, end: write.end, isAllDay: allDay),
+      drag.kind == BoardDragKind.move
+          ? CalendarMoveKind.move
+          : CalendarMoveKind.resize,
     );
+    if (request != null) {
+      _requestMove(request);
+    }
   }
 
   /// Starts a resize of a selected block for a press over a body cell,
@@ -5339,14 +5646,17 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// the user chose the length where [focus] is not [anchor], and gives the
   /// rect of [_createRectOf], read before the mark, or where that is null
   /// the empty rect at [point], the pointer's global position at the
-  /// release. A throw within the call ends the mark as a failure of the
-  /// future does, and is left uncaught in the zone as that failure is.
+  /// release. The report books [TimedGrid.createResources] and carries
+  /// [warnings], the booking rules' answer for the range. A throw within
+  /// the call ends the mark as a failure of the future does, and is left
+  /// uncaught in the zone as that failure is.
   void _create(
     ({int row, int col}) anchor,
     ({int row, int col}) focus,
     CalendarCreateRange range, {
     required Offset point,
     bool strip = false,
+    List<CalendarScheduleWarning> warnings = const <CalendarScheduleWarning>[],
   }) {
     final details = CalendarCreateDetails(
       range: range,
@@ -5354,6 +5664,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           _createRectOf(anchor, focus, strip: strip) ??
           Rect.fromLTWH(point.dx, point.dy, 0.0, 0.0),
       userChoseLength: focus != anchor,
+      resources: widget.createResources,
+      warnings: warnings,
     );
     final create = ++_creates;
     setState(() {
@@ -5522,14 +5834,14 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// instant the clock goes back, so the slot ends with the first pass of a
   /// stretch the clock repeats, that stretch's second pass and the
   /// first-pass instant of its start. Null for a range across the strip,
-  /// where the grid's policy allows overlaps, while [range] is refused
-  /// ([_Ranging.refused]), as it reports no range, and where the clock
-  /// skips the slot's start or end. Reads no entry and asks the policy
-  /// nothing: the press that began the range admitted the slot
-  /// ([_slotIsFree]).
+  /// where the grid's policy allows overlaps and holds no booking rules,
+  /// while [range] is refused ([_Ranging.refused]), as it reports no
+  /// range, and where the clock skips the slot's start or end. Reads no
+  /// entry and asks the policy nothing: the press that began the range
+  /// admitted the slot ([_slotIsFree]).
   void _readRangeSlot(_Ranging range) {
     range.anchorSlot = null;
-    if (range.strip || range.refused || _allowsOverlaps) {
+    if (range.strip || range.refused || (_allowsOverlaps && !_hasRules)) {
       return;
     }
     final anchor = range.anchor;
@@ -5677,16 +5989,80 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// that gives no bound, or one that does not move the focus, after which
   /// the range is tested once more asking about every entry it shares,
   /// ends it. So every entry sharing the range the focus marks has been
-  /// asked about with that range's times.
-  ({int row, int col}) _reach(_Ranging range, ({int row, int col}) cell) {
+  /// asked about with that range's times. The overlap tests run only where
+  /// the grid's policy forbids overlaps.
+  ///
+  /// Where the policy holds booking rules, then, where the held focus is
+  /// not the anchor, the rules are asked once about the range a release
+  /// there reports ([CalendarEditRules.admitsBooking]), with the candidate
+  /// of that focus's exhaustive overlap pass ([_candidateFor]): where they
+  /// admit it the focus is there and [_Ranging.ruleAdmitted] keeps it;
+  /// where they refuse it the focus holds at [_Ranging.ruleAdmitted] where
+  /// that lies between the anchor and the held focus, and otherwise at the
+  /// anchor. Where [retest], as at a placement ([_placeRangeAnchor]), the
+  /// kept focus is tested again before the range holds there, by an
+  /// overlap pass asking about every entry its range shares up to the
+  /// first refused ([_overlapRefusesAt]) and a rule ask sharing its
+  /// candidate, and dropped where either refuses. So the marked range is always one a
+  /// release reports, one rule ask per change of the cell under the
+  /// pointer and two at a placement.
+  ({int row, int col}) _reach(
+    _Ranging range,
+    ({int row, int col}) cell, {
+    bool retest = false,
+  }) {
     var focus = _reachLimits(range, cell);
     if (range.anchorSlot == null) {
       return focus;
     }
     final anchor = range.anchor;
-    final step = _tracks.snapMinutes;
     final later =
         stepWallMinuteOf(_tracks, focus) >= stepWallMinuteOf(_tracks, anchor);
+    if (!_allowsOverlaps) {
+      focus = _holdForOverlaps(range, focus, later: later);
+    }
+    if (!_hasRules) {
+      return focus;
+    }
+    final kept = range.ruleAdmitted;
+    if (kept != null &&
+        (kept == anchor ||
+            (stepWallMinuteOf(_tracks, kept) >
+                    stepWallMinuteOf(_tracks, anchor)) !=
+                later)) {
+      range.ruleAdmitted = null;
+    }
+    if (focus == anchor) {
+      return focus;
+    }
+    if (_admitsRangeAt(range, focus)) {
+      range.ruleAdmitted = focus;
+      return focus;
+    }
+    final admitted = range.ruleAdmitted;
+    if (admitted == null || !_liesBetween(admitted, anchor, focus)) {
+      return anchor;
+    }
+    if (retest &&
+        (!_allowsOverlaps && _overlapRefusesAt(range, admitted, later) ||
+            !_admitsRangeAt(range, admitted))) {
+      range.ruleAdmitted = null;
+      return anchor;
+    }
+    return admitted;
+  }
+
+  /// The focus [focus] of [range] held short of the entries the grid's
+  /// policy does not let the range share, as [_reach] states: each test
+  /// ([_rangeBoundOf]) is of the range from the focus held so far, ending
+  /// with one more asking about every entry the held range shares.
+  ({int row, int col}) _holdForOverlaps(
+    _Ranging range,
+    ({int row, int col}) focus, {
+    required bool later,
+  }) {
+    final anchor = range.anchor;
+    final step = _tracks.snapMinutes;
     var exhaustive = focus == anchor;
     while (true) {
       final tested = _reportedRangeOf(range, focus);
@@ -5718,13 +6094,61 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     }
   }
 
+  /// Whether the range a release of [range] at [focus] reports shares an
+  /// entry the grid's policy refuses, by one pass of [_rangeBoundOf], which
+  /// asks about every entry the range shares where it refuses none; true
+  /// where that range has an end the clock skips.
+  bool _overlapRefusesAt(
+    _Ranging range,
+    ({int row, int col}) focus,
+    bool later,
+  ) {
+    final tested = _reportedRangeOf(range, focus);
+    if (tested == null) {
+      return true;
+    }
+    return _rangeBoundOf(range, tested, later: later, exhaustive: false) !=
+        null;
+  }
+
+  /// Whether the booking rules admit the range a release of [range] at
+  /// [focus] reports, a create booking [TimedGrid.createResources], read
+  /// through [_booked] at [_calendarNow]; false where that range has an end
+  /// the clock skips.
+  bool _admitsRangeAt(_Ranging range, ({int row, int col}) focus) {
+    final tested = _reportedRangeOf(range, focus);
+    if (tested == null) {
+      return false;
+    }
+    return _rules.admitsBooking(
+      _candidateFor(tested.start, tested.end, null, widget.createResources),
+      _booked,
+      _calendarNow,
+    );
+  }
+
+  /// Whether [cell] lies between [anchor] and [focus] by wall minute, [focus]
+  /// excluded and [anchor] excluded.
+  bool _liesBetween(
+    ({int row, int col}) cell,
+    ({int row, int col}) anchor,
+    ({int row, int col}) focus,
+  ) {
+    final at = stepWallMinuteOf(_tracks, cell);
+    final from = stepWallMinuteOf(_tracks, anchor);
+    final to = stepWallMinuteOf(_tracks, focus);
+    return from < to ? at > from && at < to : at < from && at > to;
+  }
+
   /// The wall minute that holds [range], whose focus lies on [later] slots
   /// than its anchor's or earlier ones, short of the entries the grid's
   /// policy does not let [tested] share, [tested] being the range a release
   /// at that focus reports ([_reportedRangeOf]).
   ///
   /// It walks the entries sharing [tested]'s time, each once
-  /// ([_visitSharing]), and keys each by an instant it or the anchor's slot
+  /// ([_visitSharing], or where [_byResource] [_visitOthers] of
+  /// [TimedGrid.createResources]), and keys each by an instant it or the
+  /// anchor's slot
   /// ([_Ranging.anchorSlot]) holds: toward later slots its start; toward
   /// earlier ones its end where it ends before the slot's end, else the
   /// slot's end where it starts before that, and so shares the slot, and
@@ -5735,7 +6159,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// nearer than that of the nearest one it has refused, with one candidate
   /// of [tested]'s times and no entry, built at the first ask, and passes
   /// by any other: an entry is asked about at most once, and nothing is
-  /// allocated per entry. A refused key that holds at the anchor, one before
+  /// allocated per entry. The candidate is [_candidateFor]'s, which the
+  /// rule ask of the same range shares. A refused key that holds at the anchor, one before
   /// the slot's end toward later slots or after its start toward earlier
   /// ones, ends the walk, as no entry can hold the range nearer.
   ///
@@ -5760,10 +6185,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     final policy = _policy;
     final start = tested.start;
     final end = tested.end;
-    CalendarOverlapCandidate<T>? candidate;
+    final resources = widget.createResources;
+    _candidate = null;
     DateTime? nearest;
     var atAnchor = false;
-    _visitSharing(null, null, start, end, (other) {
+    bool visit(CalendarEntry<T> other) {
       final DateTime key;
       if (later) {
         key = other.start;
@@ -5780,17 +6206,20 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           !(later ? key.isBefore(known) : key.isAfter(known))) {
         return false;
       }
-      final asked = candidate ??= CalendarOverlapCandidate<T>(
-        start: start,
-        end: end,
-      );
+      final asked = _candidateFor(start, end, null, resources);
       if (policy.mayOverlap(asked, other) || exhaustive) {
         return false;
       }
       nearest = key;
       atAnchor = later ? key.isBefore(slot.end) : key.isAfter(slot.start);
       return atAnchor;
-    }, once: true);
+    }
+
+    if (_byResource) {
+      _visitOthers(null, resources, start, end, visit);
+    } else {
+      _visitSharing(null, null, start, end, visit, once: true);
+    }
     final key = nearest;
     if (key == null) {
       return null;
@@ -5990,7 +6419,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// the occurrence of the earliest start of the day it starts on
   /// ([_Ranging.occurrences]); nothing where that range has an end the
   /// clock skips, or while [range] is refused. A range across the strip
-  /// reports the days of its columns ([_stripRangeOver]).
+  /// reports the days of its columns ([_stripRangeOver]). Where the policy
+  /// holds booking rules, a range over the slots asks them again
+  /// ([CalendarEditRules.bookingAnswerOf]) once the range is cleared:
+  /// nothing where they refuse it, and otherwise a report carrying their
+  /// warnings. A throw of their answer goes through, as a press's does.
   void _endRange(_Ranging range) {
     if (!mounted || !identical(_range, range)) {
       return;
@@ -6009,7 +6442,26 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (created == null) {
       return;
     }
-    _create(anchor, focus, created, point: range.point, strip: range.strip);
+    var warnings = const <CalendarScheduleWarning>[];
+    if (_hasRules && !range.strip) {
+      final answer = _rules.bookingAnswerOf(
+        _candidateFor(created.start, created.end, null, widget.createResources),
+        _booked,
+        _calendarNow,
+      );
+      if (answer.refuses) {
+        return;
+      }
+      warnings = answer.warnings;
+    }
+    _create(
+      anchor,
+      focus,
+      created,
+      point: range.point,
+      strip: range.strip,
+      warnings: warnings,
+    );
   }
 
   /// Refills the running create range's limits ([_readRangeLimit]) at
@@ -6048,8 +6500,12 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// cell under the pointer, or with none from the cell it last moved
   /// toward ([_Ranging.target]), testing the range a release there would
   /// report ([_reach]), so a release with no move after it reports the
-  /// range held. The grid builds again where the anchor, the focus or the
-  /// refusal changed.
+  /// range held. Where the policy holds booking rules, an anchor kept on
+  /// its slot is refused ([_Ranging.refused]) where the rules refuse that
+  /// slot ([_rulesAdmitAnchor]), a moved anchor drops the range's
+  /// [_Ranging.ruleAdmitted], and the focus held at a range the rules
+  /// admitted is tested again ([_reach]). The grid builds again where the
+  /// anchor, the focus or the refusal changed.
   void _placeRangeAnchor(_Ranging range) {
     final was = (
       anchor: range.anchor,
@@ -6065,7 +6521,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       // Its day takes no start.
       range.refused = true;
     } else if (from <= stepWallMinuteOf(_tracks, range.anchor)) {
-      range.refused = false;
+      range.refused = _hasRules && !_rulesAdmitAnchor(range);
     } else {
       final free = _firstFreeSlotFrom(col, from, range.occurrences[col - 1]);
       range.refused = free == null;
@@ -6084,15 +6540,38 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       target = _bodyCellAt(range.point) ?? target;
     }
     range.target = target;
+    if (range.anchor != was.anchor) {
+      range.ruleAdmitted = null;
+    }
     range.focus = range.strip
         ? _reachStrip(range, target)
-        : _reach(range, target);
+        : _reach(range, target, retest: true);
     if (range.anchor != was.anchor ||
         range.focus != was.focus ||
         range.refused != was.refused) {
       setState(() {});
       _updateStripMark();
     }
+  }
+
+  /// Whether the booking rules admit [range]'s anchor's slot, in its
+  /// column's occurrence ([_Ranging.occurrences]), a create booking
+  /// [TimedGrid.createResources]; false where the clock skips the slot.
+  bool _rulesAdmitAnchor(_Ranging range) {
+    final anchor = range.anchor;
+    final slot = createRangeAt(
+      _tracks,
+      anchor,
+      occurrence: range.occurrences[anchor.col - 1],
+    );
+    if (slot == null) {
+      return false;
+    }
+    return _rules.admitsBooking(
+      _candidateFor(slot.start, slot.end, null, widget.createResources),
+      _booked,
+      _calendarNow,
+    );
   }
 
   /// The first step of the day column [col], starting at the wall minute
@@ -8577,5 +9056,30 @@ class _PromptPointerState extends MultiDragPointerState {
       _starter = null;
       starter(initialPosition);
     }
+  }
+}
+
+/// What a timed grid's booking rules read ([_TimedGridState._booked]): the
+/// store's entries with the grid's held move requests in place of their
+/// stored entries ([_TimedGridState._visitBooked]), over the days the
+/// store has read.
+final class _GridBookingReader<T> extends CalendarBookingReader<T> {
+  _GridBookingReader(this._grid);
+
+  final _TimedGridState<T> _grid;
+
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _grid._visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    return _grid.widget.store.isRead(day);
   }
 }

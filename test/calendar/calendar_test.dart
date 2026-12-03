@@ -367,8 +367,9 @@ void main() {
   });
 
   test("B5 CalendarCreateDetails is an immutable final class whose fields "
-      "are exactly the range, the global rect and whether the user chose "
-      "the length", () {
+      "are exactly the range, the global rect, whether the user chose the "
+      "length, the resources the create books and the booking rules' "
+      "warnings", () {
     final source = File(
       "lib/calendar/views/create_details.dart",
     ).readAsStringSync();
@@ -392,7 +393,13 @@ void main() {
         ))
           (match.group(1) ?? match.group(2))!,
       }.difference(<String>{"hashCode"}),
-      <String>{"range", "globalRect", "userChoseLength"},
+      <String>{
+        "range",
+        "globalRect",
+        "userChoseLength",
+        "resources",
+        "warnings",
+      },
     );
   });
 

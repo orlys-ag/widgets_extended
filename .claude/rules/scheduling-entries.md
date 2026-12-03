@@ -6,12 +6,17 @@ paths:
 
 # scheduling architecture: entries
 
-The contract of `CalendarEntry<T>`, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
+The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
 
 - **`CalendarEntry<T>`** is immutable: an id, its start and end, whether
-  it is all-day, a title, a colour and a payload of the host's type `T`;
-  its constructor throws an `ArgumentError` for a time it does not take, in
-  every build. An id names one entry in a store.
+  it is all-day, a title, a colour, a payload of the host's type `T`, and
+  the `resources` it is booked on, an unmodifiable set, empty by default,
+  compared as a set; its constructor throws an `ArgumentError` for a time
+  it does not take, in every build. An id names one entry in a store.
+- **`CalendarResource`** is what an entry is booked on, such as a stylist
+  or a room: a kind a host declares as its own subclass, and an id. Two
+  resources are equal where their runtime types and ids are, an `==` and a
+  `hashCode` a subclass does not override, so two kinds may share an id.
 - **`CalendarCreateRange`** is the range of time a create gesture picks,
   all-day or timed; its constructor throws an `ArgumentError`, in every
   build, naming the first of `CalendarEntry`'s time rules its times break,

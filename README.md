@@ -375,6 +375,118 @@ fades an item in and out as the board grows and shrinks it.
 `examples/lib/week_view_example.dart` and
 `examples/lib/month_calendar_example.dart` are complete boards.
 
+## Scheduling
+
+The calendar's entries, stores and edit policies come from its scheduling
+core, whose barrel, `package:widgets_extended/scheduling/scheduling.dart`,
+the package barrel re-exports, and which [Calendar](#calendar) below
+describes. It is experimental, as the calendar is. On it an entry can be
+booked on resources, and a policy can keep each resource's bookings apart
+or limit them by rules, on every edit path of the calendar and in the
+kit's forms.
+
+**Resources.** A resource is what an entry is booked on, such as a stylist
+or a room: an instance of a kind of your own that extends
+`CalendarResource`, in a class you declare `final` or `base`, with an id.
+Two resources are equal where their kinds and ids are, and an entry's
+`resources` is a set of them, none by default:
+
+```dart
+/// A stylist an entry is booked on.
+final class Stylist extends CalendarResource {
+  const Stylist(super.id);
+}
+
+/// A room an entry is booked in.
+final class Room extends CalendarResource {
+  const Room(super.id);
+}
+```
+
+**Per-resource conflicts.** `NoResourceOverlapsPolicy` refuses two timed
+entries that share time only where they share a resource of the kind its
+second type argument names, or of any kind where you give none, so an entry
+booked on no resource conflicts with nothing; `NoOverlapsPolicy` still
+refuses every overlap, whatever the resources. `CalendarView`'s
+`createResources` names the resources each create the calendar reports
+books: its create gestures, Agenda's add buttons and
+`CalendarController.createOn` test their slots as booking them, and report
+them as the create's `resources`. The kit's `CalendarWorkspace` takes
+`createResources` too, and opens its create form on a draft booked on them.
+
+**Booking rules.** A `CalendarBookingRule` is a policy with one range hook:
+its `rangeOf` names a range around a timed change or create, null where
+the rule does not apply, and its `answerOf` answers from the entries booked
+on the change's resources over that range, with refusals and
+`CalendarScheduleWarning`s. A warning lets the change go ahead, and every
+path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
+`CalendarCreateDetails.warnings`, `CalendarScheduleCheck.warnings` and the
+workspace's `onMoveWarnings`. The module ships `CalendarBufferRule`, which
+keeps a buffer between two bookings of a resource of its kind, and
+`CalendarCapacityRule`, which caps the bookings of such a resource that
+share an instant. `CalendarEditPolicy.all` joins rules with other policies,
+and `CalendarScheduleCheck` answers a schedule under them:
+
+```dart
+const ana = Stylist("ana");
+const ben = Stylist("ben");
+final store = MemoryCalendarStore<String>();
+await store.create(
+  CalendarEntry<String>(
+    start: DateTime(2026, 4, 21, 9),
+    end: DateTime(2026, 4, 21, 10),
+    title: "Color and cut",
+    color: const Color(0xFF3366CC),
+    payload: "salon",
+    resources: <CalendarResource>{ana, ben},
+  ),
+);
+final policy = CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+  const NoResourceOverlapsPolicy<String, Stylist>(),
+  CalendarBufferRule<String, Stylist>(buffer: const Duration(minutes: 15)),
+]);
+final check = CalendarScheduleCheck<String>(
+  schedule: CalendarSchedule.of(
+    DateTime(2026, 4, 21, 10, 5),
+    DateTime(2026, 4, 21, 11),
+    isAllDay: false,
+  ),
+  rules: CalendarEditRules<String>(
+    policy: policy,
+    hours: store.hours,
+    slotMinutes: 15,
+  ),
+  now: CalendarNow(
+    time: DateTime(2026, 4, 21, 8),
+    today: DateTime(2026, 4, 21),
+  ),
+  resources: <CalendarResource>{ana},
+  booked: store,
+);
+// check.problems holds one CalendarScheduleBufferRefused: Ana's booking
+// ends 5 minutes before 10:05.
+```
+
+**Rules and unread days.** A `CachingCalendarStore` holds only the days it
+has read, by default the days the calendar shows. Before asking a rule,
+the edit rules test each day of its range, and a day the store has not
+read refuses the change with a `CalendarScheduleUnreadDays`, asking the
+rule nothing, so a weekly cap whose week starts on another weekday than
+the calendar's refuses near the edges of the shown range.
+There Week's and Day's moves, resizes and creates are refused, Agenda
+offers no add button, `CalendarController.createOn` and Month's long press
+report the hours' first step, and the kit's entry form shows that it
+cannot check the time and refuses Save. Give the store a `readAhead` that
+covers the days your rules reach past the ones the calendar shows. A
+read-ahead reads only around the range the store shows, so it cannot cover
+the days a view or a form reaches beyond that range: Agenda's rows past
+the month the store shows, and the days around a day the kit's entry form
+moves a schedule to through its day picker, which reads only the week or
+month it shows. Where your rules reach those days, read them yourself with
+the store's `prefetch`. A changed day the store has read stays read, so a
+rule answers over the entries the store holds there until a show or a
+`prefetch` reads it again.
+
 ## Calendar
 
 `CalendarView` shows your entries in Agenda, Day, Week and Month views,
@@ -386,18 +498,19 @@ files declare is internal.
 
 An entry is a `CalendarEntry<T>`: an id, null for a draft no store holds
 yet, a start and an exclusive end on whole minutes, on the device's clock
-or, in a store given a zone, on that zone's clock, a title, a colour, and a
-payload of your own type. An entry is timed unless you construct it with
-`isAllDay: true`. An all-day entry's start and end are the starts of their
-days, a local midnight on the device's clock and on a zone's clock the
-first instant it reads that date, its end the start of the day after its
-last day, so one over April 21 runs from `DateTime(2026, 4, 21)` to
-`DateTime(2026, 4, 22)`; a timed entry from a midnight to a midnight stays
-timed and draws in the grid. The constructor throws an `ArgumentError`, in
-a release build as in a debug one, for a plain UTC or part-minute time, an
-end not after its start, or an all-day time that is not the start of its
-day on its clock. The calendar reads its entries from a store, which you
-create and dispose:
+or, in a store given a zone, on that zone's clock, a title, a colour, a
+payload of your own type, and the resources it is booked on, a set of your
+own `CalendarResource` kinds, none by default. An entry is timed unless you
+construct it with `isAllDay: true`. An all-day entry's start and end are
+the starts of their days, a local midnight on the device's clock and on a
+zone's clock the first instant it reads that date, its end the start of the
+day after its last day, so one over April 21 runs from
+`DateTime(2026, 4, 21)` to `DateTime(2026, 4, 22)`; a timed entry from a
+midnight to a midnight stays timed and draws in the grid. The constructor
+throws an `ArgumentError`, in a release build as in a debug one, for a
+plain UTC or part-minute time, an end not after its start, or an all-day
+time that is not the start of its day on its clock. The calendar reads its
+entries from a store, which you create and dispose:
 
 ```dart
 final store = MemoryCalendarStore<String>(
@@ -627,9 +740,11 @@ would resolve there, with its words from `CalendarLocalizations`.
 **Editing.** With `editable: true`, Week's and Day's blocks move and
 resize, and a create gesture reports a `CalendarCreateDetails` through
 `onCreateRange`: the range it picked, where its mark is on screen when it
-is reported (`globalRect`, in global logical pixels), and whether the user
+is reported (`globalRect`, in global logical pixels), whether the user
 chose the range's length (`userChoseLength`), as a drag in Week or Day
-does. Each view marks a create until that function's future completes:
+does, the resources the create books (`resources`, the calendar's
+`createResources`), and the warnings the policy's booking rules answered
+for it (`warnings`). Each view marks a create until that function's future completes:
 Week and Day the range, Agenda the gap's row and Month the day. Agenda
 has those gap rows, each gap in the hours that no entry covers marked
 with a dashed row whose add button reports a create, only with
@@ -655,7 +770,9 @@ refuses, and `CalendarScheduleCheck.problems` reports its problems.
 Where its `allowsOverlaps` is false, its `mayOverlap` may still let a
 change share time with some entries: the views ask it about each timed
 entry a change would share time with, given a `CalendarOverlapCandidate`
-of the change's times and the entry it changes.
+of the change's times, the entry it changes and the resources it books;
+under the per-resource policy, `NoResourceOverlapsPolicy`, they ask only
+about the entries booked on those resources.
 
 **Look and words.** The calendar's Material parts are those of
 `package:material_ui`, whose `Theme`, `Material` and

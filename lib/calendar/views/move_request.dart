@@ -23,7 +23,9 @@ enum CalendarMoveKind {
 /// changes it, possibly with the times unchanged.
 ///
 /// `CalendarStore.requestMove` of [requested] writes it, and one of
-/// [entry] writes the entry back as it was.
+/// [entry] writes the entry back as it was. Its [warnings] are those the
+/// policy's booking rules answered for the requested times, which let the
+/// change go ahead.
 @immutable
 final class CalendarMoveRequest<T> {
   /// The [kind] of gesture, a move or a resize, that gives [entry] the
@@ -33,10 +35,13 @@ final class CalendarMoveRequest<T> {
   /// Throws an [ArgumentError], in every build, naming `entry` for an
   /// [entry] with no id, and `requested` for a [requested] whose id is not
   /// [entry]'s. Their other fields are not compared.
+  ///
+  /// [warnings] are held as given.
   CalendarMoveRequest({
     required this.entry,
     required this.requested,
     required this.kind,
+    this.warnings = const <CalendarScheduleWarning>[],
   }) {
     final id = entry.id;
     if (id == null) {
@@ -61,23 +66,33 @@ final class CalendarMoveRequest<T> {
   /// Whether a move or a resize landed it.
   final CalendarMoveKind kind;
 
+  /// The warnings the policy's booking rules
+  /// ([CalendarEditPolicy.bookingRules]) answered for [requested]'s times
+  /// when the gesture landed, in the rules' order; none for an all-day
+  /// [requested], which no rule is asked of, and by default.
+  final List<CalendarScheduleWarning> warnings;
+
   @override
   bool operator ==(Object other) {
     return other is CalendarMoveRequest<T> &&
         other.entry == entry &&
         other.requested == requested &&
-        other.kind == kind;
+        other.kind == kind &&
+        listEquals(other.warnings, warnings);
   }
 
   @override
   int get hashCode {
-    return Object.hash(entry, requested, kind);
+    if (warnings.isEmpty) {
+      return Object.hash(entry, requested, kind);
+    }
+    return Object.hash(entry, requested, kind, Object.hashAll(warnings));
   }
 
   @override
   String toString() {
     return "CalendarMoveRequest(${kind.name}: ${entry.id} from "
         "${entry.start} to ${entry.end}, to ${requested.start} to "
-        "${requested.end})";
+        "${requested.end}${warnings.isEmpty ? "" : ", warning $warnings"})";
   }
 }

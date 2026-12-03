@@ -2,13 +2,15 @@
 /// the local wall clock or the clock of a zone a store is given
 /// ([CalendarDates], [CalendarWeekdaySet],
 /// [CalendarDayHours], [CalendarMonthGrid]); [CalendarEntry], with the
-/// host's payload, and the [CalendarDataSource] contract; the limits on
-/// edits ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
-/// overlap rule and [HistoryLockPolicy]); the [CalendarSchedule] a form
-/// edits and its [CalendarScheduleCheck]; and a [CalendarStore], a
-/// [MemoryCalendarStore] of the host's entries or a [CachingCalendarStore]
-/// reading and writing through a [CalendarDataSource]. The calendar,
-/// `CalendarView`, builds on it.
+/// host's payload and the [CalendarResource]s it is booked on, and the
+/// [CalendarDataSource] contract; the limits on edits
+/// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
+/// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
+/// rules on [CalendarBookingRule] and [HistoryLockPolicy]); the
+/// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; and a
+/// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
+/// [CachingCalendarStore] reading and writing through a
+/// [CalendarDataSource]. The calendar, `CalendarView`, builds on it.
 ///
 /// Experimental: the scheduling module's API may change in any release, a
 /// patch release included, until it is declared stable.
@@ -31,9 +33,26 @@ export 'entries/calendar_data_source.dart'
         CalendarEntryRemoved,
         CalendarSourceChange;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
+export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'policy/booking.dart'
+    show
+        CalendarBookedEntries,
+        CalendarBookingAnswer,
+        CalendarBookingRange,
+        CalendarBookingReader,
+        CalendarScheduleUnreadDays,
+        CalendarScheduleWarning;
+export 'policy/booking_rules.dart'
+    show
+        CalendarBufferRule,
+        CalendarCapacityRule,
+        CalendarScheduleBufferRefused,
+        CalendarScheduleCapacityRefused;
 export 'policy/edit_policy.dart'
     show
+        CalendarBookingAsk,
+        CalendarBookingRule,
         CalendarChange,
         CalendarEditPolicy,
         CalendarNow,
@@ -41,6 +60,7 @@ export 'policy/edit_policy.dart'
         CalendarResizeEdges,
         DayLimitPolicy,
         NoOverlapsPolicy,
+        NoResourceOverlapsPolicy,
         UnrestrictedEditPolicy;
 export 'policy/edit_rules.dart' show CalendarEarliestStart, CalendarEditRules;
 export 'policy/history_lock_policy.dart' show HistoryLockPolicy;
