@@ -1137,11 +1137,11 @@ class CalendarEntryIndex<T> {
   /// whether one did.
   ///
   /// It reads only the filings of [resources], counting each it examines
-  /// (`noteBookedEntryVisit`). An entry filed under several of the days is
-  /// visited on the later of its first day and [first], and one booked on
-  /// several of [resources] for the first of them in [resources]' order,
-  /// so the test reads the first day the filing holds and allocates
-  /// nothing per entry.
+  /// (`noteBookedEntryVisit`), and builds no collection. An entry filed
+  /// under several of the days is visited on the first of them, which
+  /// need not be its first day or [first], as a day stays unopened until
+  /// [open] opens it where [opensEveryDay] is false; and one booked on
+  /// several of [resources] for the one [_Filed.isVisitedFor] picks.
   bool visitBooked(
     Set<CalendarResource> resources,
     int first,
@@ -1151,74 +1151,61 @@ class CalendarEntryIndex<T> {
     if (resources.isEmpty) {
       return false;
     }
-    final ordered = resources.length == 1
-        ? null
-        : List<CalendarResource>.of(resources, growable: false);
     final anyPending = _pending.isNotEmpty;
-    var at = 0;
     for (final resource in resources) {
       final days = _byResource[resource];
-      if (days != null) {
-        for (var day = first; day <= last; day++) {
-          final list = days[day];
-          if (list == null) {
-            continue;
-          }
-          for (var index = 0; index < list.length; index++) {
-            final filed = list[index];
-            noteBookedEntryVisit();
-            if (anyPending && _pending.containsKey(filed.entry.id)) {
-              continue;
-            }
-            if (day != math.max(filed.firstDay, first)) {
-              continue;
-            }
-            if (ordered != null && _bookedBefore(filed.entry, ordered, at)) {
-              continue;
-            }
-            if (visit(filed.entry)) {
-              return true;
-            }
-          }
-        }
+      if (days == null) {
+        continue;
       }
-      at++;
-    }
-    if (!anyPending) {
-      return false;
-    }
-    at = 0;
-    for (final resource in resources) {
-      final list = _pendingByResource[resource];
-      if (list != null) {
+      // The last day read so far that holds a filing of [resource], or
+      // the day before [first] before any. [_byResource] files an entry
+      // on [resource] under every open day it covers, so an entry whose
+      // first day is not after that day was filed and examined there.
+      var previous = first - 1;
+      for (var day = first; day <= last; day++) {
+        final list = days[day];
+        if (list == null) {
+          continue;
+        }
         for (var index = 0; index < list.length; index++) {
           final filed = list[index];
           noteBookedEntryVisit();
-          if (filed.firstDay > last || filed.lastDay < first) {
+          if (anyPending && _pending.containsKey(filed.entry.id)) {
             continue;
           }
-          if (ordered != null && _bookedBefore(filed.entry, ordered, at)) {
+          if (previous >= math.max(filed.firstDay, first)) {
+            continue;
+          }
+          if (!filed.isVisitedFor(resource, resources)) {
             continue;
           }
           if (visit(filed.entry)) {
             return true;
           }
         }
+        previous = day;
       }
-      at++;
     }
-    return false;
-  }
-
-  /// Whether [entry] is booked on one of the first [count] of [ordered].
-  static bool _bookedBefore<T>(
-    CalendarEntry<T> entry,
-    List<CalendarResource> ordered,
-    int count,
-  ) {
-    for (var index = 0; index < count; index++) {
-      if (entry.resources.contains(ordered[index])) {
-        return true;
+    if (!anyPending) {
+      return false;
+    }
+    for (final resource in resources) {
+      final list = _pendingByResource[resource];
+      if (list == null) {
+        continue;
+      }
+      for (var index = 0; index < list.length; index++) {
+        final filed = list[index];
+        noteBookedEntryVisit();
+        if (filed.firstDay > last || filed.lastDay < first) {
+          continue;
+        }
+        if (!filed.isVisitedFor(resource, resources)) {
+          continue;
+        }
+        if (visit(filed.entry)) {
+          return true;
+        }
       }
     }
     return false;
@@ -1464,9 +1451,13 @@ class CalendarEntryIndex<T> {
 
 /// An entry filed with its first and last [CalendarDates.dayNumber], read
 /// once where it is filed, so a read of the pending entries or of a
-/// resource's filings asks no zone for the days they cover.
+/// resource's filings asks no zone for the days they cover; and, where it
+/// books several resources, with them in a list.
 final class _Filed<T> {
-  const _Filed(this.entry, this.firstDay, this.lastDay);
+  _Filed(this.entry, this.firstDay, this.lastDay)
+    : _booked = entry.resources.length < 2
+          ? null
+          : List<CalendarResource>.of(entry.resources, growable: false);
 
   /// The entry filed: the one a pending id shows, or a stored one.
   final CalendarEntry<T> entry;
@@ -1477,9 +1468,35 @@ final class _Filed<T> {
   /// The last day [entry] has a part in.
   final int lastDay;
 
+  /// [entry]'s resources in the order of its set where it books two or
+  /// more, and null otherwise.
+  final List<CalendarResource>? _booked;
+
   /// Whether [entry] has a part in [day].
   bool covers(int day) {
     return day >= firstDay && day <= lastDay;
+  }
+
+  /// Whether a read of [resources] visits [entry] for [resource], one of
+  /// them that [entry] books: where it is the first of [entry]'s resources
+  /// in [_booked]'s order that [resources] holds, so a read that finds
+  /// [entry] under each of them visits it once, whatever order it reads
+  /// [resources] in, and builds no collection to tell.
+  bool isVisitedFor(
+    CalendarResource resource,
+    Set<CalendarResource> resources,
+  ) {
+    final booked = _booked;
+    if (booked == null) {
+      return true;
+    }
+    for (var index = 0; index < booked.length; index++) {
+      final candidate = booked[index];
+      if (resources.contains(candidate)) {
+        return candidate == resource;
+      }
+    }
+    return false;
   }
 }
 

@@ -9,6 +9,7 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_schedule.dart';
@@ -18,6 +19,7 @@ import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/scheduling/policy/history_lock_policy.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_check.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 
 import 'booking_doubles.dart';
@@ -113,6 +115,41 @@ MemoryCalendarStore<String> storeOf(List<CalendarEntry<String>> entries) {
   final store = MemoryCalendarStore<String>(entries: entries);
   addTearDown(store.dispose);
   return store;
+}
+
+/// A data source holding [entries], which answers each read in a later
+/// microtask with the entries that have a part in its days.
+final class _DaySource implements CalendarDataSource<String> {
+  _DaySource(this.entries);
+
+  final List<CalendarEntry<String>> entries;
+
+  @override
+  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
+    final from = CalendarDates.dayNumber(first);
+    final to = CalendarDates.dayNumber(last);
+    return Future<List<CalendarEntry<String>>>.value(<CalendarEntry<String>>[
+      for (final entry in entries)
+        if (CalendarDates.dayNumber(entry.start) <= to &&
+            CalendarDates.lastDayNumberOf(entry.start, entry.end) >= from)
+          entry,
+    ]);
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> delete(String id) {
+    throw UnimplementedError();
+  }
 }
 
 /// The overlaps [CalendarScheduleCheck.problems] refuses.
@@ -672,5 +709,52 @@ void main() {
       ).overlaps,
       isEmpty,
     );
+  });
+
+  test("RO7 a check reading through a caching store that has read the day "
+      "an entry on A ends on and not the day it starts on refuses a change "
+      "on A sharing its time from that unread day", () async {
+    final monday = DateTime(2026, 4, 20);
+    // From 23:00 on Monday to 01:00 on Tuesday.
+    final lateOnA = booking(
+      "late",
+      DateTime(2026, 4, 20, 23),
+      at(1),
+      <CalendarResource>{stylistA},
+    );
+    final store = CachingCalendarStore<String>(
+      dataSource: _DaySource(<CalendarEntry<String>>[lateOnA]),
+    );
+    addTearDown(store.dispose);
+    store.show(tuesday, tuesday);
+    await pumpEventQueue();
+    // Setup sanity: the store has read Tuesday alone, and shows the entry
+    // from it.
+    expect(store.isRead(tuesday), isTrue);
+    expect(store.isRead(monday), isFalse);
+    expect(
+      <CalendarEntry<String>>[
+        for (final shown in store.entriesBetween(monday, tuesday)) shown.entry,
+      ],
+      <CalendarEntry<String>>[lateOnA],
+    );
+    // From 22:00 on Monday to 02:00 on Tuesday, in hours of the whole day.
+    final check = CalendarScheduleCheck<String>(
+      schedule: CalendarSchedule.of(
+        DateTime(2026, 4, 20, 22),
+        at(2),
+        isAllDay: false,
+      ),
+      rules: CalendarEditRules<String>(
+        policy: byResource,
+        hours: CalendarDayHours.allDay,
+        slotMinutes: 60,
+      ),
+      now: mondayMorning,
+      resources: <CalendarResource>{stylistA},
+      booked: store,
+    );
+    expect(check.overlaps, <CalendarEntry<String>>[lateOnA]);
+    expectRefusal(check, lateOnA, refused: true, reason: "booked");
   });
 }

@@ -282,6 +282,50 @@ void main() {
       }
     });
 
+    test("with and without opensEveryDay, a read from a day the index has "
+        "not opened visits each entry it shows from a later open day, "
+        "across a day it has not opened", () {
+      for (final opensEveryDay in <bool>[false, true]) {
+        final index = CalendarEntryIndex<String>(opensEveryDay: opensEveryDay);
+        final step = "opensEveryDay $opensEveryDay";
+        if (!opensEveryDay) {
+          index.open(<int>[day(0), day(2)]);
+        }
+        index.putAll(<CalendarEntry<String>>[
+          // From 23:00 on the day before day 0 to 01:00 on day 0.
+          booked("from-unopened", 1380, 1500, <CalendarResource>{
+            stylistA,
+          }, dayOffset: -1),
+          // From 23:00 two days before day 0 to 01:00 on day 2.
+          booked("across", 1380, 5820, <CalendarResource>{
+            stylistA,
+            stylistB,
+          }, dayOffset: -2),
+          // From 22:00 on day 1 to 02:00 on day 2.
+          booked("after-gap", 1320, 1560, <CalendarResource>{
+            stylistB,
+          }, dayOffset: 1),
+          booked("inside", 600, 660, <CalendarResource>{stylistA}),
+        ]);
+        // Setup sanity: without opensEveryDay the reads start on days the
+        // index has not opened, and it shows every entry from day 0 or 2.
+        expect(index.isOpen(day(-1)), opensEveryDay, reason: step);
+        expect(index.isOpen(day(1)), opensEveryDay, reason: step);
+        expect(
+          <String>[
+            for (final shown in index.entriesBetween(day(-1), day(2)))
+              shown.entry.id!,
+          ]..sort(),
+          <String>["across", "after-gap", "from-unopened", "inside"],
+          reason: step,
+        );
+        expectBookedVisits(index, -1, 2, step);
+        expectBookedVisits(index, -2, 2, step);
+        expectBookedVisits(index, 1, 2, step);
+        expectBookedVisits(index, -1, 0, step);
+      }
+    });
+
     test("examines an entry by the first day its filing holds, building "
         "no day of its own per entry", () {
       final body = classBody(
@@ -307,6 +351,43 @@ void main() {
       ]) {
         expect(method, isNot(contains(dayOfEntry)), reason: dayOfEntry);
       }
+    });
+
+    test("builds no list or set of the resources it reads", () {
+      final body = classBody(
+        File("lib/scheduling/store/calendar_store.dart").readAsStringSync(),
+        "CalendarEntryIndex",
+      );
+      final at = body.indexOf("  bool visitBooked(");
+      // Setup sanity: the scan reads the method, which reads the resources.
+      expect(at, isNot(-1));
+      final method = body.substring(
+        at,
+        body.indexOf(RegExp(r"\r?\n  }\r?\n"), at),
+      );
+      expect(method, contains("in resources"));
+      final collection = RegExp(
+        r"\b(?:List|Set)\b|\.(?:of|from|toList|toSet)\(|<\w+>\s*[\[{]",
+      );
+      // Setup sanity: the pattern finds each way to build one.
+      for (final built in <String>[
+        "List<CalendarResource>.of(resources, growable: false)",
+        "Set<CalendarResource>.from(resources)",
+        "resources.toList()",
+        "resources.toSet()",
+        "<CalendarResource>[...resources]",
+        "<CalendarResource>{...resources}",
+      ]) {
+        expect(collection.hasMatch(built), isTrue, reason: built);
+      }
+      // The body, past the parameters, which name the resources' type.
+      final code = method.substring(method.indexOf("{"));
+      expect(
+        <String>[
+          for (final match in collection.allMatches(code)) match.group(0)!,
+        ],
+        isEmpty,
+      );
     });
   });
 
