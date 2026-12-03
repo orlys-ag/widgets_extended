@@ -1,5 +1,6 @@
 /// The kit's overlap notice: its heading and Next free time, its cards,
-/// their bars and styles, its colours, and its motions.
+/// their bars and styles, its colours, its motions, and what it lists
+/// under a per-resource policy.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:widgets_extended/calendar_kit/material/calendar_schedule_overlap
         scheduleOverlapShareKey;
 import 'package:widgets_extended/widgets_extended.dart';
 
+import '../../scheduling/policy/booking_doubles.dart';
 import 'schedule_harness.dart';
 
 /// [testKitTheme] with a standard motion of 480 ms on [Curves.linear], so a
@@ -730,6 +732,108 @@ void main() {
     await tester.pump();
     expect(find.text("Standup"), findsNothing);
   });
+
+  testWidgets("KN9 under the per-resource policy alone, the notice of a "
+      "schedule booked on A lists only the entries booked on A, each refused, "
+      "and offers the next time they leave free, and one booked on no "
+      "resource shows no notice; combined with a policy that forbids "
+      "overlaps without reading by resource, it lists every entry sharing "
+      "the time, those on A refused, and offers the next time none shares", (
+    tester,
+  ) async {
+    final onA = note(
+      "item-2",
+      "Standup",
+      at(9),
+      at(10),
+    ).copyWith(resources: <CalendarResource>{stylistA});
+    final onB = note(
+      "item-3",
+      "Review",
+      at(9),
+      at(11),
+    ).copyWith(resources: <CalendarResource>{stylistB});
+    final entries = <CalendarEntry<String>>[onA, onB];
+    final store = storeOf(entries);
+    addTearDown(store.dispose);
+    // The check of 09:00 to 10:00 booking [resources] under [policy], as
+    // the entry form makes it: against the entries and through the store.
+    CalendarScheduleCheck<String> bookingCheck(
+      CalendarEditPolicy<String> policy,
+      Set<CalendarResource> resources,
+    ) {
+      return CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(at(9), at(10), isAllDay: false),
+        rules: CalendarEditRules<String>(
+          policy: policy,
+          hours: CalendarDayHours.allDay,
+          slotMinutes: 15,
+        ),
+        now: wednesdayStart(),
+        others: entries,
+        resources: resources,
+        booked: store,
+      );
+    }
+
+    const strings = DefaultCalendarLocalizations();
+    String nextFreeAt(int hour) {
+      final times = strings.formatTimeRange(
+        hour * 60,
+        (hour + 1) * 60,
+        CalendarHourLabelFormat.twentyFourHour,
+      );
+      return "Next free: $times";
+    }
+
+    const alone = NoResourceOverlapsPolicy<String, Stylist>();
+    final combined = CalendarEditPolicy<String>.all(
+      const <CalendarEditPolicy<String>>[alone, _AllowsEveryPair()],
+    );
+    for (final (policy, resources, heading, cards)
+        in <
+          (
+            CalendarEditPolicy<String>,
+            Set<CalendarResource>,
+            List<String>,
+            Set<String>,
+          )
+        >[
+          (
+            alone,
+            <CalendarResource>{stylistA},
+            <String>["Can't overlap 1 item", nextFreeAt(10)],
+            <String>{"item-2"},
+          ),
+          (
+            combined,
+            <CalendarResource>{stylistA},
+            <String>["Overlaps 2 items, 1 not allowed", nextFreeAt(11)],
+            <String>{"item-2", "item-3"},
+          ),
+          (
+            combined,
+            <CalendarResource>{},
+            <String>["Overlaps 2 items", nextFreeAt(11)],
+            <String>{"item-2", "item-3"},
+          ),
+        ]) {
+      final reason = "$policy, booked on $resources";
+      await tester.pumpWidget(const SizedBox());
+      await pumpNotice(tester, bookingCheck(policy, resources));
+      expect(noticeHeading(tester), heading, reason: reason);
+      for (final id in <String>["item-2", "item-3"]) {
+        expect(
+          find.byKey(scheduleOverlapCardKey(id)),
+          cards.contains(id) ? findsOneWidget : findsNothing,
+          reason: "$reason, $id",
+        );
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+    await pumpNotice(tester, bookingCheck(alone, <CalendarResource>{}));
+    expect(find.byKey(scheduleOverlapKey), findsNothing);
+  });
 }
 
 /// A policy that refuses an overlap with the entry [id] alone.
@@ -768,5 +872,24 @@ final class _KeepsStart extends CalendarEditPolicy<String> {
     CalendarNow now,
   ) {
     return CalendarResizeEdges.none;
+  }
+}
+
+/// A policy that forbids overlaps and lets every pair share time, keeping
+/// [CalendarEditPolicy.refusesOverlapsByResource]'s default, false.
+final class _AllowsEveryPair extends CalendarEditPolicy<String> {
+  const _AllowsEveryPair();
+
+  @override
+  bool get allowsOverlaps {
+    return false;
+  }
+
+  @override
+  bool mayOverlap(
+    CalendarOverlapCandidate<String> candidate,
+    CalendarEntry<String> other,
+  ) {
+    return true;
   }
 }

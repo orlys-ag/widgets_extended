@@ -67,8 +67,12 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   their policy refused, as a `CalendarScheduleProblem`, a class hierarchy
   the module and a host grow. Under `refusesOverlapsByResource` its
   overlaps and its next free range read only the entries booked on the
-  schedule's resources. It reports the booking rules' refusals after the
-  refused overlaps, and their warnings beside the problems.
+  schedule's resources, through the booking reader it is given or else
+  from its others; otherwise they read its others alone, whatever reader
+  it is given. Each read leaves out the stored entry, and each overlap is
+  asked with one candidate booking the schedule's resources. It reports
+  the booking rules' refusals after the refused overlaps, and their
+  warnings beside the problems.
 - **The history lock** keeps the past as it is: before its boundary, the
   start of today or the time of day now rounded up to a whole minute, no
   entry moves, resizes or is created. An entry that ends at the boundary or

@@ -807,7 +807,11 @@ final class NoResourceOverlapsPolicy<T, R extends CalendarResource>
 
   /// False where a resource of [R] is among both [candidate]'s resources
   /// and [other]'s, testing the smaller set's members against the larger;
-  /// true otherwise.
+  /// true otherwise, so it allows a pair one side of which is booked on no
+  /// resource. The askers ask it about such a pair where it is combined
+  /// ([CalendarEditPolicy.all]) with a policy that forbids overlaps and
+  /// answers [refusesOverlapsByResource] false, as they then ask about
+  /// every entry sharing the time.
   @override
   bool mayOverlap(
     CalendarOverlapCandidate<T> candidate,

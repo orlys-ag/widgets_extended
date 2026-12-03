@@ -1,5 +1,6 @@
 /// The per-resource conflict policy: two entries conflict only where they
-/// share a resource of its kind, in the schedule check, the first slot a
+/// share a resource of its kind, alone and combined with a policy that
+/// does not read by resource, in the schedule check, the first slot a
 /// create takes and a long press's slot, with the overlap rule unchanged
 /// under NoOverlapsPolicy.
 library;
@@ -33,6 +34,43 @@ final CalendarNow mondayMorning = CalendarNow(
 
 /// The per-resource policy over every kind.
 const CalendarEditPolicy<String> byResource = NoResourceOverlapsPolicy();
+
+/// A policy that forbids overlaps and lets every pair share time, keeping
+/// [CalendarEditPolicy.refusesOverlapsByResource]'s default, false.
+/// Compared by identity.
+final class _AllowsEveryPair extends CalendarEditPolicy<String> {
+  const _AllowsEveryPair();
+
+  @override
+  bool get allowsOverlaps {
+    return false;
+  }
+
+  @override
+  bool mayOverlap(
+    CalendarOverlapCandidate<String> candidate,
+    CalendarEntry<String> other,
+  ) {
+    return true;
+  }
+}
+
+/// [byResource] combined with [_AllowsEveryPair]: its
+/// [CalendarEditPolicy.refusesOverlapsByResource] is false, so its askers
+/// ask [byResource]'s [CalendarEditPolicy.mayOverlap] about every entry
+/// sharing the time, whatever its resources.
+final CalendarEditPolicy<String> combined = CalendarEditPolicy<String>.all(
+  const <CalendarEditPolicy<String>>[byResource, _AllowsEveryPair()],
+);
+
+/// The resource sets the tests book, by name; the first two hold A.
+final Map<String, Set<CalendarResource>> resourceSets =
+    <String, Set<CalendarResource>>{
+      "A": <CalendarResource>{stylistA},
+      "A and B": <CalendarResource>{stylistA, stylistB},
+      "B": <CalendarResource>{stylistB},
+      "none": <CalendarResource>{},
+    };
 
 /// [hour]:[minute] on [tuesday].
 DateTime at(int hour, [int minute = 0]) {
@@ -85,6 +123,43 @@ List<CalendarEntry<String>> refusedOf(CalendarScheduleCheck<String> check) {
   ];
 }
 
+/// The check under [policy] of a change to 10:30-11:30 on [tuesday] of
+/// [stored], or where it is null of a create booking [resources], against
+/// [others] and, where given, through [booked].
+CalendarScheduleCheck<String> checkAtTenThirty(
+  CalendarEditPolicy<String> policy, {
+  CalendarEntry<String>? stored,
+  Set<CalendarResource>? resources,
+  Iterable<CalendarEntry<String>> others = const <CalendarEntry<String>>[],
+  CalendarBookingReader<String>? booked,
+}) {
+  return CalendarScheduleCheck<String>(
+    schedule: CalendarSchedule.of(at(10, 30), at(11, 30), isAllDay: false),
+    rules: rulesOf(policy),
+    now: mondayMorning,
+    others: others,
+    entry: stored,
+    resources: resources,
+    booked: booked,
+  );
+}
+
+/// Expects [check] to refuse its overlap with [other] alone where
+/// [refused], and to admit its schedule otherwise.
+void expectRefusal(
+  CalendarScheduleCheck<String> check,
+  CalendarEntry<String> other, {
+  required bool refused,
+  required String reason,
+}) {
+  expect(
+    refusedOf(check),
+    refused ? <CalendarEntry<String>>[other] : isEmpty,
+    reason: reason,
+  );
+  expect(check.admitted, !refused, reason: reason);
+}
+
 /// The start of the slot [rules]' [CalendarEditRules.firstSlot] gives a
 /// create on [tuesday] from 10:00 booking [resources], over [clearOf] and,
 /// where given, through [booked].
@@ -107,70 +182,116 @@ DateTime? firstSlotFromTen(
 
 void main() {
   // The entry on A from 10:00 to 11:00 that a change to 10:30 to 11:30
-  // shares time with, and the stored entry the change moves.
+  // shares time with, and a stored entry on A away from that time.
   final onA = booking("on-a", at(10), at(11), <CalendarResource>{stylistA});
   final moved = booking("moved", at(14), at(15), <CalendarResource>{stylistA});
-  final change = CalendarSchedule.of(at(10, 30), at(11, 30), isAllDay: false);
-  final others = <String, CalendarEntry<String>>{
-    "A": booking("other", at(10), at(11), <CalendarResource>{stylistA}),
-    "A and B": booking("other", at(10), at(11), <CalendarResource>{
-      stylistA,
-      stylistB,
-    }),
-    "B": booking("other", at(10), at(11), <CalendarResource>{stylistB}),
-    "none": booking("other", at(10), at(11), <CalendarResource>{}),
-  };
+  // The eight changes to 10:30-11:30, each of a stored entry whose stored
+  // times, 11:00 to 12:00, share that time: of an entry booked on each set
+  // over the entry on A, and of an entry on A over an entry from 10:00 to
+  // 11:00 booked on each set. Those sharing A are refused under the
+  // per-resource policy.
+  final changes =
+      <
+        ({
+          String name,
+          CalendarEntry<String> stored,
+          CalendarEntry<String> other,
+          bool refused,
+        })
+      >[
+        for (final MapEntry(key: name, value: resources)
+            in resourceSets.entries)
+          (
+            name: "a change on $name over A's entry",
+            stored: booking("stored", at(11), at(12), resources),
+            other: onA,
+            refused: name.startsWith("A"),
+          ),
+        for (final MapEntry(key: name, value: resources)
+            in resourceSets.entries)
+          (
+            name: "a change on A over an entry on $name",
+            stored: booking("stored", at(11), at(12), <CalendarResource>{
+              stylistA,
+            }),
+            other: booking("other", at(10), at(11), resources),
+            refused: name.startsWith("A"),
+          ),
+      ];
 
-  test("RO1 under the per-resource policy a change sharing time with an "
-      "entry on its own stylist, alone or beside another, is refused, and "
-      "one sharing it with an entry on another stylist or on none is "
-      "admitted, read from the others and through a store", () {
-    expect(
-      refusedOf(
-        CalendarScheduleCheck<String>(
-          schedule: change,
-          rules: rulesOf(byResource),
-          now: mondayMorning,
-          others: <CalendarEntry<String>>[onA],
-          entry: moved,
-        ),
-      ),
-      <CalendarEntry<String>>[onA],
-    );
-    for (final MapEntry(key: name, value: other) in others.entries) {
+  test("RO1 under the per-resource policy a change or a create sharing time "
+      "with an entry on its own stylist, alone or beside another, is refused, "
+      "and one sharing it with an entry on another stylist or on none is "
+      "admitted, read from the others and through a store, the stored entry "
+      "left out at its stored times; the same answers from the others under "
+      "a combination that does not read by resource", () {
+    // Setup sanity: the policy alone reads by resource and the combination
+    // does not.
+    expect(rulesOf(byResource).refusesOverlapsByResource, isTrue);
+    expect(rulesOf(combined).refusesOverlapsByResource, isFalse);
+    for (final (:name, :stored, :other, :refused) in changes) {
+      final entries = <CalendarEntry<String>>[other, stored];
+      expectRefusal(
+        checkAtTenThirty(byResource, stored: stored, others: entries),
+        other,
+        refused: refused,
+        reason: "$name, from the others",
+      );
+      expectRefusal(
+        checkAtTenThirty(byResource, stored: stored, booked: storeOf(entries)),
+        other,
+        refused: refused,
+        reason: "$name, through a store",
+      );
+      expectRefusal(
+        checkAtTenThirty(combined, stored: stored, others: entries),
+        other,
+        refused: refused,
+        reason: "$name, combined",
+      );
+    }
+    // A create books the resources it is given.
+    for (final MapEntry(key: name, value: resources) in resourceSets.entries) {
       final refused = name.startsWith("A");
-      final fromOthers = CalendarScheduleCheck<String>(
-        schedule: change,
-        rules: rulesOf(byResource),
-        now: mondayMorning,
-        others: <CalendarEntry<String>>[other],
-        entry: moved,
+      expectRefusal(
+        checkAtTenThirty(
+          byResource,
+          resources: resources,
+          others: <CalendarEntry<String>>[onA],
+        ),
+        onA,
+        refused: refused,
+        reason: "a create on $name, from the others",
       );
-      final throughStore = CalendarScheduleCheck<String>(
-        schedule: change,
-        rules: rulesOf(byResource),
-        now: mondayMorning,
-        others: <CalendarEntry<String>>[other],
-        entry: moved,
-        booked: storeOf(<CalendarEntry<String>>[other, moved]),
+      expectRefusal(
+        checkAtTenThirty(
+          byResource,
+          resources: resources,
+          booked: storeOf(<CalendarEntry<String>>[onA]),
+        ),
+        onA,
+        refused: refused,
+        reason: "a create on $name, through a store",
       );
-      for (final check in <CalendarScheduleCheck<String>>[
-        fromOthers,
-        throughStore,
-      ]) {
-        expect(
-          refusedOf(check),
-          refused ? <CalendarEntry<String>>[other] : isEmpty,
-          reason: name,
-        );
-        expect(check.admitted, !refused, reason: name);
-      }
+      expectRefusal(
+        checkAtTenThirty(
+          combined,
+          resources: resources,
+          others: <CalendarEntry<String>>[onA],
+        ),
+        onA,
+        refused: refused,
+        reason: "a create on $name, combined",
+      );
     }
   });
 
   test("RO2 under the per-resource policy the first slot from 10:00 is "
       "11:00 for a create on A past A's entry, and 10:00 for one on B or on "
-      "none, from the entries given and through a store", () {
+      "none, from the entries given and through a store; under a "
+      "combination that does not read by resource, over an entry on A every "
+      "slot shares, it is 10:00 for a create on B or on none, and none for "
+      "one on A", () {
     final rules = rulesOf(byResource);
     final booked = storeOf(<CalendarEntry<String>>[onA]);
     for (final reader in <CalendarBookingReader<String>?>[null, booked]) {
@@ -209,46 +330,77 @@ void main() {
         reason: how,
       );
     }
+
+    final tenToSix = booking("ten-to-six", at(10), at(18), <CalendarResource>{
+      stylistA,
+    });
+    // Setup sanity: every slot from 10:00 in the hours shares its time.
+    expect(
+      firstSlotFromTen(
+        rulesOf(const NoOverlapsPolicy<String>()),
+        resources: <CalendarResource>{},
+        clearOf: <CalendarEntry<String>>[tenToSix],
+      ),
+      isNull,
+    );
+    for (final MapEntry(key: name, value: resources) in resourceSets.entries) {
+      expect(
+        firstSlotFromTen(
+          rulesOf(combined),
+          resources: resources,
+          clearOf: <CalendarEntry<String>>[tenToSix],
+        ),
+        name.startsWith("A") ? isNull : at(10),
+        reason: name,
+      );
+    }
   });
 
-  test("RO3 under NoOverlapsPolicy every change sharing time is refused and "
+  test("RO3 under NoOverlapsPolicy every change and create sharing time is "
+      "refused, read from the others whether or not a store is given, and "
       "every create moves past the entry, whatever the resources", () {
-    const noOverlaps = NoOverlapsPolicy<String>();
-    for (final MapEntry(key: name, value: other) in others.entries) {
-      final check = CalendarScheduleCheck<String>(
-        schedule: change,
-        rules: rulesOf(noOverlaps),
-        now: mondayMorning,
-        others: <CalendarEntry<String>>[other],
-        entry: moved,
-        booked: storeOf(<CalendarEntry<String>>[other, moved]),
+    final noOverlaps = rulesOf(const NoOverlapsPolicy<String>());
+    for (final (:name, :stored, :other, refused: _) in changes) {
+      final entries = <CalendarEntry<String>>[other, stored];
+      expectRefusal(
+        checkAtTenThirty(noOverlaps.policy, stored: stored, others: entries),
+        other,
+        refused: true,
+        reason: name,
       );
-      expect(refusedOf(check), <CalendarEntry<String>>[other], reason: name);
+      // The others stay what the check reads, beside a store holding none
+      // of them.
+      expectRefusal(
+        checkAtTenThirty(
+          noOverlaps.policy,
+          stored: stored,
+          others: entries,
+          booked: storeOf(const <CalendarEntry<String>>[]),
+        ),
+        other,
+        refused: true,
+        reason: "$name, beside a store",
+      );
     }
-    final rules = rulesOf(noOverlaps);
-    for (final resources in <Set<CalendarResource>>[
-      <CalendarResource>{stylistA},
-      <CalendarResource>{stylistB},
-      <CalendarResource>{},
-    ]) {
-      expect(
-        firstSlotFromTen(
-          rules,
+    for (final MapEntry(key: name, value: resources) in resourceSets.entries) {
+      expectRefusal(
+        checkAtTenThirty(
+          noOverlaps.policy,
           resources: resources,
-          clearOf: <CalendarEntry<String>>[onA],
+          others: <CalendarEntry<String>>[onA],
         ),
-        at(11),
-        reason: "$resources",
+        onA,
+        refused: true,
+        reason: "a create on $name",
       );
       expect(
         firstSlotFromTen(
-          rules,
+          noOverlaps,
           resources: resources,
           clearOf: <CalendarEntry<String>>[onA],
-          booked: storeOf(<CalendarEntry<String>>[onA]),
         ),
         at(11),
-        reason: "$resources through a store",
+        reason: "a create on $name",
       );
     }
   });
@@ -256,7 +408,8 @@ void main() {
   test("RO4 refusesOverlapsByResource is false for the module's other "
       "policies and true for the per-resource one, and all answers it "
       "only where every policy forbidding overlaps does; the policy's kind "
-      "decides which shared resource refuses; and a candidate's resources "
+      "decides which shared resource refuses, and asked directly it lets a "
+      "side booked on no resource share time; and a candidate's resources "
       "default to its entry's, in its equality and string", () {
     expect(
       const UnrestrictedEditPolicy<String>().refusesOverlapsByResource,
@@ -317,6 +470,21 @@ void main() {
       ),
       isTrue,
     );
+    // Asked directly, each lets a side booked on no resource share time.
+    final createOnNone = CalendarOverlapCandidate<String>(
+      start: at(10),
+      end: at(11),
+    );
+    final createOnA = CalendarOverlapCandidate<String>(
+      start: at(10),
+      end: at(11),
+      resources: <CalendarResource>{stylistA},
+    );
+    final onNone = booking("none", at(10), at(11), <CalendarResource>{});
+    for (final policy in <CalendarEditPolicy<String>>[stylists, byResource]) {
+      expect(policy.mayOverlap(createOnNone, onA), isTrue, reason: "$policy");
+      expect(policy.mayOverlap(createOnA, onNone), isTrue, reason: "$policy");
+    }
     expect(stylists, const NoResourceOverlapsPolicy<String, Stylist>());
     expect(stylists, isNot(byResource));
     expect(stylists.toString(), "NoResourceOverlapsPolicy<Stylist>()");
@@ -418,8 +586,8 @@ void main() {
   });
 
   test("RO6 for a change on A the check's overlaps and next free range read "
-      "only A's entries, and withSchedule keeps its resources and its "
-      "reader", () {
+      "only A's entries, never the stored entry at its stored times, and "
+      "withSchedule keeps its resources and its reader", () {
     final onB = booking("on-b", at(12), at(13), <CalendarResource>{stylistB});
     final elevenOnA = booking("on-a", at(11), at(12), <CalendarResource>{
       stylistA,
@@ -454,6 +622,36 @@ void main() {
       expect(next.resources, <CalendarResource>{stylistA}, reason: how);
       expect(identical(next.booked, reader), isTrue, reason: how);
       expect(next.overlaps, isEmpty, reason: how);
+    }
+    // A stored entry on A whose stored times, 12:00 to 13:00, are the slot
+    // the next free search takes and its closing test reads: the search
+    // never tests it against itself.
+    final storedOnA = booking("stored", at(12), at(13), <CalendarResource>{
+      stylistA,
+    });
+    final withStored = <CalendarEntry<String>>[...entries, storedOnA];
+    final storeWithStored = storeOf(withStored);
+    for (final reader in <CalendarBookingReader<String>?>[
+      null,
+      storeWithStored,
+    ]) {
+      final how = reader == null ? "others" : "booked";
+      final check = CalendarScheduleCheck<String>(
+        schedule: schedule,
+        rules: rulesOf(byResource, slotMinutes: 15),
+        now: mondayMorning,
+        others: withStored,
+        entry: storedOnA,
+        booked: reader,
+      );
+      expect(check.overlaps, <CalendarEntry<String>>[
+        elevenOnA,
+      ], reason: "$how, stored");
+      expect(
+        check.nextFree,
+        CalendarSchedule.of(at(12), at(13), isAllDay: false),
+        reason: "$how, stored",
+      );
     }
     // A stored entry's check books its resources unless given others.
     final storedCheck = CalendarScheduleCheck<String>(
