@@ -103,7 +103,9 @@ MoveRecordingStore storeOf(
 /// its policy is [policy]'s and its create resources [resources]', each of
 /// which builds it again when set. It records each create it reports in
 /// [creates] and each move or resize in [requests], which it writes to
-/// [store] where [writes].
+/// [store] where [writes] and [answer] is null; where [answer] is given,
+/// each request waits on it instead, so the grid holds the request until
+/// it completes.
 class BookingHost {
   BookingHost(
     this.store, {
@@ -115,6 +117,7 @@ class BookingHost {
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
     DateTime? time,
     this.writes = true,
+    this.answer,
   }) : day = day ?? tuesday,
        time = time ?? at(monday, 6),
        policy = ValueNotifier<CalendarEditPolicy<String>?>(policy),
@@ -126,6 +129,7 @@ class BookingHost {
   final CalendarWeekdaySet weekdays;
   final int slotMinutes;
   final bool writes;
+  final Future<void>? answer;
 
   /// What the calendar's clock reads.
   DateTime time;
@@ -193,6 +197,10 @@ class BookingHost {
               },
               onMoveRequest: (request) {
                 requests.add(request);
+                final held = answer;
+                if (held != null) {
+                  return held;
+                }
                 if (!writes) {
                   return Future<void>.value();
                 }
@@ -601,6 +609,26 @@ final class ClosedBeforeSeven extends CalendarBookingRule<String> {
       );
     }
     return CalendarBookingAnswer.admitted;
+  }
+}
+
+/// A store that records each visitor its booked read is handed, in
+/// [visitors], before it reads.
+final class VisitorRecordingStore extends MoveRecordingStore {
+  VisitorRecordingStore({super.entries});
+
+  final List<bool Function(CalendarEntry<String> entry)> visitors =
+      <bool Function(CalendarEntry<String> entry)>[];
+
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<String> entry) visit,
+  ) {
+    visitors.add(visit);
+    return super.visitBooked(resources, start, end, visit);
   }
 }
 
@@ -1675,6 +1703,106 @@ void main() {
     ].fold<int>(0, (sum, count) => sum + count.queries);
     expect(queries, 0);
     expect(warns.overlapAsks.value, 0);
+  });
+
+  testWidgets("RV11 under the per-resource policy the overlap reads hand "
+      "the store one visitor at every gate ask, slot press and create "
+      "drag's slot change, and one at every ask while the grid holds a "
+      "move", (tester) async {
+    final store = VisitorRecordingStore(
+      entries: <CalendarEntry<String>>[
+        booked("AM", at(monday, 10), at(monday, 11), onA),
+        booked("A1", at(tuesday, 10), at(tuesday, 11), onA),
+        booked("B1", at(tuesday, 12), at(tuesday, 13), onB),
+        booked("B2", at(wednesday, 12), at(wednesday, 13), onB),
+      ],
+    );
+    addTearDown(store.dispose);
+    final answer = Completer<void>();
+    final host = BookingHost(
+      store,
+      policy: perStylist,
+      createResources: onA,
+      answer: answer.future,
+    );
+    await host.pump(tester);
+
+    // Lifts [id]'s block on [day] and moves it onto each of [minutes] on
+    // Tuesday, a frame after each; returns the gesture still held.
+    Future<TestGesture> liftThrough(
+      String id,
+      DateTime day,
+      List<int> minutes,
+    ) async {
+      final block = blockFinder(id, day);
+      final targets = <Offset>[
+        for (final minute in minutes)
+          ontoOffset(tester, block, slotRect(tester, tuesday, minute)),
+      ];
+      final gesture = await lift(tester, tester.getCenter(block));
+      for (final target in targets) {
+        await gesture.moveTo(target);
+        await tester.pump();
+      }
+      return gesture;
+    }
+
+    await pressSlot(tester, slotTop(tester, tuesday, 15 * 60));
+    final drag = await tester.startGesture(
+      slotRect(tester, thursday, 8 * 60).center,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (final minute in const <int>[9 * 60, 10 * 60 + 30]) {
+      await drag.moveTo(slotRect(tester, thursday, minute).center);
+      await tester.pump();
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    // A move onto 10:00, 14:00 and 16:00 on Tuesday.
+    final moving = await liftThrough("AM", monday, const <int>[
+      10 * 60,
+      14 * 60,
+      16 * 60,
+    ]);
+    final free = List<bool Function(CalendarEntry<String> entry)>.of(
+      store.visitors,
+    );
+    // Setup sanity: the press, the drag and the move read the store.
+    expect(free.length, greaterThan(2));
+    expect(
+      free.every((visit) {
+        return identical(visit, free.first);
+      }),
+      isTrue,
+    );
+
+    // Let go on 16:00, which the grid holds until the answer completes.
+    await moving.up();
+    await tester.pump();
+    store.visitors.clear();
+    // Setup sanity: the grid requested the move, which nothing wrote.
+    expect(host.requests.single.requested.start, at(tuesday, 16));
+    expect(store.storedEntry("AM")!.start, at(monday, 10));
+    // B1 moved onto its own times, 10:00 and 14:00 on Tuesday, while the
+    // grid holds AM's move.
+    final holding = await liftThrough("B1", tuesday, const <int>[
+      12 * 60,
+      10 * 60,
+      14 * 60,
+    ]);
+    final held = List<bool Function(CalendarEntry<String> entry)>.of(
+      store.visitors,
+    );
+    expect(held.length, greaterThan(1));
+    expect(
+      held.every((visit) {
+        return identical(visit, held.first);
+      }),
+      isTrue,
+    );
+    await holding.up();
+    answer.complete();
+    await tester.pumpAndSettle();
   });
 
   group("RV14 the crossings under booking rules", () {

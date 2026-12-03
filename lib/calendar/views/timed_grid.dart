@@ -1615,6 +1615,30 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// has read. Made once, in [initState].
   late final _GridBookingReader<T> _booked;
 
+  /// The read [_visitOthers] runs, which [_visitOther] tests each entry
+  /// by: the id it leaves out, the range's times and the visit it hands
+  /// each entry sharing them. Set for the read and restored after it, so
+  /// a read inside another leaves the outer one's as it was.
+  String? _othersId;
+  DateTime? _othersStart;
+  DateTime? _othersEnd;
+  bool Function(CalendarEntry<T> other)? _othersVisit;
+
+  /// [_visitOther], torn off once, so [_visitOthers] builds no visitor per
+  /// read.
+  late final bool Function(CalendarEntry<T> other) _otherVisitor =
+      _visitOther;
+
+  /// The visit [_visitBooked] hands the store's entries that [_held] does
+  /// not hold, while it reads the store with a request held, which
+  /// [_visitUnheld] calls; set and restored as [_othersVisit] is.
+  bool Function(CalendarEntry<T> entry)? _unheldVisit;
+
+  /// [_visitUnheld], torn off once, so [_visitBooked] builds no visitor
+  /// per read.
+  late final bool Function(CalendarEntry<T> entry) _unheldVisitor =
+      _visitUnheld;
+
   /// The last candidate [_candidateFor] built, which an ask of the same
   /// times, entry and resources shares; cleared where an overlap test
   /// begins ([_meetsOtherEntry], [_slotIsFree], [_rangeBoundOf]), so each
@@ -3909,7 +3933,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// one of them with a part in those days whose entry the store still
   /// holds, as [_shownBetween] shows them; up to the first for which
   /// [visit] returns true, and returns whether one did. No board query, no
-  /// loose index search and no read of days off the tracks.
+  /// loose index search and no read of days off the tracks, and no
+  /// visitor built: the store is handed [visit], or with a request held
+  /// [_unheldVisitor].
   bool _visitBooked(
     Set<CalendarResource> resources,
     DateTime start,
@@ -3924,16 +3950,20 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     if (held.isEmpty) {
       return store.visitBooked(resources, start, end, visit);
     }
-    if (store.visitBooked(resources, start, end, (entry) {
-      return !held.containsKey(entry.id) && visit(entry);
-    })) {
-      return true;
+    final outer = _unheldVisit;
+    _unheldVisit = visit;
+    try {
+      if (store.visitBooked(resources, start, end, _unheldVisitor)) {
+        return true;
+      }
+    } finally {
+      _unheldVisit = outer;
     }
     final first = CalendarDates.dayNumber(start);
     final last = CalendarDates.lastDayNumberOf(start, end);
-    for (final MapEntry(key: id, value: request) in held.entries) {
-      final entry = request.shown;
-      if (store.storedEntry(id) == null ||
+    for (final hold in held.values) {
+      final entry = hold.shown;
+      if (store.storedEntry(hold.request.entry.id!) == null ||
           CalendarDates.dayNumber(entry.start) > last ||
           CalendarDates.lastDayNumberOf(entry.start, entry.end) < first ||
           !_booksAny(entry, resources)) {
@@ -3944,6 +3974,12 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       }
     }
     return false;
+  }
+
+  /// [_visitBooked]'s visit of a store entry while a request is held:
+  /// [_unheldVisit] of [entry] where [_held] does not hold its id.
+  bool _visitUnheld(CalendarEntry<T> entry) {
+    return !_held.containsKey(entry.id) && _unheldVisit!(entry);
   }
 
   /// Whether [entry] is booked on one of [resources].
@@ -3963,7 +3999,9 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// over the range from [start] to [end] that is not the entry [id] and
   /// shares the range's time ([NoOverlapsPolicy.rangeSharesTime]), up to
   /// the first for which [visit] returns true, and returns whether one
-  /// did: the overlap read under [_byResource], each entry once.
+  /// did: the overlap read under [_byResource], each entry once. It hands
+  /// [_visitBooked] [_otherVisitor], over the fields that hold the read,
+  /// so it builds no visitor.
   bool _visitOthers(
     String? id,
     Set<CalendarResource> resources,
@@ -3971,11 +4009,31 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     DateTime end,
     bool Function(CalendarEntry<T> other) visit,
   ) {
-    return _visitBooked(resources, start, end, (other) {
-      return other.id != id &&
-          NoOverlapsPolicy.rangeSharesTime(start, end, other) &&
-          visit(other);
-    });
+    final outerId = _othersId;
+    final outerStart = _othersStart;
+    final outerEnd = _othersEnd;
+    final outerVisit = _othersVisit;
+    _othersId = id;
+    _othersStart = start;
+    _othersEnd = end;
+    _othersVisit = visit;
+    try {
+      return _visitBooked(resources, start, end, _otherVisitor);
+    } finally {
+      _othersId = outerId;
+      _othersStart = outerStart;
+      _othersEnd = outerEnd;
+      _othersVisit = outerVisit;
+    }
+  }
+
+  /// [_visitOthers]' visit of [other]: [_othersVisit] of it where it is
+  /// not the entry [_othersId] and shares the time from [_othersStart] to
+  /// [_othersEnd] ([NoOverlapsPolicy.rangeSharesTime]).
+  bool _visitOther(CalendarEntry<T> other) {
+    return other.id != _othersId &&
+        NoOverlapsPolicy.rangeSharesTime(_othersStart!, _othersEnd!, other) &&
+        _othersVisit!(other);
   }
 
   /// Calls [visit] with each timed entry other than [id], whose entry is
