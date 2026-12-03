@@ -1,7 +1,8 @@
 /// The booking names through the package barrel alone: a host that imports
 /// nothing of the package but `package:widgets_extended/widgets_extended.dart`
 /// declares its resource kinds, a booking rule and a warning, and names
-/// each booking type the scheduling barrel shows.
+/// each booking type the scheduling barrel shows; and the README's booking
+/// samples, which run here as they read there.
 library;
 
 import 'dart:io';
@@ -22,6 +23,18 @@ final class HostStylist extends CalendarResource {
 final class HostChair extends CalendarResource {
   const HostChair(super.id);
 }
+
+// README booking kinds:
+/// A stylist an entry is booked on.
+final class Stylist extends CalendarResource {
+  const Stylist(super.id);
+}
+
+/// A room an entry is booked in.
+final class Room extends CalendarResource {
+  const Room(super.id);
+}
+// End of the README booking kinds.
 
 /// A host's warning: the booking runs late.
 final class RunsLate extends CalendarScheduleWarning {
@@ -157,5 +170,138 @@ void main() {
       resources: <CalendarResource>{const HostStylist("8"), chair},
     );
     expect(rules.bookingAnswerOf(sharing, reader, now).refuses, isTrue);
+  });
+
+  test("RS3 the README's booking samples run and are verbatim: its kinds, "
+      "and an entry booked on two stylists in a store under the "
+      "per-resource policy and a buffer rule, whose check refuses a time "
+      "within a stylist's buffer", () async {
+    // A checkout may hold either file with CRLF line ends.
+    final readme = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n");
+    final own = File(thisFile).readAsStringSync().replaceAll("\r\n", "\n");
+
+    // The text between [startMark] and [endMark], each line less [indent]
+    // spaces: the first marks of this file for the top-level kinds, and
+    // the last for the statements below, past the marks' constants.
+    String sampleOf(
+      String startMark,
+      String endMark, {
+      required bool first,
+      required int indent,
+    }) {
+      final from =
+          (first ? own.indexOf(startMark) : own.lastIndexOf(startMark)) +
+          startMark.length;
+      final to = first ? own.indexOf(endMark) : own.lastIndexOf(endMark);
+      final pad = " " * indent;
+      return own
+          .substring(from, to)
+          .split("\n")
+          .map((line) {
+            return line.startsWith(pad) ? line.substring(indent) : line;
+          })
+          .join("\n")
+          .trim();
+    }
+
+    const kindsStart = "// README booking kinds:";
+    const kindsEnd = "// End of the README booking kinds.";
+    const sampleStart = "// README booking sample:";
+    const sampleEnd = "// End of the README booking sample.";
+    final kinds = sampleOf(kindsStart, kindsEnd, first: true, indent: 0);
+    final statements = sampleOf(
+      sampleStart,
+      sampleEnd,
+      first: false,
+      indent: 4,
+    );
+    // Setup sanity: each sample is the code its marks hold.
+    expect(kinds, startsWith("/// A stylist"));
+    expect(statements, startsWith("const ana"));
+    expect(readme, contains(kinds), reason: "The README holds the kinds.");
+    expect(
+      readme,
+      contains(statements),
+      reason: "The README holds the statements.",
+    );
+
+    // README booking sample:
+    const ana = Stylist("ana");
+    const ben = Stylist("ben");
+    final store = MemoryCalendarStore<String>();
+    await store.create(
+      CalendarEntry<String>(
+        start: DateTime(2026, 4, 21, 9),
+        end: DateTime(2026, 4, 21, 10),
+        title: "Color and cut",
+        color: const Color(0xFF3366CC),
+        payload: "salon",
+        resources: <CalendarResource>{ana, ben},
+      ),
+    );
+    final policy = CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+      const NoResourceOverlapsPolicy<String, Stylist>(),
+      CalendarBufferRule<String, Stylist>(buffer: const Duration(minutes: 15)),
+    ]);
+    final check = CalendarScheduleCheck<String>(
+      schedule: CalendarSchedule.of(
+        DateTime(2026, 4, 21, 10, 5),
+        DateTime(2026, 4, 21, 11),
+        isAllDay: false,
+      ),
+      rules: CalendarEditRules<String>(
+        policy: policy,
+        hours: store.hours,
+        slotMinutes: 15,
+      ),
+      now: CalendarNow(
+        time: DateTime(2026, 4, 21, 8),
+        today: DateTime(2026, 4, 21),
+      ),
+      resources: <CalendarResource>{ana},
+      booked: store,
+    );
+    // check.problems holds one CalendarScheduleBufferRefused: Ana's booking
+    // ends 5 minutes before 10:05.
+    // End of the README booking sample.
+
+    addTearDown(store.dispose);
+    final refusal = check.problems.single;
+    expect(refusal, isA<CalendarScheduleBufferRefused<String>>());
+    refusal as CalendarScheduleBufferRefused<String>;
+    expect(refusal.other.title, "Color and cut");
+    expect(refusal.resource, ana);
+    expect(
+      check
+          .withSchedule(
+            CalendarSchedule.of(
+              DateTime(2026, 4, 21, 10, 15),
+              DateTime(2026, 4, 21, 11),
+              isAllDay: false,
+            ),
+          )
+          .problems,
+      isEmpty,
+    );
+    final sharing = CalendarSchedule.of(
+      DateTime(2026, 4, 21, 9, 30),
+      DateTime(2026, 4, 21, 10, 30),
+      isAllDay: false,
+    );
+    CalendarScheduleCheck<String> checkOf(Set<CalendarResource> resources) {
+      return CalendarScheduleCheck<String>(
+        schedule: sharing,
+        rules: check.rules,
+        now: check.now,
+        resources: resources,
+        booked: store,
+      );
+    }
+
+    expect(checkOf(<CalendarResource>{ben}).overlaps, hasLength(1));
+    expect(checkOf(<CalendarResource>{const Stylist("cleo")}).admitted, isTrue);
+    expect(checkOf(<CalendarResource>{const Room("ana")}).admitted, isTrue);
   });
 }

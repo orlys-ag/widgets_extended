@@ -92,7 +92,7 @@
         ".claude/rules/scheduling-policy.md",
         ".claude/rules/scheduling-store.md"
       ],
-      "vocabulary": "Module vocabulary: the scheduling core under the calendar, four layers (dates, entries, policy, store) whose imports run only up that order and reach nothing of lib/calendar/, which builds on the core through its barrel, lib/scheduling/scheduling.dart: civil days on the local wall clock or a store's supplied zone (day numbers, wall minutes, day hours, weekday sets); CalendarEntry<T>, with a host payload, all-day or timed, and the data-source contract; the overlap rule, the history lock, CalendarEditPolicy and CalendarEditRules; and a CalendarStore, in memory or caching over a data source, with one pending write per entry."
+      "vocabulary": "Module vocabulary: the scheduling core under the calendar, four layers (dates, entries, policy, store) whose imports run only up that order and reach nothing of lib/calendar/, which builds on the core through its barrel, lib/scheduling/scheduling.dart: civil days on the local wall clock or a store's supplied zone (day numbers, wall minutes, day hours, weekday sets); CalendarEntry<T>, with a host payload, all-day or timed, and the data-source contract; the overlap rule, the history lock, CalendarEditPolicy and CalendarEditRules; and a CalendarStore, in memory or caching over a data source, with one pending write per entry; resources (CalendarResource kinds a host declares) that entries are booked on, the per-resource conflict policy, booking rules on one range hook (rangeOf, answerOf) that visit the entries booked on a change's resources, and warnings that let a change go ahead."
     },
     "workspace_calendar": {
       "paths": [

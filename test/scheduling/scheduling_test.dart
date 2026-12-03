@@ -448,5 +448,5 @@ void main() {
       missing.add("resources:");
     }
     expect(missing, isEmpty);
-  }, skip: true);
+  });
 }
