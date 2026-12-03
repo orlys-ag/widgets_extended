@@ -124,18 +124,28 @@ final class ThrowingStore extends MemoryCalendarStore<String> {
   }
 }
 
-/// A store of notes whose moves wait in [moves] for the test to answer.
+/// A store of notes whose moves wait in [moves] and whose deletes wait in
+/// [deletes] for the test to answer.
 final class HeldStore extends MemoryCalendarStore<String> {
   HeldStore({super.entries});
 
   final List<Completer<CalendarEntry<String>>> moves =
       <Completer<CalendarEntry<String>>>[];
 
+  final List<Completer<void>> deletes = <Completer<void>>[];
+
   @override
   Future<CalendarEntry<String>> requestMove(CalendarEntry<String> requested) {
     final move = Completer<CalendarEntry<String>>();
     moves.add(move);
     return move.future;
+  }
+
+  @override
+  Future<void> requestDelete(String id) {
+    final delete = Completer<void>();
+    deletes.add(delete);
+    return delete.future;
   }
 }
 

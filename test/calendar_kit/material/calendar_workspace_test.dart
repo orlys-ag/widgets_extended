@@ -72,6 +72,30 @@ Future<void> chooseZone(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
 }
 
+/// Drags the open sheet's hours slider's thumb at the hour [from] to the
+/// hour [to]. The slider's track runs half a thumb, 10 logical pixels, in
+/// from each edge, and its 24 divisions snap the thumb to the nearest hour.
+Future<void> dragHoursThumb(
+  WidgetTester tester, {
+  required int from,
+  required int to,
+}) async {
+  final slider = find.byKey(hoursSliderKey);
+  await tester.ensureVisible(slider);
+  await tester.pumpAndSettle();
+  final rect = tester.getRect(slider);
+  const inset = 10.0;
+  Offset at(int hour) {
+    return Offset(
+      rect.left + inset + (rect.width - 2 * inset) * hour / 24,
+      rect.center.dy,
+    );
+  }
+
+  await tester.dragFrom(at(from), at(to) - at(from));
+  await tester.pumpAndSettle();
+}
+
 /// Closes the open sheet or dialog by a tap on its barrier.
 Future<void> closeRoute(WidgetTester tester) async {
   await tester.tapAt(const Offset(10.0, 10.0));
@@ -257,10 +281,8 @@ void main() {
     expect(gridOf(tester).slotMinutes, 60);
     expect(store.hours, CalendarDayHours(9 * 60, 18 * 60));
 
-    tester.widget<RangeSlider>(find.byKey(hoursSliderKey)).onChanged!(
-      const RangeValues(10.0, 16.0),
-    );
-    await tester.pumpAndSettle();
+    await dragHoursThumb(tester, from: 9, to: 10);
+    await dragHoursThumb(tester, from: 18, to: 16);
     expect(store.hours, CalendarDayHours(10 * 60, 16 * 60));
     expect(gridOf(tester).hours, CalendarDayHours(10 * 60, 16 * 60));
 
@@ -441,7 +463,6 @@ void main() {
     store.moves.single.completeError(const TestStoreException());
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets("WK4 an Agenda card's Delete asks first and deletes where "
@@ -545,6 +566,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(first.storedEntry("c"), isNotNull);
     expect(second.storedEntry("c"), isNotNull);
+  });
+
+  testWidgets("WK4 a confirmation answered after the workspace left the "
+      "tree and its controller was disposed deletes nothing, and a delete "
+      "that fails after the workspace left the tree shows nothing; neither "
+      "lets anything go on", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", thursdayAt(9), thursdayAt(10)),
+    ]);
+    addTearDown(store.dispose);
+    final disposed = CalendarWorkspaceController<String>(
+      store: store,
+      settings: workspaceSettings,
+      view: CalendarViewKind.agenda,
+      selectedDay: wednesday,
+    );
+    await pumpWorkspace(tester, disposed);
+    await deleteFromCard(tester, "a");
+    await pumpWorkspace(tester, disposed, shown: false);
+    disposed.dispose();
+    await tester.tap(dialogButton("Delete"));
+    await tester.pumpAndSettle();
+    expect(store.storedEntry("a"), isNotNull);
+
+    final held = HeldStore(
+      entries: <CalendarEntry<String>>[
+        note("b", "Plan", thursdayAt(9), thursdayAt(10)),
+      ],
+    );
+    addTearDown(held.dispose);
+    final controller = controllerOf(held, view: CalendarViewKind.agenda);
+    await pumpWorkspace(tester, controller);
+    await deleteFromCard(tester, "b");
+    await tester.tap(dialogButton("Delete"));
+    await tester.pumpAndSettle();
+    // Setup sanity: the delete waits on the store.
+    expect(held.deletes, hasLength(1));
+
+    await pumpWorkspace(tester, controller, shown: false);
+    held.deletes.single.completeError(const TestStoreException());
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
   testWidgets("WK5 a create asked on a day with no time left says no new "
       "item can start on it, and one on a day whose read fails that its "

@@ -347,7 +347,11 @@ class CalendarWorkspace<T> extends StatefulWidget {
   final Color draftColor;
 
   /// The style of each card of the forms' overlap notice; null for the
-  /// notice's own.
+  /// notice's own. The calendar's blocks, chips and cards take their style
+  /// only from [blockBuilder], [chipBuilder] and [cardBuilder], so an app
+  /// whose builders are a `CalendarKitEntryBuilders` gives its
+  /// `CalendarKitEntryBuilders.styleOf` here too, and the notice's cards
+  /// match the calendar's.
   final CalendarKitEntryStyleOf<T>? entryStyleOf;
 
   /// The kit theme the forms draw in, and whose surface motion the

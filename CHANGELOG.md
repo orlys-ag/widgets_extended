@@ -1521,7 +1521,7 @@ its fields made by an app's `CalendarEntryFormDelegate`, with
 `showCalendarEntryDeleteConfirmation`, the dialog it asks in before a
 delete; `CalendarSchemaFormDelegate`, a form delegate whose fields
 `CalendarFormFieldSpec`s describe, each a choice, a text, a long text, a
-list of names, a link or a switch; and `CalendarKitEntryBuilders`, the
+list of names, a link or a switch; `CalendarKitEntryBuilders`, the
 bundle of a view's block, chip and card builders, which build a
 `CalendarKitEntryBlock`, a `CalendarKitEntryChip` and a
 `CalendarKitEntryCard`, each drawing these parts of an entry's
