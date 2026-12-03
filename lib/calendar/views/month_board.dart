@@ -786,6 +786,7 @@ class MonthBoard<T> extends StatefulWidget {
     this.editable = false,
     this.editPolicy,
     this.takeRules,
+    this.createResources = const <CalendarResource>{},
     required this.onCreateRange,
     this.onCreateRefused,
     this.onEntryTap,
@@ -862,6 +863,12 @@ class MonthBoard<T> extends StatefulWidget {
   /// for hours off the grid of their slots, ends the press uncaught. With
   /// none, a long press creates nothing and opens the day as a tap does.
   final CalendarEditRules<T> Function()? takeRules;
+
+  /// The resources a long press's create books: its slot search tests the
+  /// slots with a candidate of them ([CalendarOverlapCandidate.resources]),
+  /// and its report gives them as [CalendarCreateDetails.resources]. Read
+  /// as given at each press.
+  final Set<CalendarResource> createResources;
 
   /// Opens the create flow for a long press in edit mode on a day outside
   /// its chips, and completes when it closes. The details give as their
@@ -1670,10 +1677,16 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
   /// of the grid's month, then takes the rules of the moment
   /// ([MonthBoard.takeRules]) and asks them for the slot a create on the
   /// day takes on the store's clock ([CalendarEditRules.createSlotOn]),
-  /// over the entries the store shows on it. Where they give none it
-  /// reports [MonthBoard.onCreateRefused] and marks nothing; otherwise it
-  /// reports the slot through [MonthBoard.onCreateRange] and marks [day]
-  /// while that create runs.
+  /// over the entries the store shows on it, booking
+  /// [MonthBoard.createResources] and reading the store as `booked`. Where
+  /// they give none it reports [MonthBoard.onCreateRefused] and marks
+  /// nothing; otherwise it reports the slot through
+  /// [MonthBoard.onCreateRange], with those resources and the warnings
+  /// the rules' booking rules answer for it
+  /// ([CalendarEditRules.bookingAnswerOf]), and marks [day] while that
+  /// create runs. The slot reported is the search's fallback where the
+  /// booking rules admit no slot, which the report carries as it is. A
+  /// throw of the rules' answer ends the press uncaught.
   void _createOnDay(DateTime day, Rect globalRect) {
     final takeRules = widget.takeRules;
     if (!widget.editable || takeRules == null || _pinch.pinched.value) {
@@ -1689,21 +1702,41 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
       CalendarDates.dayNumber(day),
       zone: store.zone,
     );
-    final slot = takeRules().createSlotOn(
+    final rules = takeRules();
+    final now = widget.now.value;
+    final resources = widget.createResources;
+    final slot = rules.createSlotOn(
       zoned,
-      widget.now.value,
+      now,
       entries: store.entriesOn(zoned).map((shown) {
         return shown.entry;
       }),
+      resources: resources,
+      booked: store,
     );
     if (slot == null) {
       widget.onCreateRefused?.call(zoned);
       return;
     }
+    final warnings = rules.bookingRules.isEmpty
+        ? const <CalendarScheduleWarning>[]
+        : rules
+              .bookingAnswerOf(
+                CalendarOverlapCandidate<T>(
+                  start: slot.start,
+                  end: slot.end,
+                  resources: resources,
+                ),
+                store,
+                now,
+              )
+              .warnings;
     final details = CalendarCreateDetails(
       range: CalendarCreateRange(start: slot.start, end: slot.end),
       globalRect: globalRect,
       userChoseLength: false,
+      resources: resources,
+      warnings: warnings,
     );
     final done = Future<void>.sync(() {
       return widget.onCreateRange(details);

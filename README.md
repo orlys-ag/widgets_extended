@@ -628,9 +628,11 @@ would resolve there, with its words from `CalendarLocalizations`.
 **Editing.** With `editable: true`, Week's and Day's blocks move and
 resize, and a create gesture reports a `CalendarCreateDetails` through
 `onCreateRange`: the range it picked, where its mark is on screen when it
-is reported (`globalRect`, in global logical pixels), and whether the user
+is reported (`globalRect`, in global logical pixels), whether the user
 chose the range's length (`userChoseLength`), as a drag in Week or Day
-does. Each view marks a create until that function's future completes:
+does, the resources the create books (`resources`, the calendar's
+`createResources`), and the warnings the policy's booking rules answered
+for it (`warnings`). Each view marks a create until that function's future completes:
 Week and Day the range, Agenda the gap's row and Month the day. Agenda
 has those gap rows, each gap in the hours that no entry covers marked
 with a dashed row whose add button reports a create, only with
@@ -656,7 +658,9 @@ refuses, and `CalendarScheduleCheck.problems` reports its problems.
 Where its `allowsOverlaps` is false, its `mayOverlap` may still let a
 change share time with some entries: the views ask it about each timed
 entry a change would share time with, given a `CalendarOverlapCandidate`
-of the change's times and the entry it changes.
+of the change's times, the entry it changes and the resources it books;
+under the per-resource policy, `NoResourceOverlapsPolicy`, they ask only
+about the entries booked on those resources.
 
 **Look and words.** The calendar's Material parts are those of
 `package:material_ui`, whose `Theme`, `Material` and

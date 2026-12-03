@@ -864,6 +864,7 @@ class DayList<T> extends StatefulWidget {
     required this.editable,
     this.showsGapRows = false,
     this.editPolicy,
+    this.createResources = const <CalendarResource>{},
     required this.selectedDay,
     required this.now,
     required this.onTopDay,
@@ -909,6 +910,14 @@ class DayList<T> extends StatefulWidget {
   /// ([CalendarEditPolicy]); null for an [UnrestrictedEditPolicy]. The
   /// rows read it as they build.
   final CalendarEditPolicy<T>? editPolicy;
+
+  /// The resources each gap row's add books: the rows' slot searches test
+  /// their slots with a candidate of them
+  /// ([CalendarOverlapCandidate.resources]), and an add reports them as
+  /// [CalendarCreateDetails.resources]. Read as given, so a host replaces
+  /// the set rather than changing it; a set not equal to the last has the
+  /// rows ask again.
+  final Set<CalendarResource> createResources;
 
   /// The day the list brings to its top; a shown day, which the list reads
   /// by its date on the store's clock ([CalendarEntryReader.zone]), so a plain
@@ -1079,8 +1088,9 @@ class _DayListState<T> extends State<DayList<T>> {
   /// rows ([_askRowsAgain]).
   CalendarNow? _pendingNow;
 
-  /// Whether a build of the widget took a policy not `==` to the last,
-  /// which the build has the rows ask again ([_askRowsAgain]).
+  /// Whether a build of the widget took a policy not `==` to the last, or
+  /// create resources not equal to the last, which the build has the rows
+  /// ask again ([_askRowsAgain]).
   bool _policyChanged = false;
 
   /// Whether a frame will read the weeks of the days the list holds built.
@@ -1331,7 +1341,8 @@ class _DayListState<T> extends State<DayList<T>> {
         _pendingNow = now;
       }
     }
-    if (widget.editPolicy != oldWidget.editPolicy) {
+    if (widget.editPolicy != oldWidget.editPolicy ||
+        !setEquals(widget.createResources, oldWidget.createResources)) {
       _policyChanged = true;
     }
     if (widget.hourLabelFormat != oldWidget.hourLabelFormat) {
@@ -1397,12 +1408,20 @@ class _DayListState<T> extends State<DayList<T>> {
     }
   }
 
-  /// Follows the store for its zone alone: the rows read the store
-  /// through their own listeners. A new zone builds the list again on the
-  /// zone's clock ([_takeZone]).
+  /// Follows the store for its zone, and under booking rules for their
+  /// answers: the rows read the store through their own listeners. A new
+  /// zone builds the list again on the zone's clock ([_takeZone]). Where
+  /// the policy holds booking rules ([CalendarEditRules.bookingRules]), the
+  /// rows that show an answer ask again through [_calendarNow], as a
+  /// rule's range can pass a gap's day, which a row's own reads of its day
+  /// do not follow.
   void _handleStore() {
     if (widget.store.zone != _zone) {
       setState(_takeZone);
+      return;
+    }
+    if (_rules.bookingRules.isNotEmpty) {
+      _calendarNow.askAgain(_calendarNow.value);
     }
   }
 
@@ -2097,11 +2116,18 @@ class _DayListState<T> extends State<DayList<T>> {
   /// offers no add. [CalendarEditRules.firstSlot] reads the clock's minutes
   /// in one pass, so a gap across the instant the second pass starts
   /// ([DayListClock.fold]) asks it about the part before that instant, and
-  /// where that part has none, about the part after it.
+  /// where that part has none, about the part after it. Each search books
+  /// [DayList.createResources] and reads the store as `booked` at
+  /// [_calendarNow], so under [CalendarEditPolicy.refusesOverlapsByResource]
+  /// only entries booked on those resources hold a slot, and the policy's
+  /// booking rules are asked of each slot it would take.
   ({DateTime start, DateTime end})? _gapAddOf(DayListGap gap) {
     final rules = _rules;
     final day = gap.day;
-    final earliest = rules.earliestStartOn(day, _calendarNow.value);
+    final now = _calendarNow.value;
+    final resources = widget.createResources;
+    final store = widget.store;
+    final earliest = rules.earliestStartOn(day, now);
     final shown = widget.store.entriesOn(day).map((shown) {
       return shown.entry;
     });
@@ -2113,6 +2139,9 @@ class _DayListState<T> extends State<DayList<T>> {
         clearOf: shown,
         from: gap.unfoldedStart,
         until: gap.unfoldedEnd,
+        resources: resources,
+        booked: store,
+        now: now,
       );
     }
     final first = earliest.earliest;
@@ -2123,6 +2152,9 @@ class _DayListState<T> extends State<DayList<T>> {
         clearOf: shown,
         from: gap.unfoldedStart,
         until: math.min(gap.unfoldedEnd, clock.foldMinute),
+        resources: resources,
+        booked: store,
+        now: now,
       );
       if (slot != null) {
         return slot;
@@ -2141,10 +2173,18 @@ class _DayListState<T> extends State<DayList<T>> {
       clearOf: shown,
       from: math.max(gap.unfoldedStart, clock.foldMinute) - clock.repeated,
       until: gap.unfoldedEnd - clock.repeated,
+      resources: resources,
+      booked: store,
+      now: now,
     );
   }
 
-  /// The dashed row of [gap], whose add takes [add].
+  /// The dashed row of [gap], whose add takes [add]. Where the policy
+  /// holds booking rules, a press asks them about [add] again
+  /// ([CalendarEditRules.bookingAnswerOf]), booking
+  /// [DayList.createResources] and reading the store: it reports nothing
+  /// where they refuse it, and otherwise reports their warnings. A throw
+  /// of their answer goes through, as a build's does.
   Widget _buildGap(DayListGap gap, ({DateTime start, DateTime end})? add) {
     final day = gap.day;
     final start = gap.start;
@@ -2165,6 +2205,24 @@ class _DayListState<T> extends State<DayList<T>> {
       onAdd: add == null
           ? null
           : (globalRect) {
+              final resources = widget.createResources;
+              final rules = _rules;
+              var warnings = const <CalendarScheduleWarning>[];
+              if (rules.bookingRules.isNotEmpty) {
+                final answer = rules.bookingAnswerOf(
+                  CalendarOverlapCandidate<T>(
+                    start: add.start,
+                    end: add.end,
+                    resources: resources,
+                  ),
+                  widget.store,
+                  _calendarNow.value,
+                );
+                if (answer.refuses) {
+                  return;
+                }
+                warnings = answer.warnings;
+              }
               final create = ++_createCount;
               _createMark.value = mark;
               _createAt = add.start;
@@ -2174,6 +2232,8 @@ class _DayListState<T> extends State<DayList<T>> {
                     range: CalendarCreateRange(start: add.start, end: add.end),
                     globalRect: globalRect,
                     userChoseLength: false,
+                    resources: resources,
+                    warnings: warnings,
                   ),
                 );
               }).whenComplete(() {

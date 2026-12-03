@@ -355,10 +355,19 @@ final class CalendarChange<T> {
 /// [FlutterError.reportError], the view showing what the last answer gave; and
 /// one that throws while a create drag in Week or Day tests its range, at a
 /// change of the slot under its pointer, a store notify or a new minute, is
-/// reported through [FlutterError.reportError] and ends the drag. A view given
-/// a policy not `==` to the last cancels a move, a resize or a create range in
-/// flight, so a host's policy defines value equality, or is kept as one
-/// instance across builds.
+/// reported through [FlutterError.reportError] and ends the drag. A booking
+/// rule's answer ([bookingRules]) that throws is reported through
+/// [FlutterError.reportError] and refuses in a drag's gates and crossings, in
+/// the drop gate the board asks at each block's build for its semantics move
+/// actions, which then advertise that move no more, and at a move's or a
+/// resize's report, which then requests nothing; it goes through at a
+/// create's report, of Week's and Day's create drags and step presses,
+/// Agenda's add buttons, Month's long press and `CalendarController.createOn`,
+/// and in Agenda's build of its add buttons, as a press's, a tap's and a
+/// build's do; and it is reported and ends the drag in a create drag's range
+/// test. A view given a policy not `==` to the last cancels a move, a resize
+/// or a create range in flight, so a host's policy defines value equality, or
+/// is kept as one instance across builds.
 @immutable
 abstract base class CalendarEditPolicy<T> {
   /// Const, so a subclass can be const.
@@ -585,18 +594,23 @@ abstract base class CalendarEditPolicy<T> {
   /// - Week's and Day's moves and resizes, a bar dropped on the slots and
   ///   an end handle dragged into a later day ask, at each placement they
   ///   test, about each entry sharing the times the change would give,
-  ///   with a candidate of those times and the stored entry, and land on no
-  ///   placement that shares time with one it refuses.
-  /// - Their slot presses ask with a candidate of the slot's times and no
-  ///   entry, and start no create on a slot sharing time with one it
+  ///   with a candidate of those times and the stored entry, booking its
+  ///   resources, and land on no placement that shares time with one it
   ///   refuses.
+  /// - Their slot presses ask with a candidate of the slot's times, the
+  ///   calendar's create resources and no entry, and start no create on a
+  ///   slot sharing time with one it refuses.
   /// - Their create drags ask, at each change of the slot under the
   ///   pointer, at a store notify and at a new minute, about each entry
   ///   sharing the time of the range a release there would report, with a
-  ///   candidate of that range and no entry; a refusal holds the range
-  ///   short of the refused entry nearest the slot it started on, or to
-  ///   that slot alone where the entry shares its time, and the held range
-  ///   is asked about again.
+  ///   candidate of that range, the calendar's create resources and no
+  ///   entry; a refusal holds the range short of the refused entry nearest
+  ///   the slot it started on, or to that slot alone where the entry shares
+  ///   its time, and the held range is asked about again.
+  /// - Under [refusesOverlapsByResource], Week's and Day's asks are only
+  ///   about entries booked on the change's resources that the store shows
+  ///   on the days the change covers, with each move the view has
+  ///   requested and not yet seen written in place of its stored entry.
   ///
   /// One test of a change can ask about one pair more than once, so the
   /// answer is a question, as every answer of the policy is.

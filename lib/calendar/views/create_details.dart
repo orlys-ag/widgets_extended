@@ -2,22 +2,27 @@
 /// on screen, and whether the user chose the range's length.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../scheduling/scheduling.dart';
 
 /// A create an editable calendar's gesture picked: the [range] of time,
 /// the [globalRect] the create's mark covers on screen when it is
-/// reported, and whether the user chose the range's length
-/// ([userChoseLength]).
+/// reported, whether the user chose the range's length
+/// ([userChoseLength]), the [resources] it books and the [warnings] the
+/// policy's booking rules answered for it.
 @immutable
 final class CalendarCreateDetails {
   /// A create of [range], marked at [globalRect], whose length the user
-  /// chose where [userChoseLength] is true.
+  /// chose where [userChoseLength] is true, booking [resources], with the
+  /// booking rules' [warnings]; both held as given.
   const CalendarCreateDetails({
     required this.range,
     required this.globalRect,
     required this.userChoseLength,
+    this.resources = const <CalendarResource>{},
+    this.warnings = const <CalendarScheduleWarning>[],
   });
 
   /// The time the gesture picked.
@@ -46,23 +51,46 @@ final class CalendarCreateDetails {
   /// Month's long press.
   final bool userChoseLength;
 
+  /// The resources the create books, the calendar's `createResources`,
+  /// which tested its slots; none by default.
+  final Set<CalendarResource> resources;
+
+  /// The warnings the policy's booking rules
+  /// ([CalendarEditPolicy.bookingRules]) answered for a timed [range] when
+  /// the create was reported, in the rules' order; none for an all-day
+  /// range, which no rule is asked of, and by default.
+  final List<CalendarScheduleWarning> warnings;
+
   @override
   bool operator ==(Object other) {
     return other is CalendarCreateDetails &&
         other.range == range &&
         other.globalRect == globalRect &&
-        other.userChoseLength == userChoseLength;
+        other.userChoseLength == userChoseLength &&
+        setEquals(other.resources, resources) &&
+        listEquals(other.warnings, warnings);
   }
 
   @override
   int get hashCode {
-    return Object.hash(range, globalRect, userChoseLength);
+    if (resources.isEmpty && warnings.isEmpty) {
+      return Object.hash(range, globalRect, userChoseLength);
+    }
+    return Object.hash(
+      range,
+      globalRect,
+      userChoseLength,
+      Object.hashAllUnordered(resources),
+      Object.hashAll(warnings),
+    );
   }
 
   @override
   String toString() {
     return "CalendarCreateDetails($range, at $globalRect"
-        "${userChoseLength ? ", length chosen" : ""})";
+        "${userChoseLength ? ", length chosen" : ""}"
+        "${resources.isEmpty ? "" : ", booking $resources"}"
+        "${warnings.isEmpty ? "" : ", warning $warnings"})";
   }
 }
 
