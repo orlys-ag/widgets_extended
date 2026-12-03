@@ -15,6 +15,7 @@ import 'package:widgets_extended/board/board.dart';
 import 'package:widgets_extended/calendar/composition/calendar_header.dart';
 import 'package:widgets_extended/calendar/composition/calendar_view.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
+import 'package:widgets_extended/calendar/presentation/calendar_localizations.dart';
 import 'package:widgets_extended/calendar/views/create_details.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart'
     show dayListGapKey;
@@ -747,6 +748,22 @@ int zeroOf(List<CalendarEntry<String>> entries, DateTime first, DateTime last) {
   }).length;
 }
 
+/// What the grid's landing label says during a drag, or null where none
+/// shows.
+String? landingText(WidgetTester tester) {
+  final label = find.descendant(
+    of: find.byKey(landingLabelKey),
+    matching: find.byType(Text),
+  );
+  if (label.evaluate().isEmpty) {
+    return null;
+  }
+  return tester.widget<Text>(label).data;
+}
+
+/// The landing label's text for a crossing whose landing is refused.
+final String noLanding = const DefaultCalendarLocalizations().noLanding;
+
 /// The range from [start] to [end].
 CalendarCreateRange rangeOf(DateTime start, DateTime end) {
   return CalendarCreateRange(start: start, end: end);
@@ -777,8 +794,14 @@ void main() {
       slotRect(tester, tuesday, 10 * 60),
     );
     final a2 = store.storedEntry("A2")!;
-    // Setup sanity: the drop asked about A2, which moved or went back.
-    expect(store.moves.map((entry) => entry.id), isNot(contains("A1")));
+    // Setup sanity: the drop asked about A2 and requested a move, which
+    // the drop's fit slid off A1's time.
+    expect(
+      store.moves.map((entry) {
+        return entry.id;
+      }),
+      contains("A2"),
+    );
     expect(
       NoOverlapsPolicy.entriesShareTime(a2, store.storedEntry("A1")!),
       isFalse,
@@ -1468,7 +1491,12 @@ void main() {
     final overScale = await createVisits(entries);
     final overZero = await createVisits(zeroOnly);
     // Setup sanity: the drag read resource 0's entries.
-    expect(overScale.every((count) => count > 0), isTrue);
+    expect(
+      overScale.every((count) {
+        return count > 0;
+      }),
+      isTrue,
+    );
     expect(overScale, overZero);
   });
 
@@ -1661,7 +1689,13 @@ void main() {
       ("combined", combined.gated),
     ]) {
       // Setup sanity: the gestures asked the gate.
-      expect(counts.any((count) => count.gates > 0), isTrue, reason: name);
+      expect(
+        counts.any((count) {
+          return count.gates > 0;
+        }),
+        isTrue,
+        reason: name,
+      );
       for (final count in counts) {
         expect(count.candidates, lessThanOrEqualTo(count.gates), reason: name);
         expect(count.changes, lessThanOrEqualTo(count.gates), reason: name);
@@ -1671,7 +1705,12 @@ void main() {
       expect(count.candidates, lessThanOrEqualTo(1));
     }
     // Setup sanity: the combined presses asked the rule with a candidate.
-    expect(combined.presses.every((count) => count.candidates == 1), isTrue);
+    expect(
+      combined.presses.every((count) {
+        return count.candidates == 1;
+      }),
+      isTrue,
+    );
     expect(combined.drags, hasLength(alone.drags.length));
     for (var i = 0; i < alone.drags.length; i++) {
       expect(
@@ -1695,12 +1734,15 @@ void main() {
 
     final warns = WarnsAtNine();
     final rulesOnly = await run(warns);
-    final queries = <Counts>[
-      ...rulesOnly.gated,
-      ...rulesOnly.presses,
-      ...rulesOnly.drags,
-      ...rulesOnly.roomDrags,
-    ].fold<int>(0, (sum, count) => sum + count.queries);
+    final queries =
+        <Counts>[
+          ...rulesOnly.gated,
+          ...rulesOnly.presses,
+          ...rulesOnly.drags,
+          ...rulesOnly.roomDrags,
+        ].fold<int>(0, (sum, count) {
+          return sum + count.queries;
+        });
     expect(queries, 0);
     expect(warns.overlapAsks.value, 0);
   });
@@ -1821,19 +1863,25 @@ void main() {
       ]);
       final host = BookingHost(store, policy: bufferRule());
       await host.pump(tester);
-      Future<void> releaseBarOn(DateTime day) async {
+      // The landing label while the bar is held over the slot, then the
+      // release.
+      Future<String?> releaseBarOn(DateTime day) async {
         final gesture = await liftTo(
           tester,
           tester.getCenter(barFinder("off")),
           slotRect(tester, day, 10 * 60).center,
         );
+        final shown = landingText(tester);
         await gesture.up();
         await tester.pumpAndSettle();
+        return shown;
       }
 
-      await releaseBarOn(wednesday);
+      expect(await releaseBarOn(wednesday), noLanding);
       expect(host.requests, isEmpty);
-      await releaseBarOn(thursday);
+      final clear = await releaseBarOn(thursday);
+      expect(clear, isNotNull);
+      expect(clear, isNot(noLanding));
       expect(store.moves, <CalendarEntry<String>>[
         booked("off", at(thursday, 10), at(thursday, 11), onA),
       ]);
@@ -1843,6 +1891,7 @@ void main() {
         blockFinder("E", friday),
         to.center,
       );
+      expect(landingText(tester), noLanding);
       await gesture.up();
       await tester.pumpAndSettle();
       expect(host.requests, hasLength(1));
