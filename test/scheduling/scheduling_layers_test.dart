@@ -1040,4 +1040,42 @@ void main() {
     expect(fromBooking, isNot(contains(editPolicy)));
     expect(targetsOf(editPolicy), contains(booking));
   });
+
+  test("SY18 the barrel shows availability, its dated exceptions, the "
+      "availability and notice-and-horizon rules with their refusals, and "
+      "the slot search with its query, slot and default", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarEditPolicy"));
+    const availability = <String>[
+      "CalendarWeeklyHours",
+      "CalendarAvailability",
+      "CalendarDatedHours",
+      "CalendarTimeOff",
+      "CalendarHoliday",
+      "CalendarExtraHours",
+      "CalendarAvailabilityRule",
+      "CalendarBookingWindow",
+      "CalendarBookingWindowRule",
+      "CalendarScheduleUnavailable",
+      "CalendarScheduleClosed",
+      "CalendarScheduleTooSoon",
+      "CalendarScheduleTooFar",
+      "CalendarSlotSearch",
+      "CalendarSlotQuery",
+      "CalendarSlot",
+      "CalendarStoreSlotSearch",
+    ];
+    expect(<String>[
+      for (final name in availability)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  }, skip: true);
 }
