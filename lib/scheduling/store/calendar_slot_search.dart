@@ -25,11 +25,13 @@ import 'calendar_store.dart';
 /// order of the query's resources.
 ///
 /// A slot is free where a create of its times booking its resource is
-/// admitted: the calendar's hours and policy take it, each entry sharing
-/// its time is one the policy lets it share, and no booking rule refuses
-/// it. [CalendarStoreSlotSearch] is the default over a reader; a host's
-/// own, such as one asking a server, extends this class in a `final` or
-/// `base` class.
+/// admitted, the calendar's hours and policy taking it and no booking rule
+/// refusing it, and no entry the create is tested against shares its time:
+/// a time the policy lets the create share with an entry
+/// (`CalendarEditPolicy.mayOverlap`) is admitted but not free.
+/// [CalendarStoreSlotSearch] is the default over a reader; a host's own,
+/// such as one asking a server, extends this class in a `final` or `base`
+/// class.
 abstract base class CalendarSlotSearch {
   /// Const, so a subclass can be const.
   const CalendarSlotSearch();
@@ -209,12 +211,11 @@ final class CalendarSlot {
 /// `CalendarBookingWindowRule` gives its resource, and start no earlier
 /// than the day's earliest create start, the current time on today. The
 /// lanes' slots merge by start. A day the policy closes gives none. Within
-/// one of a lane's windows, each slot is the one
-/// `CalendarEditRules.firstSlot` takes after the lane's previous slot, as a
-/// create on the day takes its slot: a slot no entry shares before one
-/// whose sharing entries the policy all lets it share. It steps by
-/// [rules]' slot minutes, or by the query's, which must lie on the grid of
-/// [rules]' hours.
+/// one of a lane's windows, each slot is the first after the lane's
+/// previous slot that `CalendarEditRules.firstSlot`'s walk finds no entry
+/// sharing, the kind of slot a create on the day looks for first, and the
+/// walks test each start once. It steps by [rules]' slot minutes, or by
+/// the query's, which must lie on the grid of [rules]' hours.
 ///
 /// It reads what it needs through [reader]: the unread days it searches,
 /// and those the booking rules' ranges hold, it reads with

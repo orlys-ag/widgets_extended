@@ -638,7 +638,9 @@ final class CalendarEditRules<T> {
   }
 
   /// [firstSlot] of the same arguments, whose search tests no slot starting
-  /// after [lastStart] where it is given (`firstReadableSlot`).
+  /// after [lastStart] where it is given (`firstReadableSlot`), and where
+  /// [takesShared] is false answers only a slot no entry shares, never the
+  /// one whose sharing entries [policy] all allows.
   ({DateTime start, DateTime end})? _firstSlot(
     CalendarEarliestStart start, {
     Iterable<CalendarEntry<T>> clearOf = const <Never>[],
@@ -654,6 +656,7 @@ final class CalendarEditRules<T> {
     CalendarNow? now,
     String? excludedId,
     DateTime? lastStart,
+    bool takesShared = true,
   }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
@@ -769,7 +772,7 @@ final class CalendarEditRules<T> {
         return true;
       },
     );
-    return free ?? held;
+    return free ?? (takesShared ? held : null);
   }
 
   /// The slot a create on [day], a day's start, takes at [now], as a long
@@ -932,8 +935,13 @@ CalendarEarliestStart earliestCreateStartOn<T>(
 /// occurrence, lasting [elapsedMinutes] of elapsed time, testing no slot
 /// that starts after [lastStart]; the walk reads the starts in the order
 /// of their instants, so it asks nothing of a slot past [lastStart]. The
-/// other arguments are [CalendarEditRules.firstSlot]'s, and it weighs the
-/// slots as [CalendarEditRules.firstSlot] does.
+/// other arguments are [CalendarEditRules.firstSlot]'s. It answers only a
+/// slot no entry the walk tests shares, never the slot
+/// [CalendarEditRules.firstSlot] falls back to, whose sharing entries the
+/// policy all allows (`CalendarEditPolicy.mayOverlap`): so a caller that
+/// asks again from past each slot it answered gets the slots no entry
+/// shares in the order of their starts, the walks together testing each
+/// start once.
 ///
 /// Throws the [ArgumentError] [CalendarEditRules.firstSlot] throws for an
 /// [elapsedMinutes] under 1, in every build.
@@ -957,5 +965,6 @@ CalendarEarliestStart earliestCreateStartOn<T>(
     booked: booked,
     now: now,
     lastStart: lastStart,
+    takesShared: false,
   );
 }

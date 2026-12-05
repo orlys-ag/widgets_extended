@@ -130,10 +130,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and
   `CalendarStoreSlotSearch` is the default over a reader and the edit
-  rules. A searched slot is a free range of the query's length, as
-  `CalendarEditRules.firstSlot` finds one, starting on the grid of the
-  `slotMinutes` the search steps by, the rules' or the query's: not the
-  timed grid's slot of the calendar's vocabulary. The default searches
+  rules. A searched slot is a free range of the query's length, one the
+  rules admit and no entry it is tested against shares, as
+  `CalendarEditRules.firstSlot` looks for one first, so a time the policy
+  only lets a create share with an entry is not free; it starts on the
+  grid of the `slotMinutes` the search steps by, the rules' or the query's:
+  not the timed grid's slot of the calendar's vocabulary. The default searches
   each day from the later of the query's first day and today, each
   resource in the windows its availability rules admit and its booking
   windows bound, and answers the slots in the order of their starts, ties

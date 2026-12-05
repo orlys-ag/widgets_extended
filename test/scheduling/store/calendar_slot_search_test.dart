@@ -1,8 +1,8 @@
 /// The default slot search, `CalendarStoreSlotSearch`: the slots it finds
 /// within each resource's availability and booking window, in the order of
-/// their starts, on a day whose clock repeats a stretch included; and the
-/// reads it sends and waits on through a caching store, its failures and
-/// its listener.
+/// their starts, on a day whose clock repeats a stretch included, and only
+/// those no entry shares; and the reads it sends and waits on through a
+/// caching store, its failures and its listener.
 library;
 
 import 'dart:ui' show Color;
@@ -10,6 +10,8 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
+    show debugOverlapCandidateCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
 import '../policy/booking_doubles.dart';
@@ -1323,9 +1325,10 @@ void main() {
       expect(fromWednesday.error, same(wednesdayError));
     });
 
-    test("SR13 a day a rule's range holds whose read failed fails the search "
-        "with the earliest such mark's error, and the unread days the pass "
-        "records are read in one span whose marks end no wait", () async {
+    test("SR13 a day a rule's range holds whose read failed, read or unread, "
+        "fails the search at once with the earliest such mark's error, and "
+        "the unread days the pass records are read in one span whose marks "
+        "end no wait", () async {
       Future<(CountingStore, FakeDataSource, Object)> setUpStore() async {
         final source = FakeDataSource();
         final store = heldStore(source);
@@ -1377,6 +1380,25 @@ void main() {
       expect(toSaturday.error, same(laterE1));
       expect(toSaturday.error, isNot(same(e4)));
 
+      // A range holding only an unread failed day fails the search at once,
+      // as a read failed day does, rather than reading it.
+      final (unreadOnly, unreadSource, _) = await setUpStore();
+      final fridayError = await failRead(unreadOnly, unreadSource, 4, "e4");
+      expect(unreadOnly.isRead(dayOf(4)), isFalse);
+      final unreadSent = readsOf(unreadSource).length;
+      final ofFriday = follow(
+        searchOf(
+          unreadOnly,
+          passRules((ask) {
+            return CalendarBookingRange(start: dayOf(4), end: dayOf(5));
+          }),
+        ).searchSlots(queryOfA(days: 1)),
+      );
+      await settle();
+      expect(readsOf(unreadSource), hasLength(unreadSent));
+      expect(ofFriday.completions, 1);
+      expect(ofFriday.error, same(fridayError));
+
       final (split, splitSource, _) = await setUpStore();
       final splitSent = readsOf(splitSource).length;
       final bySlot = follow(
@@ -1400,5 +1422,68 @@ void main() {
         slotOf(on(1, 9), on(1, 9, 45), stylistA),
       ]);
     });
+  });
+
+  test("SR14 a slot sharing time with an entry the policy lets a create "
+      "share is not free: a room's search answers the slots no entry "
+      "shares, in the order of their starts, testing each start once", () async {
+    const room = Room("r");
+    final store = RecordingStore(
+      entries: <CalendarEntry<String>>[
+        booking("r1", on(1, 9), on(1, 10), <CalendarResource>{room}),
+        booking("r2", on(1, 16), on(1, 18), <CalendarResource>{room}),
+      ],
+    );
+    addTearDown(store.dispose);
+    final rules = rulesOf(
+      const <CalendarEditPolicy<String>>[],
+      hours: stretch(8, 18),
+    );
+    // Setup sanity: the per-stylist policy lets a create on the room share
+    // the room's entries, so its walk holds a sharing slot it may fall back
+    // to.
+    expect(
+      rules.policy.mayOverlap(
+        CalendarOverlapCandidate<String>(
+          start: on(1, 9),
+          end: on(1, 10),
+          resources: <CalendarResource>{room},
+        ),
+        store.storedEntry("r1")!,
+      ),
+      isTrue,
+    );
+    expect(
+      rules.firstSlot(
+        CalendarEarliestStart(dayOf(1), on(1, 15, 15)),
+        throughSecondPass: true,
+        elapsedMinutes: 60,
+        resources: <CalendarResource>{room},
+        booked: store,
+      ),
+      (start: on(1, 15, 15), end: on(1, 16, 15)),
+    );
+    store.booked.clear();
+    final candidates = debugOverlapCandidateCount;
+    final slots = await searchOf(store, rules).searchSlots(
+      CalendarSlotQuery(
+        length: const Duration(minutes: 60),
+        resources: const <CalendarResource>[room],
+        from: dayOf(1),
+        days: 1,
+        count: 1000,
+      ),
+    );
+    expect(slots, <CalendarSlot>[
+      slotOf(on(1, 8), on(1, 9), room),
+      for (var minute = 10 * 60; minute <= 15 * 60; minute += 15)
+        slotOf(on(1, 0, minute), on(1, 1, minute), room),
+    ]);
+    // Each start of the hours from 08:00 to 17:00, the last a 60-minute slot
+    // has, is tested once.
+    expect(store.booked, hasLength(37));
+    // Only the two walks that meet the room's entries ask the policy, once
+    // each, on the first slot they share.
+    expect(debugOverlapCandidateCount - candidates, 2);
   });
 }
