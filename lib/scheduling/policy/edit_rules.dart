@@ -620,6 +620,41 @@ final class CalendarEditRules<T> {
     CalendarNow? now,
     String? excludedId,
   }) {
+    return _firstSlot(
+      start,
+      clearOf: clearOf,
+      from: from,
+      until: until,
+      lengthMinutes: lengthMinutes,
+      occurrence: occurrence,
+      elapsedMinutes: elapsedMinutes,
+      admits: admits,
+      throughSecondPass: throughSecondPass,
+      resources: resources,
+      booked: booked,
+      now: now,
+      excludedId: excludedId,
+    );
+  }
+
+  /// [firstSlot] of the same arguments, whose search tests no slot starting
+  /// after [lastStart] where it is given (`firstReadableSlot`).
+  ({DateTime start, DateTime end})? _firstSlot(
+    CalendarEarliestStart start, {
+    Iterable<CalendarEntry<T>> clearOf = const <Never>[],
+    int? from,
+    int? until,
+    int? lengthMinutes,
+    DateTime? occurrence,
+    int? elapsedMinutes,
+    bool Function(DateTime start, DateTime end)? admits,
+    bool throughSecondPass = false,
+    Set<CalendarResource>? resources,
+    CalendarBookingReader<T>? booked,
+    CalendarNow? now,
+    String? excludedId,
+    DateTime? lastStart,
+  }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
     }
@@ -706,6 +741,7 @@ final class CalendarEditRules<T> {
       elapsed: elapsedMinutes != null,
       occurrence: reading,
       secondPass: secondPass,
+      lastStart: lastStart,
       isFree: (start, end) {
         slotStart = start;
         slotEnd = end;
@@ -767,15 +803,9 @@ final class CalendarEditRules<T> {
     Set<CalendarResource>? resources,
     CalendarBookingReader<T>? booked,
   }) {
-    var start = earliestStartOn(day, now);
-    final earliest = start.earliest;
-    if (notBeforeNow &&
-        earliest != null &&
-        CalendarDates.dayNumber(start.day) ==
-            CalendarDates.dayNumber(now.today) &&
-        earliest.isBefore(now.timeOnToday)) {
-      start = CalendarEarliestStart(start.day, now.timeOnToday);
-    }
+    final start = notBeforeNow
+        ? earliestCreateStartOn(this, day, now)
+        : earliestStartOn(day, now);
     return firstSlot(
           start,
           clearOf: entries,
@@ -871,4 +901,61 @@ final class CalendarEditRules<T> {
   String toString() {
     return "CalendarEditRules($policy, $hours, $slotMinutes-minute slots)";
   }
+}
+
+/// Where a create on [day], a day's start, may start at [now]: [rules]'
+/// earliest start of [day] ([CalendarEditRules.earliestStartOn]), moved to
+/// the current time ([CalendarNow.timeOnToday]) where [day] is [now]'s
+/// today ([CalendarNow.today]) and that start lies before it. A start that
+/// closes the day is kept, so the day stays closed.
+/// [CalendarEditRules.createSlotOn] and `CalendarStoreSlotSearch` take a
+/// create's start from it.
+CalendarEarliestStart earliestCreateStartOn<T>(
+  CalendarEditRules<T> rules,
+  DateTime day,
+  CalendarNow now,
+) {
+  final start = rules.earliestStartOn(day, now);
+  final earliest = start.earliest;
+  if (earliest != null &&
+      CalendarDates.dayNumber(start.day) ==
+          CalendarDates.dayNumber(now.today) &&
+      earliest.isBefore(now.timeOnToday)) {
+    return CalendarEarliestStart(start.day, now.timeOnToday);
+  }
+  return start;
+}
+
+/// The first slot [rules] give from [start] alone, as
+/// [CalendarEditRules.firstSlot] searches with no `from`, `until` or
+/// `occurrence`, so [start] sets where the walk begins and in which
+/// occurrence, lasting [elapsedMinutes] of elapsed time, testing no slot
+/// that starts after [lastStart]; the walk reads the starts in the order
+/// of their instants, so it asks nothing of a slot past [lastStart]. The
+/// other arguments are [CalendarEditRules.firstSlot]'s, and it weighs the
+/// slots as [CalendarEditRules.firstSlot] does.
+///
+/// Throws the [ArgumentError] [CalendarEditRules.firstSlot] throws for an
+/// [elapsedMinutes] under 1, in every build.
+({DateTime start, DateTime end})? firstSlotStartingBy<T>(
+  CalendarEditRules<T> rules,
+  CalendarEarliestStart start, {
+  required DateTime lastStart,
+  Iterable<CalendarEntry<T>> clearOf = const <Never>[],
+  required int elapsedMinutes,
+  bool throughSecondPass = false,
+  Set<CalendarResource>? resources,
+  CalendarBookingReader<T>? booked,
+  CalendarNow? now,
+}) {
+  return rules._firstSlot(
+    start,
+    clearOf: clearOf,
+    elapsedMinutes: elapsedMinutes,
+    throughSecondPass: throughSecondPass,
+    resources: resources,
+    booked: booked,
+    now: now,
+    lastStart: lastStart,
+  );
 }

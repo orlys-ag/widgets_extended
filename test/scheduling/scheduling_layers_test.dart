@@ -370,6 +370,12 @@ void main() {
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
         },
+        "lib/scheduling/store/calendar_slot_search.dart": <String>{
+          "CalendarSlot",
+          "CalendarSlotQuery",
+          "CalendarSlotSearch",
+          "CalendarStoreSlotSearch",
+        },
         "lib/scheduling/store/calendar_store.dart": <String>{
           "CalendarEntryReader",
           "CalendarHoursException",
@@ -435,6 +441,7 @@ void main() {
       "CalendarBookingRule",
       "CalendarScheduleWarning",
       "CalendarDatedHours",
+      "CalendarSlotSearch",
     };
     const interfaces = <String>{"CalendarDataSource"};
     final shown = <String>{
@@ -1143,7 +1150,7 @@ void main() {
       for (final name in availability)
         if (!shown.contains(name)) name,
     ], isEmpty);
-  }, skip: true);
+  });
 
   test("SY19 each availability, window and query class whose values a host "
       "gives checks them with a throw of an ArgumentError and no assert, and "
@@ -1162,6 +1169,10 @@ void main() {
       (
         path: "lib/scheduling/policy/availability_rules.dart",
         name: "CalendarBookingWindow",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_slot_search.dart",
+        name: "CalendarSlotQuery",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");

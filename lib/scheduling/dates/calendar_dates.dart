@@ -1092,6 +1092,11 @@ bool isLaterMidnight(DateTime time) {
 /// start, or from its `from` where that is later, on the grid of
 /// [slotMinutes], each in the second pass, ending by [until] as any range
 /// does. [isFree] is asked of the ranges in that order.
+///
+/// Where [lastStart] is given, the walk ends at the first range whose start
+/// is after [lastStart], asking [isFree] of none from there: as it reads
+/// the starts in the order of their instants, every later start is after
+/// it too.
 ({DateTime start, DateTime end})? firstReadableSlot(
   DateTime day,
   int from,
@@ -1102,6 +1107,7 @@ bool isLaterMidnight(DateTime time) {
   DateTime? occurrence,
   bool Function(DateTime start, DateTime end)? isFree,
   ({DateTime at, int from})? secondPass,
+  DateTime? lastStart,
 }) {
   final zone = zoneOf(day);
   final base = CalendarDates.dayNumber(day) * CalendarDates.minutesPerDay;
@@ -1112,6 +1118,9 @@ bool isLaterMidnight(DateTime time) {
     return elapsed ? minute < until : minute + span <= until;
   }
 
+  // Set once a start lies after [lastStart], which ends the walk.
+  var past = false;
+
   ({DateTime start, DateTime end})? rangeAt(int minute, DateTime? reading) {
     final start = CalendarDates.timeAtWallMinute(
       base + minute,
@@ -1119,6 +1128,10 @@ bool isLaterMidnight(DateTime time) {
       zone: zone,
     );
     if (start == null) {
+      return null;
+    }
+    if (lastStart != null && start.isAfter(lastStart)) {
+      past = true;
       return null;
     }
     if (elapsed) {
@@ -1158,7 +1171,7 @@ bool isLaterMidnight(DateTime time) {
       minute += slotMinutes
     ) {
       final range = rangeAt(minute, secondPass!.at);
-      if (range != null) {
+      if (range != null || past) {
         return range;
       }
     }
@@ -1171,12 +1184,12 @@ bool isLaterMidnight(DateTime time) {
     if (pass != null && minute >= passEnd) {
       passFrom = null;
       final range = secondPassRange(pass);
-      if (range != null) {
+      if (range != null || past) {
         return range;
       }
     }
     final range = rangeAt(minute, occurrence);
-    if (range != null) {
+    if (range != null || past) {
       return range;
     }
     minute = (minute ~/ slotMinutes + 1) * slotMinutes;

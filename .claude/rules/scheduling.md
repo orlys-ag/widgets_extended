@@ -15,7 +15,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
 | Dates | `lib/scheduling/dates/` | `scheduling-dates.md` | Of Flutter, only `package:flutter/foundation.dart`; of packages, `calendar_dates.dart` alone imports `package:timezone/timezone.dart` and re-exports its `Location` and `TZDateTime` to the layers above; of the module, nothing outside this layer | `CalendarDates`, day numbers, wall minutes, month grids, weekday sets, day hours, the hour label format, and availability: `CalendarAvailability`, its `CalendarWeeklyHours` and its `CalendarDatedHours` exceptions |
 | Entries | `lib/scheduling/entries/` | `scheduling-entries.md` | `dart:ui` for `Color`, and of Flutter only `package:flutter/foundation.dart` | `CalendarEntry<T>`, the `CalendarResource`s it is booked on, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract |
 | Policy | `lib/scheduling/policy/` | `scheduling-policy.md` | Of Flutter, only `package:flutter/foundation.dart` | The overlap rule, the per-resource conflict policy `NoResourceOverlapsPolicy`, the history lock, `CalendarEditPolicy`, the booking rules on `CalendarBookingRule` with their `CalendarScheduleWarning`s, among them the availability rule `CalendarAvailabilityRule` and the notice-and-horizon rule `CalendarBookingWindowRule`, `CalendarEditRules`, the schedule check |
-| Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores |
+| Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores, and the slot search `CalendarSlotSearch` |
 
 ## Conventions of the module
 
@@ -37,7 +37,8 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   stores, `CalendarEditPolicy`, `CalendarScheduleProblem`,
   `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource`,
   `CalendarBookingReader`, `CalendarBookingRule`,
-  `CalendarScheduleWarning` and `CalendarDatedHours` are `base`,
+  `CalendarScheduleWarning`, `CalendarDatedHours` and
+  `CalendarSlotSearch` are `base`,
   `CalendarDataSource` is an `interface`,
   and every other class is `final` or `sealed`. A vocabulary that will
   grow, such as item kinds, refusal reasons, resource kinds, dated

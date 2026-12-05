@@ -11,10 +11,12 @@
 /// rules on [CalendarBookingRule], among them the availability and
 /// notice-and-horizon rules, [CalendarAvailabilityRule] and
 /// [CalendarBookingWindowRule], and [HistoryLockPolicy]); the
-/// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; and a
+/// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; a
 /// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
 /// [CachingCalendarStore] reading and writing through a
-/// [CalendarDataSource]. The calendar, `CalendarView`, builds on it.
+/// [CalendarDataSource]; and the slot search, the first free slots of a
+/// length ([CalendarSlotSearch]). The calendar, `CalendarView`, builds on
+/// it.
 ///
 /// Experimental: the scheduling module's API may change in any release, a
 /// patch release included, until it is declared stable.
@@ -106,6 +108,12 @@ export 'policy/schedule_problem.dart'
         CalendarScheduleStartSkipped,
         CalendarScheduleTooManyDays;
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
+export 'store/calendar_slot_search.dart'
+    show
+        CalendarSlot,
+        CalendarSlotQuery,
+        CalendarSlotSearch,
+        CalendarStoreSlotSearch;
 export 'store/calendar_store.dart'
     show
         CalendarEntryReader,
