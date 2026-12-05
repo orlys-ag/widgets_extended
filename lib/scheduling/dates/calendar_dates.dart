@@ -800,6 +800,32 @@ int _deviceOffsetAt(int instant) {
   ).timeZoneOffset.inMilliseconds;
 }
 
+/// The offset, in milliseconds, of [zone]'s clock, the device's where it is
+/// null, at the instant [instant] in milliseconds since the epoch: one
+/// `Location.lookupTimeZone` for a zone.
+int offsetMillisAt(int instant, Location? zone) {
+  if (zone == null) {
+    return _deviceOffsetAt(instant);
+  }
+  return zone.lookupTimeZone(instant).timeZone.offset.inMilliseconds;
+}
+
+/// The first instant after [from] and before [until], in milliseconds since
+/// the epoch, at which the offset of [zone]'s clock, the device's where it
+/// is null, changes; null where it holds. Over [_zoneOffsetChange], one
+/// `Location.lookupTimeZone` where the offset holds and two where it
+/// changes, and [_deviceOffsetChange], which takes the offset to change at
+/// most once between them, so a caller asks spans of at most one day.
+int? offsetChangeMillis(int from, int until, Location? zone) {
+  final change = zone == null
+      ? _deviceOffsetChange(from, until)
+      : _zoneOffsetChange(zone, from, until);
+  if (change == null || change.at >= until) {
+    return null;
+  }
+  return change.at;
+}
+
 /// How far the device's offset falls, in milliseconds, from a day before
 /// the wall times of the day numbered [day] to a day after them, where
 /// every instant reading one of its times lies, or zero where it does not
@@ -1331,8 +1357,9 @@ final class CalendarMonthGrid {
   }
 }
 
-/// The part of each day a calendar shows and schedules in: from [start]
-/// to [end] minutes after midnight.
+/// A stretch of one day, from [start] to [end] minutes after midnight: the
+/// part of each day a calendar shows and schedules in, or a stretch of an
+/// availability's hours (`CalendarWeeklyHours`, `CalendarDatedHours`).
 @immutable
 final class CalendarDayHours {
   /// The hours from [start] to [end] minutes after midnight, with [start]

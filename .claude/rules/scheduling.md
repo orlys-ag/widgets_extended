@@ -12,7 +12,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
 
 | Layer | Directory | Rule | Imports | Holds |
 |---|---|---|---|---|
-| Dates | `lib/scheduling/dates/` | `scheduling-dates.md` | Of Flutter, only `package:flutter/foundation.dart`; of packages, `calendar_dates.dart` alone imports `package:timezone/timezone.dart` and re-exports its `Location` and `TZDateTime` to the layers above; of the module, nothing outside this layer | `CalendarDates`, day numbers, wall minutes, month grids, weekday sets, day hours and the hour label format |
+| Dates | `lib/scheduling/dates/` | `scheduling-dates.md` | Of Flutter, only `package:flutter/foundation.dart`; of packages, `calendar_dates.dart` alone imports `package:timezone/timezone.dart` and re-exports its `Location` and `TZDateTime` to the layers above; of the module, nothing outside this layer | `CalendarDates`, day numbers, wall minutes, month grids, weekday sets, day hours, the hour label format, and availability: `CalendarAvailability`, its `CalendarWeeklyHours` and its `CalendarDatedHours` exceptions |
 | Entries | `lib/scheduling/entries/` | `scheduling-entries.md` | `dart:ui` for `Color`, and of Flutter only `package:flutter/foundation.dart` | `CalendarEntry<T>`, the `CalendarResource`s it is booked on, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract |
 | Policy | `lib/scheduling/policy/` | `scheduling-policy.md` | Of Flutter, only `package:flutter/foundation.dart` | The overlap rule, the per-resource conflict policy `NoResourceOverlapsPolicy`, the history lock, `CalendarEditPolicy`, the booking rules on `CalendarBookingRule` with their `CalendarScheduleWarning`s, `CalendarEditRules`, the schedule check |
 | Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores |
@@ -36,22 +36,25 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   how a host builds on it: `CalendarEntryReader`, `CalendarStore`, its two
   stores, `CalendarEditPolicy`, `CalendarScheduleProblem`,
   `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource`,
-  `CalendarBookingReader`, `CalendarBookingRule` and
-  `CalendarScheduleWarning` are `base`,
+  `CalendarBookingReader`, `CalendarBookingRule`,
+  `CalendarScheduleWarning` and `CalendarDatedHours` are `base`,
   `CalendarDataSource` is an `interface`,
   and every other class is `final` or `sealed`. A vocabulary that will
-  grow, such as item kinds, refusal reasons, resource kinds or recurrence
-  rules, is a class hierarchy later code extends, never an enum or a sealed
+  grow, such as item kinds, refusal reasons, resource kinds, dated
+  exceptions to an availability's hours or recurrence rules, is a class
+  hierarchy later code extends, never an enum or a sealed
   class, which can never gain a value or a subtype. A new ability of a data
   source is a new interface. Package timezone's `Location` is the one foreign
-  type on the public surface: a store's zone, the `zone` parameter of each
-  `CalendarDates` helper and `CalendarSchedule` method that takes one, and
-  the zones
+  type on the public surface: a store's zone, an availability's zone, the
+  `zone` parameter of each `CalendarDates` helper and `CalendarSchedule`
+  method that takes one, and the zones
   `CalendarDates.loadedZones` lists. The barrel shows it, from
   `dates/calendar_dates.dart`, and nothing else of package timezone, so a
   host names a zone without importing `package:timezone`, and still loads
   the zone data itself. A store or helper given a zone answers its times as
-  `TZDateTime`s, typed `DateTime`.
+  `TZDateTime`s, typed `DateTime`; an availability given a zone reads its
+  hours on that zone's clock and answers on the clock of the day or the
+  times it is given.
 - **The core's tests run on the core alone.** No file under
   `test/scheduling/dates/`, `entries/`, `policy/` or `store/`, nor
   `test/scheduling/dst_days.dart`, `test/scheduling/zones.dart` or

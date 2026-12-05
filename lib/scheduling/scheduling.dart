@@ -1,9 +1,11 @@
 /// The scheduling core of a host's entries, without a widget: civil days on
 /// the local wall clock or the clock of a zone a store is given
 /// ([CalendarDates], [CalendarWeekdaySet],
-/// [CalendarDayHours], [CalendarMonthGrid]); [CalendarEntry], with the
-/// host's payload and the [CalendarResource]s it is booked on, and the
-/// [CalendarDataSource] contract; the limits on edits
+/// [CalendarDayHours], [CalendarMonthGrid]); availability, the weekly
+/// hours and dated exceptions a resource or a calendar may be booked in,
+/// on the clock of the zone it names ([CalendarAvailability]);
+/// [CalendarEntry], with the host's payload and the [CalendarResource]s it
+/// is booked on, and the [CalendarDataSource] contract; the limits on edits
 /// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
 /// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
 /// rules on [CalendarBookingRule] and [HistoryLockPolicy]); the
@@ -16,6 +18,14 @@
 /// patch release included, until it is declared stable.
 library;
 
+export 'dates/calendar_availability.dart'
+    show
+        CalendarAvailability,
+        CalendarDatedHours,
+        CalendarExtraHours,
+        CalendarHoliday,
+        CalendarTimeOff,
+        CalendarWeeklyHours;
 export 'dates/calendar_dates.dart'
     show
         CalendarDates,
