@@ -1424,66 +1424,69 @@ void main() {
     });
   });
 
-  test("SR14 a slot sharing time with an entry the policy lets a create "
-      "share is not free: a room's search answers the slots no entry "
-      "shares, in the order of their starts, testing each start once", () async {
-    const room = Room("r");
-    final store = RecordingStore(
-      entries: <CalendarEntry<String>>[
-        booking("r1", on(1, 9), on(1, 10), <CalendarResource>{room}),
-        booking("r2", on(1, 16), on(1, 18), <CalendarResource>{room}),
-      ],
-    );
-    addTearDown(store.dispose);
-    final rules = rulesOf(
-      const <CalendarEditPolicy<String>>[],
-      hours: stretch(8, 18),
-    );
-    // Setup sanity: the per-stylist policy lets a create on the room share
-    // the room's entries, so its walk holds a sharing slot it may fall back
-    // to.
-    expect(
-      rules.policy.mayOverlap(
-        CalendarOverlapCandidate<String>(
-          start: on(1, 9),
-          end: on(1, 10),
-          resources: <CalendarResource>{room},
+  test(
+    "SR14 a slot sharing time with an entry the policy lets a create "
+    "share is not free: a room's search answers the slots no entry "
+    "shares, in the order of their starts, testing each start once",
+    () async {
+      const room = Room("r");
+      final store = RecordingStore(
+        entries: <CalendarEntry<String>>[
+          booking("r1", on(1, 9), on(1, 10), <CalendarResource>{room}),
+          booking("r2", on(1, 16), on(1, 18), <CalendarResource>{room}),
+        ],
+      );
+      addTearDown(store.dispose);
+      final rules = rulesOf(
+        const <CalendarEditPolicy<String>>[],
+        hours: stretch(8, 18),
+      );
+      // Setup sanity: the per-stylist policy lets a create on the room share
+      // the room's entries, so its walk holds a sharing slot it may fall back
+      // to.
+      expect(
+        rules.policy.mayOverlap(
+          CalendarOverlapCandidate<String>(
+            start: on(1, 9),
+            end: on(1, 10),
+            resources: <CalendarResource>{room},
+          ),
+          store.storedEntry("r1")!,
         ),
-        store.storedEntry("r1")!,
-      ),
-      isTrue,
-    );
-    expect(
-      rules.firstSlot(
-        CalendarEarliestStart(dayOf(1), on(1, 15, 15)),
-        throughSecondPass: true,
-        elapsedMinutes: 60,
-        resources: <CalendarResource>{room},
-        booked: store,
-      ),
-      (start: on(1, 15, 15), end: on(1, 16, 15)),
-    );
-    store.booked.clear();
-    final candidates = debugOverlapCandidateCount;
-    final slots = await searchOf(store, rules).searchSlots(
-      CalendarSlotQuery(
-        length: const Duration(minutes: 60),
-        resources: const <CalendarResource>[room],
-        from: dayOf(1),
-        days: 1,
-        count: 1000,
-      ),
-    );
-    expect(slots, <CalendarSlot>[
-      slotOf(on(1, 8), on(1, 9), room),
-      for (var minute = 10 * 60; minute <= 15 * 60; minute += 15)
-        slotOf(on(1, 0, minute), on(1, 1, minute), room),
-    ]);
-    // Each start of the hours from 08:00 to 17:00, the last a 60-minute slot
-    // has, is tested once.
-    expect(store.booked, hasLength(37));
-    // Only the two walks that meet the room's entries ask the policy, once
-    // each, on the first slot they share.
-    expect(debugOverlapCandidateCount - candidates, 2);
-  });
+        isTrue,
+      );
+      expect(
+        rules.firstSlot(
+          CalendarEarliestStart(dayOf(1), on(1, 15, 15)),
+          throughSecondPass: true,
+          elapsedMinutes: 60,
+          resources: <CalendarResource>{room},
+          booked: store,
+        ),
+        (start: on(1, 15, 15), end: on(1, 16, 15)),
+      );
+      store.booked.clear();
+      final candidates = debugOverlapCandidateCount;
+      final slots = await searchOf(store, rules).searchSlots(
+        CalendarSlotQuery(
+          length: const Duration(minutes: 60),
+          resources: const <CalendarResource>[room],
+          from: dayOf(1),
+          days: 1,
+          count: 1000,
+        ),
+      );
+      expect(slots, <CalendarSlot>[
+        slotOf(on(1, 8), on(1, 9), room),
+        for (var minute = 10 * 60; minute <= 15 * 60; minute += 15)
+          slotOf(on(1, 0, minute), on(1, 1, minute), room),
+      ]);
+      // Each start of the hours from 08:00 to 17:00, the last a 60-minute slot
+      // has, is tested once.
+      expect(store.booked, hasLength(37));
+      // Only the two walks that meet the room's entries ask the policy, once
+      // each, on the first slot they share.
+      expect(debugOverlapCandidateCount - candidates, 2);
+    },
+  );
 }
