@@ -996,8 +996,15 @@ class CalendarEntryForm<T> extends StatefulWidget {
   /// entry's title, a booking rule's capacity
   /// [CalendarKitLocalizations.scheduleCapacityRefusedMessage] of that
   /// capacity, a booking rule's range over days the store has not read
-  /// [CalendarKitLocalizations.scheduleUnreadDaysMessage], and any other
-  /// problem [CalendarKitLocalizations.scheduleOtherProblemMessage].
+  /// [CalendarKitLocalizations.scheduleUnreadDaysMessage], an unavailable
+  /// resource [CalendarKitLocalizations.scheduleUnavailableMessage], a
+  /// closed calendar [CalendarKitLocalizations.scheduleClosedMessage], a
+  /// start inside a booking window's notice
+  /// [CalendarKitLocalizations.scheduleTooSoonMessage] of the notice's
+  /// minutes, a start past its horizon
+  /// [CalendarKitLocalizations.scheduleTooFarMessage] of the horizon's
+  /// days, and any other problem
+  /// [CalendarKitLocalizations.scheduleOtherProblemMessage].
   static String scheduleProblemMessage(
     CalendarScheduleProblem problem, {
     CalendarKitLocalizations strings = const DefaultCalendarKitLocalizations(),
@@ -1041,6 +1048,14 @@ class CalendarEntryForm<T> extends StatefulWidget {
         return strings.scheduleCapacityRefusedMessage(capacity);
       case CalendarScheduleUnreadDays():
         return strings.scheduleUnreadDaysMessage;
+      case CalendarScheduleUnavailable():
+        return strings.scheduleUnavailableMessage;
+      case CalendarScheduleClosed():
+        return strings.scheduleClosedMessage;
+      case CalendarScheduleTooSoon(:final notice):
+        return strings.scheduleTooSoonMessage(notice.inMinutes);
+      case CalendarScheduleTooFar(:final horizonDays):
+        return strings.scheduleTooFarMessage(horizonDays);
       default:
         return strings.scheduleOtherProblemMessage;
     }

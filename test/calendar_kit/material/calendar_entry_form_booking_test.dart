@@ -84,6 +84,40 @@ final class BookingWords extends DefaultCalendarKitLocalizations {
   }
 }
 
+/// The kit's English strings with availability and booking window
+/// messages of their own.
+final class AvailabilityWords extends DefaultCalendarKitLocalizations {
+  const AvailabilityWords();
+
+  @override
+  String get scheduleUnavailableMessage {
+    return "Busy then.";
+  }
+
+  @override
+  String get scheduleClosedMessage {
+    return "Closed then.";
+  }
+
+  @override
+  String scheduleTooSoonMessage(int minutes) {
+    return "Wait $minutes minutes.";
+  }
+
+  @override
+  String scheduleTooFarMessage(int days) {
+    return "Within $days days.";
+  }
+}
+
+/// Monday to Friday, 09:00 to 17:00.
+final CalendarAvailability workweek = CalendarAvailability(
+  weekly: CalendarWeeklyHours.on(
+    CalendarWeekdaySet.workweek,
+    <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+  ),
+);
+
 /// Fields of no widget, whose payload is the entry's, recording in
 /// [checks] each check the form hands [scheduleMessagesOf].
 final class RecordingFields extends CalendarEntryFormFields<String> {
@@ -620,6 +654,99 @@ void main() {
     expect(
       CalendarEntryForm.scheduleProblemMessage(unread, strings: words),
       "Not loaded.",
+    );
+  });
+
+  testWidgets("KV1 the create form names an availability rule's refusal "
+      "under Start and refuses Save: a resource unavailable, and the "
+      "calendar closed", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[]);
+    addTearDown(store.dispose);
+    const strings = DefaultCalendarKitLocalizations();
+
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        at(18),
+        at(19),
+        resources: onA,
+        policy: CalendarAvailabilityRule<String>(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: workweek,
+          },
+        ),
+      ),
+    );
+    expect(startMessage(tester), strings.scheduleUnavailableMessage);
+    await saveTitled(tester, "Cut");
+    expect(formFinder(), findsOneWidget);
+    expect(store.entriesOn(wednesday), isEmpty);
+
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+    await pumpOpener(
+      tester,
+      createOver(
+        store,
+        at(18),
+        at(19),
+        resources: const <CalendarResource>{},
+        policy: CalendarAvailabilityRule<String>(calendar: workweek),
+      ),
+    );
+    expect(startMessage(tester), strings.scheduleClosedMessage);
+    await saveTitled(tester, "Cut");
+    expect(formFinder(), findsOneWidget);
+    expect(store.entriesOn(wednesday), isEmpty);
+  });
+
+  test("KV2 the form names each availability and booking window refusal "
+      "by its own message, the notice's by its minutes and the horizon's by "
+      "its days, apart from the fallback and in the strings it is given", () {
+    const strings = DefaultCalendarKitLocalizations();
+    const words = AvailabilityWords();
+    const unavailable = CalendarScheduleUnavailable(stylistA, atEnd: false);
+    const closed = CalendarScheduleClosed(atEnd: true);
+    const soon = CalendarScheduleTooSoon(stylistA, Duration(hours: 2));
+    const far = CalendarScheduleTooFar(stylistA, 30);
+    final fallback = CalendarEntryForm.scheduleProblemMessage(const _Unnamed());
+    // Setup sanity: the fallback is the other-problem message.
+    expect(fallback, strings.scheduleOtherProblemMessage);
+
+    final messages = <CalendarScheduleProblem, String>{
+      unavailable: strings.scheduleUnavailableMessage,
+      closed: strings.scheduleClosedMessage,
+      soon: strings.scheduleTooSoonMessage(120),
+      far: strings.scheduleTooFarMessage(30),
+    };
+    for (final MapEntry(key: problem, value: message) in messages.entries) {
+      expect(
+        CalendarEntryForm.scheduleProblemMessage(problem),
+        isNot(fallback),
+        reason: "$problem",
+      );
+      expect(
+        CalendarEntryForm.scheduleProblemMessage(problem),
+        message,
+        reason: "$problem",
+      );
+    }
+    expect(
+      CalendarEntryForm.scheduleProblemMessage(unavailable, strings: words),
+      "Busy then.",
+    );
+    expect(
+      CalendarEntryForm.scheduleProblemMessage(closed, strings: words),
+      "Closed then.",
+    );
+    expect(
+      CalendarEntryForm.scheduleProblemMessage(soon, strings: words),
+      "Wait 120 minutes.",
+    );
+    expect(
+      CalendarEntryForm.scheduleProblemMessage(far, strings: words),
+      "Within 30 days.",
     );
   });
 }

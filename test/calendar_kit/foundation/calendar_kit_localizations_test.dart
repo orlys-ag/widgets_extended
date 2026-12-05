@@ -229,4 +229,24 @@ void main() {
       "This day's items could not be read.",
     );
   });
+
+  test("LC5 the English default of the availability and booking window "
+      "refusals, the notice's by its minutes and the horizon's by its "
+      "days", () {
+    const strings = DefaultCalendarKitLocalizations();
+    expect(strings.scheduleUnavailableMessage, "Not available at this time.");
+    expect(
+      strings.scheduleClosedMessage,
+      "The calendar is closed at this time.",
+    );
+    expect(strings.scheduleTooSoonMessage(0), "This time has passed.");
+    expect(strings.scheduleTooSoonMessage(120), "Book at least 2h ahead.");
+    expect(strings.scheduleTooSoonMessage(1440), "Book at least 1d ahead.");
+    expect(strings.scheduleTooFarMessage(0), "Only today can be booked.");
+    expect(strings.scheduleTooFarMessage(1), "Book no more than 1 day ahead.");
+    expect(
+      strings.scheduleTooFarMessage(30),
+      "Book no more than 30 days ahead.",
+    );
+  });
 }

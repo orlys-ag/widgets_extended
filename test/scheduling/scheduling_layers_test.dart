@@ -302,6 +302,15 @@ void main() {
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
         },
+        "lib/scheduling/policy/availability_rules.dart": <String>{
+          "CalendarAvailabilityRule",
+          "CalendarBookingWindow",
+          "CalendarBookingWindowRule",
+          "CalendarScheduleClosed",
+          "CalendarScheduleTooFar",
+          "CalendarScheduleTooSoon",
+          "CalendarScheduleUnavailable",
+        },
         "lib/scheduling/policy/booking.dart": <String>{
           "CalendarBookedEntries",
           "CalendarBookingAnswer",
@@ -1149,6 +1158,10 @@ void main() {
       (
         path: "lib/scheduling/dates/calendar_availability.dart",
         name: "CalendarAvailability",
+      ),
+      (
+        path: "lib/scheduling/policy/availability_rules.dart",
+        name: "CalendarBookingWindow",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");

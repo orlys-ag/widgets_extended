@@ -8,7 +8,9 @@
 /// is booked on, and the [CalendarDataSource] contract; the limits on edits
 /// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
 /// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
-/// rules on [CalendarBookingRule] and [HistoryLockPolicy]); the
+/// rules on [CalendarBookingRule], among them the availability and
+/// notice-and-horizon rules, [CalendarAvailabilityRule] and
+/// [CalendarBookingWindowRule], and [HistoryLockPolicy]); the
 /// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; and a
 /// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
 /// [CachingCalendarStore] reading and writing through a
@@ -45,6 +47,15 @@ export 'entries/calendar_data_source.dart'
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
 export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'policy/availability_rules.dart'
+    show
+        CalendarAvailabilityRule,
+        CalendarBookingWindow,
+        CalendarBookingWindowRule,
+        CalendarScheduleClosed,
+        CalendarScheduleTooFar,
+        CalendarScheduleTooSoon,
+        CalendarScheduleUnavailable;
 export 'policy/booking.dart'
     show
         CalendarBookedEntries,
