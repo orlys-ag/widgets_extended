@@ -201,10 +201,7 @@ void main() {
     expect(source.held, hasLength(2));
     final read = source.held.last;
     expect(read.first.isAfter(nextWeek), isFalse);
-    expect(
-      read.last.isBefore(CalendarDates.addDays(nextWeek, 6)),
-      isFalse,
-    );
+    expect(read.last.isBefore(CalendarDates.addDays(nextWeek, 6)), isFalse);
 
     // A header that searches as it builds sends nothing within its build.
     final sentInBuild = <int>[];
