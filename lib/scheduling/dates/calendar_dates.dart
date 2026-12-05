@@ -800,6 +800,32 @@ int _deviceOffsetAt(int instant) {
   ).timeZoneOffset.inMilliseconds;
 }
 
+/// The offset, in milliseconds, of [zone]'s clock, the device's where it is
+/// null, at the instant [instant] in milliseconds since the epoch: one
+/// `Location.lookupTimeZone` for a zone.
+int offsetMillisAt(int instant, Location? zone) {
+  if (zone == null) {
+    return _deviceOffsetAt(instant);
+  }
+  return zone.lookupTimeZone(instant).timeZone.offset.inMilliseconds;
+}
+
+/// The first instant after [from] and before [until], in milliseconds since
+/// the epoch, at which the offset of [zone]'s clock, the device's where it
+/// is null, changes; null where it holds. Over [_zoneOffsetChange], one
+/// `Location.lookupTimeZone` where the offset holds and two where it
+/// changes, and [_deviceOffsetChange], which takes the offset to change at
+/// most once between them, so a caller asks spans of at most one day.
+int? offsetChangeMillis(int from, int until, Location? zone) {
+  final change = zone == null
+      ? _deviceOffsetChange(from, until)
+      : _zoneOffsetChange(zone, from, until);
+  if (change == null || change.at >= until) {
+    return null;
+  }
+  return change.at;
+}
+
 /// How far the device's offset falls, in milliseconds, from a day before
 /// the wall times of the day numbered [day] to a day after them, where
 /// every instant reading one of its times lies, or zero where it does not
@@ -1066,6 +1092,11 @@ bool isLaterMidnight(DateTime time) {
 /// start, or from its `from` where that is later, on the grid of
 /// [slotMinutes], each in the second pass, ending by [until] as any range
 /// does. [isFree] is asked of the ranges in that order.
+///
+/// Where [lastStart] is given, the walk ends at the first range whose start
+/// is after [lastStart], asking [isFree] of none from there: as it reads
+/// the starts in the order of their instants, every later start is after
+/// it too.
 ({DateTime start, DateTime end})? firstReadableSlot(
   DateTime day,
   int from,
@@ -1076,6 +1107,7 @@ bool isLaterMidnight(DateTime time) {
   DateTime? occurrence,
   bool Function(DateTime start, DateTime end)? isFree,
   ({DateTime at, int from})? secondPass,
+  DateTime? lastStart,
 }) {
   final zone = zoneOf(day);
   final base = CalendarDates.dayNumber(day) * CalendarDates.minutesPerDay;
@@ -1086,6 +1118,9 @@ bool isLaterMidnight(DateTime time) {
     return elapsed ? minute < until : minute + span <= until;
   }
 
+  // Set once a start lies after [lastStart], which ends the walk.
+  var past = false;
+
   ({DateTime start, DateTime end})? rangeAt(int minute, DateTime? reading) {
     final start = CalendarDates.timeAtWallMinute(
       base + minute,
@@ -1093,6 +1128,10 @@ bool isLaterMidnight(DateTime time) {
       zone: zone,
     );
     if (start == null) {
+      return null;
+    }
+    if (lastStart != null && start.isAfter(lastStart)) {
+      past = true;
       return null;
     }
     if (elapsed) {
@@ -1132,7 +1171,7 @@ bool isLaterMidnight(DateTime time) {
       minute += slotMinutes
     ) {
       final range = rangeAt(minute, secondPass!.at);
-      if (range != null) {
+      if (range != null || past) {
         return range;
       }
     }
@@ -1145,12 +1184,12 @@ bool isLaterMidnight(DateTime time) {
     if (pass != null && minute >= passEnd) {
       passFrom = null;
       final range = secondPassRange(pass);
-      if (range != null) {
+      if (range != null || past) {
         return range;
       }
     }
     final range = rangeAt(minute, occurrence);
-    if (range != null) {
+    if (range != null || past) {
       return range;
     }
     minute = (minute ~/ slotMinutes + 1) * slotMinutes;
@@ -1331,8 +1370,9 @@ final class CalendarMonthGrid {
   }
 }
 
-/// The part of each day a calendar shows and schedules in: from [start]
-/// to [end] minutes after midnight.
+/// A stretch of one day, from [start] to [end] minutes after midnight: the
+/// part of each day a calendar shows and schedules in, or a stretch of an
+/// availability's hours (`CalendarWeeklyHours`, `CalendarDatedHours`).
 @immutable
 final class CalendarDayHours {
   /// The hours from [start] to [end] minutes after midnight, with [start]

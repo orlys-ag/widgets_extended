@@ -138,6 +138,54 @@ String? forwardedCallOf(String body) {
   return match?.group(1);
 }
 
+/// The members of the class [name] declares in [source] whose bodies throw
+/// an `ArgumentError`: each one's declaration line, trimmed, and its doc
+/// comment, its `///` lines above it past its annotation lines, joined by
+/// single spaces. A member starts at a line of the class body's own depth,
+/// two spaces in, and runs to the next such line.
+List<({String declaration, String doc})> throwingMembersOf(
+  String source,
+  String name,
+) {
+  final lines = source.replaceAll("\r\n", "\n").split("\n");
+  final start = lines.indexWhere((line) {
+    return RegExp("^(?:[a-z]+\\s+)*class $name\\b").hasMatch(line);
+  });
+  expect(start, isNot(-1), reason: name);
+  final end = lines.indexWhere((line) {
+    return line == "}";
+  }, start);
+  final members = <({String declaration, String doc})>[];
+  ({String declaration, String doc})? current;
+  var throws = false;
+  for (var index = start + 1; index < end; index++) {
+    final line = lines[index];
+    if (RegExp(r"^  [^\s/}@)]").hasMatch(line)) {
+      if (current != null && throws) {
+        members.add(current);
+      }
+      var at = index - 1;
+      while (lines[at].trimLeft().startsWith("@")) {
+        at--;
+      }
+      final doc = <String>[];
+      while (lines[at].trimLeft().startsWith("///")) {
+        doc.insert(0, lines[at].trimLeft().substring(3).trim());
+        at--;
+      }
+      current = (declaration: line.trim(), doc: doc.join(" "));
+      throws = false;
+    }
+    if (line.contains("throw ArgumentError")) {
+      throws = true;
+    }
+  }
+  if (current != null && throws) {
+    members.add(current);
+  }
+  return members;
+}
+
 void main() {
   test("SY1 each file imports, of packages, only Flutter's foundation and, "
       "in lib/scheduling/dates/calendar_dates.dart alone, "
@@ -220,6 +268,14 @@ void main() {
         for (final export in exports) export.path: export.shown?.toSet(),
       },
       <String, Set<String>>{
+        "lib/scheduling/dates/calendar_availability.dart": <String>{
+          "CalendarAvailability",
+          "CalendarDatedHours",
+          "CalendarExtraHours",
+          "CalendarHoliday",
+          "CalendarTimeOff",
+          "CalendarWeeklyHours",
+        },
         "lib/scheduling/dates/calendar_dates.dart": <String>{
           "CalendarDates",
           "CalendarDayHours",
@@ -245,6 +301,15 @@ void main() {
         },
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
+        },
+        "lib/scheduling/policy/availability_rules.dart": <String>{
+          "CalendarAvailabilityRule",
+          "CalendarBookingWindow",
+          "CalendarBookingWindowRule",
+          "CalendarScheduleClosed",
+          "CalendarScheduleTooFar",
+          "CalendarScheduleTooSoon",
+          "CalendarScheduleUnavailable",
         },
         "lib/scheduling/policy/booking.dart": <String>{
           "CalendarBookedEntries",
@@ -304,6 +369,12 @@ void main() {
         },
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
+        },
+        "lib/scheduling/store/calendar_slot_search.dart": <String>{
+          "CalendarSlot",
+          "CalendarSlotQuery",
+          "CalendarSlotSearch",
+          "CalendarStoreSlotSearch",
         },
         "lib/scheduling/store/calendar_store.dart": <String>{
           "CalendarEntryReader",
@@ -369,6 +440,8 @@ void main() {
       "CalendarBookingReader",
       "CalendarBookingRule",
       "CalendarScheduleWarning",
+      "CalendarDatedHours",
+      "CalendarSlotSearch",
     };
     const interfaces = <String>{"CalendarDataSource"};
     final shown = <String>{
@@ -1039,5 +1112,90 @@ void main() {
     );
     expect(fromBooking, isNot(contains(editPolicy)));
     expect(targetsOf(editPolicy), contains(booking));
+  });
+
+  test("SY18 the barrel shows availability, its dated exceptions, the "
+      "availability and notice-and-horizon rules with their refusals, and "
+      "the slot search with its query, slot and default", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarEditPolicy"));
+    const availability = <String>[
+      "CalendarWeeklyHours",
+      "CalendarAvailability",
+      "CalendarDatedHours",
+      "CalendarTimeOff",
+      "CalendarHoliday",
+      "CalendarExtraHours",
+      "CalendarAvailabilityRule",
+      "CalendarBookingWindow",
+      "CalendarBookingWindowRule",
+      "CalendarScheduleUnavailable",
+      "CalendarScheduleClosed",
+      "CalendarScheduleTooSoon",
+      "CalendarScheduleTooFar",
+      "CalendarSlotSearch",
+      "CalendarSlotQuery",
+      "CalendarSlot",
+      "CalendarStoreSlotSearch",
+    ];
+    expect(<String>[
+      for (final name in availability)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  });
+
+  test("SY19 each availability, window and query class whose values a host "
+      "gives checks them with a throw of an ArgumentError and no assert, and "
+      "the doc of each member that throws says it throws an [ArgumentError] "
+      "in every build, and none says it asserts or runs in a debug build", () {
+    schedulingFiles();
+    const classes = <({String path, String name})>[
+      (
+        path: "lib/scheduling/dates/calendar_availability.dart",
+        name: "CalendarWeeklyHours",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_availability.dart",
+        name: "CalendarAvailability",
+      ),
+      (
+        path: "lib/scheduling/policy/availability_rules.dart",
+        name: "CalendarBookingWindow",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_slot_search.dart",
+        name: "CalendarSlotQuery",
+      ),
+    ];
+    final asserts = RegExp(r"\bassert\(");
+    final collected = <String>[];
+    for (final (:path, :name) in classes) {
+      final source = File(path).readAsStringSync();
+      final body = classBody(source, name);
+      expect(body, contains("throw ArgumentError"), reason: name);
+      expect(body, isNot(contains("kDebugMode")), reason: name);
+      expect(asserts.allMatches(body), isEmpty, reason: name);
+      final members = throwingMembersOf(source, name);
+      // Setup sanity: the scan finds the members that throw.
+      expect(members, isNotEmpty, reason: name);
+      for (final (:declaration, :doc) in members) {
+        final lower = doc.toLowerCase();
+        if (!doc.contains("[ArgumentError]") ||
+            !doc.contains("in every build") ||
+            lower.contains("assert") ||
+            lower.contains("debug build")) {
+          collected.add("$name: $declaration");
+        }
+      }
+    }
+    expect(collected, isEmpty);
   });
 }

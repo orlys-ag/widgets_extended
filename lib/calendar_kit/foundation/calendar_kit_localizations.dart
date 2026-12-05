@@ -428,6 +428,46 @@ abstract base class CalendarKitLocalizations {
         "it needs.";
   }
 
+  /// The message where an availability rule finds a resource unavailable
+  /// at the schedule's times (`CalendarScheduleUnavailable`): "Not
+  /// available at this time.".
+  String get scheduleUnavailableMessage {
+    return "Not available at this time.";
+  }
+
+  /// The message where an availability rule finds the calendar closed at
+  /// the schedule's times (`CalendarScheduleClosed`): "The calendar is
+  /// closed at this time.".
+  String get scheduleClosedMessage {
+    return "The calendar is closed at this time.";
+  }
+
+  /// The message where a booking window's notice of [minutes] refuses the
+  /// schedule's start as too soon (`CalendarScheduleTooSoon`): "This time
+  /// has passed." for 0, and otherwise "Book at least $length ahead.",
+  /// `$length` the notice as [scheduleLength] writes it.
+  String scheduleTooSoonMessage(int minutes) {
+    if (minutes == 0) {
+      return "This time has passed.";
+    }
+    return "Book at least ${scheduleLength(minutes)} ahead.";
+  }
+
+  /// The message where a booking window's horizon of [days] civil days
+  /// refuses the schedule's start as too far ahead
+  /// (`CalendarScheduleTooFar`): "Only today can be booked." for 0, "Book
+  /// no more than 1 day ahead." for 1, and "Book no more than $days days
+  /// ahead." otherwise.
+  String scheduleTooFarMessage(int days) {
+    if (days == 0) {
+      return "Only today can be booked.";
+    }
+    if (days == 1) {
+      return "Book no more than 1 day ahead.";
+    }
+    return "Book no more than $days days ahead.";
+  }
+
   /// The message for a schedule problem no other message names:
   /// "This time isn't allowed.".
   String get scheduleOtherProblemMessage {

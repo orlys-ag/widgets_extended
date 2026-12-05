@@ -97,6 +97,38 @@ checks a schedule's resources against the store and Save keeps them,
 each written move whose request carries warnings, and
 `CalendarKitLocalizations` gains `scheduleBufferRefusedMessage`,
 `scheduleCapacityRefusedMessage` and `scheduleUnreadDaysMessage`.
+- Added availability, booking windows and a slot search to `scheduling`. A
+`CalendarAvailability` holds the hours of a resource or of the calendar:
+`CalendarWeeklyHours`, one or more stretches on each weekday, and dated
+exceptions folded per date in the order given, `CalendarTimeOff`,
+`CalendarHoliday` and `CalendarExtraHours`, or an app's own kind extending
+`CalendarDatedHours`; it reads its hours on the clock of the zone it names,
+or the store's where it names none. `CalendarAvailabilityRule` refuses a
+change whose times leave the calendar's availability with
+`CalendarScheduleClosed`, or that of a resource it books with
+`CalendarScheduleUnavailable`; `CalendarBookingWindowRule` gives each
+resource a `CalendarBookingWindow`, a notice of elapsed time after now and a
+horizon of days after today, and refuses with `CalendarScheduleTooSoon` and
+`CalendarScheduleTooFar`. Both limit a change of a stored entry only in what
+it books anew, leave a resource they hold nothing for unlimited, and read the
+change's own times, so a day the reader has not read refuses as
+`CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` passes over, asking
+nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
+`CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
+A `CalendarSlotSearch` answers a
+`CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
+one of a set of resources, or none, in the order of their starts, a free slot
+being one the rules admit and no entry shares; `CalendarStoreSlotSearch` is
+the default over a reader and the edit rules, which searches each resource
+within the hours its availability rules give and its booking windows admit,
+reads the unread days it needs through the reader and waits for them, and
+fails at once on a day it needs whose read failed. `CalendarView.slotSearch`
+takes an app's own search, which `CalendarController.searchSlots` asks, or
+the default where it is null, and the kit's `CalendarWorkspace` takes a
+`slotSearch` for its calendar. `CalendarKitLocalizations` gains
+`scheduleUnavailableMessage`, `scheduleClosedMessage`,
+`scheduleTooSoonMessage` and `scheduleTooFarMessage`, which the entry form
+shows for the new refusals.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

@@ -449,4 +449,42 @@ void main() {
     }
     expect(missing, isEmpty);
   });
+
+  test("RS4 the README's Scheduling section names availability, its rules, "
+      "the slot search and the calendar's members that reach it, and gives "
+      "an availability its zone", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final scheduling = lines.indexOf("## Scheduling");
+    // Setup sanity: the scan finds the Scheduling heading.
+    expect(scheduling, isNot(-1));
+    var end = lines.length;
+    for (var index = scheduling + 1; index < lines.length; index++) {
+      if (lines[index].startsWith("## ")) {
+        end = index;
+        break;
+      }
+    }
+    final section = lines.sublist(scheduling, end).join("\n");
+    final missing = <String>[];
+    for (final name in <String>[
+      "CalendarAvailability",
+      "CalendarWeeklyHours",
+      "CalendarAvailabilityRule",
+      "CalendarBookingWindowRule",
+      "CalendarSlotSearch",
+      "CalendarStoreSlotSearch",
+      "slotSearch",
+      "searchSlots",
+    ]) {
+      if (!section.contains("`$name`")) {
+        missing.add(name);
+      }
+    }
+    if (!section.contains("zone:")) {
+      missing.add("zone:");
+    }
+    expect(missing, isEmpty);
+  });
 }

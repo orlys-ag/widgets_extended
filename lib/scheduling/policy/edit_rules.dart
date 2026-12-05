@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import 'availability_rules.dart';
 import 'booking.dart';
 import 'edit_policy.dart';
 import 'schedule_problem.dart';
@@ -602,6 +603,15 @@ final class CalendarEditRules<T> {
   /// With no [now] no rule is asked. Each slot tested builds at most one
   /// candidate, shared by its overlap and rule asks.
   ///
+  /// Where it asks the rules, a slot whose start the
+  /// [CalendarAvailabilityRule]s and [CalendarBookingWindowRule]s among
+  /// [bookingRules] refuse is passed over before anything is asked of it,
+  /// [admits] included, as those rules refuse it whatever its end: one
+  /// outside every range of the day their availabilities admit a start of a
+  /// create booking [resources] in, before the latest floor their notices
+  /// give one of [resources], or after the last start the earliest of their
+  /// horizons admits. On a day they leave no such start, it tests no slot.
+  ///
   /// Throws an [ArgumentError], in every build, for a [lengthMinutes] or
   /// an [elapsedMinutes] under 1, and for an [elapsedMinutes] given beside
   /// a [lengthMinutes].
@@ -619,6 +629,44 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T>? booked,
     CalendarNow? now,
     String? excludedId,
+  }) {
+    return _firstSlot(
+      start,
+      clearOf: clearOf,
+      from: from,
+      until: until,
+      lengthMinutes: lengthMinutes,
+      occurrence: occurrence,
+      elapsedMinutes: elapsedMinutes,
+      admits: admits,
+      throughSecondPass: throughSecondPass,
+      resources: resources,
+      booked: booked,
+      now: now,
+      excludedId: excludedId,
+    );
+  }
+
+  /// [firstSlot] of the same arguments, whose search tests no slot starting
+  /// after [lastStart] where it is given (`firstReadableSlot`), and where
+  /// [takesShared] is false answers only a slot no entry shares, never the
+  /// one whose sharing entries [policy] all allows.
+  ({DateTime start, DateTime end})? _firstSlot(
+    CalendarEarliestStart start, {
+    Iterable<CalendarEntry<T>> clearOf = const <Never>[],
+    int? from,
+    int? until,
+    int? lengthMinutes,
+    DateTime? occurrence,
+    int? elapsedMinutes,
+    bool Function(DateTime start, DateTime end)? admits,
+    bool throughSecondPass = false,
+    Set<CalendarResource>? resources,
+    CalendarBookingReader<T>? booked,
+    CalendarNow? now,
+    String? excludedId,
+    DateTime? lastStart,
+    bool takesShared = true,
   }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
@@ -639,6 +687,28 @@ final class CalendarEditRules<T> {
         );
       }
     }
+    final created = resources ?? const <CalendarResource>{};
+    final ruled = now != null && bookingRules.isNotEmpty;
+    // The starts the module's availability and window rules leave the
+    // create: they refuse each slot from any other start, whatever its end,
+    // so the walk passes over such a slot unasked, and a day they leave no
+    // start on holds no slot.
+    final windows = ruled
+        ? availabilityWindowsOf(bookingRules, created, start.day)
+        : null;
+    final bounds = ruled
+        ? bookingWindowBoundsOf(bookingRules, created, now)
+        : null;
+    final noticeFloor = bounds?.noticeFloor;
+    final horizonStart = bounds?.lastStart;
+    final walkLastStart =
+        horizonStart == null ||
+            (lastStart != null && lastStart.isBefore(horizonStart))
+        ? lastStart
+        : horizonStart;
+    if (!_leavesAStart(start.day, windows, noticeFloor, walkLastStart)) {
+      return null;
+    }
     final floor = occurrence == null
         ? start.firstSlotMinute(slotMinutes)
         : _firstSlotMinuteIn(start, occurrence);
@@ -646,9 +716,7 @@ final class CalendarEditRules<T> {
     final secondPass = throughSecondPass
         ? _secondPassOf(start, reading, from)
         : null;
-    final created = resources ?? const <CalendarResource>{};
     final byResource = refusesOverlapsByResource;
-    final ruled = now != null && bookingRules.isNotEmpty;
     final ruleReader = !ruled
         ? null
         : booked ??
@@ -706,7 +774,14 @@ final class CalendarEditRules<T> {
       elapsed: elapsedMinutes != null,
       occurrence: reading,
       secondPass: secondPass,
+      lastStart: walkLastStart,
       isFree: (start, end) {
+        if (noticeFloor != null && start.isBefore(noticeFloor)) {
+          return false;
+        }
+        if (windows != null && !_startsIn(windows, start)) {
+          return false;
+        }
         slotStart = start;
         slotEnd = end;
         candidate = null;
@@ -733,7 +808,7 @@ final class CalendarEditRules<T> {
         return true;
       },
     );
-    return free ?? held;
+    return free ?? (takesShared ? held : null);
   }
 
   /// The slot a create on [day], a day's start, takes at [now], as a long
@@ -767,15 +842,9 @@ final class CalendarEditRules<T> {
     Set<CalendarResource>? resources,
     CalendarBookingReader<T>? booked,
   }) {
-    var start = earliestStartOn(day, now);
-    final earliest = start.earliest;
-    if (notBeforeNow &&
-        earliest != null &&
-        CalendarDates.dayNumber(start.day) ==
-            CalendarDates.dayNumber(now.today) &&
-        earliest.isBefore(now.timeOnToday)) {
-      start = CalendarEarliestStart(start.day, now.timeOnToday);
-    }
+    final start = notBeforeNow
+        ? earliestCreateStartOn(this, day, now)
+        : earliestStartOn(day, now);
     return firstSlot(
           start,
           clearOf: entries,
@@ -871,4 +940,105 @@ final class CalendarEditRules<T> {
   String toString() {
     return "CalendarEditRules($policy, $hours, $slotMinutes-minute slots)";
   }
+}
+
+/// Where a create on [day], a day's start, may start at [now]: [rules]'
+/// earliest start of [day] ([CalendarEditRules.earliestStartOn]), moved to
+/// the current time ([CalendarNow.timeOnToday]) where [day] is [now]'s
+/// today ([CalendarNow.today]) and that start lies before it. A start that
+/// closes the day is kept, so the day stays closed.
+/// [CalendarEditRules.createSlotOn] and `CalendarStoreSlotSearch` take a
+/// create's start from it.
+CalendarEarliestStart earliestCreateStartOn<T>(
+  CalendarEditRules<T> rules,
+  DateTime day,
+  CalendarNow now,
+) {
+  final start = rules.earliestStartOn(day, now);
+  final earliest = start.earliest;
+  if (earliest != null &&
+      CalendarDates.dayNumber(start.day) ==
+          CalendarDates.dayNumber(now.today) &&
+      earliest.isBefore(now.timeOnToday)) {
+    return CalendarEarliestStart(start.day, now.timeOnToday);
+  }
+  return start;
+}
+
+/// The first slot [rules] give from [start] alone, as
+/// [CalendarEditRules.firstSlot] searches with no `from`, `until` or
+/// `occurrence`, so [start] sets where the walk begins and in which
+/// occurrence, lasting [elapsedMinutes] of elapsed time, testing no slot
+/// that starts after [lastStart]; the walk reads the starts in the order
+/// of their instants, so it asks nothing of a slot past [lastStart]. The
+/// other arguments are [CalendarEditRules.firstSlot]'s. It answers only a
+/// slot no entry the walk tests shares, never the slot
+/// [CalendarEditRules.firstSlot] falls back to, whose sharing entries the
+/// policy all allows (`CalendarEditPolicy.mayOverlap`): so a caller that
+/// asks again from past each slot it answered gets the slots no entry
+/// shares in the order of their starts, the walks together testing each
+/// start once.
+///
+/// Throws the [ArgumentError] [CalendarEditRules.firstSlot] throws for an
+/// [elapsedMinutes] under 1, in every build.
+({DateTime start, DateTime end})? firstSlotStartingBy<T>(
+  CalendarEditRules<T> rules,
+  CalendarEarliestStart start, {
+  required DateTime lastStart,
+  Iterable<CalendarEntry<T>> clearOf = const <Never>[],
+  required int elapsedMinutes,
+  bool throughSecondPass = false,
+  Set<CalendarResource>? resources,
+  CalendarBookingReader<T>? booked,
+  CalendarNow? now,
+}) {
+  return rules._firstSlot(
+    start,
+    clearOf: clearOf,
+    elapsedMinutes: elapsedMinutes,
+    throughSecondPass: throughSecondPass,
+    resources: resources,
+    booked: booked,
+    now: now,
+    lastStart: lastStart,
+    takesShared: false,
+  );
+}
+
+/// Whether a start on [day] lies in one of [windows], the whole day where
+/// they are null, no earlier than [floor] and no later than [last], each
+/// where given.
+bool _leavesAStart(
+  DateTime day,
+  List<({DateTime start, DateTime end})>? windows,
+  DateTime? floor,
+  DateTime? last,
+) {
+  if (windows == null && floor == null && last == null) {
+    return true;
+  }
+  for (final window
+      in windows ??
+          <({DateTime start, DateTime end})>[
+            (start: day, end: CalendarDates.addDays(day, 1)),
+          ]) {
+    final from = floor != null && floor.isAfter(window.start)
+        ? floor
+        : window.start;
+    if (from.isBefore(window.end) && (last == null || !from.isAfter(last))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether [start] lies in one of [windows], each from its start to its
+/// end, end exclusive.
+bool _startsIn(List<({DateTime start, DateTime end})> windows, DateTime start) {
+  for (final window in windows) {
+    if (!start.isBefore(window.start) && start.isBefore(window.end)) {
+      return true;
+    }
+  }
+  return false;
 }

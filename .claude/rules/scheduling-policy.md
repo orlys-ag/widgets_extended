@@ -43,7 +43,22 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   visits in place, the changed entry left out; it is never asked of an
   all-day change. A policy's `bookingRules` surface its rules, which
   `CalendarEditPolicy.all` joins in order. The module ships
-  `CalendarBufferRule` and `CalendarCapacityRule`.
+  `CalendarBufferRule`, `CalendarCapacityRule`,
+  `CalendarAvailabilityRule` and `CalendarBookingWindowRule`.
+- **Availability and booking windows.** `CalendarAvailabilityRule` holds
+  each resource's `CalendarAvailability` and, where given, the calendar's,
+  and refuses a change its times leave: it asks the calendar's
+  availability and each of the change's resources it holds one for, by
+  one map lookup each, except that a change of a stored timed entry that
+  keeps its start and end, as instants, is asked only of the resources it
+  adds. `CalendarBookingWindowRule` holds each resource's
+  `CalendarBookingWindow`, a notice of elapsed time after now and a
+  horizon of civil days after today, and asks a resource where the change
+  is a create, moves the start, or adds the resource. A resource either
+  rule names nothing for is not limited, and where nothing is left to ask
+  its range is null. Otherwise its range is the change's own times over no
+  resource, so it reads no entry and an unread day of the change refuses
+  it as `CalendarScheduleUnreadDays`.
 - **Warnings.** A rule answers refusals and `CalendarScheduleWarning`s in
   a `CalendarBookingAnswer`: a warning lets the change go ahead, and every
   asker that reports a change hands its warnings to the host.

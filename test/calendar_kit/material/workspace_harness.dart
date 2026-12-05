@@ -269,8 +269,8 @@ CalendarWorkspaceController<String> controllerOf(
 /// [clock], its today [today] and its bottom room [bottomPadding], its
 /// forms' theme [formTheme], its drafts' payloads [payloadOf], its
 /// settings sheet's barrier [settingsBarrierColor], its creates' resources
-/// [createResources], its moves' warnings' callback [onMoveWarnings] and
-/// its drafts' kinds [kindsOf].
+/// [createResources], its calendar's slot search [slotSearch], its moves'
+/// warnings' callback [onMoveWarnings] and its drafts' kinds [kindsOf].
 /// Under [kitTheme], where given, it lies under that [CalendarKitTheme];
 /// [localizationsDelegates] go to the app, and [modalBarrierColor] to its
 /// theme's bottom sheet theme.
@@ -294,6 +294,7 @@ Future<void> pumpWorkspace(
   Color? modalBarrierColor,
   String Function(CalendarCreateRange range) payloadOf = draftPayloadOf,
   Set<CalendarResource> createResources = const <CalendarResource>{},
+  CalendarSlotSearch? slotSearch,
   ValueChanged<CalendarMoveRequest<String>>? onMoveWarnings,
   List<CalendarEntryKind<String>> Function(CalendarCreateRange range)? kindsOf,
 }) async {
@@ -318,6 +319,7 @@ Future<void> pumpWorkspace(
           bottomPadding: bottomPadding,
           settingsBarrierColor: settingsBarrierColor,
           createResources: createResources,
+          slotSearch: slotSearch,
           onMoveWarnings: onMoveWarnings,
         )
       : const SizedBox.shrink();

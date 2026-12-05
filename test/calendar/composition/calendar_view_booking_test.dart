@@ -24,12 +24,17 @@ import 'package:widgets_extended/calendar/views/month_board.dart';
 import 'package:widgets_extended/calendar/views/move_request.dart';
 import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/timed_grid_layout.dart';
+import 'package:widgets_extended/scheduling/dates/calendar_availability.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_schedule.dart';
+import 'package:widgets_extended/scheduling/policy/availability_rules.dart';
 import 'package:widgets_extended/scheduling/policy/booking.dart';
 import 'package:widgets_extended/scheduling/policy/booking_rules.dart';
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
+import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
+import 'package:widgets_extended/scheduling/policy/schedule_check.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
@@ -767,6 +772,44 @@ final String noLanding = const DefaultCalendarLocalizations().noLanding;
 /// The range from [start] to [end].
 CalendarCreateRange rangeOf(DateTime start, DateTime end) {
   return CalendarCreateRange(start: start, end: end);
+}
+
+/// The per-resource policy with the availability rule of A, available
+/// Monday to Friday from 09:00 to 17:00.
+CalendarEditPolicy<String> availableA() {
+  return CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+    perStylist,
+    CalendarAvailabilityRule<String>(
+      resources: <CalendarResource, CalendarAvailability>{
+        stylistA: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.workweek,
+            <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+          ),
+        ),
+      },
+    ),
+  ]);
+}
+
+/// The per-resource policy with the window rule of A's notice of 24 hours
+/// and B's of 2, each with [horizonDays].
+CalendarEditPolicy<String> windowed(int? horizonDays) {
+  return CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+    perStylist,
+    CalendarBookingWindowRule<String>(
+      resources: <CalendarResource, CalendarBookingWindow>{
+        stylistA: CalendarBookingWindow(
+          notice: const Duration(hours: 24),
+          horizonDays: horizonDays,
+        ),
+        stylistB: CalendarBookingWindow(
+          notice: const Duration(hours: 2),
+          horizonDays: horizonDays,
+        ),
+      },
+    ),
+  ]);
 }
 
 void main() {
@@ -2339,5 +2382,202 @@ void main() {
       await tester.pumpAndSettle();
       expect(debugDropGateCount - gates, expected, reason: name);
     }
+  });
+
+  testWidgets("RV22 under A's availability a block on A moved past A's "
+      "hours requests nothing and shows at its stored times, and one on B "
+      "lands there", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("A1", at(monday, 10), at(monday, 11), onA),
+      booked("B1", at(monday, 12), at(monday, 13), onB),
+    ]);
+    final host = BookingHost(store, policy: availableA());
+    await host.pump(tester);
+    final before = tester.getRect(blockFinder("A1", monday));
+    await moveOnto(
+      tester,
+      blockFinder("A1", monday),
+      slotRect(tester, tuesday, 17 * 60 + 30),
+    );
+    expect(host.requests, isEmpty);
+    expect(
+      store.storedEntry("A1"),
+      booked("A1", at(monday, 10), at(monday, 11), onA),
+    );
+    expect(near(tester.getRect(blockFinder("A1", monday)), before), isTrue);
+    await moveOnto(
+      tester,
+      blockFinder("B1", monday),
+      slotRect(tester, tuesday, 17 * 60 + 30),
+    );
+    expect(
+      store.storedEntry("B1"),
+      booked("B1", at(tuesday, 17, 30), at(tuesday, 18, 30), onB),
+    );
+  });
+
+  testWidgets("RV23 under A's notice of 24 hours and B's of 2, a block on A "
+      "moved to this afternoon requests nothing and one on B lands; past a "
+      "horizon of 30 days neither move lands, and with no horizon both "
+      "do", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("A1", at(tuesday, 10), at(tuesday, 11), onA),
+      booked("B1", at(tuesday, 12), at(tuesday, 13), onB),
+    ]);
+    final host = BookingHost(store, policy: windowed(30), time: at(monday, 8));
+    await host.pump(tester);
+    await moveOnto(
+      tester,
+      blockFinder("A1", tuesday),
+      slotRect(tester, monday, 15 * 60),
+    );
+    expect(host.requests, isEmpty);
+    expect(
+      store.storedEntry("A1"),
+      booked("A1", at(tuesday, 10), at(tuesday, 11), onA),
+    );
+    await moveOnto(
+      tester,
+      blockFinder("B1", tuesday),
+      slotRect(tester, monday, 15 * 60),
+    );
+    expect(
+      store.storedEntry("B1"),
+      booked("B1", at(monday, 15), at(monday, 16), onB),
+    );
+  });
+
+  testWidgets("RV23b past the horizon: in the week of 2026-05-18 blocks on A "
+      "and B moved to the 31st day after today request nothing, and land "
+      "under windows with no horizon", (tester) async {
+    final weekStart = DateTime(2026, 5, 18);
+    final stored = DateTime(2026, 5, 20);
+    final moved = DateTime(2026, 5, 21);
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("A2", at(stored, 10), at(stored, 11), onA),
+      booked("B2", at(stored, 12), at(stored, 13), onB),
+    ]);
+    final host = BookingHost(
+      store,
+      day: stored,
+      policy: windowed(30),
+      time: at(monday, 8),
+    );
+    await host.pump(tester);
+    for (final id in const <String>["A2", "B2"]) {
+      await moveOnto(
+        tester,
+        blockFinder(id, stored),
+        slotRect(tester, moved, 10 * 60, weekStart),
+      );
+    }
+    expect(host.requests, isEmpty);
+    host.policy.value = windowed(null);
+    await tester.pumpAndSettle();
+    await moveOnto(
+      tester,
+      blockFinder("A2", stored),
+      slotRect(tester, moved, 10 * 60, weekStart),
+    );
+    await moveOnto(
+      tester,
+      blockFinder("B2", stored),
+      slotRect(tester, moved, 14 * 60, weekStart),
+    );
+    expect(
+      store.storedEntry("A2"),
+      booked("A2", at(moved, 10), at(moved, 11), onA),
+    );
+    expect(
+      store.storedEntry("B2"),
+      booked("B2", at(moved, 14), at(moved, 15), onB),
+    );
+  });
+
+  testWidgets("RV24 under A's availability, Month's long press and createOn "
+      "on a Saturday A has no hours report the hours' first step, booking "
+      "A, which the schedule check refuses as unavailable", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[]);
+    final policy = availableA();
+    final host = BookingHost(
+      store,
+      view: CalendarViewKind.month,
+      policy: policy,
+      createResources: onA,
+    );
+    await host.pump(tester);
+    await tester.longPress(find.byKey(monthStripKey(saturday)));
+    await tester.pumpAndSettle();
+    await host.controller.createOn(saturday, globalRect: Rect.zero);
+    await tester.pumpAndSettle();
+    final first = rangeOf(at(saturday, 0), at(saturday, 0, 15));
+    expect(host.ranges, <CalendarCreateRange>[first, first]);
+    for (final details in host.creates) {
+      expect(details.resources, onA);
+    }
+    final check = CalendarScheduleCheck<String>(
+      schedule: CalendarSchedule.of(first.start, first.end, isAllDay: false),
+      rules: CalendarEditRules<String>(
+        policy: policy,
+        hours: CalendarDayHours.allDay,
+        slotMinutes: CalendarDates.defaultSlotMinutes,
+      ),
+      now: CalendarNow(time: host.time, today: monday),
+      resources: onA,
+      booked: store,
+    );
+    expect(check.problems, const <CalendarScheduleProblem>[
+      CalendarScheduleUnavailable(stylistA, atEnd: false),
+    ]);
+  });
+
+  testWidgets("RV25 under A's availability, Agenda's gap rows offer A no add "
+      "on a weekend and A's first available slot on a weekday, and each new "
+      "minute tests no step of a closed day's row and a weekday's 09:00 "
+      "alone, and none with no rule", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[]);
+    final host = BookingHost(
+      store,
+      view: CalendarViewKind.agenda,
+      day: monday,
+      policy: availableA(),
+      createResources: onA,
+    );
+    await host.pump(tester);
+    expect(find.byKey(dayListGapKey(saturday, 0)), findsOneWidget);
+    expect(offersAdd(saturday, 0), isFalse);
+    expect(addIn(monday, 0, 9 * 60), findsOneWidget);
+
+    // The gap rows built, each of a day with no entry: a weekend's day
+    // holds no start A's availability admits, and a weekday's first is
+    // 09:00, the one step tested.
+    var expected = 0;
+    var weekendRows = 0;
+    for (var offset = -60; offset <= 60; offset++) {
+      final day = CalendarDates.addDays(monday, offset);
+      if (find
+          .byKey(dayListGapKey(day, 0), skipOffstage: false)
+          .evaluate()
+          .isEmpty) {
+        continue;
+      }
+      if (day.weekday >= DateTime.saturday) {
+        weekendRows++;
+      } else {
+        expected++;
+      }
+    }
+    // Setup sanity: the week's seven rows are among them.
+    expect(expected, greaterThanOrEqualTo(5));
+    expect(weekendRows, greaterThanOrEqualTo(2));
+    var before = debugOverlapCandidateCount;
+    await tickTo(tester, host, at(monday, 6, 1));
+    expect(debugOverlapCandidateCount - before, expected);
+
+    host.policy.value = perStylist;
+    await tester.pumpAndSettle();
+    before = debugOverlapCandidateCount;
+    await tickTo(tester, host, at(monday, 6, 2));
+    expect(debugOverlapCandidateCount - before, 0);
   });
 }

@@ -384,6 +384,38 @@ base class CalendarController extends ChangeNotifier {
     return _binding?._createOnRequest(day, globalRect);
   }
 
+  /// The first `query.count` free slots of [query], from the bound
+  /// calendar's [CalendarView.slotSearch], or where it is null from a
+  /// [CalendarStoreSlotSearch] made for the call over the calendar's
+  /// store, the rules its creates ask (its [CalendarView.editPolicy] in the
+  /// store's hours and its step) and its clock, read at each of the
+  /// search's rounds. An unbound controller's future fails with a
+  /// [StateError], and where making those rules throws, as for a policy
+  /// whose day limit is under 1, the future fails with that throw.
+  ///
+  /// The default reads what it needs through the store: it asks the store
+  /// to read the unread days it searches and the unread days its rules'
+  /// ranges hold ([CalendarStore.prefetch]), and waits on them, failing
+  /// with the error of a read that fails; it reads again the stale days it
+  /// searches and answers over the entries the store holds there
+  /// meanwhile. A day it needs whose read failed
+  /// ([CalendarStore.readFailed]), read before or not, fails the search at
+  /// once with that read's error, sending no read, until
+  /// [CalendarStore.retry] reads it again. It is safe to call from a build:
+  /// its work starts in a microtask, and it changes no day's mark, so a
+  /// caller searching at each build or notify sends no read while such a
+  /// day lies in the days it needs. A store disposed while the search waits
+  /// on a read leaves the future uncompleted.
+  Future<List<CalendarSlot>> searchSlots(CalendarSlotQuery query) {
+    final binding = _binding;
+    if (binding == null) {
+      return Future<List<CalendarSlot>>.error(
+        StateError("searchSlots on a controller no calendar binds"),
+      );
+    }
+    return binding._searchSlots(query);
+  }
+
   /// Releases the controller. A [CalendarView] disposes the controller it
   /// made, never a host's.
   @override

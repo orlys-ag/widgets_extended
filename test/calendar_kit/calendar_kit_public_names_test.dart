@@ -200,6 +200,7 @@ void main() {
       "CalendarLoadingBuilder": CalendarLoadingBuilder,
       "CalendarFailureBuilder": CalendarFailureBuilder,
       "CalendarEntry": CalendarEntry<String>,
+      "CalendarSlotSearch": CalendarSlotSearch,
     };
     final shown = <String>{
       for (final path in <String>[barrelPath, ...moduleBarrelPaths])

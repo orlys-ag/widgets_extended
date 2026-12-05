@@ -1,21 +1,35 @@
 /// The scheduling core of a host's entries, without a widget: civil days on
 /// the local wall clock or the clock of a zone a store is given
 /// ([CalendarDates], [CalendarWeekdaySet],
-/// [CalendarDayHours], [CalendarMonthGrid]); [CalendarEntry], with the
-/// host's payload and the [CalendarResource]s it is booked on, and the
-/// [CalendarDataSource] contract; the limits on edits
+/// [CalendarDayHours], [CalendarMonthGrid]); availability, the weekly
+/// hours and dated exceptions a resource or a calendar may be booked in,
+/// on the clock of the zone it names ([CalendarAvailability]);
+/// [CalendarEntry], with the host's payload and the [CalendarResource]s it
+/// is booked on, and the [CalendarDataSource] contract; the limits on edits
 /// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
 /// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
-/// rules on [CalendarBookingRule] and [HistoryLockPolicy]); the
-/// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; and a
+/// rules on [CalendarBookingRule], among them the availability and
+/// notice-and-horizon rules, [CalendarAvailabilityRule] and
+/// [CalendarBookingWindowRule], and [HistoryLockPolicy]); the
+/// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; a
 /// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
 /// [CachingCalendarStore] reading and writing through a
-/// [CalendarDataSource]. The calendar, `CalendarView`, builds on it.
+/// [CalendarDataSource]; and the slot search, the first free slots of a
+/// length ([CalendarSlotSearch]). The calendar, `CalendarView`, builds on
+/// it.
 ///
 /// Experimental: the scheduling module's API may change in any release, a
 /// patch release included, until it is declared stable.
 library;
 
+export 'dates/calendar_availability.dart'
+    show
+        CalendarAvailability,
+        CalendarDatedHours,
+        CalendarExtraHours,
+        CalendarHoliday,
+        CalendarTimeOff,
+        CalendarWeeklyHours;
 export 'dates/calendar_dates.dart'
     show
         CalendarDates,
@@ -35,6 +49,15 @@ export 'entries/calendar_data_source.dart'
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
 export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'policy/availability_rules.dart'
+    show
+        CalendarAvailabilityRule,
+        CalendarBookingWindow,
+        CalendarBookingWindowRule,
+        CalendarScheduleClosed,
+        CalendarScheduleTooFar,
+        CalendarScheduleTooSoon,
+        CalendarScheduleUnavailable;
 export 'policy/booking.dart'
     show
         CalendarBookedEntries,
@@ -85,6 +108,12 @@ export 'policy/schedule_problem.dart'
         CalendarScheduleStartSkipped,
         CalendarScheduleTooManyDays;
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
+export 'store/calendar_slot_search.dart'
+    show
+        CalendarSlot,
+        CalendarSlotQuery,
+        CalendarSlotSearch,
+        CalendarStoreSlotSearch;
 export 'store/calendar_store.dart'
     show
         CalendarEntryReader,

@@ -6,7 +6,7 @@ paths:
 
 # scheduling architecture: store
 
-The contract of `CalendarEntryReader`, `CalendarStore` and its two stores. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
+The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and of the slot search over a reader. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
 
 - **`CalendarEntryReader`** is the read side of a store: listenable, it
   answers `zone`, `entriesOn`, `entriesBetween`, `dayHasShownEntries`,
@@ -126,6 +126,27 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores. The l
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
   the entries of the resources it is given, on the days it reads.
+- **Slot search.** `CalendarSlotSearch` answers a query for the first free
+  slots of a length, booking one of the query's resources or none, on its
+  days; a host's own extends it in a `final` or `base` class, and
+  `CalendarStoreSlotSearch` is the default over a reader and the edit
+  rules. A searched slot is a free range of the query's length, one the
+  rules admit and no entry it is tested against shares, as
+  `CalendarEditRules.firstSlot` looks for one first, so a time the policy
+  only lets a create share with an entry is not free; it starts on the
+  grid of the `slotMinutes` the search steps by, the rules' or the query's:
+  not the timed grid's slot of the calendar's vocabulary. The default searches
+  each day from the later of the query's first day and today, each
+  resource in the windows its availability rules admit and its booking
+  windows bound, and answers the slots in the order of their starts, ties
+  in the query's resource order. It reads in rounds through the reader's
+  own members: it prefetches the unread days it searches and those the
+  booking rules' ranges hold and waits on them, runs again after each
+  wait or a zone change, answers a stale day over the entries the reader
+  holds while its `prefetch` reads it again, and fails at once, sending no
+  read, where a day it needs is `readFailed`, read or unread, with the
+  error of the earliest such day's mark, until a `retry`, a `show` or a
+  `refresh` reads it again; it changes no mark.
 - **The in-memory store** holds the entries the host gives it, and is
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do
