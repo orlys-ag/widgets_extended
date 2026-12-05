@@ -382,8 +382,9 @@ core, whose barrel, `package:widgets_extended/scheduling/scheduling.dart`,
 the package barrel re-exports, and which [Calendar](#calendar) below
 describes. It is experimental, as the calendar is. On it an entry can be
 booked on resources, and a policy can keep each resource's bookings apart
-or limit them by rules, on every edit path of the calendar and in the
-kit's forms.
+or limit them by rules, among them each resource's availability, on every
+edit path of the calendar and in the kit's forms; and a slot search finds
+the free slots those rules leave.
 
 **Resources.** A resource is what an entry is booked on, such as a stylist
 or a room: an instance of a kind of your own that extends
@@ -486,6 +487,172 @@ month it shows. Where your rules reach those days, read them yourself with
 the store's `prefetch`. A changed day the store has read stays read, so a
 rule answers over the entries the store holds there until a show or a
 `prefetch` reads it again.
+
+**Availability.** A `CalendarAvailability` holds the hours of a resource,
+or of the whole calendar: `CalendarWeeklyHours`, one or more stretches on
+each weekday, and dated exceptions that change a date's hours in the order
+you list them: `CalendarTimeOff` of some stretches or the whole day,
+`CalendarHoliday` and `CalendarExtraHours`, or a kind of your own that
+extends `CalendarDatedHours`. It reads its hours on the clock of the zone
+you give it (`zone:`), a `Location` of `package:timezone` loaded as
+**Time zones** below shows, or with none on the clock of the store it is
+asked about, so a stylist in Los Angeles keeps her hours on a calendar
+shown in New York. `CalendarAvailabilityRule` refuses a change whose times
+leave the calendar's availability, with a `CalendarScheduleClosed`, or that
+of a resource the change books, with a `CalendarScheduleUnavailable`.
+`CalendarBookingWindowRule` gives each resource a `CalendarBookingWindow`:
+a notice, the elapsed time a booking's start lies after now at the
+least, and a horizon, the days after today its start may lie on at the
+most, refusing with `CalendarScheduleTooSoon` and `CalendarScheduleTooFar`.
+A resource a rule holds nothing for is not limited by it, and each rule
+asks a change of a stored entry only about what it books anew, so a change
+that keeps its times is asked only about the resources it adds. Each
+rule's range is the change's own times, so a day the store has not read
+refuses the change as above. The kit's entry form names each refusal in
+words of its own:
+
+```dart
+const ana = Stylist("ana");
+final pacific = tz.getLocation("America/Los_Angeles");
+final hours = CalendarAvailability(
+  weekly: CalendarWeeklyHours.on(
+    CalendarWeekdaySet.workweek,
+    <CalendarDayHours>[
+      CalendarDayHours(9 * 60, 12 * 60),
+      CalendarDayHours(13 * 60, 17 * 60),
+    ],
+  ),
+  dated: <CalendarDatedHours>[
+    CalendarTimeOff(DateTime(2026, 4, 22)),
+    CalendarExtraHours(DateTime(2026, 4, 25), <CalendarDayHours>[
+      CalendarDayHours(10 * 60, 14 * 60),
+    ]),
+  ],
+  zone: pacific,
+);
+final policy = CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+  const NoResourceOverlapsPolicy<String, Stylist>(),
+  CalendarAvailabilityRule<String>(
+    resources: <CalendarResource, CalendarAvailability>{ana: hours},
+  ),
+  CalendarBookingWindowRule<String>(
+    resources: <CalendarResource, CalendarBookingWindow>{
+      ana: CalendarBookingWindow(
+        notice: const Duration(hours: 24),
+        horizonDays: 30,
+      ),
+    },
+  ),
+]);
+final eastern = tz.getLocation("America/New_York");
+final store = MemoryCalendarStore<String>(zone: eastern);
+final check = CalendarScheduleCheck<String>(
+  schedule: CalendarSchedule.of(
+    tz.TZDateTime(eastern, 2026, 4, 21, 10),
+    tz.TZDateTime(eastern, 2026, 4, 21, 11),
+    isAllDay: false,
+  ),
+  rules: CalendarEditRules<String>(
+    policy: policy,
+    hours: store.hours,
+    slotMinutes: 15,
+  ),
+  now: CalendarNow(
+    time: tz.TZDateTime(eastern, 2026, 4, 20, 8),
+    today: tz.TZDateTime(eastern, 2026, 4, 20),
+  ),
+  resources: <CalendarResource>{ana},
+  booked: store,
+);
+// check.problems holds one CalendarScheduleUnavailable: 10:00 in New York
+// is 07:00 in Los Angeles, before Ana's hours.
+```
+
+**Slot search.** A `CalendarSlotSearch` answers a `CalendarSlotQuery` with
+the first free slots of a length, as `CalendarSlot`s booking one of the
+query's resources, or none, on its days, in the order of their starts, two
+that start together in the query's resource order. A slot is free where a
+create of its times booking its resource is admitted and no entry the
+create is tested against shares its time. `CalendarStoreSlotSearch` is the
+default over a store and the edit rules: on each day from the later of the
+query's first day and today, it searches each resource within the hours
+its availability rules give it and its booking windows admit, slot by slot
+as a create on the day looks for one, and reads the days it needs through
+the store, waiting for the unread ones and failing with the error of a
+read that fails. A search of your own, such as one asking your server,
+extends `CalendarSlotSearch`:
+
+```dart
+/// A slot search that asks your server.
+final class ServerSlotSearch extends CalendarSlotSearch {
+  const ServerSlotSearch(this.ask);
+
+  /// Sends the query to the server and reads its answer.
+  final Future<List<CalendarSlot>> Function(CalendarSlotQuery query) ask;
+
+  @override
+  Future<List<CalendarSlot>> searchSlots(CalendarSlotQuery query) {
+    return ask(query);
+  }
+}
+```
+
+Give it to `CalendarView` as its `slotSearch`, or to the kit's
+`CalendarWorkspace`, and the calendar's controller asks it through
+`searchSlots` (`CalendarController.searchSlots`); with none, the controller
+asks a `CalendarStoreSlotSearch` over the calendar's store, the rules its
+creates ask and its clock. The default runs on a store of its own too:
+
+```dart
+const ana = Stylist("ana");
+final store = MemoryCalendarStore<String>();
+await store.create(
+  CalendarEntry<String>(
+    start: DateTime(2026, 4, 21, 9),
+    end: DateTime(2026, 4, 21, 10),
+    title: "Trim",
+    color: const Color(0xFF3366CC),
+    payload: "salon",
+    resources: <CalendarResource>{ana},
+  ),
+);
+final search = CalendarStoreSlotSearch<String>(
+  reader: store,
+  rules: CalendarEditRules<String>(
+    policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+      const NoResourceOverlapsPolicy<String, Stylist>(),
+      CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{
+          ana: CalendarAvailability(
+            weekly: CalendarWeeklyHours.on(
+              CalendarWeekdaySet.workweek,
+              <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+            ),
+          ),
+        },
+      ),
+    ]),
+    hours: store.hours,
+    slotMinutes: 15,
+  ),
+  now: () {
+    return CalendarNow(
+      time: DateTime(2026, 4, 20, 8),
+      today: DateTime(2026, 4, 20),
+    );
+  },
+);
+final slots = await search.searchSlots(
+  CalendarSlotQuery(
+    length: const Duration(minutes: 45),
+    resources: const <CalendarResource>[ana],
+    from: DateTime(2026, 4, 21),
+    days: 7,
+    count: 3,
+  ),
+);
+// slots: Ana at 10:00, 10:15 and 10:30 on Tuesday, after her trim.
+```
 
 ## Calendar
 

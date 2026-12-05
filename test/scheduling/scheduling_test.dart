@@ -486,5 +486,5 @@ void main() {
       missing.add("zone:");
     }
     expect(missing, isEmpty);
-  }, skip: true);
+  });
 }
