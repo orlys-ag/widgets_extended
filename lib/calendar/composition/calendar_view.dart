@@ -267,6 +267,7 @@ class CalendarView<T> extends StatefulWidget {
     this.showsAgendaGapRows = false,
     this.editPolicy,
     this.createResources = const <CalendarResource>{},
+    this.slotSearch,
     this.weekdays = CalendarWeekdaySet.all,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
     this.snapMinutes,
@@ -386,6 +387,15 @@ class CalendarView<T> extends StatefulWidget {
   /// one of them hold a create's step. Read as given, so a host replaces
   /// the set rather than changing it; none by default.
   final Set<CalendarResource> createResources;
+
+  /// The search [CalendarController.searchSlots] asks, read at each call,
+  /// such as a host's own asking a server; null, the default, asks a
+  /// [CalendarStoreSlotSearch] made for each call over [store], the rules a
+  /// create asks ([editPolicy] in the store's hours and steps of
+  /// [snapMinutes], or of [slotMinutes] where it is null) and the
+  /// calendar's clock: the time [clock] read at the start of the minute,
+  /// and the day it marks as today.
+  final CalendarSlotSearch? slotSearch;
 
   /// The weekdays the calendar shows, and the one its weeks start on. A
   /// change moves a selected day it hides to the nearest shown one.
@@ -1548,6 +1558,33 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       }
     }
     return _openCreateFlow(shown, globalRect, afterNow: true);
+  }
+
+  /// [CalendarController.searchSlots]: [CalendarView.slotSearch]'s answer to
+  /// [query], or where it is null that of a [CalendarStoreSlotSearch] made
+  /// for this call over the store, the rules a create asks ([_takeRules])
+  /// and the clock ([_now]), whose value it reads at each of the search's
+  /// rounds, after this state leaves the tree too. A throw of [_takeRules]
+  /// fails the future. It holds nothing of the search.
+  Future<List<CalendarSlot>> _searchSlots(CalendarSlotQuery query) {
+    final search = widget.slotSearch;
+    if (search != null) {
+      return search.searchSlots(query);
+    }
+    final CalendarEditRules<T> rules;
+    try {
+      rules = _takeRules();
+    } on Object catch (error, stackTrace) {
+      return Future<List<CalendarSlot>>.error(error, stackTrace);
+    }
+    final now = _now;
+    return CalendarStoreSlotSearch<T>(
+      reader: widget.store,
+      rules: rules,
+      now: () {
+        return now.value;
+      },
+    ).searchSlots(query);
   }
 
   /// Reports a create on [day] at the step the rules of the moment give it

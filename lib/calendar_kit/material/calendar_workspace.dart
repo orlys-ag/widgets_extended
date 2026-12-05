@@ -315,7 +315,7 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// of its parent: a zoom, a scroll, a selection or a store notify builds
 /// only inside the calendar, and a build that changes no setting hands the
 /// calendar `==` callbacks and header builder, the same edit policy, and
-/// the [createResources] it was given.
+/// the [createResources] and [slotSearch] it was given.
 class CalendarWorkspace<T> extends StatefulWidget {
   /// A workspace showing [controller].
   const CalendarWorkspace({
@@ -339,6 +339,7 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.bottomPadding = 0.0,
     this.settingsBarrierColor,
     this.createResources = const <CalendarResource>{},
+    this.slotSearch,
     this.onMoveWarnings,
   });
 
@@ -422,6 +423,11 @@ class CalendarWorkspace<T> extends StatefulWidget {
   /// as booking them, and the create form opens on a draft booked on them.
   /// Read as given, so an app replaces the set rather than changing it.
   final Set<CalendarResource> createResources;
+
+  /// The calendar's [CalendarView.slotSearch], which its
+  /// [CalendarController.searchSlots] asks, such as an app's own asking a
+  /// server; null for the calendar's default search over the store.
+  final CalendarSlotSearch? slotSearch;
 
   /// Called with each grid move or resize request whose
   /// [CalendarMoveRequest.warnings] are not empty, once the store has
@@ -744,6 +750,7 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       headerBuilder: _buildHeader,
       bottomPadding: widget.bottomPadding,
       createResources: widget.createResources,
+      slotSearch: widget.slotSearch,
     );
   }
 }

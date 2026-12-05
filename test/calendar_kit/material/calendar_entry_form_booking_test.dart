@@ -3,7 +3,8 @@
 /// through Save, hands the rules' warnings to its fields, checks again at
 /// a store change a rule's range sees, and names the module's booking
 /// refusals; the workspace passes its create resources to the calendar and
-/// the create form, and hands a written move's warnings to its host.
+/// the create form, and its slot search to the calendar, and hands a
+/// written move's warnings to its host.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,18 @@ final class _Unnamed extends CalendarScheduleProblem {
   @override
   bool get atEnd {
     return false;
+  }
+}
+
+/// A slot search answering [slots] to every query.
+final class FixedSearch extends CalendarSlotSearch {
+  const FixedSearch(this.slots);
+
+  final List<CalendarSlot> slots;
+
+  @override
+  Future<List<CalendarSlot>> searchSlots(CalendarSlotQuery query) {
+    return Future<List<CalendarSlot>>.value(slots);
   }
 }
 
@@ -614,6 +627,38 @@ void main() {
     expect(formFinder(), findsOneWidget);
     expect(source.created, isEmpty);
     expect(readsDay(source, nextSunday), isFalse);
+  });
+
+  testWidgets("KS9 the workspace hands the calendar its slotSearch as given, "
+      "across a parent's build, which the calendar controller's "
+      "searchSlots asks; with none the calendar has none", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[]);
+    addTearDown(store.dispose);
+    final controller = controllerOf(store);
+    final answer = <CalendarSlot>[
+      CalendarSlot(
+        start: dayAt(thursday, 14),
+        end: dayAt(thursday, 15),
+        resource: stylistA,
+      ),
+    ];
+    final search = FixedSearch(answer);
+    await pumpWorkspace(tester, controller, slotSearch: search);
+    expect(identical(calendarOf(tester).slotSearch, search), isTrue);
+    await pumpWorkspace(tester, controller, slotSearch: search);
+    expect(identical(calendarOf(tester).slotSearch, search), isTrue);
+    final slots = await controller.calendar.searchSlots(
+      CalendarSlotQuery(
+        length: const Duration(minutes: 60),
+        resources: const <CalendarResource>[stylistA],
+        from: thursday,
+        days: 1,
+      ),
+    );
+    expect(slots, answer);
+
+    await pumpWorkspace(tester, controller);
+    expect(calendarOf(tester).slotSearch, isNull);
   });
 
   test("KM1 the form names a booking rule's buffer refusal by the other "
