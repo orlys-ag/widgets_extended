@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import 'availability_rules.dart';
 import 'booking.dart';
 import 'edit_policy.dart';
 import 'schedule_problem.dart';
@@ -602,6 +603,15 @@ final class CalendarEditRules<T> {
   /// With no [now] no rule is asked. Each slot tested builds at most one
   /// candidate, shared by its overlap and rule asks.
   ///
+  /// Where it asks the rules, a slot whose start the
+  /// [CalendarAvailabilityRule]s and [CalendarBookingWindowRule]s among
+  /// [bookingRules] refuse is passed over before anything is asked of it,
+  /// [admits] included, as those rules refuse it whatever its end: one
+  /// outside every range of the day their availabilities admit a start of a
+  /// create booking [resources] in, before the latest floor their notices
+  /// give one of [resources], or after the last start the earliest of their
+  /// horizons admits. On a day they leave no such start, it tests no slot.
+  ///
   /// Throws an [ArgumentError], in every build, for a [lengthMinutes] or
   /// an [elapsedMinutes] under 1, and for an [elapsedMinutes] given beside
   /// a [lengthMinutes].
@@ -677,6 +687,28 @@ final class CalendarEditRules<T> {
         );
       }
     }
+    final created = resources ?? const <CalendarResource>{};
+    final ruled = now != null && bookingRules.isNotEmpty;
+    // The starts the module's availability and window rules leave the
+    // create: they refuse each slot from any other start, whatever its end,
+    // so the walk passes over such a slot unasked, and a day they leave no
+    // start on holds no slot.
+    final windows = ruled
+        ? availabilityWindowsOf(bookingRules, created, start.day)
+        : null;
+    final bounds = ruled
+        ? bookingWindowBoundsOf(bookingRules, created, now)
+        : null;
+    final noticeFloor = bounds?.noticeFloor;
+    final horizonStart = bounds?.lastStart;
+    final walkLastStart =
+        horizonStart == null ||
+            (lastStart != null && lastStart.isBefore(horizonStart))
+        ? lastStart
+        : horizonStart;
+    if (!_leavesAStart(start.day, windows, noticeFloor, walkLastStart)) {
+      return null;
+    }
     final floor = occurrence == null
         ? start.firstSlotMinute(slotMinutes)
         : _firstSlotMinuteIn(start, occurrence);
@@ -684,9 +716,7 @@ final class CalendarEditRules<T> {
     final secondPass = throughSecondPass
         ? _secondPassOf(start, reading, from)
         : null;
-    final created = resources ?? const <CalendarResource>{};
     final byResource = refusesOverlapsByResource;
-    final ruled = now != null && bookingRules.isNotEmpty;
     final ruleReader = !ruled
         ? null
         : booked ??
@@ -744,8 +774,14 @@ final class CalendarEditRules<T> {
       elapsed: elapsedMinutes != null,
       occurrence: reading,
       secondPass: secondPass,
-      lastStart: lastStart,
+      lastStart: walkLastStart,
       isFree: (start, end) {
+        if (noticeFloor != null && start.isBefore(noticeFloor)) {
+          return false;
+        }
+        if (windows != null && !_startsIn(windows, start)) {
+          return false;
+        }
         slotStart = start;
         slotEnd = end;
         candidate = null;
@@ -967,4 +1003,42 @@ CalendarEarliestStart earliestCreateStartOn<T>(
     lastStart: lastStart,
     takesShared: false,
   );
+}
+
+/// Whether a start on [day] lies in one of [windows], the whole day where
+/// they are null, no earlier than [floor] and no later than [last], each
+/// where given.
+bool _leavesAStart(
+  DateTime day,
+  List<({DateTime start, DateTime end})>? windows,
+  DateTime? floor,
+  DateTime? last,
+) {
+  if (windows == null && floor == null && last == null) {
+    return true;
+  }
+  for (final window
+      in windows ??
+          <({DateTime start, DateTime end})>[
+            (start: day, end: CalendarDates.addDays(day, 1)),
+          ]) {
+    final from = floor != null && floor.isAfter(window.start)
+        ? floor
+        : window.start;
+    if (from.isBefore(window.end) && (last == null || !from.isAfter(last))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether [start] lies in one of [windows], each from its start to its
+/// end, end exclusive.
+bool _startsIn(List<({DateTime start, DateTime end})> windows, DateTime start) {
+  for (final window in windows) {
+    if (!start.isBefore(window.start) && start.isBefore(window.end)) {
+      return true;
+    }
+  }
+  return false;
 }

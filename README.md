@@ -508,8 +508,11 @@ A resource a rule holds nothing for is not limited by it, and each rule
 asks a change of a stored entry only about what it books anew, so a change
 that keeps its times is asked only about the resources it adds. Each
 rule's range is the change's own times, so a day the store has not read
-refuses the change as above. The kit's entry form names each refusal in
-words of its own:
+refuses the change as above. On a day the rules leave a create no slot,
+such as a resource's day off, `CalendarController.createOn` and Month's
+long press report the hours' first step, as wherever the booking rules
+admit none. The kit's entry form names each refusal in words of its own
+and refuses Save:
 
 ```dart
 const ana = Stylist("ana");

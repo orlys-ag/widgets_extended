@@ -217,11 +217,12 @@ abstract base class CalendarDatedHours {
 /// Time off on [date]: the stretches [hours] removed from that date's
 /// hours, or the whole day where [hours] is null.
 final class CalendarTimeOff extends CalendarDatedHours {
-  /// Time off on [date], of [hours], or of the whole day where they are
-  /// null.
-  const CalendarTimeOff(super.date, {this.hours});
+  /// Time off on [date], of [hours], held as an unmodifiable copy, or of
+  /// the whole day where they are null.
+  CalendarTimeOff(super.date, {Iterable<CalendarDayHours>? hours})
+    : hours = hours == null ? null : List<CalendarDayHours>.unmodifiable(hours);
 
-  /// The stretches removed, or null for the whole day.
+  /// The stretches removed, or null for the whole day; unmodifiable.
   final List<CalendarDayHours>? hours;
 
   @override
@@ -277,10 +278,11 @@ final class CalendarHoliday extends CalendarDatedHours {
 
 /// Extra hours on [date]: the stretches [hours] added to that date's hours.
 final class CalendarExtraHours extends CalendarDatedHours {
-  /// Extra [hours] on [date].
-  const CalendarExtraHours(super.date, this.hours);
+  /// Extra [hours] on [date], held as an unmodifiable copy.
+  CalendarExtraHours(super.date, Iterable<CalendarDayHours> hours)
+    : hours = List<CalendarDayHours>.unmodifiable(hours);
 
-  /// The stretches added.
+  /// The stretches added; unmodifiable.
   final List<CalendarDayHours> hours;
 
   @override

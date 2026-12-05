@@ -2447,7 +2447,7 @@ void main() {
     );
   });
 
-  testWidgets("RV23 past the horizon: in the week of 2026-05-18 blocks on A "
+  testWidgets("RV23b past the horizon: in the week of 2026-05-18 blocks on A "
       "and B moved to the 31st day after today request nothing, and land "
       "under windows with no horizon", (tester) async {
     final weekStart = DateTime(2026, 5, 18);
@@ -2533,8 +2533,8 @@ void main() {
 
   testWidgets("RV25 under A's availability, Agenda's gap rows offer A no add "
       "on a weekend and A's first available slot on a weekday, and each new "
-      "minute tests each step of a closed day's row and a weekday's up to "
-      "09:00, and none with no rule", (tester) async {
+      "minute tests no step of a closed day's row and a weekday's 09:00 "
+      "alone, and none with no rule", (tester) async {
     final store = storeOf(<CalendarEntry<String>>[]);
     final host = BookingHost(
       store,
@@ -2548,9 +2548,11 @@ void main() {
     expect(offersAdd(saturday, 0), isFalse);
     expect(addIn(monday, 0, 9 * 60), findsOneWidget);
 
-    // The gap rows built, each of a day with no entry: every step of a
-    // weekend's day is refused, and a weekday's are tested up to 09:00.
+    // The gap rows built, each of a day with no entry: a weekend's day
+    // holds no start A's availability admits, and a weekday's first is
+    // 09:00, the one step tested.
     var expected = 0;
+    var weekendRows = 0;
     for (var offset = -60; offset <= 60; offset++) {
       final day = CalendarDates.addDays(monday, offset);
       if (find
@@ -2559,10 +2561,15 @@ void main() {
           .isEmpty) {
         continue;
       }
-      expected += day.weekday >= DateTime.saturday ? 96 : 37;
+      if (day.weekday >= DateTime.saturday) {
+        weekendRows++;
+      } else {
+        expected++;
+      }
     }
     // Setup sanity: the week's seven rows are among them.
-    expect(expected, greaterThanOrEqualTo(5 * 37 + 2 * 96));
+    expect(expected, greaterThanOrEqualTo(5));
+    expect(weekendRows, greaterThanOrEqualTo(2));
     var before = debugOverlapCandidateCount;
     await tickTo(tester, host, at(monday, 6, 1));
     expect(debugOverlapCandidateCount - before, expected);

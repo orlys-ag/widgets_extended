@@ -625,6 +625,42 @@ void main() {
       },
     );
   });
+
+  test("AV8 time off and extra hours copy the stretches they are given, "
+      "which a change to the given list leaves as they were", () {
+    final date = DateTime(2026, 4, 22);
+    final offGiven = <CalendarDayHours>[stretch(9, 10)];
+    final extraGiven = <CalendarDayHours>[stretch(18, 19)];
+    final off = CalendarTimeOff(date, hours: offGiven);
+    final extra = CalendarExtraHours(date, extraGiven);
+    final offText = off.toString();
+    final extraText = extra.toString();
+    final offHash = off.hashCode;
+    final extraHash = extra.hashCode;
+    offGiven.add(stretch(11, 12));
+    extraGiven.add(stretch(20, 21));
+
+    expect(off.hours, <CalendarDayHours>[stretch(9, 10)]);
+    expect(extra.hours, <CalendarDayHours>[stretch(18, 19)]);
+    expect(
+      off,
+      CalendarTimeOff(date, hours: <CalendarDayHours>[stretch(9, 10)]),
+    );
+    expect(
+      extra,
+      CalendarExtraHours(date, <CalendarDayHours>[stretch(18, 19)]),
+    );
+    expect(off.hashCode, offHash);
+    expect(extra.hashCode, extraHash);
+    expect(off.toString(), offText);
+    expect(extra.toString(), extraText);
+    expect(() {
+      off.hours!.add(stretch(13, 14));
+    }, throwsUnsupportedError);
+    expect(() {
+      extra.hours.add(stretch(13, 14));
+    }, throwsUnsupportedError);
+  });
 }
 
 /// A host's exception kind: the date's stretches cut at 13:00, recording

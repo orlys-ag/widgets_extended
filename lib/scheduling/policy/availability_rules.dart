@@ -46,6 +46,116 @@ CalendarBookingRange _ownTimesOf<T>(CalendarOverlapCandidate<T> candidate) {
   );
 }
 
+/// The instant ranges of [day], to the next day's start, in which every
+/// [CalendarAvailabilityRule] of [rules] admits the start of a create
+/// booking [resources]: each such rule's calendar availability and the one
+/// it gives each of [resources], intersected, in order and disjoint; null
+/// where no such rule limits the create. A start outside them is one an
+/// asked availability does not hold, so such a rule refuses every create
+/// from it, whatever its end.
+List<({DateTime start, DateTime end})>? availabilityWindowsOf<T>(
+  Iterable<CalendarBookingRule<T>> rules,
+  Set<CalendarResource> resources,
+  DateTime day,
+) {
+  List<({DateTime start, DateTime end})>? windows;
+  List<({DateTime start, DateTime end})> limited(
+    CalendarAvailability availability,
+  ) {
+    return _intersected(
+      windows ??
+          <({DateTime start, DateTime end})>[
+            (start: day, end: CalendarDates.addDays(day, 1)),
+          ],
+      availability.rangesOn(day),
+    );
+  }
+
+  for (final rule in rules) {
+    if (rule is! CalendarAvailabilityRule<T>) {
+      continue;
+    }
+    final calendar = rule.calendar;
+    if (calendar != null) {
+      windows = limited(calendar);
+    }
+    for (final resource in resources) {
+      final own = rule.resources[resource];
+      if (own != null) {
+        windows = limited(own);
+      }
+    }
+  }
+  return windows;
+}
+
+/// The instants both [a] and [b] hold, each a list of ranges in order and
+/// disjoint, as such a list.
+List<({DateTime start, DateTime end})> _intersected(
+  List<({DateTime start, DateTime end})> a,
+  List<({DateTime start, DateTime end})> b,
+) {
+  final both = <({DateTime start, DateTime end})>[];
+  var inA = 0;
+  var inB = 0;
+  while (inA < a.length && inB < b.length) {
+    final one = a[inA];
+    final other = b[inB];
+    final start = one.start.isAfter(other.start) ? one.start : other.start;
+    final end = one.end.isBefore(other.end) ? one.end : other.end;
+    if (start.isBefore(end)) {
+      both.add((start: start, end: end));
+    }
+    if (one.end.isBefore(other.end)) {
+      inA++;
+    } else {
+      inB++;
+    }
+  }
+  return both;
+}
+
+/// The bounds the [CalendarBookingWindowRule]s of [rules] put on the start
+/// of a create booking [resources] at [now]: the latest floor a window's
+/// notice gives one of [resources], and the last start the earliest of
+/// their horizons admits, the last instant of its last day on [now]'s
+/// clock; each null where no window gives one. Such a rule refuses every
+/// create starting before that floor or after that last start.
+({DateTime? noticeFloor, DateTime? lastStart}) bookingWindowBoundsOf<T>(
+  Iterable<CalendarBookingRule<T>> rules,
+  Set<CalendarResource> resources,
+  CalendarNow now,
+) {
+  DateTime? noticeFloor;
+  DateTime? lastStart;
+  for (final rule in rules) {
+    if (rule is! CalendarBookingWindowRule<T>) {
+      continue;
+    }
+    for (final resource in resources) {
+      final window = rule.resources[resource];
+      if (window == null) {
+        continue;
+      }
+      final floor = now.time.add(window.notice);
+      if (noticeFloor == null || floor.isAfter(noticeFloor)) {
+        noticeFloor = floor;
+      }
+      final horizon = window.horizonDays;
+      if (horizon != null) {
+        final last = CalendarDates.addDays(
+          now.today,
+          horizon + 1,
+        ).subtract(const Duration(microseconds: 1));
+        if (lastStart == null || last.isBefore(lastStart)) {
+          lastStart = last;
+        }
+      }
+    }
+  }
+  return (noticeFloor: noticeFloor, lastStart: lastStart);
+}
+
 /// A rule that limits bookings to availability: each resource [resources]
 /// gives an availability ([CalendarAvailability]) is booked only within it,
 /// and every booking within [calendar], the calendar's availability, where
@@ -61,6 +171,13 @@ CalendarBookingRange _ownTimesOf<T>(CalendarOverlapCandidate<T> candidate) {
 /// has not read is refused as `CalendarScheduleUnreadDays` and [answerOf]
 /// visits no entry. Each answer walks the asked availabilities over the
 /// change's times, one map lookup per resource of the change.
+///
+/// `CalendarEditRules.firstSlot` passes over, unasked, each slot whose start
+/// it refuses. On a day it leaves a create no slot, such as a resource's
+/// day off, `CalendarEditRules.createSlotOn` gives its fallback, the hours'
+/// first slot from the earliest start, which asks no rule, as it does
+/// wherever the booking rules admit no slot: a create there takes a time
+/// this rule refuses, which `CalendarScheduleCheck` reports.
 ///
 /// Two compare equal where their runtime types, maps and [calendar]s are
 /// equal.
@@ -250,6 +367,11 @@ final class CalendarBookingWindow {
 /// window, and otherwise the change's own times over no resource, so a
 /// change on a day the reader has not read is refused as
 /// `CalendarScheduleUnreadDays` and [answerOf] visits no entry.
+///
+/// `CalendarEditRules.firstSlot` passes over, unasked, each slot whose start
+/// it refuses, and `CalendarEditRules.createSlotOn` gives its fallback on a
+/// day within a resource's notice or past its horizon, as
+/// [CalendarAvailabilityRule] states.
 ///
 /// Two compare equal where their runtime types and maps are equal.
 final class CalendarBookingWindowRule<T> extends CalendarBookingRule<T> {

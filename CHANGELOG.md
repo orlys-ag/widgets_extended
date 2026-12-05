@@ -112,7 +112,10 @@ horizon of days after today, and refuses with `CalendarScheduleTooSoon` and
 `CalendarScheduleTooFar`. Both limit a change of a stored entry only in what
 it books anew, leave a resource they hold nothing for unlimited, and read the
 change's own times, so a day the reader has not read refuses as
-`CalendarScheduleUnreadDays`. A `CalendarSlotSearch` answers a
+`CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` passes over, asking
+nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
+`CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
+A `CalendarSlotSearch` answers a
 `CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
 one of a set of resources, or none, in the order of their starts, a free slot
 being one the rules admit and no entry shares; `CalendarStoreSlotSearch` is

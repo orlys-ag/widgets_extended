@@ -34,20 +34,30 @@ void main() {
       for (final entry in entries)
         if (entry.resources.any(searched.contains)) entry,
     ];
-    final mornings = CalendarAvailability(
-      weekly: CalendarWeeklyHours.on(
-        CalendarWeekdaySet.workweek,
-        <CalendarDayHours>[CalendarDayHours(8 * 60, 12 * 60)],
-      ),
-    );
+    // Each searched resource's own hours, apart from the others', so a
+    // read within one resource's hours is outside another's.
+    CalendarAvailability onWorkdays(List<CalendarDayHours> stretches) {
+      return CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(CalendarWeekdaySet.workweek, stretches),
+      );
+    }
+
+    final availabilityOf = <CalendarResource, CalendarAvailability>{
+      searched[0]: onWorkdays(<CalendarDayHours>[
+        CalendarDayHours(8 * 60, 12 * 60),
+      ]),
+      searched[1]: onWorkdays(<CalendarDayHours>[
+        CalendarDayHours(13 * 60, 17 * 60),
+      ]),
+      searched[2]: onWorkdays(<CalendarDayHours>[
+        CalendarDayHours(9 * 60, 11 * 60),
+        CalendarDayHours(14 * 60, 16 * 60),
+      ]),
+    };
     final rules = CalendarEditRules<String>(
       policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
         const NoResourceOverlapsPolicy<String, Stylist>(),
-        CalendarAvailabilityRule<String>(
-          resources: <CalendarResource, CalendarAvailability>{
-            for (final resource in searched) resource: mornings,
-          },
-        ),
+        CalendarAvailabilityRule<String>(resources: availabilityOf),
       ]),
       hours: CalendarDayHours.allDay,
       slotMinutes: 15,
@@ -91,7 +101,11 @@ void main() {
         final callLast = CalendarDates.lastDayNumberOf(call.start, call.end);
         expect(callFirst, greaterThanOrEqualTo(firstDay), reason: "$call");
         expect(callLast, lessThanOrEqualTo(lastDay), reason: "$call");
-        expect(mornings.holds(call.start, call.end), isTrue, reason: "$call");
+        expect(
+          availabilityOf[resource]!.holds(call.start, call.end),
+          isTrue,
+          reason: "$call",
+        );
         for (final entry in ofThree) {
           final day = CalendarDates.dayNumber(entry.start);
           if (entry.resources.contains(resource) &&
@@ -101,6 +115,10 @@ void main() {
           }
         }
       }
+      // Setup sanity: the search read the entries of each searched resource.
+      expect(<CalendarResource>{
+        for (final call in store.booked) ...call.resources,
+      }, searched.toSet());
       expect(visited, expected);
       expect(
         debugOverlapCandidateCount - candidatesBefore,

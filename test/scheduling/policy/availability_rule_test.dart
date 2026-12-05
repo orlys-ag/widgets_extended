@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/policy/booking.dart'
     show debugBookedEntryVisitCount;
+import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
+    show debugOverlapCandidateCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
 import '../store/caching_calendar_store_test.dart' show FakeDataSource;
@@ -727,4 +729,383 @@ void main() {
       isTrue,
     );
   });
+
+  test("AR7 firstSlot, told the time, builds no candidate for a slot whose "
+      "start the availability or the window rule refuses: none on a day "
+      "they close, one from A's first available slot, one from B's notice, "
+      "and none in C's break after its booked morning", () {
+    const stylistC = Stylist("c");
+    final rules = CalendarEditRules<String>(
+      policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        CalendarAvailabilityRule<String>(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: workweek,
+            stylistC: CalendarAvailability(
+              weekly: CalendarWeeklyHours.on(
+                CalendarWeekdaySet.workweek,
+                <CalendarDayHours>[stretch(9, 12), stretch(13, 17)],
+              ),
+            ),
+          },
+        ),
+        CalendarBookingWindowRule<String>(
+          resources: <CalendarResource, CalendarBookingWindow>{
+            stylistA: CalendarBookingWindow(
+              notice: const Duration(hours: 24),
+              horizonDays: 30,
+            ),
+            stylistB: CalendarBookingWindow(notice: const Duration(hours: 2)),
+          },
+        ),
+      ]),
+      hours: CalendarDayHours.allDay,
+      slotMinutes: 15,
+    );
+    final store = storeOf(<CalendarEntry<String>>[
+      booking("c-morning", on(1, 9), on(1, 12), <CalendarResource>{stylistC}),
+    ]);
+
+    // The first slot of a create booking [resources] on the day [days]
+    // after Monday, from its start, and the candidates the search built.
+    ({DateTime? start, int candidates}) firstOn(
+      int days,
+      Set<CalendarResource> resources,
+    ) {
+      final before = debugOverlapCandidateCount;
+      final slot = rules.firstSlot(
+        CalendarEarliestStart(on(days, 0), on(days, 0)),
+        resources: resources,
+        booked: store,
+        now: mondayMorning,
+      );
+      return (
+        start: slot?.start,
+        candidates: debugOverlapCandidateCount - before,
+      );
+    }
+
+    // Monday lies within A's notice, Saturday outside A's hours, and
+    // 2026-05-21 past A's horizon; 2026-05-20 is its last day.
+    expect(firstOn(0, <CalendarResource>{stylistA}), (
+      start: null,
+      candidates: 0,
+    ));
+    expect(firstOn(5, <CalendarResource>{stylistA}), (
+      start: null,
+      candidates: 0,
+    ));
+    expect(firstOn(31, <CalendarResource>{stylistA}), (
+      start: null,
+      candidates: 0,
+    ));
+    expect(firstOn(30, <CalendarResource>{stylistA}), (
+      start: on(30, 9),
+      candidates: 1,
+    ));
+    expect(firstOn(1, <CalendarResource>{stylistA}), (
+      start: on(1, 9),
+      candidates: 1,
+    ));
+    expect(firstOn(0, <CalendarResource>{stylistB}), (
+      start: on(0, 10),
+      candidates: 1,
+    ));
+    expect(firstOn(1, <CalendarResource>{stylistA, stylistB}), (
+      start: on(1, 9),
+      candidates: 1,
+    ));
+    // Each of the twelve slots of C's booked morning asks the policy about
+    // the booking, and its break from 12:00 to 13:00 is passed over.
+    expect(firstOn(1, <CalendarResource>{stylistC}), (
+      start: on(1, 13),
+      candidates: 13,
+    ));
+  });
+
+  test("AR8 firstSlot under the module's availability and window rules "
+      "answers as under host rules that answer as they do, on the device's "
+      "clock and on zones' clocks, across the days those clocks skip or "
+      "repeat an hour", () {
+    const stylistC = Stylist("c");
+    final availability = CalendarAvailabilityRule<String>(
+      resources: <CalendarResource, CalendarAvailability>{
+        stylistA: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.workweek,
+            <CalendarDayHours>[stretch(9, 12), stretch(13, 17)],
+          ),
+          zone: tz.getLocation("America/Los_Angeles"),
+        ),
+        stylistB: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            <CalendarDayHours>[CalendarDayHours(30, 150), stretch(22, 24)],
+          ),
+        ),
+        stylistC: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.workweek,
+            <CalendarDayHours>[stretch(8, 18)],
+          ),
+          dated: <CalendarDatedHours>[
+            CalendarTimeOff(
+              DateTime(2026, 4, 21),
+              hours: <CalendarDayHours>[stretch(10, 15)],
+            ),
+          ],
+          zone: tz.getLocation("Europe/Paris"),
+        ),
+      },
+      calendar: CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.all,
+          const <CalendarDayHours>[CalendarDayHours.allDay],
+        ),
+        dated: <CalendarDatedHours>[CalendarHoliday(DateTime(2026, 4, 25))],
+      ),
+    );
+    // B's notice from the day before's 21:52 ends at the day's 23:00, a
+    // slot's start, where B's hours hold it.
+    final window = CalendarBookingWindowRule<String>(
+      resources: <CalendarResource, CalendarBookingWindow>{
+        stylistA: CalendarBookingWindow(
+          notice: const Duration(hours: 2),
+          horizonDays: 2,
+        ),
+        stylistB: CalendarBookingWindow(
+          notice: const Duration(hours: 25, minutes: 8),
+        ),
+        stylistC: CalendarBookingWindow(horizonDays: 0),
+      },
+    );
+    CalendarEditRules<String> rulesOver(
+      CalendarEditPolicy<String> overlaps,
+      CalendarDayHours hours,
+      List<CalendarBookingRule<String>> rules,
+    ) {
+      return CalendarEditRules<String>(
+        policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+          overlaps,
+          ...rules,
+        ]),
+        hours: hours,
+        slotMinutes: 15,
+      );
+    }
+
+    final variants = <(CalendarEditPolicy<String>, CalendarDayHours)>[
+      (
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        CalendarDayHours.allDay,
+      ),
+      (const NoOverlapsPolicy<String>(), stretch(5, 23)),
+    ];
+    final dates = <DateTime>[
+      DateTime(2026, 3, 8),
+      DateTime(2026, 3, 9),
+      DateTime(2026, 4, 4),
+      DateTime(2026, 4, 21),
+      DateTime(2026, 4, 25),
+      DateTime(2026, 9, 6),
+      DateTime(2026, 11, 1),
+    ];
+    final resourceSets = <Set<CalendarResource>>[
+      <CalendarResource>{},
+      <CalendarResource>{stylistA},
+      <CalendarResource>{stylistB},
+      <CalendarResource>{stylistC},
+      <CalendarResource>{stylistA, stylistB},
+      <CalendarResource>{stylistB, stylistC},
+    ];
+    var compared = 0;
+    var found = 0;
+    var limited = 0;
+    for (final zone in <tz.Location?>[
+      null,
+      tz.getLocation("America/New_York"),
+      tz.getLocation("America/Havana"),
+      tz.getLocation("America/Santiago"),
+    ]) {
+      // [date]'s wall time [hour]:[minute] on the store's clock, as the
+      // device's clock reads that instant.
+      DateTime wall(DateTime date, int hour, [int minute = 0]) {
+        return zone == null
+            ? DateTime(date.year, date.month, date.day, hour, minute)
+            : tz.TZDateTime(
+                zone,
+                date.year,
+                date.month,
+                date.day,
+                hour,
+                minute,
+              ).toLocal();
+      }
+
+      final store = storeOf(<CalendarEntry<String>>[
+        booking(
+          "a",
+          wall(DateTime(2026, 4, 21), 13),
+          wall(DateTime(2026, 4, 21), 14),
+          <CalendarResource>{stylistA},
+        ),
+        booking(
+          "b",
+          wall(DateTime(2026, 11, 1), 0, 30),
+          wall(DateTime(2026, 11, 1), 1, 30),
+          <CalendarResource>{stylistB},
+        ),
+        booking(
+          "c",
+          wall(DateTime(2026, 3, 9), 8),
+          wall(DateTime(2026, 3, 9), 12),
+          <CalendarResource>{stylistC},
+        ),
+      ], zone: zone);
+      for (final (overlaps, hours) in variants) {
+        final module = rulesOver(overlaps, hours, <CalendarBookingRule<String>>[
+          availability,
+          window,
+        ]);
+        final host = rulesOver(overlaps, hours, <CalendarBookingRule<String>>[
+          AsksAsGiven<String>(availability),
+          AsksAsGiven<String>(window),
+        ]);
+        for (final date in dates) {
+          final number = CalendarDates.dayNumber(date);
+          final day = CalendarDates.dateOfDayNumber(number, zone: zone);
+          final clearOf = <CalendarEntry<String>>[
+            for (final shown in store.entriesOn(day)) shown.entry,
+          ];
+          final nows = <CalendarNow>[
+            for (final time in <DateTime>[
+              CalendarDates.addDays(
+                day,
+                -1,
+              ).add(const Duration(hours: 21, minutes: 52)),
+              day.add(const Duration(hours: 1, minutes: 13)),
+            ])
+              CalendarNow(time: time, today: time),
+          ];
+          for (final elapsed in const <Duration>[
+            Duration.zero,
+            Duration(hours: 2, minutes: 5),
+          ]) {
+            final start = CalendarEarliestStart(day, day.add(elapsed));
+            final occurrence = day.add(elapsed + const Duration(hours: 1));
+            for (final resources in resourceSets) {
+              for (final now in nows) {
+                ({DateTime start, DateTime end})? under(
+                  CalendarEditRules<String> rules,
+                  int option,
+                ) {
+                  return switch (option) {
+                    0 => rules.firstSlot(
+                      start,
+                      clearOf: clearOf,
+                      throughSecondPass: true,
+                      resources: resources,
+                      booked: store,
+                      now: now,
+                    ),
+                    1 => rules.firstSlot(
+                      start,
+                      clearOf: clearOf,
+                      occurrence: occurrence,
+                      resources: resources,
+                      booked: store,
+                      now: now,
+                    ),
+                    2 => rules.firstSlot(
+                      start,
+                      clearOf: clearOf,
+                      lengthMinutes: 45,
+                      throughSecondPass: true,
+                      resources: resources,
+                      booked: store,
+                      now: now,
+                    ),
+                    _ => rules.firstSlot(
+                      start,
+                      clearOf: clearOf,
+                      from: 60,
+                      until: 20 * 60,
+                      elapsedMinutes: 50,
+                      throughSecondPass: true,
+                      resources: resources,
+                      booked: store,
+                      now: now,
+                    ),
+                  };
+                }
+
+                (int, int)? instants(({DateTime start, DateTime end})? slot) {
+                  return slot == null
+                      ? null
+                      : (
+                          slot.start.microsecondsSinceEpoch,
+                          slot.end.microsecondsSinceEpoch,
+                        );
+                }
+
+                for (var option = 0; option < 4; option++) {
+                  final answer = instants(under(module, option));
+                  expect(
+                    answer,
+                    instants(under(host, option)),
+                    reason:
+                        "zone ${zone?.name}, $overlaps, "
+                        "${CalendarDates.isoDate(date)}, from $elapsed, "
+                        "$resources, $now, option $option",
+                  );
+                  compared++;
+                  if (answer != null) {
+                    found++;
+                  }
+                  if (option == 0 &&
+                      answer !=
+                          instants(
+                            module.firstSlot(
+                              start,
+                              clearOf: clearOf,
+                              throughSecondPass: true,
+                              resources: resources,
+                              booked: store,
+                            ),
+                          )) {
+                    limited++;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    // Setup sanity: the rules both admitted slots and changed answers.
+    expect(compared, 4 * 2 * 7 * 2 * 6 * 2 * 4);
+    expect(found, greaterThan(compared ~/ 8));
+    expect(limited, greaterThan(compared ~/ 8));
+  });
+}
+
+/// A host's rule that asks [inner] each question and answers as it does, so
+/// the edit rules know it for no rule of the module's.
+final class AsksAsGiven<T> extends CalendarBookingRule<T> {
+  const AsksAsGiven(this.inner);
+
+  final CalendarBookingRule<T> inner;
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<T> ask) {
+    return inner.rangeOf(ask);
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<T> ask,
+    CalendarBookedEntries<T> booked,
+  ) {
+    return inner.answerOf(ask, booked);
+  }
 }

@@ -217,6 +217,13 @@ final class CalendarSlot {
 /// walks test each start once. It steps by [rules]' slot minutes, or by
 /// the query's, which must lie on the grid of [rules]' hours.
 ///
+/// A lane's slot is tested against the entries `CalendarEditRules.firstSlot`
+/// tests a create booking the lane's resource against: under a policy whose
+/// `CalendarEditPolicy.refusesOverlapsByResource` is true, the entries
+/// booked on that resource alone; under any other, every entry [reader]
+/// shows on the day, whatever it is booked on, so one resource's booking
+/// leaves no other resource free at its time.
+///
 /// It reads what it needs through [reader]: the unread days it searches,
 /// and those the booking rules' ranges hold, it reads with
 /// `CalendarEntryReader.prefetch` and waits on, failing with the error of
@@ -429,21 +436,13 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
     int last,
     _SearchReader<T> booked,
   ) {
-    final availabilityRules = <CalendarAvailabilityRule<T>>[];
-    final windowRules = <CalendarBookingWindowRule<T>>[];
-    for (final rule in rules.bookingRules) {
-      if (rule is CalendarAvailabilityRule<T>) {
-        availabilityRules.add(rule);
-      } else if (rule is CalendarBookingWindowRule<T>) {
-        windowRules.add(rule);
-      }
-    }
+    final bookingRules = rules.bookingRules;
     final lanes = <_Lane>[
       if (query.resources.isEmpty)
         _Lane(null, null, null)
       else
         for (final resource in query.resources)
-          _laneOf(resource, windowRules, now),
+          _laneOf(resource, bookingRules, now),
     ];
     final length = query.length;
     final minutes = length.inMinutes;
@@ -514,12 +513,13 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
       }
 
       for (final lane in lanes) {
-        lane.windows = _windowsOf(
-          lane.resource,
-          availabilityRules,
-          day,
-          dayEnd,
-        );
+        lane.windows =
+            availabilityWindowsOf(
+              bookingRules,
+              lane.booking ?? const <CalendarResource>{},
+              day,
+            ) ??
+            <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
         lane.window = 0;
         lane.cursor = null;
         lane.head = nextOf(lane);
@@ -551,88 +551,19 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
     return slots;
   }
 
-  /// The lane of [resource] at [now]: its notice's floor, the latest that
-  /// [windowRules] give it, and the last start its horizon admits, the
-  /// earliest they give it.
+  /// The lane of [resource] at [now]: the notice's floor and the horizon's
+  /// last start the window rules of [bookingRules] give a create booking it
+  /// ([bookingWindowBoundsOf]).
   _Lane _laneOf(
     CalendarResource resource,
-    List<CalendarBookingWindowRule<T>> windowRules,
+    List<CalendarBookingRule<T>> bookingRules,
     CalendarNow now,
   ) {
-    DateTime? noticeFloor;
-    DateTime? lastHorizonStart;
-    for (final rule in windowRules) {
-      final window = rule.resources[resource];
-      if (window == null) {
-        continue;
-      }
-      final floor = now.time.add(window.notice);
-      if (noticeFloor == null || floor.isAfter(noticeFloor)) {
-        noticeFloor = floor;
-      }
-      final horizon = window.horizonDays;
-      if (horizon != null) {
-        final lastStart = CalendarDates.addDays(
-          now.today,
-          horizon + 1,
-        ).subtract(const Duration(microseconds: 1));
-        if (lastHorizonStart == null || lastStart.isBefore(lastHorizonStart)) {
-          lastHorizonStart = lastStart;
-        }
-      }
-    }
-    return _Lane(resource, noticeFloor, lastHorizonStart);
+    final bounds = bookingWindowBoundsOf(bookingRules, <CalendarResource>{
+      resource,
+    }, now);
+    return _Lane(resource, bounds.noticeFloor, bounds.lastStart);
   }
-}
-
-/// The instant ranges of [day], to [dayEnd], that every rule of
-/// [availabilityRules] admits for a create booking [resource], or none
-/// where it is null: its calendar's availability and [resource]'s,
-/// intersected; the whole day where none applies.
-List<({DateTime start, DateTime end})> _windowsOf<T>(
-  CalendarResource? resource,
-  List<CalendarAvailabilityRule<T>> availabilityRules,
-  DateTime day,
-  DateTime dayEnd,
-) {
-  var windows = <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
-  for (final rule in availabilityRules) {
-    final calendar = rule.calendar;
-    if (calendar != null) {
-      windows = _intersected(windows, calendar.rangesOn(day));
-    }
-    final own = resource == null ? null : rule.resources[resource];
-    if (own != null) {
-      windows = _intersected(windows, own.rangesOn(day));
-    }
-  }
-  return windows;
-}
-
-/// The instants both [a] and [b] hold, each a list of ranges in order and
-/// disjoint, as such a list.
-List<({DateTime start, DateTime end})> _intersected(
-  List<({DateTime start, DateTime end})> a,
-  List<({DateTime start, DateTime end})> b,
-) {
-  final both = <({DateTime start, DateTime end})>[];
-  var inA = 0;
-  var inB = 0;
-  while (inA < a.length && inB < b.length) {
-    final one = a[inA];
-    final other = b[inB];
-    final start = one.start.isAfter(other.start) ? one.start : other.start;
-    final end = one.end.isBefore(other.end) ? one.end : other.end;
-    if (start.isBefore(end)) {
-      both.add((start: start, end: end));
-    }
-    if (one.end.isBefore(other.end)) {
-      inA++;
-    } else {
-      inB++;
-    }
-  }
-  return both;
 }
 
 /// One lane of a pass: the slots booking [resource], or none, with the
