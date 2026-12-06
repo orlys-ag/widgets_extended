@@ -152,6 +152,35 @@ day whose availability the reader does not know is refused with
 `CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` and
 `CalendarStoreSlotSearch` look for slots for such a rule within that
 availability.
+- Added zoned data sources to `scheduling`, for a server that keeps its
+bookings on the clock of a named zone. `CalendarZonedDataSource` and, beside
+it, `CalendarZonedAvailabilitySource`, interfaces extending neither
+device-clock one, are asked for the days of the store's zone, stated in one
+`CalendarZonedRead` of the zone, the day starts of the first and last dates
+and the day start after the last, which both calls are given. A write sends
+its entry in `TZDateTime`s of the store's zone, and every time a source
+answers is a `TZDateTime` of any zone, taken at its instant, an all-day entry
+on its dates; a plain `DateTime` fails the call it answers with an
+`ArgumentError`. A source announces a change of days on a zone it names as a
+`CalendarZonedDaysChanged`, or of its availability as a
+`CalendarZonedAvailabilityDaysChanged`, which a `CachingCalendarStore` over
+either kind of source, the second where the store reads availability, reads
+again on the days of its own clock their instants touch, widened to their
+dates; a store over a zoned source takes a `CalendarDaysChanged`, or where
+it reads availability a `CalendarAvailabilityDaysChanged`, as every day
+changed.
+`CachingCalendarStore.zoned` takes such a source with a zone it requires, and
+either constructor throws an `ArgumentError` naming `dataSource` for a source
+of both clocks' interfaces. `CalendarStore.allowsDeviceZone`, true by
+default, answers whether the zone may be set to null; where it is false, as
+over a zoned source, setting null throws an `ArgumentError`, in every build,
+changing nothing. In the kit, `CalendarWorkspaceController.zoned` makes a
+zoned caching store, whose zone its zones hold, and the workspace hands the
+store's `allowsDeviceZone` to its settings sheet. `CalendarSettingsSheet`,
+its `CalendarSettingsZoneSection` and `showCalendarSettings` take
+`offersDeviceZone`, true by default, and so does `CalendarZonePanel`: where
+it is false they offer no device zone and keep the chosen zone from removal,
+so they report no null zone.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with
