@@ -314,11 +314,18 @@ void main() {
           "CalendarCreateRange",
           "CalendarEntry",
         },
+        "lib/scheduling/entries/calendar_occurrence.dart": <String>{
+          "CalendarOccurrenceChange",
+          "CalendarOccurrenceKey",
+        },
         "lib/scheduling/entries/calendar_resource.dart": <String>{
           "CalendarResource",
         },
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
+        },
+        "lib/scheduling/entries/calendar_series.dart": <String>{
+          "CalendarSeries",
         },
         "lib/scheduling/policy/availability_rules.dart": <String>{
           "CalendarAvailabilityRule",
@@ -1176,8 +1183,8 @@ void main() {
     ], isEmpty);
   });
 
-  test("SY19 each availability, window, query, zoned and recurrence class "
-      "whose values a host "
+  test("SY19 each availability, window, query, zoned, recurrence, "
+      "occurrence and series class whose values a host "
       "gives checks them with a throw of an ArgumentError and no assert, and "
       "the doc of each member that throws says it throws an [ArgumentError] "
       "in every build, and none says it asserts or runs in a debug build", () {
@@ -1234,6 +1241,18 @@ void main() {
       (
         path: "lib/scheduling/dates/calendar_recurrence.dart",
         name: "CalendarRecurrenceEnd",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_occurrence.dart",
+        name: "CalendarOccurrenceKey",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_occurrence.dart",
+        name: "CalendarOccurrenceChange",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_series.dart",
+        name: "CalendarSeries",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");

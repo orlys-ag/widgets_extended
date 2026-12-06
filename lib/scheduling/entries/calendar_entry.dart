@@ -1,7 +1,8 @@
 /// One calendar entry, [CalendarEntry]: its id, its start and end, whether
-/// it is all-day, its title, its colour, the host's payload and the
-/// resources it is booked on; and the range of time a create gesture picks,
-/// [CalendarCreateRange], whose times an entry takes.
+/// it is all-day, its title, its colour, the host's payload, the resources
+/// it is booked on and, for an occurrence of a series, its key; and the
+/// range of time a create gesture picks, [CalendarCreateRange], whose times
+/// an entry takes.
 library;
 
 import 'dart:ui' show Color;
@@ -9,6 +10,7 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
+import 'calendar_occurrence.dart';
 import 'calendar_resource.dart';
 
 /// One entry of a calendar, carrying a payload of the host's type [T].
@@ -23,6 +25,9 @@ import 'calendar_resource.dart';
 /// every field is, the [resources] compared as sets, the payload compared
 /// by its own `==` and times compared as instants where either carries a
 /// zone.
+///
+/// An occurrence of a series, as a store answers it, carries its
+/// [occurrenceKey]; every other entry carries none.
 @immutable
 final class CalendarEntry<T> {
   /// An entry from [start] to [end], all-day where [isAllDay].
@@ -45,6 +50,7 @@ final class CalendarEntry<T> {
     required this.payload,
     this.isAllDay = false,
     Set<CalendarResource> resources = const <CalendarResource>{},
+    this.occurrenceKey,
   }) : resources = resources.isEmpty
            ? const <CalendarResource>{}
            : Set<CalendarResource>.unmodifiable(resources) {
@@ -130,9 +136,15 @@ final class CalendarEntry<T> {
   /// entry no one is assigned to, as by default. Unmodifiable.
   final Set<CalendarResource> resources;
 
+  /// The key of the occurrence of a series this entry is, its series' id
+  /// and its original date, whose `CalendarOccurrenceKey.entryId` is the
+  /// entry's [id]; null for an entry that is no occurrence, as by default.
+  final CalendarOccurrenceKey? occurrenceKey;
+
   /// This entry with each field given replaced. A null argument keeps the
-  /// field, so a nullable [T] payload cannot be cleared through it. It
-  /// constructs the copy, so it throws the constructor's [ArgumentError]s.
+  /// field, so a nullable [T] payload cannot be cleared through it, nor an
+  /// [occurrenceKey]. It constructs the copy, so it throws the
+  /// constructor's [ArgumentError]s.
   CalendarEntry<T> copyWith({
     String? id,
     DateTime? start,
@@ -142,6 +154,7 @@ final class CalendarEntry<T> {
     T? payload,
     bool? isAllDay,
     Set<CalendarResource>? resources,
+    CalendarOccurrenceKey? occurrenceKey,
   }) {
     return CalendarEntry<T>(
       id: id ?? this.id,
@@ -152,6 +165,7 @@ final class CalendarEntry<T> {
       payload: payload ?? this.payload,
       isAllDay: isAllDay ?? this.isAllDay,
       resources: resources ?? this.resources,
+      occurrenceKey: occurrenceKey ?? this.occurrenceKey,
     );
   }
 
@@ -165,29 +179,40 @@ final class CalendarEntry<T> {
         other.title == title &&
         other.color == color &&
         setEquals(other.resources, resources) &&
+        other.occurrenceKey == occurrenceKey &&
         other.payload == payload;
   }
 
+  /// The hash of the fields, [occurrenceKey] taking part only where it is
+  /// given, so an entry that is no occurrence hashes as one without the
+  /// field would.
   @override
   int get hashCode {
+    final key = occurrenceKey;
+    final int hash;
     if (resources.isEmpty) {
-      return Object.hash(id, start, end, isAllDay, title, color, payload);
+      hash = Object.hash(id, start, end, isAllDay, title, color, payload);
+    } else {
+      hash = Object.hash(
+        id,
+        start,
+        end,
+        isAllDay,
+        title,
+        color,
+        payload,
+        Object.hashAllUnordered(resources),
+      );
     }
-    return Object.hash(
-      id,
-      start,
-      end,
-      isAllDay,
-      title,
-      color,
-      payload,
-      Object.hashAllUnordered(resources),
-    );
+    return key == null ? hash : Object.hash(hash, key);
   }
 
   @override
   String toString() {
-    final booked = resources.isEmpty ? "" : ", booked on $resources";
+    final key = occurrenceKey;
+    final booked =
+        "${resources.isEmpty ? "" : ", booked on $resources"}"
+        "${key == null ? "" : ", $key"}";
     if (isAllDay) {
       return "CalendarEntry(${id ?? "draft"}, "
           "${CalendarDates.isoDate(start)} to "

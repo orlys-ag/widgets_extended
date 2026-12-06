@@ -86,7 +86,8 @@ int? _firstMonthlyDay(
   final start = _firstPeriodFrom(fromMonth - firstMonth, interval);
   for (var period = start; period <= start + cycle; period++) {
     final month = firstMonth + period * interval;
-    final year = month ~/ 12;
+    // Floored, so a month before year 0 keeps its year.
+    final year = (month - month % 12) ~/ 12;
     if (year > _lastYear) {
       return null;
     }

@@ -7,7 +7,9 @@
 /// weekly hours and dated exceptions a resource or a calendar may be booked in,
 /// on the clock of the zone it names ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
-/// is booked on, and the [CalendarDataSource] contract with the
+/// is booked on; the [CalendarSeries] repeating an entry on a rule, its
+/// occurrences' keys and their own changes ([CalendarOccurrenceKey],
+/// [CalendarOccurrenceChange]); the [CalendarDataSource] contract with the
 /// [CalendarAvailabilitySource] beside it, on the device's clock, and
 /// their counterparts on a named zone's, [CalendarZonedDataSource] and
 /// [CalendarZonedAvailabilitySource]; the limits on edits
@@ -70,8 +72,11 @@ export 'entries/calendar_data_source.dart'
         CalendarZonedDaysChanged,
         CalendarZonedRead;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
+export 'entries/calendar_occurrence.dart'
+    show CalendarOccurrenceChange, CalendarOccurrenceKey;
 export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'entries/calendar_series.dart' show CalendarSeries;
 export 'policy/availability_rules.dart'
     show
         CalendarAvailabilityRule,
