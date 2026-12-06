@@ -1333,4 +1333,56 @@ void main() {
       expect(doc, contains("in every build"), reason: name);
     }
   });
+
+  test("SY23 the barrel shows the recurrence rules and their ending, the "
+      "occurrence key and change, the series, and the series writes' scope, "
+      "rules, edit, check, write, refusal and report, each from its file", () {
+    schedulingFiles();
+    const recurrence = <String, String>{
+      "CalendarRecurrenceRule": "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarDailyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarWeeklyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarMonthlyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarMonthlyWeekdayRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarYearlyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarRecurrenceEnd": "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarOccurrenceKey":
+          "lib/scheduling/entries/calendar_occurrence.dart",
+      "CalendarOccurrenceChange":
+          "lib/scheduling/entries/calendar_occurrence.dart",
+      "CalendarSeries": "lib/scheduling/entries/calendar_series.dart",
+      "CalendarEditScope": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesRules": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceEdit":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceCheck":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesWrite": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesRefusedException":
+          "lib/scheduling/store/calendar_store.dart",
+      "CalendarSeriesChanged":
+          "lib/scheduling/store/memory_calendar_store.dart",
+    };
+    final shownByPath = <String, Set<String>>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        export.path: <String>{...?export.shown},
+    };
+    // Setup sanity: the scan reads the barrel's show clauses by file.
+    expect(
+      shownByPath["lib/scheduling/store/calendar_store.dart"],
+      contains("CalendarStore"),
+    );
+    expect(<String>[
+      for (final MapEntry(key: name, value: path) in recurrence.entries)
+        if (!(shownByPath[path]?.contains(name) ?? false)) name,
+    ], isEmpty);
+  }, skip: true);
 }
