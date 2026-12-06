@@ -28,13 +28,23 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   schedule's instants, and a new start day keeps both wall times.
 - **The data-source contract**: asynchronous reads of the entries covering a
   range of days, and writes that create, replace or delete one entry. A read
-  or write completes with what it stored, or fails with an error.
+  or write completes with what it stored, or fails with an error. Beside
+  it, a source may implement `CalendarAvailabilitySource`, a separate
+  interface: `readAvailability` answers a `CalendarSourceAvailability` of
+  each resource's `CalendarAvailability` and the calendar's, as they hold
+  at every instant of the device days it is asked for, each keeping the
+  zone it names, or naming none and read on the store's clock; one naming
+  none holds the dated exceptions of the asked dates by year, month and
+  day.
 - **Source changes**: a `CalendarSourceChange` is a change the source
   announces, an entry put or removed, a range of days changed, every entry
-  changed, or a kind of the host's own, which a store that does not know it
-  takes as every entry changed. A stream of them delivers them in the order
-  the source made them, with an every-entry change after any stretch in
-  which it may have missed one. Its end means the source announces nothing
-  more, so a source whose changes go on keeps it open across a lost
-  connection. The stream is separate from the data source, so a source
-  without one still serves.
+  changed, the availability of a range of days changed
+  (`CalendarAvailabilityDaysChanged`) or of every day
+  (`CalendarAvailabilityChanged`), which a store whose source answers no
+  availability ignores, or a kind of the host's own, which a store that
+  does not know it takes as every entry changed. A stream of them delivers
+  them in the order the source made them, with an every-entry change after
+  any stretch in which it may have missed one. Its end means the source
+  announces nothing more, so a source whose changes go on keeps it open
+  across a lost connection. The stream is separate from the data source,
+  so a source without one still serves.

@@ -13,6 +13,19 @@ import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import 'calendar_store.dart';
 
+/// The held stretches and the marks [CachingCalendarStore.visitAvailability]
+/// has looked at, in a debug build: each held stretch its search or its walk
+/// reads, and each day whose mark it looks up. Tests read differences.
+int debugHeldAvailabilityLookupCount = 0;
+
+/// Adds one to [debugHeldAvailabilityLookupCount] in a debug build.
+void noteHeldAvailabilityLookup() {
+  assert(() {
+    debugHeldAvailabilityLookupCount++;
+    return true;
+  }());
+}
+
 /// One `read` call in flight, over the store's own [CalendarDates.dayNumber]s
 /// [first] to [last], on the clock the store reads, whatever device days the
 /// data source is asked for.
@@ -100,6 +113,10 @@ class _EntryTime {
 /// store's failed reads.
 typedef _Mark = ({Object error, int order});
 
+/// The availability a read answered, held over the instants from [from] to
+/// [to], in microseconds since the epoch, an exclusive end.
+typedef _Held = ({int from, int to, CalendarSourceAvailability availability});
+
 /// A read day.
 class _Day {
   _Day(this.shownAt, this.filledAt);
@@ -174,6 +191,29 @@ class _Day {
 /// that read answers, so a burst of changes on a shown day being read
 /// costs one more read.
 ///
+/// Where the data source is also a [CalendarAvailabilitySource], each read
+/// asks it for the availability of the read's device days too, in a second
+/// call made once the entries call has returned and the read is still in
+/// flight: the read finishes once both calls have answered, with both
+/// answers, or at the first failure of either, with its error, and drops
+/// the other call's later answer or failure. Every rule above holds for
+/// availability as the read's own: a day is read once a read carrying both
+/// answers fills it, and a read that fails in either call marks the days a
+/// failed read marks. The store holds a read's availability over the
+/// instants of each run of consecutive days it fills, from the run's first
+/// day start to the day start after its last on the store's clock,
+/// replacing what it held there. Nothing else changes what it holds: a
+/// failed read, a write, an announced change, [invalidate] and [refresh]
+/// change nothing held until a read fills the days, and a zone change
+/// keeps it, as it lies over instants. [visitAvailability] visits what the
+/// store holds, and a null availability over each run of consecutive days
+/// marked [readFailed], whose availability the store does not know there;
+/// a read day no failure marks answers what the store holds, as it answers
+/// its entries. A fill that changes what the store holds notifies, as a
+/// change of what it answers. Where the data source is not one, the store
+/// sends no availability call, and holds and visits no availability, its
+/// [readFailed] days included.
+///
 /// A write takes its entry pending from the call until the data source
 /// answers: a move or a resize shows the requested entry meanwhile, and an
 /// update or a delete the stored one. A create shows nothing until the
@@ -227,7 +267,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// is applied without a read, a [CalendarDaysChanged] is an [invalidate]
   /// of its days, or with a zone of the zone days its device days touch,
   /// and a [CalendarAllChanged], a change of a kind it does not know, or an
-  /// error on the stream, is an [invalidate] of every day. The end of
+  /// error on the stream, is an [invalidate] of every day. Where
+  /// [dataSource] is a [CalendarAvailabilitySource], a
+  /// [CalendarAvailabilityDaysChanged] is applied as a [CalendarDaysChanged]
+  /// and a [CalendarAvailabilityChanged] as a [CalendarAllChanged], so the
+  /// days' entries and availability are read again; where it is not, both
+  /// are ignored, as the store holds no availability. The end of
   /// [changes] ends the announcements, and reads nothing: the store then
   /// hears of no change at the source, as a store given no stream, so a
   /// change made there shows once the store reads its day again, as at an
@@ -245,7 +290,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     super.hours,
     super.zone,
     this.readAhead = 0,
-  }) : _dataSource = dataSource {
+  }) : _dataSource = dataSource,
+       _availabilitySource = _availabilitySourceOf(dataSource) {
     if (readAhead < 0) {
       throw ArgumentError.value(
         readAhead,
@@ -269,6 +315,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   final int readAhead;
 
   final CalendarDataSource<T> _dataSource;
+
+  /// [_dataSource] where it also answers availability, and null otherwise,
+  /// which leaves the store reading, holding and visiting no availability.
+  final CalendarAvailabilitySource? _availabilitySource;
+
+  /// [source] where it is a [CalendarAvailabilitySource].
+  static CalendarAvailabilitySource? _availabilitySourceOf(Object source) {
+    return source is CalendarAvailabilitySource ? source : null;
+  }
 
   /// The subscription to the changes the source announces, if any.
   StreamSubscription<CalendarSourceChange<T>>? _changes;
@@ -320,6 +375,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// The count of failed reads, which orders their marks in [_failedDays].
   int _failures = 0;
+
+  /// The availability the reads answered, each over the instants of a run
+  /// of days a read filled, sorted by start and disjoint; neighbours holding
+  /// an `identical` answer are joined. Only a read's fill writes it
+  /// ([_hold]), and nothing clears it, so between zone changes every bound
+  /// is a day start on the store's clock, and every instant of a read day
+  /// lies in one. Empty where [_availabilitySource] is null.
+  final List<_Held> _held = <_Held>[];
 
   /// The days whose marks the [retry] or [refresh] under way ended, while
   /// it sends its reads ([_sendEnded]); null otherwise. A read that fails
@@ -481,7 +544,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     });
   }
 
-  /// Whether [day] is read. A changed day stays read.
+  /// Whether [day] is read: its entries and, where the data source is a
+  /// [CalendarAvailabilitySource], its availability, which one read fills
+  /// together. A changed day stays read.
   @override
   bool isRead(DateTime day) {
     return _days.containsKey(CalendarDates.dayNumber(day));
@@ -1176,6 +1241,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [SynchronousFuture]'s does, finishes it. After [dispose], as when a
   /// source call disposed the store, it sends nothing and completes [done],
   /// as [dispose] completes a refresh's.
+  ///
+  /// Where the store reads availability, the availability call over the
+  /// same device days follows the entries call, made only where the read is
+  /// still in flight once that call returns: not finished within it, nor
+  /// made stale by a zone change or the store disposed from within it. The
+  /// read finishes at the second answer, with both, or at the first
+  /// failure, with its error; the other call's later answer or failure is
+  /// dropped.
   void _send(
     int first,
     int last, {
@@ -1201,19 +1274,65 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         last,
       );
     }
+    final source = _availabilitySource;
+    final firstAsked = CalendarDates.dateOfDayNumber(deviceFirst);
+    final lastAsked = CalendarDates.dateOfDayNumber(deviceLast);
+    // The two calls' answers, each kept until the other's arrives, and
+    // whether the read has finished, after which a call's answer or failure
+    // is dropped.
+    List<CalendarEntry<T>>? entriesAnswer;
+    CalendarSourceAvailability? availabilityAnswer;
+    var finished = false;
+
+    void fail(Object error, StackTrace stackTrace) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      _finishRead(read, error: error);
+    }
+
     _callSource<List<CalendarEntry<T>>>(
       () {
-        return _dataSource.read(
-          CalendarDates.dateOfDayNumber(deviceFirst),
-          CalendarDates.dateOfDayNumber(deviceLast),
-        );
+        return _dataSource.read(firstAsked, lastAsked);
       },
       (entries) {
-        _finishRead(read, entries: entries);
+        if (finished) {
+          return;
+        }
+        if (source == null) {
+          finished = true;
+          _finishRead(read, entries: entries);
+          return;
+        }
+        entriesAnswer = entries;
+        final availability = availabilityAnswer;
+        if (availability != null) {
+          finished = true;
+          _finishRead(read, entries: entries, availability: availability);
+        }
       },
-      (error, stackTrace) {
-        _finishRead(read, error: error);
+      fail,
+    );
+    if (source == null || finished || read.stale || _disposed) {
+      return;
+    }
+    _callSource<CalendarSourceAvailability>(
+      () {
+        return source.readAvailability(firstAsked, lastAsked);
       },
+      (availability) {
+        if (finished) {
+          return;
+        }
+        availabilityAnswer = availability;
+        final entries = entriesAnswer;
+        if (entries != null) {
+          finished = true;
+          _finishRead(read, entries: entries, availability: availability);
+        }
+      },
+      fail,
     );
   }
 
@@ -1290,13 +1409,19 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   void _finishRead(
     _Read read, {
     List<CalendarEntry<T>>? entries,
+    CalendarSourceAvailability? availability,
     Object? error,
   }) {
     if (_disposed || read.stale) {
       return;
     }
     _batch(() {
-      _applyAnswer(read, entries: entries, error: error);
+      _applyAnswer(
+        read,
+        entries: entries,
+        availability: availability,
+        error: error,
+      );
     });
   }
 
@@ -1304,6 +1429,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   void _applyAnswer(
     _Read read, {
     List<CalendarEntry<T>>? entries,
+    CalendarSourceAvailability? availability,
     Object? error,
   }) {
     _reads.remove(read);
@@ -1326,7 +1452,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         answered = null;
       }
     }
-    final changed = answered != null && _applyRead(read, answered);
+    final changed =
+        answered != null &&
+        _applyRead(read, answered, availability: availability);
     _pruneEntryTimes();
     final endedMarks = _endedMarks;
     var failed = false;
@@ -1417,7 +1545,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// fills a day the answer covers without it, the days of both entries
   /// are left changed ([_markBoth]), and the shown ones are read again once
   /// the read answers.
-  bool _applyRead(_Read read, List<CalendarEntry<T>> entries) {
+  ///
+  /// Where given, [availability], the read's availability answer, is held
+  /// over each run of consecutive days the read fills ([_hold]); a change of
+  /// what is held counts as a change.
+  bool _applyRead(
+    _Read read,
+    List<CalendarEntry<T>> entries, {
+    CalendarSourceAvailability? availability,
+  }) {
     final at = read.sentAt;
     final opened = <int>[];
     final filled = <int>[];
@@ -1451,6 +1587,18 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     _index.open(opened);
     var changed = opened.isNotEmpty || unmarked;
+    if (availability != null && filled.isNotEmpty) {
+      var runFirst = filled.first;
+      for (var at = 1; at <= filled.length; at++) {
+        if (at < filled.length && filled[at] == filled[at - 1] + 1) {
+          continue;
+        }
+        changed = _hold(runFirst, filled[at - 1], availability) || changed;
+        if (at < filled.length) {
+          runFirst = filled[at];
+        }
+      }
+    }
     final answered = <String>{};
     final updated = <CalendarEntry<T>>[];
     for (final entry in entries) {
@@ -1559,6 +1707,141 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
+  /// Holds [availability] over the instants from the day start of [first]
+  /// to the day start after [last] on the store's clock, replacing what
+  /// [_held] holds there: a stretch it meets is trimmed, or split where it
+  /// reaches past both ends, and one it covers removed; then neighbours
+  /// holding an `identical` answer are joined. Returns whether what is
+  /// held changed: an instant there held nothing, or a replaced answer
+  /// differs from [availability] ([_availabilityDiffers]), compared up to
+  /// the first that does.
+  bool _hold(int first, int last, CalendarSourceAvailability availability) {
+    final zone = this.zone;
+    final from =
+        dayStartMillis(first, zone) * Duration.microsecondsPerMillisecond;
+    final to =
+        dayStartMillis(last + 1, zone) * Duration.microsecondsPerMillisecond;
+    if (to <= from) {
+      return false;
+    }
+    // The first stretch ending after [from], and the first starting at [to]
+    // or later: those between them meet the new one.
+    var start = _firstHeldEndingAfter(from);
+    var end = start;
+    while (end < _held.length && _held[end].from < to) {
+      end++;
+    }
+    var changed = false;
+    var covered = from;
+    for (var index = start; index < end; index++) {
+      final stretch = _held[index];
+      if (stretch.from > covered) {
+        changed = true;
+      }
+      covered = stretch.to;
+      if (!changed &&
+          _availabilityDiffers(stretch.availability, availability)) {
+        changed = true;
+      }
+    }
+    if (covered < to) {
+      changed = true;
+    }
+    final replacing = <_Held>[];
+    if (start < end) {
+      final head = _held[start];
+      if (head.from < from) {
+        replacing.add((
+          from: head.from,
+          to: from,
+          availability: head.availability,
+        ));
+      }
+    }
+    replacing.add((from: from, to: to, availability: availability));
+    if (start < end) {
+      final tail = _held[end - 1];
+      if (tail.to > to) {
+        replacing.add((from: to, to: tail.to, availability: tail.availability));
+      }
+    }
+    _held.replaceRange(start, end, replacing);
+    // Join the new stretches with their neighbours where they hold an
+    // `identical` answer.
+    end = start + replacing.length;
+    if (start > 0) {
+      start--;
+    }
+    if (end < _held.length) {
+      end++;
+    }
+    for (var index = end - 1; index > start; index--) {
+      final before = _held[index - 1];
+      final after = _held[index];
+      if (before.to == after.from &&
+          identical(before.availability, after.availability)) {
+        _held[index - 1] = (
+          from: before.from,
+          to: after.to,
+          availability: before.availability,
+        );
+        _held.removeAt(index);
+      }
+    }
+    return changed;
+  }
+
+  /// The index in [_held] of the first stretch ending after [instant], in
+  /// microseconds since the epoch, or its length where none does, by a
+  /// binary search that halves its bounds until they meet. Where [noting],
+  /// for [visitAvailability], each stretch it reads is noted
+  /// ([noteHeldAvailabilityLookup]).
+  int _firstHeldEndingAfter(int instant, {bool noting = false}) {
+    var low = 0;
+    var high = _held.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (noting) {
+        noteHeldAvailabilityLookup();
+      }
+      if (_held[middle].to > instant) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return low;
+  }
+
+  /// Whether [answer] differs from [held], the answer the store holds
+  /// where a read's answer replaces it: false where they are `identical`,
+  /// and otherwise as `!=` answers. The store compares the two only to tell
+  /// whether the read changes what it holds, so where comparing them
+  /// throws, as a host's [CalendarDatedHours]'s `==` can, the throw is
+  /// reported through [FlutterError.reportError] and [answer] counts as a
+  /// change.
+  bool _availabilityDiffers(
+    CalendarSourceAvailability held,
+    CalendarSourceAvailability answer,
+  ) {
+    if (identical(held, answer)) {
+      return false;
+    }
+    try {
+      return held != answer;
+    } on Object catch (exception, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: exception,
+          stack: stack,
+          library: "widgets_extended calendar",
+          context: ErrorDescription("while comparing calendar availability"),
+        ),
+      );
+      return true;
+    }
+  }
+
   /// Whether a read sent after the clock [at] filled a day [entry] covers.
   bool _filledAfter(CalendarEntry<T> entry, int at) {
     final first = CalendarDates.dayNumber(entry.start);
@@ -1632,7 +1915,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
-  /// Applies [change], which the source announced.
+  /// Applies [change], which the source announced: a change of
+  /// availability only where the store reads availability, as it holds none
+  /// otherwise.
   void _applyChange(CalendarSourceChange<T> change) {
     if (_disposed) {
       return;
@@ -1647,6 +1932,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           _invalidateDeviceDays(first, last);
         case CalendarAllChanged<T>():
           _changeAll();
+        case CalendarAvailabilityDaysChanged<T>(:final first, :final last):
+          if (_availabilitySource != null) {
+            _invalidateDeviceDays(first, last);
+          }
+        case CalendarAvailabilityChanged<T>():
+          if (_availabilitySource != null) {
+            _changeAll();
+          }
         default:
           // A kind of change the store does not know, which may have
           // changed any entry.
@@ -1812,6 +2105,147 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       CalendarDates.lastDayNumberOf(start, end),
       visit,
     );
+  }
+
+  /// Visits the availability the reads answered over the instants from
+  /// [start] to [end], each stretch as the read that last filled its days
+  /// answered it, and a null availability over the instants of each run of
+  /// consecutive days marked [readFailed] the range meets, from the run's
+  /// first day start to the day start after its last on the store's clock,
+  /// in place of what the store holds there. Visits nothing where the data
+  /// source is not a [CalendarAvailabilitySource], its [readFailed] days
+  /// included.
+  ///
+  /// It finds the first stretch by a binary search of the held stretches
+  /// and walks on from it, one [visit] call per stretch the range meets,
+  /// and, while a day is marked, looks up the mark of each store day the
+  /// range covers; it reads no entry and sends no read. A range within one
+  /// stretch and no marked day passes [start] and [end] themselves and
+  /// allocates nothing. Each held stretch it reads and each mark it looks
+  /// up counts once in [debugHeldAvailabilityLookupCount], in a debug
+  /// build.
+  @override
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    if (_availabilitySource == null) {
+      return false;
+    }
+    final from = start.microsecondsSinceEpoch;
+    final to = end.microsecondsSinceEpoch;
+    if (to <= from) {
+      return false;
+    }
+    final unknown = _failedDays.isEmpty
+        ? const <({int from, int to})>[]
+        : _unknownStretches(start, end, from, to);
+    final zone = this.zone;
+    DateTime timeAt(int instant) {
+      if (instant == from) {
+        return start;
+      }
+      if (instant == to) {
+        return end;
+      }
+      return zone == null
+          ? DateTime.fromMicrosecondsSinceEpoch(instant)
+          : TZDateTime.fromMicrosecondsSinceEpoch(zone, instant);
+    }
+
+    // The next unknown stretch to visit, and the end of the last one
+    // visited, which no held stretch is visited before.
+    var next = 0;
+    var visitedTo = from;
+    var index = _firstHeldEndingAfter(from, noting: true);
+    while (index < _held.length) {
+      noteHeldAvailabilityLookup();
+      final stretch = _held[index];
+      if (stretch.from >= to) {
+        break;
+      }
+      index++;
+      var at = math.max(math.max(stretch.from, from), visitedTo);
+      final until = math.min(stretch.to, to);
+      while (at < until) {
+        if (next < unknown.length && unknown[next].from <= at) {
+          final gap = unknown[next];
+          next++;
+          if (visit(null, timeAt(gap.from), timeAt(gap.to))) {
+            return true;
+          }
+          visitedTo = gap.to;
+          at = math.max(at, gap.to);
+        } else if (next < unknown.length && unknown[next].from < until) {
+          final gapFrom = unknown[next].from;
+          if (visit(stretch.availability, timeAt(at), timeAt(gapFrom))) {
+            return true;
+          }
+          at = gapFrom;
+        } else {
+          if (visit(stretch.availability, timeAt(at), timeAt(until))) {
+            return true;
+          }
+          at = until;
+        }
+      }
+    }
+    for (; next < unknown.length; next++) {
+      final gap = unknown[next];
+      if (visit(null, timeAt(gap.from), timeAt(gap.to))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The instants, in microseconds since the epoch and within [from] to
+  /// [to], the instants of [start] and [end], of each run of consecutive
+  /// days marked [readFailed] from [start]'s day to the last day the range
+  /// covers, each from the run's first day start to the day start after its
+  /// last on the store's clock, in order. Each day's mark looked up is
+  /// noted ([noteHeldAvailabilityLookup]).
+  List<({int from, int to})> _unknownStretches(
+    DateTime start,
+    DateTime end,
+    int from,
+    int to,
+  ) {
+    final zone = this.zone;
+    final stretches = <({int from, int to})>[];
+    void add(int first, int last) {
+      final runFrom =
+          dayStartMillis(first, zone) * Duration.microsecondsPerMillisecond;
+      final runTo =
+          dayStartMillis(last + 1, zone) * Duration.microsecondsPerMillisecond;
+      final clippedFrom = math.max(runFrom, from);
+      final clippedTo = math.min(runTo, to);
+      if (clippedFrom < clippedTo) {
+        stretches.add((from: clippedFrom, to: clippedTo));
+      }
+    }
+
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    int? runFirst;
+    for (var day = CalendarDates.dayNumber(start); day <= last; day++) {
+      noteHeldAvailabilityLookup();
+      if (_failedDays.containsKey(day)) {
+        runFirst ??= day;
+      } else if (runFirst != null) {
+        add(runFirst, day - 1);
+        runFirst = null;
+      }
+    }
+    if (runFirst != null) {
+      add(runFirst, last);
+    }
+    return stretches;
   }
 
   /// Whether [day] shows a marker: it has shown entries, and, while the

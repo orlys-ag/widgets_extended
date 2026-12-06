@@ -214,7 +214,9 @@ final class _StaleDaysRegistration {
 /// entries booked on a set of resources from [entriesBetween], examining
 /// every entry of the days it reads, whatever its resources, so a reader
 /// over a larger source overrides it with a read of those resources alone,
-/// as both stores do.
+/// as both stores do. Its [visitAvailability] visits no availability by
+/// default; a reader over other readers forwards it too, as it forwards
+/// [visitBooked] and [isRead].
 abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
     implements Listenable {
   /// The stale-days listeners, one entry per registration, in the order

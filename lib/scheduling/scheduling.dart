@@ -5,7 +5,8 @@
 /// hours and dated exceptions a resource or a calendar may be booked in,
 /// on the clock of the zone it names ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
-/// is booked on, and the [CalendarDataSource] contract; the limits on edits
+/// is booked on, and the [CalendarDataSource] contract with the
+/// [CalendarAvailabilitySource] beside it; the limits on edits
 /// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
 /// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
 /// rules on [CalendarBookingRule], among them the availability and
@@ -41,10 +42,14 @@ export 'dates/calendar_dates.dart'
 export 'entries/calendar_data_source.dart'
     show
         CalendarAllChanged,
+        CalendarAvailabilityChanged,
+        CalendarAvailabilityDaysChanged,
+        CalendarAvailabilitySource,
         CalendarDataSource,
         CalendarDaysChanged,
         CalendarEntryPut,
         CalendarEntryRemoved,
+        CalendarSourceAvailability,
         CalendarSourceChange;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
 export 'entries/calendar_resource.dart' show CalendarResource;

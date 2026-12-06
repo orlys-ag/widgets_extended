@@ -9062,7 +9062,7 @@ class _PromptPointerState extends MultiDragPointerState {
 /// What a timed grid's booking rules read ([_TimedGridState._booked]): the
 /// store's entries with the grid's held move requests in place of their
 /// stored entries ([_TimedGridState._visitBooked]), over the days the
-/// store has read.
+/// store has read, and the availability the store holds.
 final class _GridBookingReader<T> extends CalendarBookingReader<T> {
   _GridBookingReader(this._grid);
 
@@ -9081,5 +9081,19 @@ final class _GridBookingReader<T> extends CalendarBookingReader<T> {
   @override
   bool isRead(DateTime day) {
     return _grid.widget.store.isRead(day);
+  }
+
+  @override
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    return _grid.widget.store.visitAvailability(start, end, visit);
   }
 }

@@ -286,10 +286,14 @@ void main() {
         },
         "lib/scheduling/entries/calendar_data_source.dart": <String>{
           "CalendarAllChanged",
+          "CalendarAvailabilityChanged",
+          "CalendarAvailabilityDaysChanged",
+          "CalendarAvailabilitySource",
           "CalendarDataSource",
           "CalendarDaysChanged",
           "CalendarEntryPut",
           "CalendarEntryRemoved",
+          "CalendarSourceAvailability",
           "CalendarSourceChange",
         },
         "lib/scheduling/entries/calendar_entry.dart": <String>{
@@ -443,7 +447,10 @@ void main() {
       "CalendarDatedHours",
       "CalendarSlotSearch",
     };
-    const interfaces = <String>{"CalendarDataSource"};
+    const interfaces = <String>{
+      "CalendarDataSource",
+      "CalendarAvailabilitySource",
+    };
     final shown = <String>{
       for (final export in exportsOf(
         File(barrelPath).readAsStringSync(),
@@ -1221,5 +1228,5 @@ void main() {
       for (final name in source)
         if (!shown.contains(name)) name,
     ], isEmpty);
-  }, skip: true);
+  });
 }

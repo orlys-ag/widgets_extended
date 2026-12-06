@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
+import '../entries/calendar_data_source.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import '../policy/availability_rules.dart';
@@ -598,9 +599,10 @@ final class _Lane {
 }
 
 /// The booking reader a pass asks the rules through: it forwards
-/// [visitBooked] to the reader, and answers [isRead] as the reader does,
-/// recording each day it is asked of that the reader has not read, in
-/// [unread], and each whose read failed, in [failed], by day number.
+/// [visitBooked] and [visitAvailability] to the reader, and answers
+/// [isRead] as the reader does, recording each day it is asked of that the
+/// reader has not read, in [unread], and each whose read failed, in
+/// [failed], by day number.
 final class _SearchReader<T> extends CalendarBookingReader<T> {
   _SearchReader(this._reader);
 
@@ -623,6 +625,20 @@ final class _SearchReader<T> extends CalendarBookingReader<T> {
     bool Function(CalendarEntry<T> entry) visit,
   ) {
     return _reader.visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    return _reader.visitAvailability(start, end, visit);
   }
 
   @override
