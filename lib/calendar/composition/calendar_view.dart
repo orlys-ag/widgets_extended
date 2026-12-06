@@ -125,8 +125,9 @@ CalendarViewKind calendarOpeningView(
 ///   sharing a step. Where the policy holds booking rules
 ///   ([CalendarEditPolicy.bookingRules]), a step is taken only where they
 ///   admit it, and they refuse a step whose range for a rule holds a day
-///   the store has not read ([CalendarScheduleUnreadDays]); where they
-///   leave no step, as where that range holds such a day for every step,
+///   the store has not read, or a day it has read whose availability it
+///   does not know ([CalendarScheduleUnreadDays]); where they leave no
+///   step, as where that range holds such a day for every step,
 ///   the report takes the first step of the hours from the earliest
 ///   start.
 ///

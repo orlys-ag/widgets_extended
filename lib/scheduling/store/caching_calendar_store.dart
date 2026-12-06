@@ -2120,10 +2120,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// and walks on from it, one [visit] call per stretch the range meets,
   /// and, while a day is marked, looks up the mark of each store day the
   /// range covers; it reads no entry and sends no read. A range within one
-  /// stretch and no marked day passes [start] and [end] themselves and
-  /// allocates nothing. Each held stretch it reads and each mark it looks
-  /// up counts once in [debugHeldAvailabilityLookupCount], in a debug
-  /// build.
+  /// stretch and no marked day passes [start] and [end] themselves to
+  /// [visit], building no time and no list. Each held stretch it reads and
+  /// each mark it looks up counts once in
+  /// [debugHeldAvailabilityLookupCount], in a debug build.
   @override
   bool visitAvailability(
     DateTime start,

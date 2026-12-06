@@ -17,7 +17,7 @@ import 'package:widgets_extended/widgets_extended.dart';
 import '../../calendar/view_doubles.dart';
 import '../../scheduling/policy/booking_doubles.dart';
 import '../../scheduling/store/availability_source_doubles.dart'
-    show HeldAvailabilitySource, salonHoursOfA;
+    show HeldAvailabilitySource, HeldCall, salonHoursOfA;
 import 'schedule_driver.dart';
 import 'schedule_harness.dart';
 import 'workspace_harness.dart';
@@ -300,6 +300,56 @@ class CreatingReads extends HeldReads {
   Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
     created.add(draft);
     return Future<CalendarEntry<String>>.value(draft.copyWith(id: "made"));
+  }
+}
+
+/// A data source reading through a [HeldAvailabilitySource], [held],
+/// whose calls the test answers, that stores each create it is sent,
+/// recording it in [created], so a Save the form lets through closes the
+/// form and stores the entry.
+final class CreatingAvailabilitySource
+    implements CalendarDataSource<String>, CalendarAvailabilitySource {
+  final HeldAvailabilitySource held = HeldAvailabilitySource();
+
+  final List<CalendarEntry<String>> created = <CalendarEntry<String>>[];
+
+  /// The `read` calls [held] holds.
+  List<HeldCall<List<CalendarEntry<String>>>> get reads {
+    return held.reads;
+  }
+
+  /// The `readAvailability` calls [held] holds.
+  List<HeldCall<CalendarSourceAvailability>> get availabilityReads {
+    return held.availabilityReads;
+  }
+
+  @override
+  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
+    return held.read(first, last);
+  }
+
+  @override
+  Future<CalendarSourceAvailability> readAvailability(
+    DateTime first,
+    DateTime last,
+  ) {
+    return held.readAvailability(first, last);
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    created.add(draft);
+    return Future<CalendarEntry<String>>.value(draft.copyWith(id: "made"));
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    return held.replace(entry);
+  }
+
+  @override
+  Future<void> delete(String id) {
+    return held.delete(id);
   }
 }
 
@@ -803,7 +853,7 @@ void main() {
       "nothing; once a retry reads A's hours, it names A unavailable", (
     tester,
   ) async {
-    final source = HeldAvailabilitySource();
+    final source = CreatingAvailabilitySource();
     final store = CachingCalendarStore<String>(
       dataSource: source,
       readAhead: 0,
@@ -831,7 +881,7 @@ void main() {
     expect(startMessage(tester), strings.scheduleUnreadDaysMessage);
     await saveTitled(tester, "Cut");
     expect(formFinder(), findsOneWidget);
-    expect(store.entriesOn(wednesday), isEmpty);
+    expect(source.created, isEmpty);
     expect(source.reads, hasLength(reads));
     expect(source.availabilityReads, hasLength(availabilityReads));
 
@@ -856,6 +906,54 @@ void main() {
     expect(startMessage(tester), strings.scheduleUnavailableMessage);
     await saveTitled(tester, "Cut");
     expect(formFinder(), findsOneWidget);
+    expect(source.created, isEmpty);
     expect(store.entriesOn(wednesday), isEmpty);
+  });
+
+  testWidgets("KV4 over a store holding A's hours whose read of Wednesday "
+      "again failed, the create form names the unread days under Start and "
+      "refuses Save, reading nothing", (tester) async {
+    final source = CreatingAvailabilitySource();
+    final store = CachingCalendarStore<String>(
+      dataSource: source,
+      readAhead: 0,
+    );
+    addTearDown(store.dispose);
+    const strings = DefaultCalendarKitLocalizations();
+    final policy = CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+      perStylist,
+      CalendarAvailabilityRule<String>(fromReader: true),
+    ]);
+    store.show(DateTime(2026, 4, 20), DateTime(2026, 4, 26));
+    source.reads.single.answer(<CalendarEntry<String>>[]);
+    source.availabilityReads.single.answer(
+      CalendarSourceAvailability(
+        resources: <CalendarResource, CalendarAvailability>{
+          stylistA: salonHoursOfA(),
+        },
+      ),
+    );
+    await tester.pump();
+    store.invalidate(wednesday, wednesday);
+    source.reads.last.answer(<CalendarEntry<String>>[]);
+    source.availabilityReads.last.fail(StateError("e"));
+    await tester.pump();
+    // Setup sanity: Wednesday was read, and its read again failed.
+    expect(store.isRead(wednesday), isTrue);
+    expect(store.readFailed(wednesday), isTrue);
+    final reads = source.reads.length;
+    final availabilityReads = source.availabilityReads.length;
+
+    await pumpOpener(
+      tester,
+      createOver(store, at(10), at(11), resources: onA, policy: policy),
+    );
+    expect(startMessage(tester), strings.scheduleUnreadDaysMessage);
+    await saveTitled(tester, "Cut");
+    expect(formFinder(), findsOneWidget);
+    expect(source.created, isEmpty);
+    expect(store.entriesOn(wednesday), isEmpty);
+    expect(source.reads, hasLength(reads));
+    expect(source.availabilityReads, hasLength(availabilityReads));
   });
 }
