@@ -2,9 +2,10 @@
 /// checks a draft's resources against the store and keeps a stored entry's
 /// through Save, hands the rules' warnings to its fields, checks again at
 /// a store change a rule's range sees, and names the module's booking
-/// refusals; the workspace passes its create resources to the calendar and
-/// the create form, and its slot search to the calendar, and hands a
-/// written move's warnings to its host.
+/// refusals, among them those of the availability a caching store reads
+/// from its data source; the workspace passes its create resources to the
+/// calendar and the create form, and its slot search to the calendar, and
+/// hands a written move's warnings to its host.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,8 @@ import 'package:widgets_extended/widgets_extended.dart';
 
 import '../../calendar/view_doubles.dart';
 import '../../scheduling/policy/booking_doubles.dart';
+import '../../scheduling/store/availability_source_doubles.dart'
+    show HeldAvailabilitySource, salonHoursOfA;
 import 'schedule_driver.dart';
 import 'schedule_harness.dart';
 import 'workspace_harness.dart';
@@ -793,5 +796,66 @@ void main() {
       CalendarEntryForm.scheduleProblemMessage(far, strings: words),
       "Within 30 days.",
     );
+  });
+
+  testWidgets("KV3 over a store whose availability read failed, the create "
+      "form names the unread days under Start and refuses Save, reading "
+      "nothing; once a retry reads A's hours, it names A unavailable", (
+    tester,
+  ) async {
+    final source = HeldAvailabilitySource();
+    final store = CachingCalendarStore<String>(
+      dataSource: source,
+      readAhead: 0,
+    );
+    addTearDown(store.dispose);
+    const strings = DefaultCalendarKitLocalizations();
+    final policy = CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+      perStylist,
+      CalendarAvailabilityRule<String>(fromReader: true),
+    ]);
+    store.show(DateTime(2026, 4, 20), DateTime(2026, 4, 26));
+    source.reads.single.answer(<CalendarEntry<String>>[]);
+    source.availabilityReads.single.fail(StateError("e"));
+    await tester.pump();
+    // Setup sanity: Wednesday's read failed.
+    expect(store.isRead(wednesday), isFalse);
+    expect(store.readFailed(wednesday), isTrue);
+    final reads = source.reads.length;
+    final availabilityReads = source.availabilityReads.length;
+
+    await pumpOpener(
+      tester,
+      createOver(store, at(18), at(19), resources: onA, policy: policy),
+    );
+    expect(startMessage(tester), strings.scheduleUnreadDaysMessage);
+    await saveTitled(tester, "Cut");
+    expect(formFinder(), findsOneWidget);
+    expect(store.entriesOn(wednesday), isEmpty);
+    expect(source.reads, hasLength(reads));
+    expect(source.availabilityReads, hasLength(availabilityReads));
+
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+    store.retry();
+    source.reads.last.answer(<CalendarEntry<String>>[]);
+    source.availabilityReads.last.answer(
+      CalendarSourceAvailability(
+        resources: <CalendarResource, CalendarAvailability>{
+          stylistA: salonHoursOfA(),
+        },
+      ),
+    );
+    await tester.pump();
+    expect(store.isRead(wednesday), isTrue);
+    expect(store.readFailed(wednesday), isFalse);
+    await pumpOpener(
+      tester,
+      createOver(store, at(18), at(19), resources: onA, policy: policy),
+    );
+    expect(startMessage(tester), strings.scheduleUnavailableMessage);
+    await saveTitled(tester, "Cut");
+    expect(formFinder(), findsOneWidget);
+    expect(store.entriesOn(wednesday), isEmpty);
   });
 }

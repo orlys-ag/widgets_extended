@@ -151,9 +151,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   grid of the `slotMinutes` the search steps by, the rules' or the query's:
   not the timed grid's slot of the calendar's vocabulary. The default searches
   each day from the later of the query's first day and today, each
-  resource in the windows its availability rules admit and its booking
-  windows bound, and answers the slots in the order of their starts, ties
-  in the query's resource order. It reads in rounds through the reader's
+  resource in the windows its availability rules admit, those of a
+  `fromReader` rule within the availability the reader holds, and its
+  booking windows bound, and answers the slots in the order of their
+  starts, ties in the query's resource order. It reads in rounds through the reader's
   own members: it prefetches the unread days it searches and those the
   booking rules' ranges hold and waits on them, runs again after each
   wait or a zone change, answers a stale day over the entries the reader

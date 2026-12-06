@@ -610,7 +610,12 @@ final class CalendarEditRules<T> {
   /// outside every range of the day their availabilities admit a start of a
   /// create booking [resources] in, before the latest floor their notices
   /// give one of [resources], or after the last start the earliest of their
-  /// horizons admits. On a day they leave no such start, it tests no slot.
+  /// horizons admits. An availability rule whose
+  /// [CalendarAvailabilityRule.fromReader] is true limits those ranges by
+  /// the availability its reader, [booked] or the reader over [clearOf],
+  /// holds over the day (`CalendarBookingReader.visitAvailability`), and
+  /// leaves no start where the reader does not know it. On a day they leave
+  /// no such start, it tests no slot.
   ///
   /// Throws an [ArgumentError], in every build, for a [lengthMinutes] or
   /// an [elapsedMinutes] under 1, and for an [elapsedMinutes] given beside
@@ -689,12 +694,26 @@ final class CalendarEditRules<T> {
     }
     final created = resources ?? const <CalendarResource>{};
     final ruled = now != null && bookingRules.isNotEmpty;
+    final ruleReader = !ruled
+        ? null
+        : booked ??
+              CalendarBookingReader<T>.of(
+                clearOf,
+                first: start.day,
+                last: start.day,
+              );
     // The starts the module's availability and window rules leave the
-    // create: they refuse each slot from any other start, whatever its end,
-    // so the walk passes over such a slot unasked, and a day they leave no
-    // start on holds no slot.
+    // create, the availability rules reading [ruleReader]'s availability
+    // where they read a reader: they refuse each slot from any other start,
+    // whatever its end, so the walk passes over such a slot unasked, and a
+    // day they leave no start on holds no slot.
     final windows = ruled
-        ? availabilityWindowsOf(bookingRules, created, start.day)
+        ? availabilityWindowsOf(
+            bookingRules,
+            created,
+            start.day,
+            reader: ruleReader,
+          )
         : null;
     final bounds = ruled
         ? bookingWindowBoundsOf(bookingRules, created, now)
@@ -717,14 +736,6 @@ final class CalendarEditRules<T> {
         ? _secondPassOf(start, reading, from)
         : null;
     final byResource = refusesOverlapsByResource;
-    final ruleReader = !ruled
-        ? null
-        : booked ??
-              CalendarBookingReader<T>.of(
-                clearOf,
-                first: start.day,
-                last: start.day,
-              );
     // The first slot whose sharing entries the policy all allows, which the
     // scan holds while it looks on for a slot no entry shares.
     ({DateTime start, DateTime end})? held;

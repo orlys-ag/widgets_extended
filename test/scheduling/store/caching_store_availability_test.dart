@@ -230,6 +230,95 @@ Matcher atInstant(DateTime time) {
   }, "at the instant of $time");
 }
 
+/// The time "such a store" is asked at: Monday 2026-04-20 at 07:00, today
+/// Monday.
+final CalendarNow mondayMorning = CalendarNow(
+  time: DateTime(2026, 4, 20, 7),
+  today: DateTime(2026, 4, 20),
+);
+
+/// What the schedule check under [salonRules] finds in the change of
+/// [entry] to [start] to [end], reading through [booked], at [now].
+List<CalendarScheduleProblem> problemsOf(
+  CalendarBookingReader<String> booked,
+  CalendarEntry<String> entry,
+  DateTime start,
+  DateTime end, {
+  CalendarNow? now,
+}) {
+  return CalendarScheduleCheck<String>(
+    schedule: CalendarSchedule.of(start, end, isAllDay: false),
+    rules: salonRules(),
+    now: now ?? mondayMorning,
+    entry: entry,
+    booked: booked,
+  ).problems;
+}
+
+/// The first slot [salonRules] give a create booking [resources] from
+/// [start], told the time and reading through [booked].
+({DateTime start, DateTime end})? firstSlotOf(
+  CalendarBookingReader<String> booked,
+  DateTime start,
+  Set<CalendarResource> resources,
+) {
+  return salonRules().firstSlot(
+    CalendarEarliestStart(CalendarDates.dateOnly(start), start),
+    resources: resources,
+    booked: booked,
+    now: mondayMorning,
+  );
+}
+
+/// The default search over [store] under [salonRules] for [resource],
+/// 45 minutes, from [from] over [days] days, at [now].
+Future<List<CalendarSlot>> searchOf(
+  CachingCalendarStore<String> store,
+  CalendarResource resource,
+  DateTime from, {
+  int days = 1,
+  CalendarNow? now,
+}) {
+  return CalendarStoreSlotSearch<String>(
+    reader: store,
+    rules: salonRules(),
+    now: () {
+      return now ?? mondayMorning;
+    },
+  ).searchSlots(
+    CalendarSlotQuery(
+      length: const Duration(minutes: 45),
+      resources: <CalendarResource>[resource],
+      from: from,
+      days: days,
+    ),
+  );
+}
+
+/// The slot of A from [start] for 45 minutes.
+CalendarSlot slotOfA(DateTime start) {
+  return CalendarSlot(
+    start: start,
+    end: start.add(const Duration(minutes: 45)),
+    resource: stylistA,
+  );
+}
+
+/// A's unavailability from the start.
+const List<CalendarScheduleProblem> unavailableA = <CalendarScheduleProblem>[
+  CalendarScheduleUnavailable(stylistA, atEnd: false),
+];
+
+/// A store showing the week of 2026-04-20 whose read answered
+/// [salonEntries] and [salonAvailability].
+Future<Rig> salonRig({int readAhead = 0}) async {
+  final rig = Rig(readAhead: readAhead);
+  addTearDown(rig.dispose);
+  rig.store.show(monday, sunday);
+  await rig.answerLast(salonAvailability(), entries: salonEntries());
+  return rig;
+}
+
 void main() {
   setUpAll(ensureZones);
 
@@ -1048,5 +1137,650 @@ void main() {
     final daysMarked = costOf(small.store, hourStart, daysEnd);
     expect(daysMarked.visits, daysSmall.visits);
     expect(daysMarked.lookups, daysSmall.lookups + 4);
+  });
+
+  test("AS2 over a store reading the source's hours, the schedule check, "
+      "firstSlot and the default search answer from them, and over a store "
+      "reading none they limit nothing", () async {
+    final rig = await salonRig();
+    final store = rig.store;
+    final entries = salonEntries();
+    final a1 = entries[0];
+    final b1 = entries[1];
+    final n1 = entries[2];
+    expect(
+      problemsOf(
+        store,
+        a1,
+        hourOf(monday, 17).add(const Duration(minutes: 30)),
+        hourOf(monday, 18).add(const Duration(minutes: 30)),
+      ),
+      unavailableA,
+    );
+    expect(
+      problemsOf(
+        store,
+        b1,
+        hourOf(monday, 17).add(const Duration(minutes: 30)),
+        hourOf(monday, 18).add(const Duration(minutes: 30)),
+      ),
+      isEmpty,
+    );
+    expect(
+      problemsOf(store, n1, hourOf(wednesday, 10), hourOf(wednesday, 11)),
+      const <CalendarScheduleProblem>[CalendarScheduleClosed(atEnd: false)],
+    );
+    expect(
+      firstSlotOf(store, hourOf(monday, 8), <CalendarResource>{
+        stylistA,
+      })?.start,
+      hourOf(monday, 9),
+    );
+    expect(
+      firstSlotOf(store, hourOf(monday, 8), <CalendarResource>{
+        stylistB,
+      })?.start,
+      hourOf(monday, 8),
+    );
+    final slots = await searchOf(store, stylistA, monday, days: 7);
+    expect(slots, <CalendarSlot>[slotOfA(hourOf(monday, 9))]);
+    expect(salonHoursOfA().holds(slots.single.start, slots.single.end), isTrue);
+
+    final fake = FakeDataSource();
+    final plain = CachingCalendarStore<String>(dataSource: fake);
+    addTearDown(plain.dispose);
+    plain.show(monday, sunday);
+    fake.calls.single.succeed(entries);
+    await settle();
+    // Setup sanity: the plain store read the week.
+    expect(plain.isRead(monday), isTrue);
+    expect(
+      problemsOf(
+        plain,
+        a1,
+        hourOf(monday, 17).add(const Duration(minutes: 30)),
+        hourOf(monday, 18).add(const Duration(minutes: 30)),
+      ),
+      isEmpty,
+    );
+  });
+
+  test("AS3 an announced availability change, a change of every day, a "
+      "change of all entries and a refresh each read availability again, "
+      "and the next check and search answer from the new hours", () async {
+    final rig = await salonRig();
+    final store = rig.store;
+    final a1 = salonEntries().first;
+    final offs = <CalendarDatedHours>[];
+    CalendarSourceAvailability withOff(DateTime day) {
+      offs.add(
+        CalendarTimeOff(
+          day,
+          hours: <CalendarDayHours>[CalendarDayHours(9 * 60, 13 * 60)],
+        ),
+      );
+      return salonAvailability(dated: offs);
+    }
+
+    final cases = <(DateTime, void Function())>[
+      (
+        tuesday,
+        () {
+          rig.announce(
+            CalendarAvailabilityDaysChanged<String>(tuesday, tuesday),
+          );
+        },
+      ),
+      (
+        thursday,
+        () {
+          rig.announce(const CalendarAvailabilityChanged<String>());
+        },
+      ),
+      (
+        dayOf(4, 24),
+        () {
+          rig.announce(const CalendarAllChanged<String>());
+        },
+      ),
+      (
+        monday,
+        () {
+          unawaited(store.refresh());
+        },
+      ),
+    ];
+    for (final (day, change) in cases) {
+      expect(
+        problemsOf(store, a1, hourOf(day, 10), hourOf(day, 11)),
+        isEmpty,
+        reason: "$day",
+      );
+      final answer = withOff(day);
+      final sent = rig.source.reads.length;
+      change();
+      expect(rig.source.reads, hasLength(sent + 1), reason: "$day");
+      expect(rig.source.availabilityReads, hasLength(sent + 1), reason: "$day");
+      final read = rig.source.reads.last;
+      expect(
+        CalendarDates.dayNumber(read.first),
+        lessThanOrEqualTo(CalendarDates.dayNumber(day)),
+        reason: "$day",
+      );
+      expect(
+        CalendarDates.dayNumber(read.last),
+        greaterThanOrEqualTo(CalendarDates.dayNumber(day)),
+        reason: "$day",
+      );
+      await rig.answerLast(answer, entries: salonEntries());
+      expect(
+        problemsOf(store, a1, hourOf(day, 10), hourOf(day, 11)),
+        unavailableA,
+        reason: "$day",
+      );
+      expect(await searchOf(store, stylistA, day), <CalendarSlot>[
+        slotOfA(hourOf(day, 13)),
+      ], reason: "$day");
+    }
+  });
+
+  test("AS4 a failed availability read marks the week with its error, "
+      "refuses as unread, gives firstSlot no slot and fails the search; a "
+      "retry reads it again", () async {
+    final rig = Rig();
+    addTearDown(rig.dispose);
+    final store = rig.store;
+    final a1 = salonEntries().first;
+    store.show(monday, sunday);
+    rig.source.reads.single.answer(salonEntries());
+    const e = AvailabilityFailure("e");
+    rig.source.availabilityReads.single.fail(e);
+    await settle();
+    for (var offset = 0; offset < 7; offset++) {
+      expect(store.readFailed(CalendarDates.addDays(monday, offset)), isTrue);
+    }
+    expect(store.status, CalendarLoadStatus.failed);
+    expect(store.loadError, same(e));
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      <CalendarScheduleProblem>[CalendarScheduleUnreadDays(thursday, thursday)],
+    );
+    expect(firstSlotOf(store, thursday, <CalendarResource>{stylistA}), isNull);
+    final sent = rig.source.reads.length;
+    await expectLater(
+      searchOf(store, stylistA, thursday, days: 3),
+      throwsA(same(e)),
+    );
+    expect(rig.source.reads, hasLength(sent));
+    expect(rig.source.availabilityReads, hasLength(sent));
+
+    store.retry();
+    await rig.answerLast(salonAvailability(), entries: salonEntries());
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      isEmpty,
+    );
+    expect(await searchOf(store, stylistA, thursday, days: 3), <CalendarSlot>[
+      slotOfA(hourOf(thursday, 9)),
+    ]);
+  });
+
+  test("AS5 an availability call held after the entries call answered "
+      "refuses as unread until it answers", () async {
+    final rig = Rig();
+    addTearDown(rig.dispose);
+    final a1 = salonEntries().first;
+    rig.store.show(monday, sunday);
+    rig.source.reads.single.answer(salonEntries());
+    await settle();
+    expect(
+      problemsOf(rig.store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      <CalendarScheduleProblem>[CalendarScheduleUnreadDays(thursday, thursday)],
+    );
+    rig.source.availabilityReads.single.answer(salonAvailability());
+    await settle();
+    expect(
+      problemsOf(rig.store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      isEmpty,
+    );
+  });
+
+  test("AS6 A's hours on Los Angeles's clock over a store on New York's "
+      "answer 12:00 to 20:00 there across both clock changes, the source "
+      "asked for device days; after a zone change to Paris an unread day "
+      "refuses until read", () async {
+    final newYork = tz.getLocation("America/New_York");
+    final losAngeles = tz.getLocation("America/Los_Angeles");
+    final paris = tz.getLocation("Europe/Paris");
+    CalendarAvailability hoursOfA({
+      Iterable<CalendarDatedHours> dated = const <CalendarDatedHours>[],
+    }) {
+      return CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.workweek,
+          <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+        ),
+        dated: dated,
+        zone: losAngeles,
+      );
+    }
+
+    final a1 = CalendarEntry<String>(
+      id: "a1",
+      start: tz.TZDateTime(newYork, 2026, 3, 1, 10),
+      end: tz.TZDateTime(newYork, 2026, 3, 1, 11),
+      title: "a1",
+      color: const Color(0xFF3366CC),
+      payload: "a1",
+      resources: <CalendarResource>{stylistA},
+    );
+    final early = CalendarNow(
+      time: tz.TZDateTime(newYork, 2026, 2, 1, 7),
+      today: tz.TZDateTime(newYork, 2026, 2, 1),
+    );
+    final weeks = <DateTime>[
+      DateTime(2026, 3, 2),
+      DateTime(2026, 3, 9),
+      DateTime(2026, 10, 26),
+      DateTime(2026, 11, 2),
+    ];
+    final days = <DateTime>[
+      DateTime(2026, 3, 6),
+      DateTime(2026, 3, 9),
+      DateTime(2026, 10, 30),
+      DateTime(2026, 11, 2),
+    ];
+    for (var index = 0; index < weeks.length; index++) {
+      final source = HeldAvailabilitySource()
+        ..answersNow = true
+        ..entriesOf = (first, last) {
+          return <CalendarEntry<String>>[a1];
+        }
+        ..availabilityOf = (first, last) {
+          return CalendarSourceAvailability(
+            resources: <CalendarResource, CalendarAvailability>{
+              stylistA: hoursOfA(),
+            },
+          );
+        };
+      final store = CachingCalendarStore<String>(
+        dataSource: source,
+        zone: newYork,
+      );
+      addTearDown(store.dispose);
+      final week = weeks[index];
+      store.show(week, CalendarDates.addDays(week, 6));
+      expect(store.status, CalendarLoadStatus.ready);
+      final day = days[index];
+      DateTime wall(int hour, [int minute = 0]) {
+        return tz.TZDateTime(
+          newYork,
+          day.year,
+          day.month,
+          day.day,
+          hour,
+          minute,
+        );
+      }
+
+      final reason = CalendarDates.isoDate(day);
+      expect(
+        problemsOf(store, a1, wall(12), wall(20), now: early),
+        isEmpty,
+        reason: reason,
+      );
+      expect(
+        problemsOf(store, a1, wall(11, 45), wall(12, 45), now: early),
+        unavailableA,
+        reason: reason,
+      );
+      expect(
+        problemsOf(store, a1, wall(19, 45), wall(20, 45), now: early),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleUnavailable(stylistA, atEnd: true),
+        ],
+        reason: reason,
+      );
+      expect(source.availabilityReadsNow, source.readsNow, reason: reason);
+      expect(source.readsNow, isNotEmpty, reason: reason);
+    }
+
+    // A's extra hours of Los Angeles's Sunday 2026-03-08, 21:00 to 23:00,
+    // which the source answers only where the asked device days' instants
+    // touch that date there.
+    final extraDay = tz.TZDateTime(losAngeles, 2026, 3, 8);
+    final extraSource = HeldAvailabilitySource()
+      ..answersNow = true
+      ..availabilityOf = (first, last) {
+        final from = DateTime(first.year, first.month, first.day);
+        final to = DateTime(last.year, last.month, last.day + 1);
+        final touches =
+            from.isBefore(CalendarDates.addDays(extraDay, 1)) &&
+            to.isAfter(extraDay);
+        return CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: hoursOfA(
+              dated: <CalendarDatedHours>[
+                if (touches)
+                  CalendarExtraHours(DateTime(2026, 3, 8), <CalendarDayHours>[
+                    CalendarDayHours(21 * 60, 23 * 60),
+                  ]),
+              ],
+            ),
+          },
+        );
+      };
+    final extraStore = CachingCalendarStore<String>(
+      dataSource: extraSource,
+      readAhead: 0,
+      zone: newYork,
+    );
+    addTearDown(extraStore.dispose);
+    extraStore.show(DateTime(2026, 3, 9), DateTime(2026, 3, 9));
+    expect(
+      problemsOf(
+        extraStore,
+        a1,
+        tz.TZDateTime(newYork, 2026, 3, 9),
+        tz.TZDateTime(newYork, 2026, 3, 9, 2),
+        now: early,
+      ),
+      isEmpty,
+    );
+
+    final source = HeldAvailabilitySource();
+    final store = CachingCalendarStore<String>(
+      dataSource: source,
+      readAhead: 0,
+      zone: newYork,
+    );
+    addTearDown(store.dispose);
+    store.show(DateTime(2026, 3, 9), DateTime(2026, 3, 15));
+    source.reads.single.answer(<CalendarEntry<String>>[]);
+    source.availabilityReads.single.answer(
+      CalendarSourceAvailability(
+        resources: <CalendarResource, CalendarAvailability>{
+          stylistA: hoursOfA(),
+        },
+      ),
+    );
+    await settle();
+    store.zone = paris;
+    final parisMonday = tz.TZDateTime(paris, 2026, 3, 9);
+    expect(store.isRead(parisMonday), isFalse);
+    final inParis = CalendarNow(
+      time: tz.TZDateTime(paris, 2026, 2, 1, 7),
+      today: tz.TZDateTime(paris, 2026, 2, 1),
+    );
+    expect(
+      problemsOf(
+        store,
+        a1,
+        tz.TZDateTime(paris, 2026, 3, 9, 18),
+        tz.TZDateTime(paris, 2026, 3, 9, 19),
+        now: inParis,
+      ),
+      <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(parisMonday, parisMonday),
+      ],
+    );
+    for (var index = 1; index < source.reads.length; index++) {
+      source.reads[index].answer(<CalendarEntry<String>>[]);
+      source.availabilityReads[index].answer(
+        CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: hoursOfA(),
+          },
+        ),
+      );
+    }
+    await settle();
+    expect(store.isRead(parisMonday), isTrue);
+    expect(
+      problemsOf(
+        store,
+        a1,
+        tz.TZDateTime(paris, 2026, 3, 9, 18),
+        tz.TZDateTime(paris, 2026, 3, 9, 19),
+        now: inParis,
+      ),
+      isEmpty,
+    );
+    expect(
+      problemsOf(
+        store,
+        a1,
+        tz.TZDateTime(paris, 2026, 3, 9, 16),
+        tz.TZDateTime(paris, 2026, 3, 9, 17),
+        now: inParis,
+      ),
+      unavailableA,
+    );
+  });
+
+  test("AS11 a read day whose availability read failed refuses as unread "
+      "for every edit path, until a retry ends its mark; a refresh's failed "
+      "read marks nothing and leaves the held hours refusing", () async {
+    final rig = await salonRig();
+    final store = rig.store;
+    final entries = salonEntries();
+    final a1 = entries[0];
+    final b1 = entries[1];
+    final offThursday = withTimeOff(thursday);
+    rig.announce(CalendarAvailabilityDaysChanged<String>(thursday, thursday));
+    const e = AvailabilityFailure("e");
+    rig.source.reads.last.fail(e);
+    await settle();
+    // Setup sanity: Thursday is read and marked.
+    expect(store.isRead(thursday), isTrue);
+    expect(store.readFailed(thursday), isTrue);
+    final unread = <CalendarScheduleProblem>[
+      CalendarScheduleUnreadDays(thursday, thursday),
+    ];
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      unread,
+    );
+    expect(
+      problemsOf(store, b1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      unread,
+    );
+    expect(firstSlotOf(store, thursday, <CalendarResource>{stylistA}), isNull);
+    var sent = rig.source.reads.length;
+    await expectLater(searchOf(store, stylistA, thursday), throwsA(same(e)));
+    expect(rig.source.reads, hasLength(sent));
+
+    store.retry();
+    expect(store.readFailed(thursday), isFalse);
+    sent = rig.source.reads.length;
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      isEmpty,
+    );
+    expect(await searchOf(store, stylistA, thursday), <CalendarSlot>[
+      slotOfA(hourOf(thursday, 9)),
+    ]);
+    expect(rig.source.reads, hasLength(sent));
+    await rig.answerLast(offThursday, entries: entries);
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      unavailableA,
+    );
+    expect(await searchOf(store, stylistA, thursday), <CalendarSlot>[
+      slotOfA(hourOf(thursday, 13)),
+    ]);
+
+    final friday = dayOf(4, 24);
+    expect(
+      problemsOf(store, a1, hourOf(friday, 18), hourOf(friday, 19)),
+      unavailableA,
+    );
+    Object? failure;
+    unawaited(
+      store.refresh().catchError((Object error) {
+        failure = error;
+      }),
+    );
+    const f = AvailabilityFailure("f");
+    rig.source.reads.last.fail(f);
+    await settle();
+    expect(failure, same(f));
+    for (var offset = 0; offset < 7; offset++) {
+      expect(store.readFailed(CalendarDates.addDays(monday, offset)), isFalse);
+    }
+    expect(
+      problemsOf(store, a1, hourOf(thursday, 10), hourOf(thursday, 11)),
+      unavailableA,
+    );
+    expect(
+      problemsOf(store, a1, hourOf(friday, 18), hourOf(friday, 19)),
+      unavailableA,
+    );
+  });
+
+  test("AS12 the windows meeting at a stretch's bound are joined, so the "
+      "default search finds a slot across the bound", () async {
+    final newYork = tz.getLocation("America/New_York");
+    final losAngeles = tz.getLocation("America/Los_Angeles");
+    final rig = Rig(zone: newYork);
+    addTearDown(rig.dispose);
+    final allDay = everyDayOfA(0, 24, zone: newYork);
+    final again = everyDayOfA(0, 24, zone: newYork);
+    // Setup sanity: the two answers are equal and not the same.
+    expect(again, allDay);
+    expect(identical(again, allDay), isFalse);
+    final a1 = CalendarEntry<String>(
+      id: "a1",
+      start: tz.TZDateTime(newYork, 2026, 4, 19, 3),
+      end: tz.TZDateTime(newYork, 2026, 4, 19, 23, 30),
+      title: "a1",
+      color: const Color(0xFF3366CC),
+      payload: "a1",
+      resources: <CalendarResource>{stylistA},
+    );
+    rig.store.show(dayOf(4, 13), dayOf(4, 19));
+    await rig.answerLast(allDay, entries: <CalendarEntry<String>>[a1]);
+    rig.store.show(monday, sunday);
+    await rig.answerLast(again);
+    rig.store.zone = losAngeles;
+    final laSunday = tz.TZDateTime(losAngeles, 2026, 4, 19);
+    final laMonday = tz.TZDateTime(losAngeles, 2026, 4, 20);
+    final split = tz.TZDateTime(losAngeles, 2026, 4, 19, 21);
+    final visits = visitsOf(rig.store, laSunday, laMonday);
+    expect(answersOf(visits), <CalendarSourceAvailability?>[allDay, again]);
+    expect(visits.first.to, atInstant(split));
+    expect(rig.store.storedEntry("a1"), isNotNull);
+
+    final early = CalendarNow(
+      time: tz.TZDateTime(losAngeles, 2026, 4, 13, 7),
+      today: tz.TZDateTime(losAngeles, 2026, 4, 13),
+    );
+    final slots = await searchOf(rig.store, stylistA, laSunday, now: early);
+    expect(slots, hasLength(1));
+    expect(
+      slots.single.start,
+      atInstant(tz.TZDateTime(losAngeles, 2026, 4, 19, 20, 30)),
+    );
+    expect(
+      slots.single.end,
+      atInstant(tz.TZDateTime(losAngeles, 2026, 4, 19, 21, 15)),
+    );
+  });
+
+  group("AS14 the default search over the store's marks", () {
+    test("after a refresh's failed read the search answers from the held "
+        "hours and sends nothing", () async {
+      final rig = await salonRig();
+      unawaited(rig.store.refresh().catchError((Object error) {}));
+      rig.source.reads.last.fail(const AvailabilityFailure("f"));
+      await settle();
+      final sent = rig.source.reads.length;
+      expect(await searchOf(rig.store, stylistA, tuesday), <CalendarSlot>[
+        slotOfA(hourOf(tuesday, 9)),
+      ]);
+      expect(rig.source.reads, hasLength(sent));
+      expect(rig.source.availabilityReads, hasLength(sent));
+    });
+
+    test("a show's take-over keeps a retry's failure from marking a day, "
+        "and the search answers from the held hours until the read taken "
+        "over answers", () async {
+      final rig = await salonRig();
+      final store = rig.store;
+      store.show(dayOf(4, 13), dayOf(4, 19));
+      await rig.answerLast(salonAvailability());
+      rig.announce(CalendarAvailabilityDaysChanged<String>(tuesday, tuesday));
+      store.prefetch(tuesday, tuesday);
+      rig.source.reads.last.fail(const AvailabilityFailure("e"));
+      await settle();
+      // Setup sanity: the prefetch's failure marked Tuesday.
+      expect(store.readFailed(tuesday), isTrue);
+      final monday27 = dayOf(4, 27);
+      store.prefetch(tuesday, monday27);
+      final x = rig.source.reads.length - 1;
+      expect(rig.source.reads[x].first, tuesday);
+      expect(rig.source.reads[x].last, monday27);
+      store.retry(tuesday, tuesday);
+      final w = rig.source.reads.length - 1;
+      expect(rig.source.reads[w].first, tuesday);
+      expect(rig.source.reads[w].last, tuesday);
+      store.show(monday27, monday27);
+      expect(rig.source.reads, hasLength(w + 1));
+      final notified = rig.notifications;
+      rig.source.reads[w].fail(const AvailabilityFailure("f"));
+      await settle();
+      expect(store.readFailed(tuesday), isFalse);
+      expect(rig.notifications, notified);
+      expect(await searchOf(store, stylistA, tuesday), <CalendarSlot>[
+        slotOfA(hourOf(tuesday, 9)),
+      ]);
+      expect(rig.source.reads, hasLength(w + 1));
+      await rig.answer(x, withTimeOff(tuesday), entries: salonEntries());
+      expect(await searchOf(store, stylistA, tuesday), <CalendarSlot>[
+        slotOfA(hourOf(tuesday, 13)),
+      ]);
+    });
+
+    test("a search whose read's availability call throws fails with its "
+        "error and marks the day", () async {
+      final rig = await salonRig();
+      const p = AvailabilityFailure("p");
+      rig.source.availabilityThrown = p;
+      final monday27 = dayOf(4, 27);
+      final sent = rig.source.reads.length;
+      await expectLater(
+        searchOf(rig.store, stylistA, monday27),
+        throwsA(same(p)),
+      );
+      expect(rig.source.reads, hasLength(sent + 1));
+      expect(rig.source.reads.last.first, monday27);
+      expect(rig.source.reads.last.last, monday27);
+      expect(rig.store.readFailed(monday27), isTrue);
+      expect(rig.store.loadErrorOf(monday27, monday27), same(p));
+    });
+
+    test("a search waits on an unread day until both of its read's calls "
+        "answer", () async {
+      final rig = await salonRig();
+      final monday27 = dayOf(4, 27);
+      final sent = rig.source.reads.length;
+      List<CalendarSlot>? slots;
+      unawaited(
+        searchOf(rig.store, stylistA, monday27).then((found) {
+          slots = found;
+        }),
+      );
+      await settle();
+      expect(rig.source.reads, hasLength(sent + 1));
+      expect(rig.source.availabilityReads, hasLength(sent + 1));
+      expect(rig.source.reads.last.first, monday27);
+      expect(rig.source.availabilityReads.last.last, monday27);
+      rig.source.reads.last.answer(<CalendarEntry<String>>[]);
+      await settle();
+      expect(slots, isNull);
+      rig.source.availabilityReads.last.answer(salonAvailability());
+      await settle();
+      expect(slots, <CalendarSlot>[slotOfA(hourOf(monday27, 9))]);
+    });
   });
 }

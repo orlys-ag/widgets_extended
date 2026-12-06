@@ -1,6 +1,7 @@
 /// The availability rule and the notice-and-horizon rule: what each asks of
 /// a change, the refusals each answers through the edit rules and the
-/// schedule check, the range each reads, and their values.
+/// schedule check, the range each reads, and their values; and the
+/// availability rule's reading of the availability its reader holds.
 library;
 
 import 'dart:ui' show Color;
@@ -10,9 +11,11 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/policy/booking.dart'
     show debugBookedEntryVisitCount;
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
-    show debugOverlapCandidateCount;
+    show debugCalendarChangeCount, debugOverlapCandidateCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
+import '../store/availability_source_doubles.dart'
+    show salonAvailability, salonCalendarHours, salonHoursOfA;
 import '../store/caching_calendar_store_test.dart' show FakeDataSource;
 import '../zones.dart';
 import 'booking_doubles.dart';
@@ -109,6 +112,32 @@ List<CalendarScheduleProblem> problemsOf(
     resources: resources,
     booked: booked,
   ).problems;
+}
+
+/// One stretch a [StretchReader] holds: its availability, or null for one
+/// it does not know, from [from] to [to].
+typedef Stretch = ({
+  CalendarSourceAvailability? availability,
+  DateTime from,
+  DateTime to,
+});
+
+/// The refusals [rules] answer of [candidate] through [booked] at
+/// [earlier], each answer moving `debugOverlapCandidateCount`,
+/// `debugCalendarChangeCount` and `debugBookedEntryVisitCount` by none.
+List<CalendarScheduleProblem> refusalsOf(
+  CalendarEditRules<String> rules,
+  CalendarOverlapCandidate<String> candidate,
+  CalendarBookingReader<String> booked,
+) {
+  final candidates = debugOverlapCandidateCount;
+  final changes = debugCalendarChangeCount;
+  final visits = debugBookedEntryVisitCount;
+  final refusals = rules.bookingAnswerOf(candidate, booked, earlier).refusals;
+  expect(debugOverlapCandidateCount, candidates);
+  expect(debugCalendarChangeCount, changes);
+  expect(debugBookedEntryVisitCount, visits);
+  return refusals;
 }
 
 void main() {
@@ -1087,6 +1116,671 @@ void main() {
     expect(found, greaterThan(compared ~/ 8));
     expect(limited, greaterThan(compared ~/ 8));
   });
+
+  group("AR9 the rule reads its reader's availability only where its "
+      "fromReader is true, every availability it asks limiting the change", () {
+    final monday = DateTime(2026, 4, 20);
+    final tuesday = DateTime(2026, 4, 21);
+    final wednesday = DateTime(2026, 4, 22);
+    final sunday = DateTime(2026, 4, 26);
+    const stylistC = Stylist("c");
+    final a = booking("a", on(6, 10), on(6, 11), <CalendarResource>{stylistA});
+    final b = booking("b", on(6, 10), on(6, 11), <CalendarResource>{stylistB});
+    final n = booking("n", on(6, 10), on(6, 11), <CalendarResource>{});
+    final entries = <CalendarEntry<String>>[a, b, n];
+
+    /// A reader of the week's entries holding [stretches].
+    StretchReader readerOf(List<Stretch> stretches) {
+      return StretchReader(
+        entries,
+        first: monday,
+        last: sunday,
+        stretches: stretches,
+      );
+    }
+
+    /// One stretch over the whole week holding [availability].
+    StretchReader weekOf(CalendarSourceAvailability availability) {
+      return readerOf(<Stretch>[
+        (availability: availability, from: monday, to: on(7, 0)),
+      ]);
+    }
+
+    /// Every day from [from] to [to].
+    CalendarAvailability daily(int from, int to) {
+      return CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.all,
+          <CalendarDayHours>[stretch(from, to)],
+        ),
+      );
+    }
+
+    /// [entry] moved to [start] to [end], booking [resources] where given.
+    CalendarOverlapCandidate<String> moved(
+      CalendarEntry<String> entry,
+      DateTime start,
+      DateTime end, {
+      Set<CalendarResource>? resources,
+    }) {
+      return CalendarOverlapCandidate<String>(
+        entry: entry,
+        start: start,
+        end: end,
+        resources: resources,
+      );
+    }
+
+    /// A create from [start] to [end] booking [resources].
+    CalendarOverlapCandidate<String> created(
+      DateTime start,
+      DateTime end,
+      Set<CalendarResource> resources,
+    ) {
+      return CalendarOverlapCandidate<String>(
+        start: start,
+        end: end,
+        resources: resources,
+      );
+    }
+
+    const unavailableA = <CalendarScheduleProblem>[
+      CalendarScheduleUnavailable(stylistA, atEnd: false),
+    ];
+
+    test("where fromReader is false, nothing reads the reader and only the "
+        "values limit", () {
+      final rule = CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{stylistA: workweek},
+      );
+      final rules = rulesOf(rule);
+      final narrow = weekOf(
+        CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: daily(9, 12),
+          },
+          calendar: daily(10, 11),
+        ),
+      );
+      expect(
+        rule.rangeOf(
+          CalendarBookingAsk<String>(
+            candidate: moved(a, on(0, 13), on(0, 14)),
+            now: earlier,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        refusalsOf(rules, moved(a, on(0, 13), on(0, 14)), narrow),
+        isEmpty,
+      );
+      expect(
+        refusalsOf(rules, moved(a, on(0, 18), on(0, 19)), narrow),
+        unavailableA,
+      );
+      expect(
+        refusalsOf(rules, moved(n, on(0, 13), on(0, 14)), narrow),
+        isEmpty,
+      );
+      expect(
+        rules
+            .firstSlot(
+              CalendarEarliestStart(monday, on(0, 12)),
+              resources: <CalendarResource>{stylistA},
+              booked: narrow,
+              now: earlier,
+            )
+            ?.start,
+        on(0, 12),
+      );
+      expect(
+        problemsOf(rules, on(0, 13), on(0, 14), entry: a, booked: narrow),
+        isEmpty,
+      );
+      expect(narrow.visits, 0);
+    });
+
+    test("where fromReader is true, the stretch's hours of A and of the "
+        "calendar limit the change, and B, which it names nothing for, is "
+        "not limited", () {
+      final rules = rulesOf(CalendarAvailabilityRule<String>(fromReader: true));
+      final salon = weekOf(salonAvailability());
+      expect(
+        refusalsOf(rules, moved(a, on(0, 18), on(0, 19)), salon),
+        unavailableA,
+      );
+      expect(
+        refusalsOf(rules, moved(a, on(0, 16, 30), on(0, 17, 30)), salon),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleUnavailable(stylistA, atEnd: true),
+        ],
+      );
+      expect(refusalsOf(rules, moved(b, on(0, 18), on(0, 19)), salon), isEmpty);
+      expect(
+        refusalsOf(rules, moved(n, on(2, 10), on(2, 11)), salon),
+        const <CalendarScheduleProblem>[CalendarScheduleClosed(atEnd: false)],
+      );
+      expect(refusalsOf(rules, moved(n, on(0, 10), on(0, 11)), salon), isEmpty);
+      expect(salon.visits, greaterThan(0));
+    });
+
+    test("the values and the stretch's hours both limit, one refusal each", () {
+      final rules = rulesOf(
+        CalendarAvailabilityRule<String>(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: CalendarAvailability(
+              weekly: CalendarWeeklyHours.on(
+                CalendarWeekdaySet.workweek,
+                <CalendarDayHours>[stretch(9, 12)],
+              ),
+            ),
+          },
+          fromReader: true,
+        ),
+      );
+      final salon = weekOf(salonAvailability());
+      expect(refusalsOf(rules, moved(a, on(0, 10), on(0, 11)), salon), isEmpty);
+      expect(
+        refusalsOf(rules, moved(a, on(0, 13), on(0, 14)), salon),
+        unavailableA,
+      );
+      expect(
+        refusalsOf(rules, moved(a, on(0, 8), on(0, 9)), salon),
+        unavailableA,
+      );
+    });
+
+    test("a change keeping a stored entry's times reads nothing, and one "
+        "adding B asks B alone; a create on no resource gets the own-times "
+        "range only under fromReader", () {
+      final rule = CalendarAvailabilityRule<String>(fromReader: true);
+      final rules = rulesOf(rule);
+      final both = <CalendarResource>{stylistA, stylistB};
+      final kept = moved(a, a.start, a.end);
+      final keptWithB = moved(a, a.start, a.end, resources: both);
+      expect(
+        rule.rangeOf(CalendarBookingAsk<String>(candidate: kept, now: earlier)),
+        isNull,
+      );
+      final closedToB = weekOf(
+        CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: salonHoursOfA(),
+            stylistB: salonHoursOfA(),
+          },
+          calendar: salonCalendarHours(),
+        ),
+      );
+      expect(refusalsOf(rules, kept, closedToB), isEmpty);
+      expect(closedToB.visits, 0);
+      expect(
+        rule.rangeOf(
+          CalendarBookingAsk<String>(candidate: keptWithB, now: earlier),
+        ),
+        isNotNull,
+      );
+      expect(
+        refusalsOf(rules, keptWithB, closedToB),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleUnavailable(stylistB, atEnd: false),
+        ],
+      );
+      final openToB = weekOf(
+        CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: salonHoursOfA(),
+            stylistB: daily(0, 24),
+          },
+          calendar: salonCalendarHours(),
+        ),
+      );
+      expect(refusalsOf(rules, keptWithB, openToB), isEmpty);
+
+      final create = CalendarBookingAsk<String>(
+        candidate: created(on(0, 10), on(0, 11), <CalendarResource>{}),
+        now: earlier,
+      );
+      final range = rule.rangeOf(create);
+      expect(range?.start, on(0, 10));
+      expect(range?.end, on(0, 11));
+      expect(range?.resources, isEmpty);
+      expect(CalendarAvailabilityRule<String>().rangeOf(create), isNull);
+    });
+
+    test("across two stretches each limits its own instants, and the "
+        "refusals come in order, the calendar's first", () {
+      final rules = rulesOf(CalendarAvailabilityRule<String>(fromReader: true));
+      final split = readerOf(<Stretch>[
+        (
+          availability: CalendarSourceAvailability(
+            resources: <CalendarResource, CalendarAvailability>{
+              stylistA: daily(0, 24),
+              stylistB: daily(8, 24),
+            },
+          ),
+          from: monday,
+          to: on(0, 12),
+        ),
+        (
+          availability: CalendarSourceAvailability(
+            resources: <CalendarResource, CalendarAvailability>{
+              stylistA: daily(13, 17),
+            },
+          ),
+          from: on(0, 12),
+          to: on(7, 0),
+        ),
+      ]);
+      expect(
+        refusalsOf(rules, moved(a, on(0, 11), on(0, 12, 30)), split),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleUnavailable(stylistA, atEnd: true),
+        ],
+      );
+      expect(refusalsOf(rules, moved(a, on(0, 11), on(0, 12)), split), isEmpty);
+      expect(
+        refusalsOf(rules, moved(b, on(0, 11), on(0, 12, 30)), split),
+        isEmpty,
+      );
+      expect(
+        refusalsOf(rules, moved(b, on(0, 7), on(0, 8)), split),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleUnavailable(stylistB, atEnd: false),
+        ],
+      );
+
+      final closed = weekOf(
+        CalendarSourceAvailability(
+          resources: <CalendarResource, CalendarAvailability>{
+            stylistA: salonHoursOfA(),
+            stylistC: salonHoursOfA(),
+          },
+          calendar: salonCalendarHours(),
+        ),
+      );
+      expect(
+        refusalsOf(
+          rules,
+          created(on(2, 18), on(2, 19), <CalendarResource>{stylistA, stylistC}),
+          closed,
+        ),
+        const <CalendarScheduleProblem>[
+          CalendarScheduleClosed(atEnd: false),
+          CalendarScheduleUnavailable(stylistA, atEnd: false),
+          CalendarScheduleUnavailable(stylistC, atEnd: false),
+        ],
+      );
+    });
+
+    test("a stretch whose availability the reader does not know refuses as "
+        "unread, alone", () {
+      final rules = rulesOf(CalendarAvailabilityRule<String>(fromReader: true));
+      final unknown = readerOf(<Stretch>[
+        (
+          availability: CalendarSourceAvailability(
+            resources: <CalendarResource, CalendarAvailability>{
+              stylistA: workweek,
+            },
+          ),
+          from: monday,
+          to: tuesday,
+        ),
+        (availability: null, from: tuesday, to: wednesday),
+      ]);
+      // Setup sanity: the reader has read Tuesday.
+      expect(unknown.isRead(tuesday), isTrue);
+      final unread = <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(tuesday, tuesday),
+      ];
+      expect(
+        refusalsOf(rules, moved(a, on(0, 16), on(1, 10)), unknown),
+        unread,
+      );
+      expect(
+        refusalsOf(rules, moved(b, on(1, 10), on(1, 11)), unknown),
+        unread,
+      );
+      expect(
+        refusalsOf(rules, moved(a, on(0, 10), on(0, 11)), unknown),
+        isEmpty,
+      );
+      expect(
+        problemsOf(rules, on(1, 10), on(1, 11), entry: b, booked: unknown),
+        unread,
+      );
+    });
+
+    test("over an in-memory store the rule is not limited by the reader", () {
+      final store = storeOf(entries);
+      final rules = rulesOf(CalendarAvailabilityRule<String>(fromReader: true));
+      expect(refusalsOf(rules, moved(a, on(0, 22), on(0, 23)), store), isEmpty);
+      expect(refusalsOf(rules, moved(n, on(2, 22), on(2, 23)), store), isEmpty);
+    });
+
+    test("fromReader takes part in ==, hashCode and toString", () {
+      final reading = CalendarAvailabilityRule<String>(fromReader: true);
+      final again = CalendarAvailabilityRule<String>(fromReader: true);
+      final values = CalendarAvailabilityRule<String>();
+      expect(again, reading);
+      expect(again.hashCode, reading.hashCode);
+      expect(values, isNot(reading));
+      expect(values.hashCode, isNot(reading.hashCode));
+      expect(reading.toString(), contains("fromReader: true"));
+      expect(values.toString(), "CalendarAvailabilityRule({}, calendar: null)");
+    });
+  });
+
+  test("AR10 firstSlot under a rule reading its reader answers as under a "
+      "host rule asking it of each slot, on the device's clock and New "
+      "York's, across a day of two stretches, a day of an unknown "
+      "stretch and the days Havana's clock skips or repeats an hour, "
+      "building the candidates a values rule of the same hours builds", () {
+    const stylistC = Stylist("c");
+    final losAngeles = tz.getLocation("America/Los_Angeles");
+    final paris = tz.getLocation("Europe/Paris");
+    final morning = CalendarSourceAvailability(
+      resources: <CalendarResource, CalendarAvailability>{
+        stylistA: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.workweek,
+            <CalendarDayHours>[stretch(9, 12), stretch(13, 17)],
+          ),
+          zone: losAngeles,
+        ),
+        stylistB: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            <CalendarDayHours>[CalendarDayHours(30, 150), stretch(22, 24)],
+          ),
+        ),
+        stylistC: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.workweek,
+            <CalendarDayHours>[stretch(8, 18)],
+          ),
+          dated: <CalendarDatedHours>[
+            CalendarTimeOff(
+              DateTime(2026, 4, 21),
+              hours: <CalendarDayHours>[stretch(10, 15)],
+            ),
+          ],
+          zone: paris,
+        ),
+      },
+      calendar: CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.all,
+          const <CalendarDayHours>[CalendarDayHours.allDay],
+        ),
+        dated: <CalendarDatedHours>[CalendarHoliday(DateTime(2026, 4, 25))],
+      ),
+    );
+    final evening = CalendarSourceAvailability(
+      resources: <CalendarResource, CalendarAvailability>{
+        stylistA: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            <CalendarDayHours>[stretch(10, 20)],
+          ),
+          zone: losAngeles,
+        ),
+        stylistB: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            <CalendarDayHours>[stretch(6, 18, startMinute: 30)],
+          ),
+        ),
+        stylistC: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            const <CalendarDayHours>[CalendarDayHours.allDay],
+          ),
+          zone: paris,
+        ),
+      },
+      calendar: CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.all,
+          <CalendarDayHours>[stretch(7, 22)],
+        ),
+      ),
+    );
+    final reading = CalendarAvailabilityRule<String>(fromReader: true);
+    CalendarEditRules<String> rulesWith(CalendarBookingRule<String> rule) {
+      return CalendarEditRules<String>(
+        policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+          const NoResourceOverlapsPolicy<String, Stylist>(),
+          rule,
+        ]),
+        hours: CalendarDayHours.allDay,
+        slotMinutes: 15,
+      );
+    }
+
+    CalendarEditRules<String> valuesOf(CalendarSourceAvailability held) {
+      return rulesWith(
+        CalendarAvailabilityRule<String>(
+          resources: held.resources,
+          calendar: held.calendar,
+        ),
+      );
+    }
+
+    final module = rulesWith(reading);
+    final host = rulesWith(AsksAsGiven<String>(reading));
+    final ofMorning = valuesOf(morning);
+    final ofEvening = valuesOf(evening);
+    // The values rule of the day whose stretch from 12:00 is unknown: the
+    // evening's resources, and its calendar's hours before 12:00 alone.
+    final ofEveningMorning = rulesWith(
+      CalendarAvailabilityRule<String>(
+        resources: evening.resources,
+        calendar: CalendarAvailability(
+          weekly: CalendarWeeklyHours.on(
+            CalendarWeekdaySet.all,
+            <CalendarDayHours>[stretch(7, 12)],
+          ),
+        ),
+      ),
+    );
+    final dates = <DateTime>[
+      for (var day = 20; day <= 26; day++) DateTime(2026, 4, day),
+      DateTime(2026, 3, 8),
+      DateTime(2026, 11, 1),
+    ];
+    final resourceSets = <Set<CalendarResource>>[
+      <CalendarResource>{stylistA},
+      <CalendarResource>{stylistB},
+      <CalendarResource>{stylistC},
+      <CalendarResource>{},
+    ];
+    var compared = 0;
+    var found = 0;
+    var counted = 0;
+    var limited = 0;
+    for (final zone in <tz.Location?>[
+      null,
+      tz.getLocation("America/New_York"),
+    ]) {
+      // [date]'s wall time [hour]:[minute] on the reader's clock.
+      DateTime wall(DateTime date, int hour, [int minute = 0]) {
+        return zone == null
+            ? DateTime(date.year, date.month, date.day, hour, minute)
+            : tz.TZDateTime(
+                zone,
+                date.year,
+                date.month,
+                date.day,
+                hour,
+                minute,
+              );
+      }
+
+      DateTime dayOf(DateTime date) {
+        return CalendarDates.dateOfDayNumber(
+          CalendarDates.dayNumber(date),
+          zone: zone,
+        );
+      }
+
+      final split = DateTime(2026, 4, 22);
+      final unknown = DateTime(2026, 4, 24);
+      final reader = StretchReader(
+        <CalendarEntry<String>>[
+          booking(
+            "a",
+            wall(DateTime(2026, 4, 21), 13),
+            wall(DateTime(2026, 4, 21), 14),
+            <CalendarResource>{stylistA},
+          ),
+          booking(
+            "b",
+            wall(DateTime(2026, 11, 1), 0, 30),
+            wall(DateTime(2026, 11, 1), 1, 30),
+            <CalendarResource>{stylistB},
+          ),
+          booking("c", wall(split, 14), wall(split, 16), <CalendarResource>{
+            stylistC,
+          }),
+        ],
+        first: dayOf(DateTime(2026, 3, 1)),
+        last: dayOf(DateTime(2026, 11, 30)),
+        stretches: <Stretch>[
+          (
+            availability: morning,
+            from: dayOf(DateTime(2026, 3, 1)),
+            to: wall(split, 12),
+          ),
+          (availability: evening, from: wall(split, 12), to: wall(unknown, 12)),
+          (
+            availability: null,
+            from: wall(unknown, 12),
+            to: dayOf(DateTime(2026, 4, 25)),
+          ),
+          (
+            availability: morning,
+            from: dayOf(DateTime(2026, 4, 25)),
+            to: dayOf(DateTime(2026, 12, 1)),
+          ),
+        ],
+      );
+      for (final date in dates) {
+        final day = dayOf(date);
+        // The values rule of the availability the day's stretches hold,
+        // where one rule holds it.
+        final values = switch (date) {
+          _ when date == split => null,
+          _ when date == unknown => ofEveningMorning,
+          _ when date == DateTime(2026, 4, 23) => ofEvening,
+          _ => ofMorning,
+        };
+        final now = CalendarNow(
+          time: CalendarDates.addDays(day, -30),
+          today: CalendarDates.addDays(day, -30),
+        );
+        for (final elapsed in const <Duration>[
+          Duration.zero,
+          Duration(hours: 2, minutes: 5),
+          Duration(hours: 12, minutes: 30),
+        ]) {
+          final start = CalendarEarliestStart(day, day.add(elapsed));
+          final occurrence = day.add(elapsed + const Duration(hours: 1));
+          for (final resources in resourceSets) {
+            ({DateTime start, DateTime end})? under(
+              CalendarEditRules<String> rules,
+              int option,
+            ) {
+              return switch (option) {
+                0 => rules.firstSlot(
+                  start,
+                  throughSecondPass: true,
+                  resources: resources,
+                  booked: reader,
+                  now: now,
+                ),
+                1 => rules.firstSlot(
+                  start,
+                  occurrence: occurrence,
+                  resources: resources,
+                  booked: reader,
+                  now: now,
+                ),
+                2 => rules.firstSlot(
+                  start,
+                  lengthMinutes: 45,
+                  throughSecondPass: true,
+                  resources: resources,
+                  booked: reader,
+                  now: now,
+                ),
+                _ => rules.firstSlot(
+                  start,
+                  from: 60,
+                  until: 20 * 60,
+                  elapsedMinutes: 50,
+                  throughSecondPass: true,
+                  resources: resources,
+                  booked: reader,
+                  now: now,
+                ),
+              };
+            }
+
+            (int, int)? instants(({DateTime start, DateTime end})? slot) {
+              return slot == null
+                  ? null
+                  : (
+                      slot.start.microsecondsSinceEpoch,
+                      slot.end.microsecondsSinceEpoch,
+                    );
+            }
+
+            for (var option = 0; option < 4; option++) {
+              final reason =
+                  "zone ${zone?.name}, ${CalendarDates.isoDate(date)}, from "
+                  "$elapsed, $resources, option $option";
+              final before = debugOverlapCandidateCount;
+              final answer = instants(under(module, option));
+              final asked = debugOverlapCandidateCount - before;
+              expect(answer, instants(under(host, option)), reason: reason);
+              compared++;
+              if (answer != null) {
+                found++;
+              }
+              if (answer !=
+                  instants(
+                    under(
+                      rulesWith(
+                        AsksAsGiven<String>(CalendarAvailabilityRule<String>()),
+                      ),
+                      option,
+                    ),
+                  )) {
+                limited++;
+              }
+              if (values != null) {
+                final valuesBefore = debugOverlapCandidateCount;
+                expect(instants(under(values, option)), answer, reason: reason);
+                expect(
+                  asked,
+                  debugOverlapCandidateCount - valuesBefore,
+                  reason: reason,
+                );
+                counted++;
+              }
+            }
+          }
+        }
+      }
+    }
+    // Setup sanity: the reader's hours both admitted slots and changed
+    // answers, and the counts were compared.
+    expect(compared, 2 * 9 * 3 * 4 * 4);
+    expect(counted, 2 * 8 * 3 * 4 * 4);
+    expect(found, greaterThan(compared ~/ 8));
+    expect(limited, greaterThan(compared ~/ 8));
+  });
 }
 
 /// A host's rule that asks [inner] each question and answers as it does, so
@@ -1107,5 +1801,71 @@ final class AsksAsGiven<T> extends CalendarBookingRule<T> {
     CalendarBookedEntries<T> booked,
   ) {
     return inner.answerOf(ask, booked);
+  }
+}
+
+/// A reader over entries of the days from its first to its last, as
+/// [CalendarBookingReader.of] reads them, whose availability is its
+/// [stretches], in order and disjoint: its `visitAvailability` visits each
+/// that meets the range, passing the range's own bounds where a stretch
+/// reaches past them, and counts its calls in [visits].
+final class StretchReader extends CalendarBookingReader<String> {
+  StretchReader(
+    Iterable<CalendarEntry<String>> entries, {
+    required DateTime first,
+    required DateTime last,
+    this.stretches = const <Stretch>[],
+  }) : _entries = CalendarBookingReader<String>.of(
+         entries,
+         first: first,
+         last: last,
+       );
+
+  final CalendarBookingReader<String> _entries;
+
+  /// The stretches of availability the reader holds.
+  final List<Stretch> stretches;
+
+  /// The calls of `visitAvailability`.
+  int visits = 0;
+
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<String> entry) visit,
+  ) {
+    return _entries.visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    return _entries.isRead(day);
+  }
+
+  @override
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    visits++;
+    for (final held in stretches) {
+      if (!held.to.isAfter(start) || !held.from.isBefore(end)) {
+        continue;
+      }
+      final from = held.from.isAfter(start) ? held.from : start;
+      final to = held.to.isBefore(end) ? held.to : end;
+      if (visit(held.availability, from, to)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

@@ -1,9 +1,11 @@
 /// The data source the availability source's tests read through,
 /// [HeldAvailabilitySource], whose calls the tests answer by hand or which
-/// answers within the call; and the answer "such a store" reads,
+/// answers within the call; the answer "such a store" reads,
 /// [salonAvailability]: stylist A Monday to Friday 09:00 to 17:00, no hours
 /// for B, and the calendar Monday to Saturday 08:00 to 20:00 with a holiday
-/// on Wednesday 2026-04-22.
+/// on Wednesday 2026-04-22; and the policy and rules it is checked under,
+/// [salonPolicy] and [salonRules], whose availability rule reads the
+/// store's availability.
 library;
 
 import 'dart:async';
@@ -183,5 +185,23 @@ CalendarSourceAvailability salonAvailability({
       stylistA: salonHoursOfA(dated: dated),
     },
     calendar: salonCalendarHours(),
+  );
+}
+
+/// The per-stylist policy with an availability rule that reads the
+/// reader's availability and holds none of its own.
+CalendarEditPolicy<String> salonPolicy() {
+  return CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+    const NoResourceOverlapsPolicy<String, Stylist>(),
+    CalendarAvailabilityRule<String>(fromReader: true),
+  ]);
+}
+
+/// The rules of [salonPolicy] over the whole day, in 15-minute slots.
+CalendarEditRules<String> salonRules() {
+  return CalendarEditRules<String>(
+    policy: salonPolicy(),
+    hours: CalendarDayHours.allDay,
+    slotMinutes: 15,
   );
 }

@@ -211,7 +211,11 @@ final class CalendarSlot {
 /// sooner than the notice and on no day past the horizon each
 /// `CalendarBookingWindowRule` gives its resource, and start no earlier
 /// than the day's earliest create start, the current time on today. The
-/// lanes' slots merge by start. A day the policy closes gives none. Within
+/// lanes' slots merge by start. An availability rule whose
+/// `CalendarAvailabilityRule.fromReader` is true limits a lane's windows by
+/// the availability [reader] holds over the day
+/// (`CalendarBookingReader.visitAvailability`) too, and leaves none where
+/// [reader] does not know it. A day the policy closes gives none. Within
 /// one of a lane's windows, each slot is the first after the lane's
 /// previous slot that `CalendarEditRules.firstSlot`'s walk finds no entry
 /// sharing, the kind of slot a create on the day looks for first, and the
@@ -519,6 +523,7 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
               bookingRules,
               lane.booking ?? const <CalendarResource>{},
               day,
+              reader: booked,
             ) ??
             <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
         lane.window = 0;

@@ -5,8 +5,8 @@
 /// entries booked and the availability held over it,
 /// [CalendarBookedEntries]; and its answer,
 /// [CalendarBookingAnswer], of refusals and [CalendarScheduleWarning]s,
-/// with the refusal of a range the reader has not read,
-/// [CalendarScheduleUnreadDays].
+/// with the refusal of a range the reader has not read or whose
+/// availability it does not know, [CalendarScheduleUnreadDays].
 library;
 
 import 'package:flutter/foundation.dart';
@@ -385,20 +385,29 @@ abstract base class CalendarScheduleWarning {
   }
 }
 
-/// A booking rule's range holds a day the reader has not read, from
-/// [first] to [last], so the rule is not asked and the change is refused:
-/// a rule never answers over entries the reader does not hold.
+/// A booking rule's range holds days from [first] to [last] the reader has
+/// not read, or whose availability it does not know, so the change is
+/// refused: a rule never answers over entries or availability the reader
+/// does not hold.
+///
+/// For a day the reader has not read, the edit rules refuse the change so
+/// without asking the rule. A day it has read but whose availability it
+/// does not know, as a `CachingCalendarStore` over a
+/// `CalendarAvailabilitySource` does not on the days it marks
+/// `readFailed`, is refused so by a `CalendarAvailabilityRule` whose
+/// `fromReader` is true, which answers this refusal itself.
 final class CalendarScheduleUnreadDays extends CalendarScheduleProblem {
-  /// The refusal of a range whose first unread day is [first] and whose
-  /// last is [last].
+  /// The refusal of a range whose first such day is [first] and whose last
+  /// is [last].
   const CalendarScheduleUnreadDays(this.first, this.last);
 
-  /// The first day of the range the reader has not read, a day start on
-  /// the reader's clock, so a host can prefetch from it.
+  /// The first day of the range the reader has not read, or whose
+  /// availability it does not know, a day start on the reader's clock, so
+  /// a host can prefetch or retry from it.
   final DateTime first;
 
-  /// The last day of the range the reader has not read, a day start on the
-  /// reader's clock.
+  /// The last day of the range the reader has not read, or whose
+  /// availability it does not know, a day start on the reader's clock.
   final DateTime last;
 
   @override

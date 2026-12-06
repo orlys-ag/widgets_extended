@@ -420,9 +420,10 @@ abstract base class CalendarKitLocalizations {
   }
 
   /// The message where a booking rule checks the schedule against days the
-  /// calendar's store has not read (`CalendarScheduleUnreadDays`), which
-  /// stays until the store reads them: "This time can't be checked: the
-  /// calendar hasn't loaded the days it needs.".
+  /// calendar's store has not read, or whose availability it does not know
+  /// because their read failed (`CalendarScheduleUnreadDays`), which stays
+  /// until the store reads them: "This time can't be checked: the calendar
+  /// hasn't loaded the days it needs.".
   String get scheduleUnreadDaysMessage {
     return "This time can't be checked: the calendar hasn't loaded the days "
         "it needs.";

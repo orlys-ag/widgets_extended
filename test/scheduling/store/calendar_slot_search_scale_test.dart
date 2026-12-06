@@ -2,7 +2,8 @@
 /// booking scale data, the search reads only the entries of the resources
 /// it searches, within their availability, as over a store of their
 /// entries alone; and the rule reads only the asked resources'
-/// availability, a lookup or two of its zone each.
+/// availability, a lookup or two of its zone each, whether it holds it or
+/// reads it from a caching store over the data source's.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,10 +13,13 @@ import 'package:widgets_extended/scheduling/policy/booking.dart'
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
     show debugCalendarChangeCount, debugOverlapCandidateCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
+    show debugHeldAvailabilityLookupCount;
 
 import '../policy/booking_doubles.dart' show Stylist;
 import '../policy/booking_scale_test.dart' show earlier, scaleEntries;
 import '../zones.dart';
+import 'availability_source_doubles.dart' show HeldAvailabilitySource;
 import 'calendar_slot_search_test.dart' show RecordingStore;
 
 void main() {
@@ -216,5 +220,140 @@ void main() {
       <int>{0},
       5,
     );
+  });
+
+  test("SX3 the availability rule reading a caching store over the data "
+      "source's availability of 200 resources reads only the asked "
+      "resources' zones, and a visit of one held stretch reads it within "
+      "the bound", () async {
+    final ny = tz.getLocation("America/New_York");
+    final zones = <CountingLocation>[
+      for (var r = 0; r < 200; r++) CountingLocation(ny),
+    ];
+    final availability = CalendarSourceAvailability(
+      resources: <CalendarResource, CalendarAvailability>{
+        for (var r = 0; r < 200; r++)
+          Stylist("$r"): CalendarAvailability(
+            weekly: CalendarWeeklyHours.on(
+              CalendarWeekdaySet.workweek,
+              <CalendarDayHours>[CalendarDayHours(8 * 60, 18 * 60)],
+            ),
+            zone: zones[r],
+          ),
+      },
+    );
+    final entries = scaleEntries();
+    final source = HeldAvailabilitySource()
+      ..answersNow = true
+      ..entriesOf = (first, last) {
+        final from = CalendarDates.dayNumber(first);
+        final to = CalendarDates.dayNumber(last);
+        return <CalendarEntry<String>>[
+          for (final entry in entries)
+            if (CalendarDates.dayNumber(entry.start) <= to &&
+                CalendarDates.lastDayNumberOf(entry.start, entry.end) >= from)
+              entry,
+        ];
+      }
+      ..availabilityOf = (first, last) {
+        return availability;
+      };
+    final store = CachingCalendarStore<String>(
+      dataSource: source,
+      readAhead: 2,
+    );
+    addTearDown(store.dispose);
+    final rules = CalendarEditRules<String>(
+      policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        CalendarAvailabilityRule<String>(fromReader: true),
+      ]),
+      hours: CalendarDayHours.allDay,
+      slotMinutes: 15,
+    );
+    store.show(DateTime(2026, 4, 20), DateTime(2026, 4, 26));
+    expect(source.readsNow, hasLength(1));
+    expect(source.availabilityReadsNow, source.readsNow);
+    expect(store.isRead(DateTime(2026, 4, 21)), isTrue);
+    final ofZero = entries.firstWhere((entry) {
+      return entry.resources.contains(const Stylist("0"));
+    });
+
+    void expectAsked(
+      CalendarOverlapCandidate<String> candidate,
+      Set<int> asked,
+    ) {
+      final before = <int>[for (final zone in zones) zone.lookups];
+      final candidates = debugOverlapCandidateCount;
+      final changes = debugCalendarChangeCount;
+      final visits = debugBookedEntryVisitCount;
+      final lookups = debugHeldAvailabilityLookupCount;
+      final answer = rules.bookingAnswerOf(candidate, store, earlier);
+      expect(answer.refusals, isEmpty);
+      for (var r = 0; r < 200; r++) {
+        final moved = zones[r].lookups - before[r];
+        if (asked.contains(r)) {
+          expect(moved, inInclusiveRange(1, 2), reason: "resource $r");
+        } else {
+          expect(moved, 0, reason: "resource $r");
+        }
+      }
+      expect(debugOverlapCandidateCount, candidates);
+      expect(debugCalendarChangeCount, changes);
+      expect(debugBookedEntryVisitCount, visits);
+      expect(
+        debugHeldAvailabilityLookupCount - lookups,
+        inInclusiveRange(2, 3),
+      );
+    }
+
+    expectAsked(
+      CalendarOverlapCandidate<String>(
+        entry: ofZero,
+        start: ofZero.start.add(const Duration(hours: 1)),
+        end: ofZero.end.add(const Duration(hours: 1)),
+      ),
+      <int>{0},
+    );
+    expectAsked(
+      CalendarOverlapCandidate<String>(
+        start: DateTime(2026, 4, 21, 13),
+        end: DateTime(2026, 4, 21, 14),
+        resources: <CalendarResource>{const Stylist("0"), const Stylist("1")},
+      ),
+      <int>{0, 1},
+    );
+
+    final before = <int>[for (final zone in zones) zone.lookups];
+    final slots =
+        await CalendarStoreSlotSearch<String>(
+          reader: store,
+          rules: rules,
+          now: () {
+            return earlier;
+          },
+        ).searchSlots(
+          CalendarSlotQuery(
+            length: const Duration(minutes: 45),
+            resources: const <CalendarResource>[
+              Stylist("0"),
+              Stylist("1"),
+              Stylist("2"),
+            ],
+            from: DateTime(2026, 4, 21),
+            days: 14,
+            count: 1000,
+          ),
+        );
+    // Setup sanity: the search found slots of the three.
+    expect(slots, isNotEmpty);
+    for (var r = 0; r < 200; r++) {
+      final moved = zones[r].lookups - before[r];
+      if (r < 3) {
+        expect(moved, greaterThan(0), reason: "resource $r");
+      } else {
+        expect(moved, 0, reason: "resource $r");
+      }
+    }
   });
 }
