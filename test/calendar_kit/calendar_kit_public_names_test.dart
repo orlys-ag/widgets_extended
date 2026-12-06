@@ -181,6 +181,7 @@ void main() {
       "CalendarWorkspaceController": CalendarWorkspaceController<String>,
       "CalendarStore": CalendarStore<String>,
       "CalendarDataSource": CalendarDataSource<String>,
+      "CalendarZonedDataSource": CalendarZonedDataSource<String>,
       "CalendarSourceChange": CalendarSourceChange<String>,
       "Location": Location,
       "CalendarSettings": CalendarSettings,

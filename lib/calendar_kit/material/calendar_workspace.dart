@@ -44,7 +44,8 @@ import 'calendar_settings_sheet.dart'
 /// and disposes this controller, the settings sheet's changes of the
 /// settings and the zone and the delete confirmation's Delete do nothing,
 /// and a form writes to the store it was given, which, where
-/// [CalendarWorkspaceController.caching] made it, refuses each write as a
+/// [CalendarWorkspaceController.caching] or
+/// [CalendarWorkspaceController.zoned] made it, refuses each write as a
 /// disposed store does.
 final class CalendarWorkspaceController<T> extends ChangeNotifier {
   /// A controller of [store], which it shows and never disposes, setting
@@ -55,7 +56,9 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
   /// It calls [editPolicyOf] with [settings] first, so its throw goes on
   /// and leaves nothing made or set, then makes the [calendar] of [view]
   /// and [selectedDay], each null for the calendar's own choice when it
-  /// binds it, and an empty [zones].
+  /// binds it, and [zones]: holding the store's zone where the store
+  /// refuses the device's zone ([CalendarStore.allowsDeviceZone]) and holds
+  /// a zone, so the settings sheet marks it, and empty otherwise.
   CalendarWorkspaceController({
     required CalendarStore<T> store,
     CalendarSettings settings = const CalendarSettings(),
@@ -81,7 +84,10 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
   ///
   /// It calls [editPolicyOf] first, as the store's constructor does, then
   /// makes the store, letting its [ArgumentError] for a negative
-  /// [readAhead] go on with nothing else made, then [calendar] and [zones].
+  /// [readAhead], and its [ArgumentError] naming `dataSource` for a
+  /// [dataSource] that is also a [CalendarZonedDataSource] or a
+  /// [CalendarZonedAvailabilitySource], go on with nothing else made, then
+  /// [calendar] and [zones].
   CalendarWorkspaceController.caching({
     required CalendarDataSource<T> dataSource,
     Stream<CalendarSourceChange<T>>? changes,
@@ -107,6 +113,44 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
          selectedDay: selectedDay,
        );
 
+  /// A controller of a [CachingCalendarStore.zoned] it makes and disposes,
+  /// over [dataSource], a source on the clock of a named zone, applying the
+  /// changes [changes] announces, on [zone]'s clock, in [settings]' hours,
+  /// reading [readAhead] days on each side of the range it shows, 2 unless
+  /// given, as [CalendarWorkspaceController.caching] does. The store
+  /// refuses the device's zone, so the settings sheet offers none, and
+  /// [zones] holds [zone], whose chip the sheet marks.
+  ///
+  /// It calls [editPolicyOf] first, then makes the store, letting its
+  /// [ArgumentError] for a negative [readAhead], and its [ArgumentError]
+  /// naming `dataSource` for a [dataSource] that is also a
+  /// [CalendarDataSource] or a [CalendarAvailabilitySource], go on with
+  /// nothing else made, then [calendar] and [zones].
+  CalendarWorkspaceController.zoned({
+    required CalendarZonedDataSource<T> dataSource,
+    required Location zone,
+    Stream<CalendarSourceChange<T>>? changes,
+    int readAhead = 2,
+    CalendarSettings settings = const CalendarSettings(),
+    CalendarEditPolicy<T> Function(CalendarSettings settings)? editPolicyOf,
+    CalendarViewKind? view,
+    DateTime? selectedDay,
+  }) : this._(
+         _policyOf(editPolicyOf, settings),
+         CachingCalendarStore<T>.zoned(
+           dataSource: dataSource,
+           zone: zone,
+           changes: changes,
+           hours: settings.hours,
+           readAhead: readAhead,
+         ),
+         ownsStore: true,
+         settings: settings,
+         editPolicyOf: editPolicyOf,
+         view: view,
+         selectedDay: selectedDay,
+       );
+
   CalendarWorkspaceController._(
     this._policy,
     this._store, {
@@ -120,8 +164,19 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
        _settings = settings,
        _editPolicyOf = editPolicyOf,
        _calendar = CalendarController(view: view, selectedDay: selectedDay),
-       _zones = CalendarZoneController() {
+       _zones = CalendarZoneController(zones: _zonesOf(_store)) {
     _store.hours = settings.hours;
+  }
+
+  /// The zones a controller of [store] starts with: the store's zone where
+  /// the store refuses the device's zone and holds one, so a chip marks the
+  /// zone the calendar reads, and none otherwise.
+  static List<Location> _zonesOf(CalendarStore<Object?> store) {
+    final zone = store.zone;
+    if (store.allowsDeviceZone || zone == null) {
+      return const <Location>[];
+    }
+    return <Location>[zone];
   }
 
   /// The policy [editPolicyOf] gives [settings], or with no [editPolicyOf]
@@ -160,7 +215,9 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
     return _calendar;
   }
 
-  /// The zones the user added in the settings sheet's manage mode.
+  /// The zones the user added in the settings sheet's manage mode, which
+  /// the sheet's chips offer, the store's zone among them from the start
+  /// where the store refuses the device's zone.
   CalendarZoneController get zones {
     return _zones;
   }
@@ -228,7 +285,8 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
   }
 
   /// Disposes [calendar], the store [CalendarWorkspaceController.caching]
-  /// made, and [zones], in that order.
+  /// or [CalendarWorkspaceController.zoned] made, and [zones], in that
+  /// order.
   @override
   void dispose() {
     _calendar.dispose();
@@ -872,6 +930,7 @@ class _WorkspaceSettingsSheetState<T>
       clock: widget.clock,
       onChanged: _settingsChanged,
       onZoneChanged: _zoneChanged,
+      offersDeviceZone: widget.controller.store.allowsDeviceZone,
     );
   }
 }

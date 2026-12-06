@@ -737,8 +737,9 @@ void main() {
     expect(find.text("Copiar"), findsOneWidget);
   });
 
-  testWidgets("ZP10 with no Localizations above, the search field builds",
-      (tester) async {
+  testWidgets("ZP10 with no Localizations above, the search field builds", (
+    tester,
+  ) async {
     ensureZones();
     final controller = CalendarZoneController();
     addTearDown(controller.dispose);
@@ -760,6 +761,87 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(TextField), findsOneWidget);
   });
+
+  testWidgets(
+    "ZP11 a panel offering no device zone lists no device row, keeps the "
+    "marked zone from removal in either list and reports nothing; by "
+    "default it lists the device row and the marked row's removal reports "
+    "null; a rebuild to offering none drops the device row",
+    (tester) async {
+      ensureZones();
+      final newYork = tz.getLocation("America/New_York");
+      final lima = tz.getLocation("America/Lima");
+      final changes = <Location?>[];
+      Widget panel(CalendarZoneController zones, {required bool offers}) {
+        return host(
+          CalendarZonePanel(
+            value: newYork,
+            onChanged: changes.add,
+            controller: zones,
+            zones: <Location>[newYork, lima],
+            clock: fixedClock,
+            offersDeviceZone: offers,
+          ),
+        );
+      }
+
+      final controller = CalendarZoneController(
+        zones: <Location>[newYork, lima],
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(panel(controller, offers: false));
+      await tester.pumpAndSettle();
+      expect(userKeys(tester), <String>["America/New_York", "America/Lima"]);
+      expect(rowOf(""), findsNothing);
+      expect(markedRows(tester), <String>{"America/New_York"});
+      expect(find.byTooltip("Remove New York"), findsNothing);
+      expect(find.byTooltip("Remove Lima"), findsOneWidget);
+      await tester.tap(find.byTooltip("Remove Lima"));
+      await tester.pumpAndSettle();
+      expect(controller.zones, <Location>[newYork]);
+      expect(changes, isEmpty);
+
+      await openAdding(tester);
+      // Setup sanity: the second list shows New York's row, marked.
+      expect(allKeys(tester), <String>["America/Lima", "America/New_York"]);
+      expect(markedRows(tester), <String>{"America/New_York"});
+      await tester.tap(find.text("New York"));
+      await tester.pumpAndSettle();
+      expect(controller.contains(newYork), isTrue);
+      expect(changes, isEmpty);
+      await tester.tap(
+        find.byTooltip(const DefaultCalendarLocalizations().zonesBackTooltip),
+      );
+      await tester.pumpAndSettle();
+
+      final defaults = CalendarZoneController(zones: <Location>[newYork, lima]);
+      addTearDown(defaults.dispose);
+      await tester.pumpWidget(panel(defaults, offers: true));
+      await tester.pumpAndSettle();
+      expect(userKeys(tester), <String>[
+        "",
+        "America/New_York",
+        "America/Lima",
+      ]);
+      await tester.tap(find.byTooltip("Remove New York"));
+      await tester.pumpAndSettle();
+      expect(changes, <Location?>[null]);
+
+      final rebuilt = CalendarZoneController(zones: <Location>[newYork, lima]);
+      addTearDown(rebuilt.dispose);
+      await tester.pumpWidget(panel(rebuilt, offers: true));
+      await tester.pumpAndSettle();
+      expect(userKeys(tester), <String>[
+        "",
+        "America/New_York",
+        "America/Lima",
+      ]);
+      await tester.pumpWidget(panel(rebuilt, offers: false));
+      await tester.pumpAndSettle();
+      expect(userKeys(tester), <String>["America/New_York", "America/Lima"]);
+      expect(rowOf(""), findsNothing);
+    },
+  );
 }
 
 /// Double-taps the first word of the panel's search field, which selects
@@ -783,7 +865,8 @@ final class _SpanishCopy extends DefaultMaterialLocalizations {
   }
 }
 
-class _SpanishCopyDelegate extends LocalizationsDelegate<MaterialLocalizations> {
+class _SpanishCopyDelegate
+    extends LocalizationsDelegate<MaterialLocalizations> {
   const _SpanishCopyDelegate();
 
   @override

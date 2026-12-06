@@ -25,7 +25,9 @@ The contract of `CalendarView`, `CalendarController`, the header, the zone panel
   hides it and a builder replaces it.
 - **The zone panel** (`CalendarZonePanel`) lists inline the device's zone,
   the zones a host's `CalendarZoneController` holds and every loaded zone,
-  and reports the one the user picks.
+  and reports the one the user picks. A panel told it offers no device zone
+  (`offersDeviceZone`), as over a store that refuses one, lists no device
+  row and lets the marked zone stay held, so it reports no null.
 - **The default chrome**: the defaults for the header's menu and tooltips
   and for the loading and failure states, and the theme's Material adapter,
   which resolves a `ThemeExtension` and the host's `ColorScheme` into the
