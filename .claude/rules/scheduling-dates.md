@@ -27,6 +27,26 @@ The contract of the dates layer. The layer's imports are in `scheduling.md`'s ta
   on that clock lies in a stretch of the date the clock reads there, so a
   stretch's bound the clock skips has no instant and a wall time the clock
   reads twice is available in both passes.
+- **Recurrence rules.** A rule is a pattern of civil dates on day numbers,
+  with no clock, so it makes the same dates on every clock.
+  `CalendarRecurrenceRule.firstDayFrom` answers the first date on or after
+  a day that the rule makes for a series first on a given day, null where
+  it makes none, and `shiftedBy` the rule making each of its dates moved
+  by a number of days, null by default and where no rule of the kind does.
+  The five kinds make every n days (`CalendarDailyRecurrence`), chosen
+  weekdays every n weeks counted from the week start of their weekday set
+  (`CalendarWeeklyRecurrence`), a day of the month every n months
+  (`CalendarMonthlyRecurrence`), the nth or nth-from-last weekday every n
+  months (`CalendarMonthlyWeekdayRecurrence`) and a month and day every n
+  years (`CalendarYearlyRecurrence`); a date a month or a year lacks, such
+  as the 31st, a fifth weekday or February 29, makes no date. A series'
+  `CalendarRecurrenceEnd` is never, on an inclusive date, or after a count
+  of every date the rule makes, cancelled ones included.
+- **Placement.** A series' start wall minute is read at its first pass
+  where its clock repeats it, and later by the gap's length where its
+  clock skips it; its end is the placed start's wall minute plus the
+  series' wall length, read by the same two rules, except that an end at
+  the end of a repeated stretch ends the stretch's first pass.
 - **Helpers.** `CalendarDates` offers the layer's helpers as static members
   that hold their bodies. A helper the barrel does not offer is internal: a
   top-level declaration the barrel does not show, or a private static of

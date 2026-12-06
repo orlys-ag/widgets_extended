@@ -1,8 +1,10 @@
 /// The scheduling core of a host's entries, without a widget: civil days on
 /// the local wall clock or the clock of a zone a store is given
 /// ([CalendarDates], [CalendarWeekdaySet],
-/// [CalendarDayHours], [CalendarMonthGrid]); availability, the weekly
-/// hours and dated exceptions a resource or a calendar may be booked in,
+/// [CalendarDayHours], [CalendarMonthGrid]); recurrence rules, the
+/// patterns of civil dates a series repeats on, and their endings
+/// ([CalendarRecurrenceRule], [CalendarRecurrenceEnd]); availability, the
+/// weekly hours and dated exceptions a resource or a calendar may be booked in,
 /// on the clock of the zone it names ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
 /// is booked on, and the [CalendarDataSource] contract with the
@@ -41,6 +43,15 @@ export 'dates/calendar_dates.dart'
         CalendarMonthGrid,
         CalendarWeekdaySet,
         Location;
+export 'dates/calendar_recurrence.dart'
+    show
+        CalendarDailyRecurrence,
+        CalendarMonthlyRecurrence,
+        CalendarMonthlyWeekdayRecurrence,
+        CalendarRecurrenceEnd,
+        CalendarRecurrenceRule,
+        CalendarWeeklyRecurrence,
+        CalendarYearlyRecurrence;
 export 'entries/calendar_data_source.dart'
     show
         CalendarAllChanged,

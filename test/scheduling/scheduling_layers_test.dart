@@ -284,6 +284,15 @@ void main() {
           "CalendarWeekdaySet",
           "Location",
         },
+        "lib/scheduling/dates/calendar_recurrence.dart": <String>{
+          "CalendarDailyRecurrence",
+          "CalendarMonthlyRecurrence",
+          "CalendarMonthlyWeekdayRecurrence",
+          "CalendarRecurrenceEnd",
+          "CalendarRecurrenceRule",
+          "CalendarWeeklyRecurrence",
+          "CalendarYearlyRecurrence",
+        },
         "lib/scheduling/entries/calendar_data_source.dart": <String>{
           "CalendarAllChanged",
           "CalendarAvailabilityChanged",
@@ -451,6 +460,7 @@ void main() {
       "CalendarScheduleWarning",
       "CalendarDatedHours",
       "CalendarSlotSearch",
+      "CalendarRecurrenceRule",
     };
     const interfaces = <String>{
       "CalendarDataSource",
@@ -1166,7 +1176,8 @@ void main() {
     ], isEmpty);
   });
 
-  test("SY19 each availability, window and query class whose values a host "
+  test("SY19 each availability, window, query, zoned and recurrence class "
+      "whose values a host "
       "gives checks them with a throw of an ArgumentError and no assert, and "
       "the doc of each member that throws says it throws an [ArgumentError] "
       "in every build, and none says it asserts or runs in a debug build", () {
@@ -1199,6 +1210,30 @@ void main() {
       (
         path: "lib/scheduling/entries/calendar_data_source.dart",
         name: "CalendarZonedAvailabilityDaysChanged",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarDailyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarWeeklyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarMonthlyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarMonthlyWeekdayRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarYearlyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarRecurrenceEnd",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");
