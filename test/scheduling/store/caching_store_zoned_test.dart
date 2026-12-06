@@ -233,48 +233,6 @@ List<String> staleOf(
   ];
 }
 
-/// A zoned source that is also an availability source of the device's
-/// clock.
-final class ZonedWithDeviceAvailability extends HeldZonedSource
-    implements CalendarAvailabilitySource {
-  @override
-  Future<CalendarSourceAvailability> readAvailability(
-    DateTime first,
-    DateTime last,
-  ) {
-    throw UnimplementedError("A refused source is never read.");
-  }
-}
-
-/// A device-clock source that is also a zoned availability source.
-final class DeviceWithZonedAvailability
-    implements CalendarDataSource<String>, CalendarZonedAvailabilitySource {
-  @override
-  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
-    throw UnimplementedError("A refused source is never read.");
-  }
-
-  @override
-  Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read) {
-    throw UnimplementedError("A refused source is never read.");
-  }
-
-  @override
-  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
-    throw UnimplementedError("A refused source is never written.");
-  }
-
-  @override
-  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
-    throw UnimplementedError("A refused source is never written.");
-  }
-
-  @override
-  Future<void> delete(String id) {
-    throw UnimplementedError("A refused source is never written.");
-  }
-}
-
 /// A store over a zoned source whose [allowsDeviceZone] answers true, as a
 /// subclass may make it despite the annotation.
 final class DeviceZoneAllowed extends CachingCalendarStore<String> {
@@ -541,6 +499,10 @@ void main() {
     final store = rig.store;
     store.show(DateTime(2026, 3, 9), DateTime(2026, 3, 15));
     expect(source.readsNow, hasLength(1));
+    expect(
+      source.readsNow.single,
+      readOf(newYork, at(newYork, 3, 9), at(newYork, 3, 15)),
+    );
     expect(source.availabilityReadsNow, hasLength(1));
     expect(source.availabilityReadsNow.single, same(source.readsNow.single));
     expect(source.calls, 2);

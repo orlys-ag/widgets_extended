@@ -1,7 +1,8 @@
 /// The zoned data sources the zoned store's tests read and write through:
 /// [HeldZonedSource], whose reads the tests answer by hand or which answers
 /// within the call, and [HeldZonedAvailabilitySource], which answers
-/// availability too.
+/// availability too; and the sources of both clocks a store refuses,
+/// [ZonedWithDeviceAvailability] and [DeviceWithZonedAvailability].
 library;
 
 import 'dart:async';
@@ -178,5 +179,47 @@ class HeldZonedAvailabilitySource extends HeldZonedSource
     final call = ZonedCall<CalendarSourceAvailability>(read);
     availabilityReads.add(call);
     return call.completer.future;
+  }
+}
+
+/// A zoned source that is also an availability source of the device's
+/// clock.
+final class ZonedWithDeviceAvailability extends HeldZonedSource
+    implements CalendarAvailabilitySource {
+  @override
+  Future<CalendarSourceAvailability> readAvailability(
+    DateTime first,
+    DateTime last,
+  ) {
+    throw UnimplementedError("A refused source is never read.");
+  }
+}
+
+/// A device-clock source that is also a zoned availability source.
+final class DeviceWithZonedAvailability
+    implements CalendarDataSource<String>, CalendarZonedAvailabilitySource {
+  @override
+  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
+    throw UnimplementedError("A refused source is never read.");
+  }
+
+  @override
+  Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read) {
+    throw UnimplementedError("A refused source is never read.");
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    throw UnimplementedError("A refused source is never written.");
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    throw UnimplementedError("A refused source is never written.");
+  }
+
+  @override
+  Future<void> delete(String id) {
+    throw UnimplementedError("A refused source is never written.");
   }
 }

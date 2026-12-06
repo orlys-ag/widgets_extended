@@ -13,8 +13,6 @@ import 'package:widgets_extended/calendar_kit/material/calendar_settings_sheet.d
     show zoneChipKey;
 import 'package:widgets_extended/widgets_extended.dart';
 
-import '../../scheduling/store/caching_store_zoned_test.dart'
-    show DeviceWithZonedAvailability, ZonedWithDeviceAvailability;
 import '../../scheduling/store/zoned_source_doubles.dart';
 import '../../scheduling/zones.dart';
 import 'workspace_harness.dart';

@@ -737,9 +737,8 @@ void main() {
     expect(find.text("Copiar"), findsOneWidget);
   });
 
-  testWidgets("ZP10 with no Localizations above, the search field builds", (
-    tester,
-  ) async {
+  testWidgets("ZP10 with no Localizations above, the search field builds",
+      (tester) async {
     ensureZones();
     final controller = CalendarZoneController();
     addTearDown(controller.dispose);
@@ -865,8 +864,7 @@ final class _SpanishCopy extends DefaultMaterialLocalizations {
   }
 }
 
-class _SpanishCopyDelegate
-    extends LocalizationsDelegate<MaterialLocalizations> {
+class _SpanishCopyDelegate extends LocalizationsDelegate<MaterialLocalizations> {
   const _SpanishCopyDelegate();
 
   @override
