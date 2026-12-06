@@ -6,7 +6,9 @@
 /// on the clock of the zone it names ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
 /// is booked on, and the [CalendarDataSource] contract with the
-/// [CalendarAvailabilitySource] beside it; the limits on edits
+/// [CalendarAvailabilitySource] beside it, on the device's clock, and
+/// their counterparts on a named zone's, [CalendarZonedDataSource] and
+/// [CalendarZonedAvailabilitySource]; the limits on edits
 /// ([CalendarEditPolicy], [CalendarEditRules], [NoOverlapsPolicy]'s
 /// overlap rule, the per-resource [NoResourceOverlapsPolicy], the booking
 /// rules on [CalendarBookingRule], among them the availability and
@@ -15,9 +17,9 @@
 /// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; a
 /// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
 /// [CachingCalendarStore] reading and writing through a
-/// [CalendarDataSource]; and the slot search, the first free slots of a
-/// length ([CalendarSlotSearch]). The calendar, `CalendarView`, builds on
-/// it.
+/// [CalendarDataSource] or a [CalendarZonedDataSource]; and the slot
+/// search, the first free slots of a length ([CalendarSlotSearch]). The
+/// calendar, `CalendarView`, builds on it.
 ///
 /// Experimental: the scheduling module's API may change in any release, a
 /// patch release included, until it is declared stable.
@@ -50,7 +52,12 @@ export 'entries/calendar_data_source.dart'
         CalendarEntryPut,
         CalendarEntryRemoved,
         CalendarSourceAvailability,
-        CalendarSourceChange;
+        CalendarSourceChange,
+        CalendarZonedAvailabilityDaysChanged,
+        CalendarZonedAvailabilitySource,
+        CalendarZonedDataSource,
+        CalendarZonedDaysChanged,
+        CalendarZonedRead;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
 export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;

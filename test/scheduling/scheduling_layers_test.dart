@@ -295,6 +295,11 @@ void main() {
           "CalendarEntryRemoved",
           "CalendarSourceAvailability",
           "CalendarSourceChange",
+          "CalendarZonedAvailabilityDaysChanged",
+          "CalendarZonedAvailabilitySource",
+          "CalendarZonedDataSource",
+          "CalendarZonedDaysChanged",
+          "CalendarZonedRead",
         },
         "lib/scheduling/entries/calendar_entry.dart": <String>{
           "CalendarCreateRange",
@@ -450,6 +455,8 @@ void main() {
     const interfaces = <String>{
       "CalendarDataSource",
       "CalendarAvailabilitySource",
+      "CalendarZonedDataSource",
+      "CalendarZonedAvailabilitySource",
     };
     final shown = <String>{
       for (final export in exportsOf(
@@ -1181,6 +1188,18 @@ void main() {
         path: "lib/scheduling/store/calendar_slot_search.dart",
         name: "CalendarSlotQuery",
       ),
+      (
+        path: "lib/scheduling/entries/calendar_data_source.dart",
+        name: "CalendarZonedRead",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_data_source.dart",
+        name: "CalendarZonedDaysChanged",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_data_source.dart",
+        name: "CalendarZonedAvailabilityDaysChanged",
+      ),
     ];
     final asserts = RegExp(r"\bassert\(");
     final collected = <String>[];
@@ -1253,5 +1272,65 @@ void main() {
       for (final name in zoned)
         if (!shown.contains(name)) name,
     ], isEmpty);
-  }, skip: true);
+  });
+
+  test("SY22 the store's refusals of a null zone, of a source of the other "
+      "clock and of a plain time from a zoned source throw an "
+      "ArgumentError in every build, with no assert and no debug-only "
+      "branch, and the docs of the zone and of the zoned store say so", () {
+    schedulingFiles();
+    const storePath = "lib/scheduling/store/calendar_store.dart";
+    const cachingPath = "lib/scheduling/store/caching_calendar_store.dart";
+    final asserts = RegExp(r"\bassert\(");
+    final bodies = <String, ({String body, String reads})>{
+      "zone setter": (
+        body: constructorBody(storePath, "  set zone(Location? value) {"),
+        reads: "allowsDeviceZone",
+      ),
+      "prepareZone": (
+        body: constructorBody(
+          cachingPath,
+          "  VoidCallback prepareZone(Location? next) {",
+        ),
+        reads: "onDeviceClock",
+      ),
+    };
+    for (final MapEntry(key: name, value: (:body, :reads)) in bodies.entries) {
+      expect(body, contains("throw ArgumentError"), reason: name);
+      expect(body, contains(reads), reason: name);
+      expect(body, isNot(contains("kDebugMode")), reason: name);
+      expect(asserts.allMatches(body), isEmpty, reason: name);
+    }
+
+    final caching = File(cachingPath).readAsStringSync();
+    final throwing = <String, List<String>>{
+      for (final name in <String>["_DeviceSource", "_ZonedSource"])
+        name: <String>[
+          for (final member in throwingMembersOf(caching, name))
+            member.declaration,
+        ],
+    };
+    expect(throwing["_DeviceSource"], contains(startsWith("_DeviceSource(")));
+    expect(
+      throwing["_ZonedSource"],
+      containsAll(<Matcher>[startsWith("_ZonedSource("), contains("held(")]),
+    );
+    for (final name in <String>["_DeviceSource", "_ZonedSource"]) {
+      final body = classBody(caching, name);
+      expect(body, isNot(contains("kDebugMode")), reason: name);
+      expect(asserts.allMatches(body), isEmpty, reason: name);
+    }
+
+    final docs = <String, String>{
+      "zone": docOf(File(storePath).readAsStringSync(), "Location? get zone {"),
+      "CachingCalendarStore.zoned": docOf(
+        caching,
+        "CachingCalendarStore.zoned({",
+      ),
+    };
+    for (final MapEntry(key: name, value: doc) in docs.entries) {
+      expect(doc, contains("[ArgumentError]"), reason: name);
+      expect(doc, contains("in every build"), reason: name);
+    }
+  });
 }

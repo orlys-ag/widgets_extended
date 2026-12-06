@@ -36,6 +36,22 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   zone it names, or naming none and read on the store's clock; one naming
   none holds the dated exceptions of the asked dates by year, month and
   day.
+- **The zoned data-source contract**: `CalendarZonedDataSource`, and
+  beside it `CalendarZonedAvailabilitySource`, the counterparts of the
+  device-clock interfaces on the clock of a named zone, extending neither.
+  A read is asked for the days of the store's zone, stated in one
+  `CalendarZonedRead` of that zone, the first and last dates' day starts
+  and the day start after the last, which both calls are given: it answers
+  the timed entries by their instants from the first day start to that
+  end, and the all-day ones by their dates. Times pass as `TZDateTime`s
+  both ways: a write takes the entry in `TZDateTime`s of the store's zone,
+  and every time the source answers is a `TZDateTime` of any zone, taken
+  at its instant, an all-day entry on its dates; a plain `DateTime` fails
+  the call it answers. Its changes of days are `CalendarZonedDaysChanged`
+  and `CalendarZonedAvailabilityDaysChanged`, each naming its zone, which a
+  store over either kind of source maps to the days of its own clock that
+  their instants touch, widened to hold their dates; a store over a zoned
+  source takes a device-day change as every day changed.
 - **Source changes**: a `CalendarSourceChange` is a change the source
   announces, an entry put or removed, a range of days changed, every entry
   changed, the availability of a range of days changed
