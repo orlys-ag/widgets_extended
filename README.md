@@ -571,6 +571,124 @@ final check = CalendarScheduleCheck<String>(
 // is 07:00 in Los Angeles, before Ana's hours.
 ```
 
+**Availability from a data source.** Where your hours live with your
+bookings, as on a booking server, your data source can answer them too: a
+`CalendarDataSource` that also implements `CalendarAvailabilitySource`
+answers `readAvailability` with a `CalendarSourceAvailability`, each
+resource's `CalendarAvailability` and the calendar's, as they hold over the
+device days a `CachingCalendarStore` asks for. The store asks for them in
+the same read as those days' entries, so a day is read once both answers
+have arrived, and a failure of either fails the read. A
+`CalendarAvailabilityRule` whose `fromReader` is true reads the
+availability the store holds beside its own values, each limiting a
+change, and a resource neither gives hours for is not limited. Where such
+a rule asks about a change, a day of its times whose availability the
+store does not know, one it has not read or one it marks `readFailed`,
+refuses it with a `CalendarScheduleUnreadDays`; `CalendarEditRules.firstSlot`
+and the default slot search below look for slots within the availability
+the store holds. Announce a change of the hours on the stream of changes
+you give the store, as a `CalendarAvailabilityDaysChanged` of the days it
+changed or a `CalendarAvailabilityChanged` of every day, and the store
+reads the changed days again:
+
+```dart
+/// A data source that keeps your salon's bookings and your stylists' hours,
+/// here in memory.
+final class SalonSource
+    implements CalendarDataSource<String>, CalendarAvailabilitySource {
+  SalonSource(this.hours);
+
+  /// Each stylist's hours.
+  final Map<CalendarResource, CalendarAvailability> hours;
+
+  final Map<String, CalendarEntry<String>> _entries =
+      <String, CalendarEntry<String>>{};
+  int _lastId = 0;
+
+  @override
+  Future<List<CalendarEntry<String>>> read(
+    DateTime first,
+    DateTime last,
+  ) async {
+    final end = CalendarDates.addDays(last, 1);
+    return <CalendarEntry<String>>[
+      for (final entry in _entries.values)
+        if (entry.start.isBefore(end) && entry.end.isAfter(first)) entry,
+    ];
+  }
+
+  @override
+  Future<CalendarSourceAvailability> readAvailability(
+    DateTime first,
+    DateTime last,
+  ) async {
+    return CalendarSourceAvailability(resources: hours);
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) async {
+    _lastId += 1;
+    final entry = draft.copyWith(id: "$_lastId");
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) async {
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    _entries.remove(id);
+  }
+}
+```
+
+A search over a store on that source then finds Ana's slots within the
+hours the source gives her:
+
+```dart
+const ana = Stylist("ana");
+final store = CachingCalendarStore<String>(
+  dataSource: SalonSource(<CalendarResource, CalendarAvailability>{
+    ana: CalendarAvailability(
+      weekly: CalendarWeeklyHours.on(
+        CalendarWeekdaySet.workweek,
+        <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+      ),
+    ),
+  }),
+);
+final search = CalendarStoreSlotSearch<String>(
+  reader: store,
+  rules: CalendarEditRules<String>(
+    policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+      const NoResourceOverlapsPolicy<String, Stylist>(),
+      CalendarAvailabilityRule<String>(fromReader: true),
+    ]),
+    hours: store.hours,
+    slotMinutes: 15,
+  ),
+  now: () {
+    return CalendarNow(
+      time: DateTime(2026, 4, 20, 8),
+      today: DateTime(2026, 4, 20),
+    );
+  },
+);
+final slots = await search.searchSlots(
+  CalendarSlotQuery(
+    length: const Duration(minutes: 45),
+    resources: const <CalendarResource>[ana],
+    from: DateTime(2026, 4, 21),
+    days: 7,
+  ),
+);
+// slots: Ana at 09:00 on Tuesday, the first hour the source gives her.
+```
+
 **Slot search.** A `CalendarSlotSearch` answers a `CalendarSlotQuery` with
 the first free slots of a length, as `CalendarSlot`s booking one of the
 query's resources, or none, on its days, in the order of their starts, two

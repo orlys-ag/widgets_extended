@@ -129,6 +129,29 @@ the default where it is null, and the kit's `CalendarWorkspace` takes a
 `scheduleUnavailableMessage`, `scheduleClosedMessage`,
 `scheduleTooSoonMessage` and `scheduleTooFarMessage`, which the entry form
 shows for the new refusals.
+- Added an availability source to `scheduling`. A `CalendarDataSource` that
+also implements `CalendarAvailabilitySource` answers `readAvailability`
+with a `CalendarSourceAvailability`, each resource's `CalendarAvailability`
+and the calendar's over the device days it is asked for, and announces a
+change of them as a `CalendarAvailabilityDaysChanged` or a
+`CalendarAvailabilityChanged`. A `CachingCalendarStore` over such a source
+asks for availability in each read, beside the entries of the same days: a
+day is read once both have answered, and a failure of either fails the read
+and marks its days as a failed read of entries does. The store holds each
+read's availability over the days it fills and reads again the days a
+change of availability names, or every day; over any other source it holds
+none and ignores both changes. `CalendarBookingReader` gains
+`visitAvailability`, which visits nothing by default: the store visits
+what it holds, and a null availability over the days it marks
+`readFailed`, and `CalendarBookedEntries` forwards it over a rule's range.
+`CalendarAvailabilityRule` takes `fromReader`, false by default: where it
+is true the rule also reads the availability its reader holds over a
+change's times, each availability limiting the change beside the rule's own
+values and a resource none gives staying unlimited, and a change meeting a
+day whose availability the reader does not know is refused with
+`CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` and
+`CalendarStoreSlotSearch` look for slots for such a rule within that
+availability.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

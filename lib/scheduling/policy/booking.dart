@@ -1,15 +1,18 @@
 /// What a booking rule reads and answers: [CalendarBookingReader], the
-/// entries booked on a set of resources over a range of days, which every
-/// calendar reader is; the range a rule names, [CalendarBookingRange], and
-/// the entries booked over it, [CalendarBookedEntries]; and its answer,
+/// entries booked on a set of resources over a range of days and the
+/// availability it holds over a range of instants, which every calendar
+/// reader is; the range a rule names, [CalendarBookingRange], and the
+/// entries booked and the availability held over it,
+/// [CalendarBookedEntries]; and its answer,
 /// [CalendarBookingAnswer], of refusals and [CalendarScheduleWarning]s,
-/// with the refusal of a range the reader has not read,
-/// [CalendarScheduleUnreadDays].
+/// with the refusal of a range the reader has not read or whose
+/// availability it does not know, [CalendarScheduleUnreadDays].
 library;
 
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
+import '../entries/calendar_data_source.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import 'schedule_problem.dart';
@@ -28,8 +31,9 @@ void noteBookedEntryVisit() {
 }
 
 /// What a booking question reads: the entries booked on a set of resources
-/// over a range of days ([visitBooked]), and whether the reader has read a
-/// day ([isRead]).
+/// over a range of days ([visitBooked]), whether the reader has read a day
+/// ([isRead]), and the availability the reader holds over a range of
+/// instants ([visitAvailability]).
 ///
 /// Every calendar reader, a store included, is one; a reader over a list of
 /// entries is [CalendarBookingReader.of]. A host's own reader extends this
@@ -40,8 +44,9 @@ abstract base class CalendarBookingReader<T> {
 
   /// A reader over [entries], which holds every entry of the days from
   /// [first] to [last], both inclusive, as a reader shows them: its
-  /// [isRead] answers true for those days and false for every other, and
-  /// its [visitBooked] examines each of [entries], whatever its resources.
+  /// [isRead] answers true for those days and false for every other, its
+  /// [visitBooked] examines each of [entries], whatever its resources, and
+  /// its [visitAvailability] visits no availability.
   factory CalendarBookingReader.of(
     Iterable<CalendarEntry<T>> entries, {
     required DateTime first,
@@ -69,6 +74,34 @@ abstract base class CalendarBookingReader<T> {
   /// Whether the reader has read [day], so that a [visitBooked] over it
   /// visits every entry booked there.
   bool isRead(DateTime day);
+
+  /// Calls [visit] with each stretch of instants from [start] to [end], an
+  /// exclusive end, both on the reader's clock, over which the reader holds
+  /// one availability, in order: with that availability and the stretch's
+  /// bounds on the reader's clock, `from` being [start] itself and `to`
+  /// [end] itself where the stretch reaches past them, up to the first for
+  /// which [visit] returns true; returns whether one did.
+  ///
+  /// A null availability marks a stretch whose availability the reader does
+  /// not know, as a `CachingCalendarStore` over a
+  /// [CalendarAvailabilitySource] does not on the days it marks
+  /// `readFailed`. An instant no stretch covers is one the reader holds no
+  /// availability at, which no rule limits. It visits nothing for an [end]
+  /// not after [start].
+  ///
+  /// Here it visits nothing; a reader over another reader forwards it.
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    return false;
+  }
 }
 
 /// [CalendarBookingReader.of]'s reader: each entry with its first and last
@@ -215,7 +248,9 @@ final class CalendarBookingRange {
 
 /// The entries booked over a booking rule's range, which the rule visits
 /// in place: those its reader shows booked on [resources] whose times meet
-/// the [range]'s, the entry [excludedId] names left out.
+/// the [range]'s, the entry [excludedId] names left out; and the
+/// availability its reader holds over the [range]
+/// ([visitAvailability]).
 ///
 /// A rule keeps it no longer than the ask it was given for.
 final class CalendarBookedEntries<T> {
@@ -260,6 +295,21 @@ final class CalendarBookedEntries<T> {
       }
       return visit(entry);
     });
+  }
+
+  /// Calls [visit] with each stretch of the [range]'s instants over which
+  /// its reader holds one availability, null where the reader does not know
+  /// it, in order, up to the first for which [visit] returns true; returns
+  /// whether one did, as [CalendarBookingReader.visitAvailability] states.
+  bool visitAvailability(
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    return _reader.visitAvailability(range.start, range.end, visit);
   }
 }
 
@@ -335,20 +385,29 @@ abstract base class CalendarScheduleWarning {
   }
 }
 
-/// A booking rule's range holds a day the reader has not read, from
-/// [first] to [last], so the rule is not asked and the change is refused:
-/// a rule never answers over entries the reader does not hold.
+/// A booking rule's range holds days from [first] to [last] the reader has
+/// not read, or whose availability it does not know, so the change is
+/// refused: a rule never answers over entries or availability the reader
+/// does not hold.
+///
+/// For a day the reader has not read, the edit rules refuse the change so
+/// without asking the rule. A day it has read but whose availability it
+/// does not know, as a `CachingCalendarStore` over a
+/// `CalendarAvailabilitySource` does not on the days it marks
+/// `readFailed`, is refused so by a `CalendarAvailabilityRule` whose
+/// `fromReader` is true, which answers this refusal itself.
 final class CalendarScheduleUnreadDays extends CalendarScheduleProblem {
-  /// The refusal of a range whose first unread day is [first] and whose
-  /// last is [last].
+  /// The refusal of a range whose first such day is [first] and whose last
+  /// is [last].
   const CalendarScheduleUnreadDays(this.first, this.last);
 
-  /// The first day of the range the reader has not read, a day start on
-  /// the reader's clock, so a host can prefetch from it.
+  /// The first day of the range the reader has not read, or whose
+  /// availability it does not know, a day start on the reader's clock, so
+  /// a host can prefetch or retry from it.
   final DateTime first;
 
-  /// The last day of the range the reader has not read, a day start on the
-  /// reader's clock.
+  /// The last day of the range the reader has not read, or whose
+  /// availability it does not know, a day start on the reader's clock.
   final DateTime last;
 
   @override

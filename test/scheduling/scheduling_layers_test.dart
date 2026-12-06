@@ -286,10 +286,14 @@ void main() {
         },
         "lib/scheduling/entries/calendar_data_source.dart": <String>{
           "CalendarAllChanged",
+          "CalendarAvailabilityChanged",
+          "CalendarAvailabilityDaysChanged",
+          "CalendarAvailabilitySource",
           "CalendarDataSource",
           "CalendarDaysChanged",
           "CalendarEntryPut",
           "CalendarEntryRemoved",
+          "CalendarSourceAvailability",
           "CalendarSourceChange",
         },
         "lib/scheduling/entries/calendar_entry.dart": <String>{
@@ -443,7 +447,10 @@ void main() {
       "CalendarDatedHours",
       "CalendarSlotSearch",
     };
-    const interfaces = <String>{"CalendarDataSource"};
+    const interfaces = <String>{
+      "CalendarDataSource",
+      "CalendarAvailabilitySource",
+    };
     final shown = <String>{
       for (final export in exportsOf(
         File(barrelPath).readAsStringSync(),
@@ -1197,5 +1204,29 @@ void main() {
       }
     }
     expect(collected, isEmpty);
+  });
+
+  test("SY20 the barrel shows the availability source, its answer and its "
+      "two change kinds", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarDataSource"));
+    const source = <String>[
+      "CalendarAvailabilitySource",
+      "CalendarSourceAvailability",
+      "CalendarAvailabilityChanged",
+      "CalendarAvailabilityDaysChanged",
+    ];
+    expect(<String>[
+      for (final name in source)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
   });
 }

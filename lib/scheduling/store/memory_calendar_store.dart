@@ -32,7 +32,9 @@ typedef CalendarEntryChanged<T> =
 /// [retry] and [prefetch] do nothing. The store is its entries' source,
 /// changed through its writes and [entries], so [invalidate] and [refresh]
 /// do nothing either, and it reports no stale day ([notifyStaleDays]): its
-/// [isStale] answers false.
+/// [isStale] answers false. It holds no availability, so its
+/// [visitAvailability] visits nothing; a host on in-memory entries gives an
+/// availability rule its availability as values.
 base class MemoryCalendarStore<T> extends CalendarStore<T> {
   /// A store holding [entries], each with an id no other has, taken to the
   /// store's zone where it has one. Throws an [ArgumentError] for an entry

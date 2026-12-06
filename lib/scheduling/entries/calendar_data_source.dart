@@ -1,8 +1,13 @@
 /// The contract of the host's asynchronous reads and writes under the
-/// caching store, and of the changes a source announces to it.
+/// caching store, with the availability source beside it, and of the
+/// changes a source announces to it.
 library;
 
+import 'package:flutter/foundation.dart';
+
+import '../dates/calendar_availability.dart';
 import 'calendar_entry.dart';
+import 'calendar_resource.dart';
 
 /// The host's store of entries, which a `CachingCalendarStore` reads by days
 /// and writes one entry at a time.
@@ -37,6 +42,86 @@ abstract interface class CalendarDataSource<T> {
 
   /// Removes the entry stored under [id].
   Future<void> delete(String id);
+}
+
+/// A data source's availability: when each of its resources, and the
+/// calendar, may be booked, which a `CachingCalendarStore` over a data
+/// source that also implements this interface reads with its entries.
+///
+/// [readAvailability] is asked for device days, as [CalendarDataSource.read]
+/// is, in the same read as the entries of those days: the read finishes
+/// once both calls have answered, or at the first failure of either, and
+/// its error reaches the store as a failed read's does
+/// ([CalendarDataSource]), so a day whose availability read failed is
+/// marked `readFailed` where a failed entries read would mark it. A source
+/// that changes its availability announces it as a
+/// [CalendarAvailabilityDaysChanged] or a [CalendarAvailabilityChanged] on
+/// the store's stream of changes.
+abstract interface class CalendarAvailabilitySource {
+  /// The availability of each resource the source holds hours for, and the
+  /// calendar's, as it holds at every instant from the start of the device
+  /// day [first] to the start of the device day after [last].
+  ///
+  /// Each [CalendarAvailability] keeps the zone it names, or names none and
+  /// is read on the store's clock; the store neither converts nor filters
+  /// it. One naming a zone holds the dated exceptions of every date that
+  /// zone's clock reads at one of those instants; one naming none holds
+  /// those of each date from [first]'s to [last]'s, by year, month and day,
+  /// since the source is not told the store's clock. A resource the answer
+  /// gives no availability is not limited by it.
+  Future<CalendarSourceAvailability> readAvailability(
+    DateTime first,
+    DateTime last,
+  );
+}
+
+/// What a [CalendarAvailabilitySource] answers: each resource's
+/// availability in [resources], and the calendar's, [calendar], or null for
+/// none.
+///
+/// Compared by [resources] as a map and by [calendar].
+@immutable
+final class CalendarSourceAvailability {
+  /// The answer of each resource's availability in [resources], held as an
+  /// unmodifiable copy, and of [calendar], the calendar's, where given.
+  CalendarSourceAvailability({
+    Map<CalendarResource, CalendarAvailability> resources =
+        const <CalendarResource, CalendarAvailability>{},
+    this.calendar,
+  }) : resources = Map<CalendarResource, CalendarAvailability>.unmodifiable(
+         resources,
+       );
+
+  /// Each resource's availability; unmodifiable. A resource it gives none
+  /// is not limited.
+  final Map<CalendarResource, CalendarAvailability> resources;
+
+  /// The calendar's availability, which limits every booking, or null for
+  /// none.
+  final CalendarAvailability? calendar;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarSourceAvailability &&
+        mapEquals(other.resources, resources) &&
+        other.calendar == calendar;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      Object.hashAllUnordered(<int>[
+        for (final MapEntry(:key, :value) in resources.entries)
+          Object.hash(key, value),
+      ]),
+      calendar,
+    );
+  }
+
+  @override
+  String toString() {
+    return "CalendarSourceAvailability($resources, calendar: $calendar)";
+  }
 }
 
 /// A change at a data source, which a `CachingCalendarStore` given a stream
@@ -117,4 +202,47 @@ final class CalendarDaysChanged<T> extends CalendarSourceChange<T> {
 final class CalendarAllChanged<T> extends CalendarSourceChange<T> {
   /// The change of every entry.
   const CalendarAllChanged();
+}
+
+/// The availability a [CalendarAvailabilitySource] answers may have changed
+/// at any instant of the device days from [first] to [last], both
+/// inclusive. A `CachingCalendarStore` whose data source answers
+/// availability reads those days again, entries and availability, as for a
+/// [CalendarDaysChanged]; one whose source answers none ignores it.
+final class CalendarAvailabilityDaysChanged<T> extends CalendarSourceChange<T> {
+  /// The change of the availability of the days from [first] to [last].
+  ///
+  /// Throws an [ArgumentError], in every build, naming `last` for a [last]
+  /// whose day comes before [first]'s. The days compare by their year,
+  /// month and day, so a [last] earlier on [first]'s day is taken.
+  CalendarAvailabilityDaysChanged(this.first, this.last) {
+    final before = last.year != first.year
+        ? last.year < first.year
+        : last.month != first.month
+        ? last.month < first.month
+        : last.day < first.day;
+    if (before) {
+      throw ArgumentError.value(
+        last,
+        "last",
+        "A change of availability ends on its first day or a later one, "
+            "$first",
+      );
+    }
+  }
+
+  /// The first changed day.
+  final DateTime first;
+
+  /// The last changed day.
+  final DateTime last;
+}
+
+/// The availability a [CalendarAvailabilitySource] answers may have changed
+/// on every day. A `CachingCalendarStore` whose data source answers
+/// availability reads every day again, entries and availability, as for a
+/// [CalendarAllChanged]; one whose source answers none ignores it.
+final class CalendarAvailabilityChanged<T> extends CalendarSourceChange<T> {
+  /// The change of every day's availability.
+  const CalendarAvailabilityChanged();
 }

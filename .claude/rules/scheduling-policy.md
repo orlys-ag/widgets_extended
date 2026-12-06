@@ -58,7 +58,16 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   rule names nothing for is not limited, and where nothing is left to ask
   its range is null. Otherwise its range is the change's own times over no
   resource, so it reads no entry and an unread day of the change refuses
-  it as `CalendarScheduleUnreadDays`.
+  it as `CalendarScheduleUnreadDays`. Where its `fromReader` is true, the
+  availability rule also reads the availability its reader holds over the
+  change's own times, through `CalendarBookedEntries.visitAvailability`,
+  each availability it asks there limiting the change beside its own; it
+  refuses a change meeting a stretch whose availability the reader does
+  not know, as a caching store over a `CalendarAvailabilitySource` does
+  not on the days it marks failed, as `CalendarScheduleUnreadDays`, alone;
+  and its range is then the change's own times wherever the reader may
+  limit the change: any change that does not keep its times, and one that
+  keeps them and adds a resource.
 - **Warnings.** A rule answers refusals and `CalendarScheduleWarning`s in
   a `CalendarBookingAnswer`: a warning lets the change go ahead, and every
   asker that reports a change hands its warnings to the host.

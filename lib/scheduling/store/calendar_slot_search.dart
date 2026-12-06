@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
+import '../entries/calendar_data_source.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import '../policy/availability_rules.dart';
@@ -210,7 +211,11 @@ final class CalendarSlot {
 /// sooner than the notice and on no day past the horizon each
 /// `CalendarBookingWindowRule` gives its resource, and start no earlier
 /// than the day's earliest create start, the current time on today. The
-/// lanes' slots merge by start. A day the policy closes gives none. Within
+/// lanes' slots merge by start. An availability rule whose
+/// `CalendarAvailabilityRule.fromReader` is true limits a lane's windows by
+/// the availability [reader] holds over the day
+/// (`CalendarBookingReader.visitAvailability`) too, and leaves none where
+/// [reader] does not know it. A day the policy closes gives none. Within
 /// one of a lane's windows, each slot is the first after the lane's
 /// previous slot that `CalendarEditRules.firstSlot`'s walk finds no entry
 /// sharing, the kind of slot a create on the day looks for first, and the
@@ -518,6 +523,7 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
               bookingRules,
               lane.booking ?? const <CalendarResource>{},
               day,
+              reader: booked,
             ) ??
             <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
         lane.window = 0;
@@ -598,9 +604,10 @@ final class _Lane {
 }
 
 /// The booking reader a pass asks the rules through: it forwards
-/// [visitBooked] to the reader, and answers [isRead] as the reader does,
-/// recording each day it is asked of that the reader has not read, in
-/// [unread], and each whose read failed, in [failed], by day number.
+/// [visitBooked] and [visitAvailability] to the reader, and answers
+/// [isRead] as the reader does, recording each day it is asked of that the
+/// reader has not read, in [unread], and each whose read failed, in
+/// [failed], by day number.
 final class _SearchReader<T> extends CalendarBookingReader<T> {
   _SearchReader(this._reader);
 
@@ -623,6 +630,20 @@ final class _SearchReader<T> extends CalendarBookingReader<T> {
     bool Function(CalendarEntry<T> entry) visit,
   ) {
     return _reader.visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool visitAvailability(
+    DateTime start,
+    DateTime end,
+    bool Function(
+      CalendarSourceAvailability? availability,
+      DateTime from,
+      DateTime to,
+    )
+    visit,
+  ) {
+    return _reader.visitAvailability(start, end, visit);
   }
 
   @override

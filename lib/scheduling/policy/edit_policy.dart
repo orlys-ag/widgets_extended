@@ -900,7 +900,10 @@ final class CalendarBookingAsk<T> {
 /// A null [rangeOf] means the rule does not apply: it reads nothing and is
 /// asked no [answerOf]. A range holding a day the reader has not read
 /// (`CalendarBookingReader.isRead`) refuses the change with a
-/// [CalendarScheduleUnreadDays] without asking [answerOf], so a host whose
+/// [CalendarScheduleUnreadDays] without asking [answerOf]; a rule that
+/// reads the reader's availability, as a `CalendarAvailabilityRule` whose
+/// `fromReader` is true does, answers that refusal itself for a read day
+/// whose availability the reader does not know. So a host whose
 /// rules reach past the days the calendar shows gives its
 /// `CachingCalendarStore` a `readAhead` that covers them. A read-ahead
 /// reads only around the range the store shows, so it cannot cover the

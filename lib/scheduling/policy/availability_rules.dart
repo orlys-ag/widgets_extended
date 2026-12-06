@@ -5,6 +5,8 @@
 /// with their refusals.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_availability.dart';
@@ -53,22 +55,33 @@ CalendarBookingRange _ownTimesOf<T>(CalendarOverlapCandidate<T> candidate) {
 /// where no such rule limits the create. A start outside them is one an
 /// asked availability does not hold, so such a rule refuses every create
 /// from it, whatever its end.
+///
+/// For a rule whose [CalendarAvailabilityRule.fromReader] is true, the
+/// ranges are also intersected, within each stretch [reader] visits over
+/// the day (`CalendarBookingReader.visitAvailability`), with the calendar
+/// availability that stretch holds and the one it holds for each of
+/// [resources], and keep no instant of a stretch whose availability
+/// [reader] does not know, from which the rule refuses every create; the
+/// instants no stretch covers are left as they were. Ranges that meet at a
+/// stretch's bound are joined, so each range is maximal, as
+/// [CalendarAvailability.rangesOn]'s are. With no [reader], or for a rule
+/// whose `fromReader` is false, no reader is read.
 List<({DateTime start, DateTime end})>? availabilityWindowsOf<T>(
   Iterable<CalendarBookingRule<T>> rules,
   Set<CalendarResource> resources,
-  DateTime day,
-) {
+  DateTime day, {
+  CalendarBookingReader<T>? reader,
+}) {
   List<({DateTime start, DateTime end})>? windows;
+  final dayEnd = CalendarDates.addDays(day, 1);
+  List<({DateTime start, DateTime end})> wholeDay() {
+    return <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
+  }
+
   List<({DateTime start, DateTime end})> limited(
     CalendarAvailability availability,
   ) {
-    return _intersected(
-      windows ??
-          <({DateTime start, DateTime end})>[
-            (start: day, end: CalendarDates.addDays(day, 1)),
-          ],
-      availability.rangesOn(day),
-    );
+    return _intersected(windows ?? wholeDay(), availability.rangesOn(day));
   }
 
   for (final rule in rules) {
@@ -85,8 +98,85 @@ List<({DateTime start, DateTime end})>? availabilityWindowsOf<T>(
         windows = limited(own);
       }
     }
+    if (rule.fromReader && reader != null) {
+      windows = _readerWindows(windows, reader, resources, day, dayEnd);
+    }
   }
   return windows;
+}
+
+/// [windows], the ranges of [day] to [dayEnd] so far, or null where nothing
+/// limits them yet, limited within each stretch [reader] visits over the
+/// day: intersected with the calendar availability the stretch holds and
+/// the one it holds for each of [resources], and emptied over a stretch
+/// whose availability [reader] does not know; joined where two meet. Null,
+/// as given, where no stretch limits them.
+List<({DateTime start, DateTime end})>? _readerWindows<T>(
+  List<({DateTime start, DateTime end})>? windows,
+  CalendarBookingReader<T> reader,
+  Set<CalendarResource> resources,
+  DateTime day,
+  DateTime dayEnd,
+) {
+  final given =
+      windows ?? <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
+  final kept = <({DateTime start, DateTime end})>[];
+  var cursor = day;
+  var limits = false;
+  reader.visitAvailability(day, dayEnd, (availability, from, to) {
+    kept.addAll(_clipped(given, cursor, from));
+    cursor = to;
+    if (availability == null) {
+      limits = true;
+      return false;
+    }
+    var part = _clipped(given, from, to);
+    final calendar = availability.calendar;
+    if (calendar != null) {
+      limits = true;
+      part = _intersected(part, calendar.rangesOn(day));
+    }
+    for (final resource in resources) {
+      final own = availability.resources[resource];
+      if (own != null) {
+        limits = true;
+        part = _intersected(part, own.rangesOn(day));
+      }
+    }
+    kept.addAll(part);
+    return false;
+  });
+  if (!limits) {
+    return windows;
+  }
+  kept.addAll(_clipped(given, cursor, dayEnd));
+  final joined = <({DateTime start, DateTime end})>[];
+  for (final range in kept) {
+    if (joined.isNotEmpty && joined.last.end.isAtSameMomentAs(range.start)) {
+      joined.last = (start: joined.last.start, end: range.end);
+    } else {
+      joined.add(range);
+    }
+  }
+  return joined;
+}
+
+/// The parts of [ranges], in order and disjoint, that lie from [from] to
+/// [to], an exclusive end.
+List<({DateTime start, DateTime end})> _clipped(
+  List<({DateTime start, DateTime end})> ranges,
+  DateTime from,
+  DateTime to,
+) {
+  final clipped = <({DateTime start, DateTime end})>[];
+  for (final range in ranges) {
+    final start = range.start.isAfter(from) ? range.start : from;
+    final end = range.end.isBefore(to) ? range.end : to;
+    if (start.isBefore(end)) {
+      clipped.add((start: start, end: end));
+    }
+  }
+  return clipped;
 }
 
 /// The instants both [a] and [b] hold, each a list of ranges in order and
@@ -172,6 +262,21 @@ List<({DateTime start, DateTime end})> _intersected(
 /// visits no entry. Each answer walks the asked availabilities over the
 /// change's times, one map lookup per resource of the change.
 ///
+/// Where [fromReader] is true, it also reads the availability its reader
+/// holds over the change's times (`CalendarBookedEntries.visitAvailability`),
+/// such as a `CachingCalendarStore` reads from a
+/// `CalendarAvailabilitySource`: within each stretch the reader visits, the
+/// calendar availability the stretch holds limits the change beside
+/// [calendar], and the one it holds for a resource beside the resource's
+/// in [resources], so every availability asked limits it, and a resource
+/// neither gives one is not limited. A stretch whose availability the
+/// reader does not know, as such a store does not on the days it marks
+/// `readFailed`, refuses the change as `CalendarScheduleUnreadDays`, alone.
+/// Its range is then the change's own times wherever the reader may limit
+/// the change: for any change that does not keep its times, and for one
+/// that keeps them and adds a resource. Where [fromReader] is false the
+/// rule reads no reader.
+///
 /// `CalendarEditRules.firstSlot` passes over, unasked, each slot whose start
 /// it refuses. On a day it leaves a create no slot, such as a resource's
 /// day off, `CalendarEditRules.createSlotOn` gives its fallback, the hours'
@@ -179,15 +284,17 @@ List<({DateTime start, DateTime end})> _intersected(
 /// wherever the booking rules admit no slot: a create there takes a time
 /// this rule refuses, which `CalendarScheduleCheck` reports.
 ///
-/// Two compare equal where their runtime types, maps and [calendar]s are
-/// equal.
+/// Two compare equal where their runtime types, maps, [calendar]s and
+/// [fromReader]s are equal.
 final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
   /// The rule of each resource's availability in [resources], held as an
-  /// unmodifiable copy, and of [calendar], the calendar's, where given.
+  /// unmodifiable copy, and of [calendar], the calendar's, where given;
+  /// where [fromReader], also of the availability the reader holds.
   CalendarAvailabilityRule({
     Map<CalendarResource, CalendarAvailability> resources =
         const <CalendarResource, CalendarAvailability>{},
     this.calendar,
+    this.fromReader = false,
   }) : resources = Map<CalendarResource, CalendarAvailability>.unmodifiable(
          resources,
        );
@@ -199,12 +306,32 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
   /// none.
   final CalendarAvailability? calendar;
 
+  /// Whether the rule also reads the availability its reader holds
+  /// (`CalendarBookingReader.visitAvailability`), each availability it asks
+  /// there limiting the change beside [calendar] and [resources]. False by
+  /// default, which reads no reader.
+  final bool fromReader;
+
   /// Null where the change asks neither [calendar] nor a resource
   /// [resources] holds; otherwise the change's own times over no resource.
+  /// Where [fromReader], the change's own times wherever the reader may
+  /// limit the change: a change that does not keep its times, and one that
+  /// keeps them and adds a resource; null for a kept change that adds none.
   @override
   CalendarBookingRange? rangeOf(CalendarBookingAsk<T> ask) {
     final candidate = ask.candidate;
     final kept = _keepsTimes(candidate);
+    if (fromReader) {
+      if (!kept) {
+        return _ownTimesOf(candidate);
+      }
+      for (final resource in candidate.resources) {
+        if (_addsResource(candidate, resource)) {
+          return _ownTimesOf(candidate);
+        }
+      }
+      return null;
+    }
     if (!kept && calendar != null) {
       return _ownTimesOf(candidate);
     }
@@ -222,6 +349,18 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
   /// asked resource, in the candidate's resource order, whose availability
   /// does not; each with `atEnd` where its availability holds the start
   /// and not the whole range. [CalendarBookingAnswer.admitted] otherwise.
+  ///
+  /// Where [fromReader], it walks once the stretches [booked]'s reader
+  /// visits over the change's times, and in each asks the calendar
+  /// availability the stretch holds, where the change does not keep its
+  /// times, and each asked resource's, one map lookup each: the calendar
+  /// or a resource is refused where the earliest instant one of its
+  /// availabilities, its value's and the stretches', does not hold lies
+  /// before the end, with `atEnd` where that instant lies after the start.
+  /// A stretch whose availability the reader does not know refuses the
+  /// change with one [CalendarScheduleUnreadDays], of the first to the last
+  /// day on the reader's clock such stretches cover within the change's
+  /// times, and no other refusal.
   @override
   CalendarBookingAnswer answerOf(
     CalendarBookingAsk<T> ask,
@@ -233,25 +372,92 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
     final from = start.microsecondsSinceEpoch;
     final until = end.microsecondsSinceEpoch;
     final kept = _keepsTimes(candidate);
+    // The earliest instant the reader's stretches leave unheld, for the
+    // calendar and for each of the candidate's resources by its place in
+    // their order, made at the first; and the days of the stretches whose
+    // availability the reader does not know.
+    var calendarHeld = until;
+    List<int>? resourceHeld;
+    int? firstUnknown;
+    int? lastUnknown;
+    if (fromReader) {
+      booked.visitAvailability((availability, stretchFrom, stretchTo) {
+        if (availability == null) {
+          final first = CalendarDates.dayNumber(stretchFrom);
+          final last = CalendarDates.lastDayNumberOf(stretchFrom, stretchTo);
+          firstUnknown ??= first;
+          lastUnknown = last;
+          return false;
+        }
+        final stretchUntil = stretchTo.microsecondsSinceEpoch;
+        final calendar = availability.calendar;
+        if (!kept && calendar != null && calendarHeld == until) {
+          final held = availabilityHeldUntil(calendar, stretchFrom, stretchTo);
+          if (held < stretchUntil) {
+            calendarHeld = held;
+          }
+        }
+        var index = 0;
+        for (final resource in candidate.resources) {
+          final at = index++;
+          if (kept && !_addsResource(candidate, resource)) {
+            continue;
+          }
+          final own = availability.resources[resource];
+          if (own == null ||
+              (resourceHeld != null && resourceHeld![at] != until)) {
+            continue;
+          }
+          final held = availabilityHeldUntil(own, stretchFrom, stretchTo);
+          if (held < stretchUntil) {
+            (resourceHeld ??= List<int>.filled(
+              candidate.resources.length,
+              until,
+            ))[at] = held;
+          }
+        }
+        return false;
+      });
+    }
+    final unknownFirst = firstUnknown;
+    final unknownLast = lastUnknown;
+    if (unknownFirst != null && unknownLast != null) {
+      final zone = zoneOf(start);
+      return CalendarBookingAnswer(
+        refusals: List<CalendarScheduleProblem>.unmodifiable(
+          <CalendarScheduleProblem>[
+            CalendarScheduleUnreadDays(
+              CalendarDates.dateOfDayNumber(unknownFirst, zone: zone),
+              CalendarDates.dateOfDayNumber(unknownLast, zone: zone),
+            ),
+          ],
+        ),
+      );
+    }
     List<CalendarScheduleProblem>? refusals;
     final calendar = this.calendar;
-    if (!kept && calendar != null) {
-      final held = availabilityHeldUntil(calendar, start, end);
+    if (!kept) {
+      var held = calendarHeld;
+      if (calendar != null) {
+        held = math.min(held, availabilityHeldUntil(calendar, start, end));
+      }
       if (held < until) {
         (refusals ??= <CalendarScheduleProblem>[]).add(
           CalendarScheduleClosed(atEnd: held > from),
         );
       }
     }
+    var index = 0;
     for (final resource in candidate.resources) {
+      final at = index++;
       if (kept && !_addsResource(candidate, resource)) {
         continue;
       }
+      var held = resourceHeld?[at] ?? until;
       final availability = resources[resource];
-      if (availability == null) {
-        continue;
+      if (availability != null) {
+        held = math.min(held, availabilityHeldUntil(availability, start, end));
       }
-      final held = availabilityHeldUntil(availability, start, end);
       if (held < until) {
         (refusals ??= <CalendarScheduleProblem>[]).add(
           CalendarScheduleUnavailable(resource, atEnd: held > from),
@@ -272,7 +478,8 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
     return other.runtimeType == runtimeType &&
         other is CalendarAvailabilityRule<T> &&
         mapEquals(other.resources, resources) &&
-        other.calendar == calendar;
+        other.calendar == calendar &&
+        other.fromReader == fromReader;
   }
 
   @override
@@ -284,12 +491,14 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
           Object.hash(key, value),
       ]),
       calendar,
+      fromReader,
     );
   }
 
   @override
   String toString() {
-    return "CalendarAvailabilityRule($resources, calendar: $calendar)";
+    return "CalendarAvailabilityRule($resources, calendar: $calendar"
+        "${fromReader ? ", fromReader: true" : ""})";
   }
 }
 

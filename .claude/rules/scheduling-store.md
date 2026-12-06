@@ -28,7 +28,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `CalendarBookingReader`: its `visitBooked` visits the entries it shows
   booked on a set of resources over a range of days, each once, by
   default from `entriesBetween` of those days, examining every entry of
-  them; a reader over a larger source overrides it.
+  them; a reader over a larger source overrides it. Its
+  `visitAvailability` visits the availability it holds over a range of
+  instants, a stretch at a time, none by default, and a null one where
+  the reader does not know it; a reader over other readers forwards it.
 - **`CalendarStore`** is listenable, and answers the entries covering a
   range, the load state of the range the calendar shows, and writes. A
   shown range holds one day or more: `show` throws an `ArgumentError` for
@@ -49,7 +52,16 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **The caching store** reads through a data source by days. A show and a
   retry also read the store's read-ahead, a count of days on each side of
   the shown range, in the same read, and the status follows the shown range
-  alone. A read's
+  alone. Where its data source is a `CalendarAvailabilitySource`, each read
+  sends both calls over the same device days and finishes with both
+  answers or at the first failure, so each rule below holds for
+  availability as the read's own. It holds each read's availability over
+  the instants of the days the read fills, which no failure changes, and
+  its availability is unknown, beside its unread days, exactly on the
+  days it marks failed, which it visits with a null availability; a read
+  day no failure marks answers from what it holds, as for its entries.
+  Over a source that is not one, it reads and visits no availability.
+  A read's
   answer is what the source stored on its days when the read was sent, and
   replaces what the store holds there, except what a later read, a write
   confirmed since or a change announced since told it: one clock orders
@@ -94,7 +106,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   stream of `CalendarSourceChange`s, when given, is applied as it arrives:
   a put or a removal without a read, a change of days as an `invalidate`,
   and a change of all, a change of a kind it does not know, or an error on
-  the stream, as an `invalidate` of every day; its end ends the
+  the stream, as an `invalidate` of every day; a change of availability,
+  of days or of all, is applied as a change of days or of all where the
+  store reads availability, and ignored otherwise; its end ends the
   announcements and reads nothing. Where a change announced since a write
   was sent, or a read sent since, contradicts the write's answer, the store
   keeps what it holds, and the days of both entries, read or under a read
@@ -137,9 +151,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   grid of the `slotMinutes` the search steps by, the rules' or the query's:
   not the timed grid's slot of the calendar's vocabulary. The default searches
   each day from the later of the query's first day and today, each
-  resource in the windows its availability rules admit and its booking
-  windows bound, and answers the slots in the order of their starts, ties
-  in the query's resource order. It reads in rounds through the reader's
+  resource in the windows its availability rules admit, those of a
+  `fromReader` rule within the availability the reader holds, and its
+  booking windows bound, and answers the slots in the order of their
+  starts, ties in the query's resource order. It reads in rounds through the reader's
   own members: it prefetches the unread days it searches and those the
   booking rules' ranges hold and waits on them, runs again after each
   wait or a zone change, answers a stale day over the entries the reader
@@ -150,4 +165,5 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **The in-memory store** holds the entries the host gives it, and is
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do
-  nothing, and it reports no stale day: its `isStale` is false.
+  nothing, and it reports no stale day: its `isStale` is false. It holds
+  no availability.

@@ -487,4 +487,36 @@ void main() {
     }
     expect(missing, isEmpty);
   });
+
+  test("RS8 the README's Scheduling section names the availability source, "
+      "its answer, its two change kinds and the rule's reading of it", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final scheduling = lines.indexOf("## Scheduling");
+    // Setup sanity: the scan finds the Scheduling heading.
+    expect(scheduling, isNot(-1));
+    var end = lines.length;
+    for (var index = scheduling + 1; index < lines.length; index++) {
+      if (lines[index].startsWith("## ")) {
+        end = index;
+        break;
+      }
+    }
+    final section = lines.sublist(scheduling, end).join("\n");
+    final missing = <String>[];
+    for (final name in <String>[
+      "CalendarAvailabilitySource",
+      "readAvailability",
+      "CalendarSourceAvailability",
+      "CalendarAvailabilityChanged",
+      "CalendarAvailabilityDaysChanged",
+      "fromReader",
+    ]) {
+      if (!section.contains("`$name`")) {
+        missing.add(name);
+      }
+    }
+    expect(missing, isEmpty);
+  });
 }

@@ -995,7 +995,8 @@ class CalendarEntryForm<T> extends StatefulWidget {
   /// [CalendarKitLocalizations.scheduleBufferRefusedMessage] of the other
   /// entry's title, a booking rule's capacity
   /// [CalendarKitLocalizations.scheduleCapacityRefusedMessage] of that
-  /// capacity, a booking rule's range over days the store has not read
+  /// capacity, a booking rule's range over days the store has not read or
+  /// whose availability it does not know
   /// [CalendarKitLocalizations.scheduleUnreadDaysMessage], an unavailable
   /// resource [CalendarKitLocalizations.scheduleUnavailableMessage], a
   /// closed calendar [CalendarKitLocalizations.scheduleClosedMessage], a

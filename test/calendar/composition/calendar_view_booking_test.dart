@@ -2,7 +2,8 @@
 /// resizes, crossings, create drags and slot presses, Agenda's add buttons,
 /// Month's long press and `CalendarController.createOn`, each testing a
 /// change by the resources it books, asking the policy's booking rules and
-/// reporting their warnings.
+/// reporting their warnings, the availability rule among them reading the
+/// availability a caching store reads from its data source.
 library;
 
 import 'dart:async';
@@ -26,6 +27,7 @@ import 'package:widgets_extended/calendar/views/timed_grid.dart';
 import 'package:widgets_extended/calendar/views/timed_grid_layout.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_availability.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_schedule.dart';
@@ -40,6 +42,8 @@ import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
 
 import '../../scheduling/policy/booking_doubles.dart';
+import '../../scheduling/store/availability_source_doubles.dart'
+    show HeldAvailabilitySource, salonAvailability, salonPolicy;
 import '../edit_policies.dart';
 import '../recording_errors.dart';
 import '../view_doubles.dart';
@@ -810,6 +814,49 @@ CalendarEditPolicy<String> windowed(int? horizonDays) {
       },
     ),
   ]);
+}
+
+/// A caching store on a [HeldAvailabilitySource] that answers each call
+/// within it, with those of [entries] that have a part in the asked days
+/// and with [salonAvailability], its source announcing changes on
+/// [changes].
+final class SalonRig {
+  SalonRig(List<CalendarEntry<String>> entries) {
+    source
+      ..answersNow = true
+      ..entriesOf = (first, last) {
+        final from = CalendarDates.dayNumber(first);
+        final to = CalendarDates.dayNumber(last);
+        return <CalendarEntry<String>>[
+          for (final entry in entries)
+            if (CalendarDates.dayNumber(entry.start) <= to &&
+                CalendarDates.lastDayNumberOf(entry.start, entry.end) >= from)
+              entry,
+        ];
+      };
+    store = CachingCalendarStore<String>(
+      dataSource: source,
+      changes: changes.stream,
+    );
+    addTearDown(store.dispose);
+    addTearDown(changes.close);
+  }
+
+  final HeldAvailabilitySource source = HeldAvailabilitySource();
+
+  final StreamController<CalendarSourceChange<String>> changes =
+      StreamController<CalendarSourceChange<String>>(sync: true);
+
+  late final CachingCalendarStore<String> store;
+
+  /// Gives A's hours [dated] as their exceptions at the source and
+  /// announces the change of [day]'s availability.
+  void announceA(DateTime day, List<CalendarDatedHours> dated) {
+    source.availabilityOf = (first, last) {
+      return salonAvailability(dated: dated);
+    };
+    changes.add(CalendarAvailabilityDaysChanged<String>(day, day));
+  }
 }
 
 void main() {
@@ -2579,5 +2626,358 @@ void main() {
     before = debugOverlapCandidateCount;
     await tickTo(tester, host, at(monday, 6, 2));
     expect(debugOverlapCandidateCount - before, 0);
+  });
+
+  testWidgets("RV26 over a store reading the source's hours, a block on A "
+      "moved past A's hours there requests nothing and shows at its stored "
+      "times, and one on B lands there", (tester) async {
+    final rig = SalonRig(<CalendarEntry<String>>[
+      booked("A1", at(monday, 10), at(monday, 11), onA),
+      booked("B1", at(monday, 12), at(monday, 13), onB),
+    ]);
+    final host = BookingHost(rig.store, policy: salonPolicy());
+    await host.pump(tester);
+    // Setup sanity: the store read the source's availability.
+    expect(rig.source.availabilityReadsNow, isNotEmpty);
+    final before = tester.getRect(blockFinder("A1", monday));
+    await moveOnto(
+      tester,
+      blockFinder("A1", monday),
+      slotRect(tester, tuesday, 17 * 60 + 30),
+    );
+    expect(host.requests, isEmpty);
+    expect(
+      rig.store.storedEntry("A1"),
+      booked("A1", at(monday, 10), at(monday, 11), onA),
+    );
+    expect(near(tester.getRect(blockFinder("A1", monday)), before), isTrue);
+    await moveOnto(
+      tester,
+      blockFinder("B1", monday),
+      slotRect(tester, tuesday, 17 * 60 + 30),
+    );
+    expect(host.requests, hasLength(1));
+    expect(
+      rig.store.storedEntry("B1"),
+      booked("B1", at(tuesday, 17, 30), at(tuesday, 18, 30), onB),
+    );
+  });
+
+  testWidgets("RV27 over a store reading the source's hours, createOn "
+      "reports A's first available step, and Agenda's gap rows offer A's "
+      "first available slot on a weekday and no add on a Saturday A has no "
+      "hours", (tester) async {
+    final rig = SalonRig(<CalendarEntry<String>>[]);
+    final host = BookingHost(
+      rig.store,
+      policy: salonPolicy(),
+      createResources: onA,
+    );
+    await host.pump(tester);
+    await host.controller.createOn(monday, globalRect: Rect.zero);
+    await tester.pumpAndSettle();
+    expect(host.ranges, <CalendarCreateRange>[
+      rangeOf(at(monday, 9), at(monday, 9, 15)),
+    ]);
+    expect(host.creates.single.resources, onA);
+
+    final agendaRig = SalonRig(<CalendarEntry<String>>[]);
+    final agenda = BookingHost(
+      agendaRig.store,
+      view: CalendarViewKind.agenda,
+      day: monday,
+      policy: salonPolicy(),
+      createResources: onA,
+    );
+    await agenda.pump(tester);
+    expect(addIn(monday, 0, 9 * 60), findsOneWidget);
+    expect(find.byKey(dayListGapKey(saturday, 0)), findsOneWidget);
+    expect(offersAdd(saturday, 0), isFalse);
+  });
+
+  group("RV28 an availability change announced mid-drag", () {
+    testWidgets("A's time off over the placement held, released after a "
+        "pump, requests nothing", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[
+        booked("A1", at(monday, 10), at(monday, 11), onA),
+      ]);
+      final host = BookingHost(rig.store, policy: salonPolicy());
+      await host.pump(tester);
+      final gesture = await liftOnto(
+        tester,
+        blockFinder("A1", monday),
+        slotRect(tester, tuesday, 10 * 60),
+      );
+      final reads = rig.source.readsNow.length;
+      rig.announceA(tuesday, <CalendarDatedHours>[
+        CalendarTimeOff(
+          tuesday,
+          hours: <CalendarDayHours>[CalendarDayHours(9 * 60, 13 * 60)],
+        ),
+      ]);
+      // Setup sanity: the announcement read Tuesday's availability again.
+      expect(rig.source.readsNow, hasLength(reads + 1));
+      expect(rig.source.availabilityReadsNow, hasLength(reads + 1));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(host.requests, isEmpty);
+      expect(
+        rig.store.storedEntry("A1"),
+        booked("A1", at(monday, 10), at(monday, 11), onA),
+      );
+    });
+
+    testWidgets("A's extra hours over the placement held, released after a "
+        "pump, land the move", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[
+        booked("A1", at(monday, 10), at(monday, 11), onA),
+      ]);
+      final host = BookingHost(rig.store, policy: salonPolicy());
+      await host.pump(tester);
+      final gesture = await liftOnto(
+        tester,
+        blockFinder("A1", monday),
+        slotRect(tester, tuesday, 17 * 60 + 30),
+      );
+      rig.announceA(tuesday, <CalendarDatedHours>[
+        CalendarExtraHours(tuesday, <CalendarDayHours>[
+          CalendarDayHours(17 * 60, 19 * 60),
+        ]),
+      ]);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(host.requests, hasLength(1));
+      expect(
+        rig.store.storedEntry("A1"),
+        booked("A1", at(tuesday, 17, 30), at(tuesday, 18, 30), onA),
+      );
+    });
+  });
+
+  testWidgets("RV29 an availability change announced after Agenda's gap rows "
+      "are built moves Monday's add to A's new first available slot", (
+    tester,
+  ) async {
+    final rig = SalonRig(<CalendarEntry<String>>[]);
+    final host = BookingHost(
+      rig.store,
+      view: CalendarViewKind.agenda,
+      day: monday,
+      policy: salonPolicy(),
+      createResources: onA,
+    );
+    await host.pump(tester);
+    expect(addIn(monday, 0, 9 * 60), findsOneWidget);
+    rig.announceA(monday, <CalendarDatedHours>[
+      CalendarTimeOff(
+        monday,
+        hours: <CalendarDayHours>[CalendarDayHours(9 * 60, 13 * 60)],
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(addIn(monday, 0, 13 * 60), findsOneWidget);
+    expect(addIn(monday, 0, 9 * 60), findsNothing);
+  });
+
+  testWidgets("RV30 on a read day whose availability read failed, createOn "
+      "and Month's semantics long press report the hours' first step, "
+      "which the check refuses as unread, and nothing reads the day "
+      "again", (tester) async {
+    final semantics = tester.ensureSemantics();
+    final rig = SalonRig(<CalendarEntry<String>>[]);
+    final host = BookingHost(
+      rig.store,
+      view: CalendarViewKind.month,
+      policy: salonPolicy(),
+      createResources: onA,
+    );
+    await host.pump(tester);
+    final e = StateError("e");
+    rig.source.availabilityThrown = e;
+    rig.changes.add(
+      CalendarAvailabilityDaysChanged<String>(thursday, thursday),
+    );
+    final reads = rig.source.readsNow.length;
+    final availabilityReads = rig.source.availabilityReadsNow.length;
+    // Setup sanity: the announcement's read failed and marked Thursday.
+    expect(rig.store.readFailed(thursday), isTrue);
+    expect(rig.store.isRead(thursday), isTrue);
+    // A later read of Thursday records both of its calls.
+    rig.source.availabilityThrown = null;
+    await tester.pump();
+    await host.controller.createOn(thursday, globalRect: Rect.zero);
+    await tester.pumpAndSettle();
+    final first = rangeOf(at(thursday, 0), at(thursday, 0, 15));
+    expect(host.ranges, <CalendarCreateRange>[first]);
+    expect(host.creates.single.resources, onA);
+    await tester.longPress(
+      find.byKey(monthStripKey(thursday)),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(host.ranges, <CalendarCreateRange>[first]);
+    final cell = tester.getSemantics(find.byKey(monthDayKey(thursday)));
+    cell.owner!.performAction(cell.id, SemanticsAction.longPress);
+    await tester.pumpAndSettle();
+    expect(host.ranges, <CalendarCreateRange>[first, first]);
+    expect(host.creates.last.resources, onA);
+    final check = CalendarScheduleCheck<String>(
+      schedule: CalendarSchedule.of(first.start, first.end, isAllDay: false),
+      rules: CalendarEditRules<String>(
+        policy: salonPolicy(),
+        hours: CalendarDayHours.allDay,
+        slotMinutes: CalendarDates.defaultSlotMinutes,
+      ),
+      now: CalendarNow(time: host.time, today: monday),
+      resources: onA,
+      booked: rig.store,
+    );
+    expect(check.problems, <CalendarScheduleProblem>[
+      CalendarScheduleUnreadDays(thursday, thursday),
+    ]);
+    expect(rig.source.readsNow, hasLength(reads));
+    expect(rig.source.availabilityReadsNow, hasLength(availabilityReads));
+    semantics.dispose();
+  });
+
+  group("RV31 over a store reading the source's hours, every grid gesture "
+      "and Month's long press keep A within A's hours", () {
+    testWidgets("Week: an A block's end let go past A's hours requests "
+        "nothing, one let go before their end lands, and a B block's lands "
+        "past them", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[
+        booked("A1", at(monday, 15), at(monday, 16), onA),
+        booked("B1", at(tuesday, 15), at(tuesday, 16), onB),
+      ]);
+      final host = BookingHost(rig.store, policy: salonPolicy());
+      await host.pump(tester);
+      // Setup sanity: the store read the source's availability.
+      expect(rig.source.availabilityReadsNow, isNotEmpty);
+      Future<void> endAt(String id, DateTime day, int minute) async {
+        final to = slotRect(tester, day, minute);
+        final gesture = await holdEndAt(
+          tester,
+          blockFinder(id, day),
+          Offset(to.center.dx, to.bottom - 2.0),
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      await endAt("A1", monday, 17 * 60 + 30);
+      expect(host.requests, isEmpty);
+      expect(
+        rig.store.storedEntry("A1"),
+        booked("A1", at(monday, 15), at(monday, 16), onA),
+      );
+      await endAt("A1", monday, 16 * 60 + 30);
+      expect(
+        rig.store.storedEntry("A1"),
+        booked("A1", at(monday, 15), at(monday, 16, 45), onA),
+      );
+      await endAt("B1", tuesday, 17 * 60 + 30);
+      expect(
+        rig.store.storedEntry("B1"),
+        booked("B1", at(tuesday, 15), at(tuesday, 17, 45), onB),
+      );
+    });
+
+    testWidgets("Week: a create drag on A through A's end holds at it and a "
+        "slot press past it starts nothing, where on B both start a "
+        "create", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[]);
+      final host = BookingHost(
+        rig.store,
+        policy: salonPolicy(),
+        createResources: onB,
+      );
+      await host.pump(tester);
+      final drag = <Offset>[
+        slotRect(tester, monday, 16 * 60).center,
+        slotRect(tester, monday, 16 * 60 + 45).center,
+        slotRect(tester, monday, 17 * 60 + 30).center,
+      ];
+      final press = slotTop(tester, monday, 18 * 60);
+      await createThrough(tester, drag);
+      await pressSlot(tester, press);
+      expect(host.ranges, <CalendarCreateRange>[
+        rangeOf(at(monday, 16), at(monday, 17, 45)),
+        rangeOf(at(monday, 18), at(monday, 18, 15)),
+      ]);
+      host.creates.clear();
+      host.resources.value = onA;
+      await tester.pumpAndSettle();
+      await createThrough(tester, drag);
+      await pressSlot(tester, press);
+      expect(host.ranges, <CalendarCreateRange>[
+        rangeOf(at(monday, 16), at(monday, 17)),
+      ]);
+    });
+
+    testWidgets("Day: an A block moved past A's hours requests nothing, and "
+        "a B block lands there", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[
+        booked("A1", at(monday, 10), at(monday, 11), onA),
+        booked("B1", at(monday, 12), at(monday, 13), onB),
+      ]);
+      final host = BookingHost(
+        rig.store,
+        view: CalendarViewKind.day,
+        day: monday,
+        policy: salonPolicy(),
+      );
+      await host.pump(tester);
+      await moveOnto(
+        tester,
+        blockFinder("A1", monday),
+        slotRect(tester, monday, 17 * 60 + 30, monday),
+      );
+      expect(host.requests, isEmpty);
+      expect(
+        rig.store.storedEntry("A1"),
+        booked("A1", at(monday, 10), at(monday, 11), onA),
+      );
+      await moveOnto(
+        tester,
+        blockFinder("B1", monday),
+        slotRect(tester, monday, 17 * 60 + 30, monday),
+      );
+      expect(host.requests, hasLength(1));
+      expect(
+        rig.store.storedEntry("B1"),
+        booked("B1", at(monday, 17, 30), at(monday, 18, 30), onB),
+      );
+    });
+
+    testWidgets("Month: a long press on a read day reports A's first "
+        "available step, which A's hours there move", (tester) async {
+      final rig = SalonRig(<CalendarEntry<String>>[]);
+      final host = BookingHost(
+        rig.store,
+        view: CalendarViewKind.month,
+        policy: salonPolicy(),
+        createResources: onA,
+      );
+      await host.pump(tester);
+      // Setup sanity: Thursday is read.
+      expect(rig.store.isRead(thursday), isTrue);
+      await tester.longPress(find.byKey(monthStripKey(thursday)));
+      await tester.pumpAndSettle();
+      rig.announceA(thursday, <CalendarDatedHours>[
+        CalendarTimeOff(
+          thursday,
+          hours: <CalendarDayHours>[CalendarDayHours(9 * 60, 13 * 60)],
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byKey(monthStripKey(thursday)));
+      await tester.pumpAndSettle();
+      expect(host.ranges, <CalendarCreateRange>[
+        rangeOf(at(thursday, 9), at(thursday, 9, 15)),
+        rangeOf(at(thursday, 13), at(thursday, 13, 15)),
+      ]);
+    });
   });
 }
