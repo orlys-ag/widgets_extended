@@ -519,4 +519,153 @@ void main() {
     }
     expect(missing, isEmpty);
   });
+
+  test("RS10 the README's Scheduling section names the zoned sources, their "
+      "read, their two change kinds and the zoned caching store, its Time "
+      "zones paragraph the two zoned sources, and its Calendar kit section "
+      "the zoned workspace controller", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    // The lines from the one equal to heading to the next "## " heading.
+    String sectionOf(String heading) {
+      final start = lines.indexOf(heading);
+      // Setup sanity: the scan finds the heading.
+      expect(start, isNot(-1), reason: heading);
+      var end = lines.length;
+      for (var index = start + 1; index < lines.length; index++) {
+        if (lines[index].startsWith("## ")) {
+          end = index;
+          break;
+        }
+      }
+      return lines.sublist(start, end).join("\n");
+    }
+
+    final scheduling = sectionOf("## Scheduling");
+    final kit = sectionOf("## Calendar kit");
+    final zonesAt = lines.indexWhere((line) {
+      return line.startsWith("**Time zones.**");
+    });
+    // Setup sanity: the scan finds the Time zones paragraph.
+    expect(zonesAt, isNot(-1));
+    var zonesEnd = zonesAt;
+    while (zonesEnd < lines.length && lines[zonesEnd].trim().isNotEmpty) {
+      zonesEnd++;
+    }
+    final zones = lines.sublist(zonesAt, zonesEnd).join("\n");
+    final missing = <String>[
+      for (final name in <String>[
+        "CalendarZonedDataSource",
+        "CalendarZonedAvailabilitySource",
+        "CalendarZonedRead",
+        "CalendarZonedDaysChanged",
+        "CalendarZonedAvailabilityDaysChanged",
+        "CachingCalendarStore.zoned",
+      ])
+        if (!scheduling.contains("`$name`")) "Scheduling: $name",
+      for (final name in <String>[
+        "CalendarZonedDataSource",
+        "CalendarZonedAvailabilitySource",
+      ])
+        if (!zones.contains("`$name`")) "Time zones: $name",
+      if (!kit.contains("`CalendarWorkspaceController.zoned`"))
+        "Calendar kit: CalendarWorkspaceController.zoned",
+    ];
+    expect(missing, isEmpty);
+  });
+
+  test("ZG1 the scheduling rule's interface sentence names each interface "
+      "the scheduling barrel shows, and the changelog bullet after the "
+      "availability source's names each addition of the zoned sources", () {
+    // The names the barrel shows, by the file each show clause exports.
+    final barrel = File(
+      "lib/scheduling/scheduling.dart",
+    ).readAsStringSync().replaceAll("\r\n", "\n");
+    final shownBy = <String, Set<String>>{
+      for (final match in RegExp(
+        r"^export '([^']+)'\s+show\s+([^;]+);",
+        multiLine: true,
+      ).allMatches(barrel))
+        match.group(1)!: <String>{
+          for (final name in match.group(2)!.split(",")) name.trim(),
+        },
+    };
+    final shown = <String>{for (final names in shownBy.values) ...names};
+    final interfaces = <String>{
+      for (final file in Directory(
+        "lib/scheduling",
+      ).listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith(".dart"))
+          for (final match in RegExp(
+            r"^(?:abstract\s+)?interface\s+class\s+(\w+)",
+            multiLine: true,
+          ).allMatches(file.readAsStringSync()))
+            if (shown.contains(match.group(1))) match.group(1)!,
+    };
+    // Setup sanity: the scan finds a device and a zoned interface.
+    expect(
+      interfaces,
+      containsAll(<String>["CalendarDataSource", "CalendarZonedDataSource"]),
+    );
+    final rule = File(
+      ".claude/rules/scheduling.md",
+    ).readAsStringSync().replaceAll(RegExp(r"\s+"), " ");
+    final sentence = RegExp(
+      r"are `base`,(.*?) are `interface`s",
+    ).firstMatch(rule)?.group(1);
+    // Setup sanity: the rule holds the sentence naming the interfaces.
+    expect(sentence, isNotNull);
+    expect(<String>{
+      for (final match in RegExp(r"`(\w+)`").allMatches(sentence!))
+        match.group(1)!,
+    }, interfaces);
+
+    final lines = File(
+      "CHANGELOG.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final release = lines.indexOf("## 0.0.36");
+    var releaseEnd = lines.length;
+    for (var index = release + 1; index < lines.length; index++) {
+      if (lines[index].startsWith("## ")) {
+        releaseEnd = index;
+        break;
+      }
+    }
+    // The release's bullets, each a "- " line and the lines up to the next.
+    final bullets = <String>[];
+    for (final line in lines.sublist(release + 1, releaseEnd)) {
+      if (line.startsWith("- ")) {
+        bullets.add(line);
+      } else if (bullets.isNotEmpty) {
+        bullets.last = "${bullets.last}\n$line";
+      }
+    }
+    final sourceAt = bullets.indexWhere((bullet) {
+      return bullet.startsWith("- Added an availability source to ");
+    });
+    // Setup sanity: the scan finds the availability source's bullet.
+    expect(sourceAt, isNot(-1));
+    final zonedAt = bullets.indexWhere((bullet) {
+      return bullet.contains("`CalendarZonedDataSource`");
+    });
+    final missing = <String>[
+      if (zonedAt != sourceAt + 1) "a bullet after the availability source's",
+      if (zonedAt != -1)
+        for (final name in <String>[
+          for (final name in shownBy["entries/calendar_data_source.dart"]!)
+            if (name.contains("Zoned")) name,
+          "CachingCalendarStore.zoned",
+          "CalendarWorkspaceController.zoned",
+          "CalendarStore.allowsDeviceZone",
+          "offersDeviceZone",
+          "CalendarSettingsSheet",
+          "CalendarSettingsZoneSection",
+          "showCalendarSettings",
+          "CalendarZonePanel",
+        ])
+          if (!bullets[zonedAt].contains("`$name`")) name,
+    ];
+    expect(missing, isEmpty);
+  });
 }

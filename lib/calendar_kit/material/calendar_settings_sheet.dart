@@ -116,7 +116,10 @@ double _roomOf(BuildContext context) {
 /// takes it; a light one lets the calendar the changes apply to show
 /// through. Each change applies at once, a setting through [onChanged] and a zone through [onZoneChanged],
 /// so the calendar behind the sheet shows it while the sheet is open. The
-/// zones show their offsets at [clock]'s reading.
+/// zones show their offsets at [clock]'s reading. Where [offersDeviceZone]
+/// is false, as over a store that refuses the device's zone
+/// ([CalendarStore.allowsDeviceZone]), the sheet offers no device zone and
+/// reports no null zone ([CalendarSettingsZoneSection.offersDeviceZone]).
 ///
 /// The sheet's route comes in and leaves on the kit theme's
 /// [CalendarKitThemeData.surfaceMotion], read from [context] as the route
@@ -131,6 +134,7 @@ Future<void> showCalendarSettings(
   required ValueChanged<CalendarSettings> onChanged,
   required ValueChanged<Location?> onZoneChanged,
   Color? barrierColor,
+  bool offersDeviceZone = true,
 }) {
   return showCalendarKitSettingsRoute(
     context,
@@ -144,6 +148,7 @@ Future<void> showCalendarSettings(
         clock: clock,
         onChanged: onChanged,
         onZoneChanged: onZoneChanged,
+        offersDeviceZone: offersDeviceZone,
       );
     },
   );
@@ -198,6 +203,7 @@ class CalendarSettingsSheet extends StatefulWidget {
     required this.clock,
     required this.onChanged,
     required this.onZoneChanged,
+    this.offersDeviceZone = true,
   });
 
   /// The settings the sheet opens on. A rebuild that gives settings other
@@ -213,7 +219,8 @@ class CalendarSettingsSheet extends StatefulWidget {
   final Location? zone;
 
   /// The zones the user added, which the chips offer and the manage mode
-  /// adds and removes.
+  /// adds and removes: over a store that refuses the device's zone, the
+  /// store's zone among them, so a chip marks the zone the calendar reads.
   final CalendarZoneController zones;
 
   /// Reads the time at which the zones show their offsets.
@@ -223,8 +230,12 @@ class CalendarSettingsSheet extends StatefulWidget {
   final ValueChanged<CalendarSettings> onChanged;
 
   /// Reports each change of the zone, once per new zone, null for the
-  /// device's.
+  /// device's; never null where [offersDeviceZone] is false.
   final ValueChanged<Location?> onZoneChanged;
+
+  /// Whether the time zone section offers the device's zone, which its
+  /// [CalendarSettingsZoneSection.offersDeviceZone] takes.
+  final bool offersDeviceZone;
 
   @override
   State<CalendarSettingsSheet> createState() {
@@ -318,6 +329,7 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
                   clock: widget.clock,
                   onZoneChanged: _setZone,
                   controller: _managing,
+                  offersDeviceZone: widget.offersDeviceZone,
                   child: Column(
                     key: const ValueKey<String>("settings-settings"),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,16 +396,20 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
 
 /// The time zone section of a settings sheet: the chosen zone named with
 /// its offset from UTC at [clock]'s reading, over a chip for the device's
-/// zone and one for each zone of [zones], the chip of the chosen zone
-/// selected, and last a Manage chip, drawn as a button, that turns the
-/// manage mode on and off. Under them it shows [child], or in the manage
-/// mode a search field over a list of the zones to add.
+/// zone, where [offersDeviceZone] is true, and one for each zone of
+/// [zones], the chip of the chosen zone selected, and last a Manage chip,
+/// drawn as a button, that turns the manage mode on and off. Under them it
+/// shows [child], or in the manage mode a search field over a list of the
+/// zones to add.
 ///
 /// A tap on a chip of a zone other than [zone] reports it through
 /// [onZoneChanged]. In the manage mode the Manage chip reads Done, and each
-/// chip of [zones] holds a button that removes its zone, which grows in and
-/// out on the kit theme's [CalendarKitThemeData.quickMotion]; a removal of
-/// the chosen zone reports null, the device's zone. The list holds the
+/// chip of [zones] holds a button that removes its zone, except, where
+/// [offersDeviceZone] is false, the chip of the chosen zone; the button
+/// grows in and out on the kit theme's [CalendarKitThemeData.quickMotion].
+/// A removal of the chosen zone reports null, the device's zone, so a
+/// section whose [offersDeviceZone] is false never reports null. The list
+/// holds the
 /// loaded zones ([CalendarDates.loadedZones]) that [zones] does not hold,
 /// sorted by name, whose id or city holds the search text, ignoring case
 /// and the text's outer spaces; a tap on a row adds its zone to [zones],
@@ -431,6 +447,7 @@ class CalendarSettingsZoneSection extends StatefulWidget {
     this.initiallyManaging = false,
     this.onManagingChanged,
     this.child = const SizedBox.shrink(),
+    this.offersDeviceZone = true,
   }) : assert(
          controller == null || !initiallyManaging,
          "A section given a controller opens in the controller's mode.",
@@ -441,14 +458,15 @@ class CalendarSettingsZoneSection extends StatefulWidget {
   final Location? zone;
 
   /// The zones the user added, which the chips offer and the manage mode
-  /// adds and removes.
+  /// adds and removes: over a store that refuses the device's zone, the
+  /// store's zone among them, so a chip marks the zone the calendar reads.
   final CalendarZoneController zones;
 
   /// Reads the time at which the zones show their offsets.
   final DateTime Function() clock;
 
   /// Reports a chip tap's zone where it is not [zone], and null where the
-  /// chosen zone is removed.
+  /// chosen zone is removed, which [offersDeviceZone] false rules out.
   final ValueChanged<Location?> onZoneChanged;
 
   /// The manage mode, held by the host; the section makes its own where
@@ -466,6 +484,13 @@ class CalendarSettingsZoneSection extends StatefulWidget {
   /// It may change type or key from build to build, which replaces it at
   /// once.
   final Widget child;
+
+  /// Whether the section offers the device's zone: true shows its chip
+  /// first and lets the chosen zone's chip be removed, which reports null.
+  /// False shows no device chip and gives the chosen zone's chip no remove
+  /// button, so the section reports no null, as a store that refuses the
+  /// device's zone asks ([CalendarStore.allowsDeviceZone]).
+  final bool offersDeviceZone;
 
   @override
   State<CalendarSettingsZoneSection> createState() {
@@ -739,7 +764,10 @@ class _CalendarSettingsZoneSectionState
       spacing: 8.0,
       runSpacing: 4.0,
       children: <Widget>[
-        for (final zone in <Location?>[null, ...widget.zones.zones])
+        for (final zone in <Location?>[
+          if (widget.offersDeviceZone) null,
+          ...widget.zones.zones,
+        ])
           _buildZoneChip(theme, strings, kit, zone, chosen),
         _buildManageChip(theme, kit),
       ],
@@ -791,7 +819,8 @@ class _CalendarSettingsZoneSectionState
 
   /// The chip of [zone], or of the device's zone for null, selected where
   /// it is [chosen]; in the manage mode a zone's chip ends with a button
-  /// that removes it.
+  /// that removes it, except the chosen zone's in a section that offers no
+  /// device zone.
   Widget _buildZoneChip(
     CalendarKitThemeData theme,
     CalendarLocalizations strings,
@@ -819,7 +848,10 @@ class _CalendarSettingsZoneSectionState
       chipAnimationStyle: ChipAnimationStyle(
         deleteDrawerAnimation: theme.quickMotion,
       ),
-      onDeleted: zone == null || !_managing
+      onDeleted:
+          zone == null ||
+              !_managing ||
+              (!widget.offersDeviceZone && zone.name == chosen?.name)
           ? null
           : () {
               _removeZone(zone);

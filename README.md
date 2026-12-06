@@ -689,6 +689,96 @@ final slots = await search.searchSlots(
 // slots: Ana at 09:00 on Tuesday, the first hour the source gives her.
 ```
 
+**Sources on a site's clock.** Where your server keeps its bookings on the
+clock of a site rather than the device's, implement `CalendarZonedDataSource`
+in place of `CalendarDataSource`, with `CalendarZonedAvailabilitySource`
+beside it where it keeps hours too, and give it to
+`CachingCalendarStore.zoned` with the site's zone. The store asks it for the
+days of the store's zone, each read stated in one `CalendarZonedRead`: the
+zone, the day starts of the first and last dates on its clock, and `end`, the
+day start after the last, the same instance given to both calls. A read
+answers the timed entries with a part in the instants from `first` to `end`,
+and the all-day entries by their dates, which an all-day entry keeps on every
+clock. No day or time passes between the store and the source on the
+device's clock: a write sends its entry in `TZDateTime`s of the store's zone,
+and every time the source answers is a `TZDateTime`, of any zone, taken at its
+instant, an all-day entry on its dates; a plain `DateTime` it answers fails
+the read or the write with an `ArgumentError`. Announce a change of the
+source's days as a `CalendarZonedDaysChanged`, or of its hours as a
+`CalendarZonedAvailabilityDaysChanged`, each naming its zone, and the store
+reads again the days of its own clock that those days' instants touch, and
+their dates. The store's zone moves to any named zone, whose days the source
+is then asked for, but never to the device's clock: its `allowsDeviceZone` is
+false, and setting its zone to null throws an `ArgumentError`. Either
+constructor throws an `ArgumentError` for a source of both clocks' interfaces.
+
+```dart
+/// A data source over your site's server, which keeps its bookings on the
+/// site's clock, here in memory.
+final class SiteSource implements CalendarZonedDataSource<String> {
+  final Map<String, CalendarEntry<String>> _entries =
+      <String, CalendarEntry<String>>{};
+  int _lastId = 0;
+
+  /// A timed entry by its instants, and an all-day entry by its dates,
+  /// which it keeps on every clock.
+  @override
+  Future<List<CalendarEntry<String>>> read(CalendarZonedRead read) async {
+    final firstDay = CalendarDates.dayNumber(read.first);
+    final lastDay = CalendarDates.dayNumber(read.last);
+    return <CalendarEntry<String>>[
+      for (final entry in _entries.values)
+        if (entry.isAllDay
+            ? CalendarDates.dayNumber(entry.start) <= lastDay &&
+                  CalendarDates.dayNumber(entry.end) > firstDay
+            : entry.start.isBefore(read.end) && entry.end.isAfter(read.first))
+          entry,
+    ];
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) async {
+    _lastId += 1;
+    final entry = draft.copyWith(id: "$_lastId");
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) async {
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    _entries.remove(id);
+  }
+}
+```
+
+A create through a store on New York's clock over that source comes back on
+that clock:
+
+```dart
+final site = tz.getLocation("America/New_York");
+final store = CachingCalendarStore<String>.zoned(
+  dataSource: SiteSource(),
+  zone: site,
+);
+final opening = await store.create(
+  CalendarEntry<String>(
+    start: tz.TZDateTime(site, 2026, 3, 9, 9),
+    end: tz.TZDateTime(site, 2026, 3, 9, 10),
+    title: "Opening",
+    color: const Color(0xFF3366CC),
+    payload: "site",
+  ),
+);
+// opening.start: 09:00 on New York's clock, as the source stored it,
+// whatever zone the device is in.
+```
+
 **Slot search.** A `CalendarSlotSearch` answers a `CalendarSlotQuery` with
 the first free slots of a length, as `CalendarSlot`s booking one of the
 query's resources, or none, on its days, in the order of their starts, two
@@ -862,9 +952,11 @@ limits entries on that zone's clock, and another zone refiles its entries and
 notifies once. Timed entries read back at the same instants with fields on the
 zone's clock, all-day entries stay on their dates, and a `CalendarDataSource`
 keeps reading and writing device days and plain local times, so a source needs
-no change. A time the zone cannot represent fails only the operation that
-holds it, with an `ArgumentError`. You import `package:timezone` and load its
-data yourself:
+no change. A `CalendarZonedDataSource` and a `CalendarZonedAvailabilitySource`
+are asked for the days of the store's zone instead, in `TZDateTime`s, and a
+store over one refuses a null zone (see **Sources on a site's clock** above).
+A time the zone cannot represent fails only the operation that holds it, with
+an `ArgumentError`. You import `package:timezone` and load its data yourself:
 
 ```dart
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -907,7 +999,12 @@ sorted by id and filtered by city and id as the user types, where a tap adds
 a zone or removes an added one. The panel draws in the calendar's theme, takes
 its words from `CalendarLocalizations` and fills the height its parent gives;
 its search field's text menu takes Material's words, as the view menu does
-(see **Look and words**). Beside a calendar, rebuilt with the store:
+(see **Look and words**). Over a store that refuses the device's zone, such
+as a `CachingCalendarStore.zoned`, pass
+`offersDeviceZone: store.allowsDeviceZone` and a controller holding the
+store's zone: the panel then lists no device row and keeps the zone it marks
+from removal, so it reports no null, and the user can return to that zone.
+Beside a calendar, rebuilt with the store:
 
 ```dart
 final zones = CalendarZoneController(
@@ -1151,8 +1248,11 @@ sheet, the entry forms, the delete confirmation, and snack bars that say why
 a create or a write failed. It builds no `Scaffold` or app bar. Its state
 that outlives a build is a `CalendarWorkspaceController<T>`, which you make
 over your store, or with `CalendarWorkspaceController.caching` over your
-data source, and dispose; it holds the calendar's controller, the zones and
-the settings, and your add button calls its `createOnSelectedDay()`. You
+data source, or `CalendarWorkspaceController.zoned` over a
+`CalendarZonedDataSource` on the zone you name, whose settings sheet then
+offers no device zone and marks that zone's chip, and dispose; it holds the
+calendar's controller, the zones and the settings, and your add button calls
+its `createOnSelectedDay()`. You
 supply the store or data source, the payload type, a form delegate, the
 entry style and your theme values, with a draft payload and colour for new
 entries and the view builders beside them, and you keep your own

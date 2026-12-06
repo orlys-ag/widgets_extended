@@ -41,7 +41,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **Hours and the zone.** The store holds the calendar's one copy of its
   hours, which its writes must lie in, and the zone whose clock it reads
   them on; a set of other hours notifies, and a set of another zone refiles
-  the entries and notifies once.
+  the entries and notifies once. `allowsDeviceZone`, true by default,
+  answers whether the zone may be set to null, the device's clock: where
+  it is false the setter throws an `ArgumentError` at null, in every
+  build, changing nothing and notifying nothing.
 - **Writes.** An entry has one write in flight at most, and a write on an
   entry that has one sends nothing and fails. Every write completes once
   the store's source, a data source or the store itself, has stored it,
@@ -49,18 +52,27 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   resize or delete shows the stored entry again.
 - **Freshness.** `invalidate` and `refresh` take entries to have changed at
   their source, so the store answers those days anew.
-- **The caching store** reads through a data source by days. A show and a
-  retry also read the store's read-ahead, a count of days on each side of
-  the shown range, in the same read, and the status follows the shown range
-  alone. Where its data source is a `CalendarAvailabilitySource`, each read
-  sends both calls over the same device days and finishes with both
+- **The caching store** reads through a data source by days, a
+  `CalendarDataSource` on the device's clock or a `CalendarZonedDataSource`
+  on its zone's. A read over a `CalendarZonedDataSource` asks the store's
+  days exactly, stated in one `CalendarZonedRead`, and its answers fail
+  where a time is plain, as do a write's, and a put of one is taken as
+  every day changed; the store over one answers `allowsDeviceZone` false
+  and refuses a null zone in `prepareZone` too, whatever a subclass
+  answers; and either constructor refuses a source of both clocks. A show
+  and a retry also read the store's read-ahead, a count of days on each
+  side of the shown range, in the same read, and the status follows the
+  shown range alone. Where its data source answers availability, as a
+  `CalendarAvailabilitySource` asked over the same device days as the
+  entries or a `CalendarZonedAvailabilitySource` given the same
+  `CalendarZonedRead`, each read sends both calls and finishes with both
   answers or at the first failure, so each rule below holds for
   availability as the read's own. It holds each read's availability over
   the instants of the days the read fills, which no failure changes, and
   its availability is unknown, beside its unread days, exactly on the
   days it marks failed, which it visits with a null availability; a read
   day no failure marks answers from what it holds, as for its entries.
-  Over a source that is not one, it reads and visits no availability.
+  Over a source that answers none, it reads and visits no availability.
   A read's
   answer is what the source stored on its days when the read was sent, and
   replaces what the store holds there, except what a later read, a write
@@ -106,10 +118,16 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   stream of `CalendarSourceChange`s, when given, is applied as it arrives:
   a put or a removal without a read, a change of days as an `invalidate`,
   and a change of all, a change of a kind it does not know, or an error on
-  the stream, as an `invalidate` of every day; a change of availability,
-  of days or of all, is applied as a change of days or of all where the
-  store reads availability, and ignored otherwise; its end ends the
-  announcements and reads nothing. Where a change announced since a write
+  the stream, as an `invalidate` of every day; a `CalendarDaysChanged` or
+  `CalendarAvailabilityDaysChanged` announced to a store over a zoned
+  source is a change of every day, and a `CalendarZonedDaysChanged`, or
+  where the store reads availability a
+  `CalendarZonedAvailabilityDaysChanged`, is an `invalidate` of the
+  store's days its days' instants on its zone touch, widened to the same
+  dates, over either kind of source; a change of availability, of days or
+  of all, is applied as a change of days or of all where the store reads
+  availability, and ignored otherwise; its end ends the announcements and
+  reads nothing. Where a change announced since a write
   was sent, or a read sent since, contradicts the write's answer, the store
   keeps what it holds, and the days of both entries, read or under a read
   in flight, are read again; the read's answer may arrive before the

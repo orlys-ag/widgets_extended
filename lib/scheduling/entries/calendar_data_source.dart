@@ -1,11 +1,13 @@
 /// The contract of the host's asynchronous reads and writes under the
 /// caching store, with the availability source beside it, and of the
-/// changes a source announces to it.
+/// changes a source announces to it: a source on the device's clock, and
+/// its zoned counterpart on the clock of a named zone.
 library;
 
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_availability.dart';
+import '../dates/calendar_dates.dart';
 import 'calendar_entry.dart';
 import 'calendar_resource.dart';
 
@@ -15,7 +17,9 @@ import 'calendar_resource.dart';
 /// A data source reads and writes on the device's clock: [read] is asked for
 /// device days, and every [CalendarEntry] it takes or answers holds plain
 /// local times, the local midnights of its dates where it is all-day,
-/// whatever zone the store above it reads in.
+/// whatever zone the store above it reads in. A source that keeps its
+/// entries on the clock of a named zone, such as a site's, implements
+/// [CalendarZonedDataSource] instead.
 ///
 /// Each call completes with what the source stored, or fails with the
 /// source's own error. A write's error reaches the caller of the store's
@@ -126,7 +130,11 @@ final class CalendarSourceAvailability {
 
 /// A change at a data source, which a `CachingCalendarStore` given a stream
 /// of them applies to the entries it holds. Its days and times are on the
-/// device's clock, as the source's are.
+/// clock of the source that announces it: a [CalendarDaysChanged]'s and a
+/// [CalendarAvailabilityDaysChanged]'s on the device's, a
+/// [CalendarZonedDaysChanged]'s and a [CalendarZonedAvailabilityDaysChanged]'s
+/// on the zone each names, and a [CalendarEntryPut]'s entry on its
+/// source's, as that source answers entries.
 ///
 /// A stream of changes delivers them in the order the source made them, and
 /// sends a [CalendarAllChanged] after any stretch in which it may have
@@ -145,7 +153,12 @@ abstract base class CalendarSourceChange<T> {
   const CalendarSourceChange();
 }
 
-/// The source stores [entry] under its id, created or replaced.
+/// The source stores [entry] under its id, created or replaced. A
+/// [CalendarDataSource] announces the entry in plain local times, and a
+/// [CalendarZonedDataSource] in `TZDateTime`s, which a store over it takes
+/// as it takes that source's answers, at their instants, an all-day entry
+/// on its dates: a plain time from a zoned source stores nothing and is
+/// taken as every entry changed.
 final class CalendarEntryPut<T> extends CalendarSourceChange<T> {
   /// The change storing [entry]. Throws an [ArgumentError] for an entry
   /// with no id.
@@ -169,7 +182,12 @@ final class CalendarEntryRemoved<T> extends CalendarSourceChange<T> {
 }
 
 /// Any entry with a part in the device days from [first] to [last], both
-/// inclusive, may have changed.
+/// inclusive, may have changed. A [CalendarDataSource] announces it, and a
+/// `CachingCalendarStore` over one reads those days again, or with a zone
+/// the days of its zone their instants touch. A store over a
+/// [CalendarZonedDataSource] takes it as every entry changed, since its
+/// source keeps no device days; such a source announces a
+/// [CalendarZonedDaysChanged].
 final class CalendarDaysChanged<T> extends CalendarSourceChange<T> {
   /// The change of the days from [first] to [last].
   ///
@@ -208,7 +226,10 @@ final class CalendarAllChanged<T> extends CalendarSourceChange<T> {
 /// at any instant of the device days from [first] to [last], both
 /// inclusive. A `CachingCalendarStore` whose data source answers
 /// availability reads those days again, entries and availability, as for a
-/// [CalendarDaysChanged]; one whose source answers none ignores it.
+/// [CalendarDaysChanged]: one over a [CalendarZonedAvailabilitySource]
+/// reads every day again, as such a source keeps no device days and
+/// announces a [CalendarZonedAvailabilityDaysChanged]. One whose source
+/// answers none ignores it.
 final class CalendarAvailabilityDaysChanged<T> extends CalendarSourceChange<T> {
   /// The change of the availability of the days from [first] to [last].
   ///
@@ -238,11 +259,298 @@ final class CalendarAvailabilityDaysChanged<T> extends CalendarSourceChange<T> {
   final DateTime last;
 }
 
-/// The availability a [CalendarAvailabilitySource] answers may have changed
-/// on every day. A `CachingCalendarStore` whose data source answers
-/// availability reads every day again, entries and availability, as for a
+/// The availability a [CalendarAvailabilitySource] or a
+/// [CalendarZonedAvailabilitySource] answers may have changed on every day.
+/// A `CachingCalendarStore` whose data source answers availability, on
+/// either clock, reads every day again, entries and availability, as for a
 /// [CalendarAllChanged]; one whose source answers none ignores it.
 final class CalendarAvailabilityChanged<T> extends CalendarSourceChange<T> {
   /// The change of every day's availability.
   const CalendarAvailabilityChanged();
+}
+
+/// The host's store of entries on the clock of a named zone, such as a
+/// site's, which a `CachingCalendarStore.zoned` reads by the days of the
+/// store's zone and writes one entry at a time. A host whose server keeps
+/// its bookings on a site's clock implements it in place of a
+/// [CalendarDataSource], and, where it also keeps hours, the
+/// [CalendarZonedAvailabilitySource] beside it, but neither of the device's
+/// interfaces: a store refuses a source of both clocks.
+///
+/// A zoned data source reads and writes on the clock of a zone, and no day
+/// or time passes between it and the store on the device's clock: [read] is
+/// asked for the days of the store's zone, stated in a [CalendarZonedRead];
+/// every entry a write takes holds `TZDateTime`s of the store's zone, an
+/// all-day entry its dates' day starts there; and every time it answers is
+/// a `TZDateTime`, of the read's zone or another, which the store takes at
+/// its instant, an all-day entry on its dates. A plain `DateTime` it
+/// answers fails the call it answers with an [ArgumentError]: a read as a
+/// failed read, a write to the write's caller.
+///
+/// Errors reach the store as a [CalendarDataSource]'s do: a write's to the
+/// caller of the store's write, a read's to the store's `loadError` where
+/// its failure marks a day of the shown range `readFailed`, and the error
+/// of the read a `refresh` waits on to the refresh. A change at the source
+/// is announced as a [CalendarEntryPut], a [CalendarEntryRemoved], a
+/// [CalendarZonedDaysChanged] or a [CalendarAllChanged].
+abstract interface class CalendarZonedDataSource<T> {
+  /// Every timed entry with any part in the instants from `read.first` to
+  /// `read.end`, an entry ending at `read.first` having none there, and
+  /// every all-day entry with a date from `read.first`'s to `read.last`'s,
+  /// each once, each with its id, in `TZDateTime`s. An all-day entry's
+  /// dates compare by year, month and day on whatever clock it was written:
+  /// it keeps its dates in every zone, and its instants on another zone's
+  /// clock may miss the read's.
+  Future<List<CalendarEntry<T>>> read(CalendarZonedRead read);
+
+  /// Stores [draft], whose times are `TZDateTime`s of the store's zone, and
+  /// completes with the entry stored, under the id the source gives it.
+  Future<CalendarEntry<T>> create(CalendarEntry<T> draft);
+
+  /// Replaces the entry stored under `entry.id` with [entry], whose times
+  /// are `TZDateTime`s of the store's zone, and completes with the entry
+  /// stored, under the same id.
+  Future<CalendarEntry<T>> replace(CalendarEntry<T> entry);
+
+  /// Removes the entry stored under [id].
+  Future<void> delete(String id);
+}
+
+/// A zoned data source's availability: when each of its resources, and the
+/// calendar, may be booked, which a `CachingCalendarStore.zoned` over a
+/// [CalendarZonedDataSource] that also implements this interface reads with
+/// its entries.
+///
+/// [readAvailability] is asked in the same read as the entries, given the
+/// same [CalendarZonedRead] instance as [CalendarZonedDataSource.read]: the
+/// read finishes once both calls have answered, or at the first failure of
+/// either, and its error reaches the store as a failed read's does, so a
+/// day whose availability read failed is marked `readFailed` where a failed
+/// entries read would mark it. A source that changes its availability
+/// announces it as a [CalendarZonedAvailabilityDaysChanged] or a
+/// [CalendarAvailabilityChanged] on the store's stream of changes.
+abstract interface class CalendarZonedAvailabilitySource {
+  /// The availability of each resource the source holds hours for, and the
+  /// calendar's, as it holds at every instant from `read.first` to
+  /// `read.end`.
+  ///
+  /// Each [CalendarAvailability] keeps the zone it names, or names none and
+  /// is read on the store's clock, the read's zone; the store neither
+  /// converts nor filters it. One naming a zone holds the dated exceptions
+  /// of every date that zone's clock reads at one of those instants; one
+  /// naming none holds those of each date from `read.first`'s to
+  /// `read.last`'s on the read's zone. A resource the answer gives no
+  /// availability is not limited by it.
+  Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read);
+}
+
+/// The days a read asks a [CalendarZonedDataSource] and a
+/// [CalendarZonedAvailabilitySource] for, on the clock of [zone]: [first]
+/// and [last], the starts of the first and the last date there, and [end],
+/// the start of the date after the last, each a `TZDateTime` of [zone]. A
+/// `CachingCalendarStore.zoned` builds one per read, of its own zone and
+/// days, and gives the same instance to both calls; a host builds one to
+/// test its source.
+///
+/// Compared by [zone], [first] and [last].
+@immutable
+final class CalendarZonedRead {
+  /// The read of the dates from [first]'s to [last]'s on [zone]'s clock,
+  /// both inclusive, each given as a `TZDateTime` of [zone] at any time of
+  /// its date.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `first` and then
+  /// `last` for a time that is not a `TZDateTime` of [zone], and `last` for
+  /// a [last] whose date on that clock comes before [first]'s.
+  factory CalendarZonedRead({
+    required Location zone,
+    required DateTime first,
+    required DateTime last,
+  }) {
+    if (first is! TZDateTime || first.location != zone) {
+      throw ArgumentError.value(
+        first,
+        "first",
+        "A zoned read's days are TZDateTimes of ${zone.name}",
+      );
+    }
+    if (last is! TZDateTime || last.location != zone) {
+      throw ArgumentError.value(
+        last,
+        "last",
+        "A zoned read's days are TZDateTimes of ${zone.name}",
+      );
+    }
+    final before = last.year != first.year
+        ? last.year < first.year
+        : last.month != first.month
+        ? last.month < first.month
+        : last.day < first.day;
+    if (before) {
+      throw ArgumentError.value(
+        last,
+        "last",
+        "A zoned read ends on its first day or a later one, $first",
+      );
+    }
+    return CalendarZonedRead._(
+      zone,
+      CalendarDates.dateOnly(first),
+      CalendarDates.dateOnly(last),
+      CalendarDates.addDays(last, 1),
+    );
+  }
+
+  const CalendarZonedRead._(this.zone, this.first, this.last, this.end);
+
+  /// The zone whose clock the read's days are on, the store's.
+  final Location zone;
+
+  /// The start of the first date on [zone]'s clock, a `TZDateTime` of
+  /// [zone].
+  final DateTime first;
+
+  /// The start of the last date on [zone]'s clock, a `TZDateTime` of
+  /// [zone].
+  final DateTime last;
+
+  /// The start of the date after [last] on [zone]'s clock, a `TZDateTime`
+  /// of [zone]: the read's instants run from [first] up to it.
+  final DateTime end;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarZonedRead &&
+        other.zone == zone &&
+        other.first == first &&
+        other.last == last;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(zone, first, last);
+  }
+
+  @override
+  String toString() {
+    return "CalendarZonedRead(${zone.name}, "
+        "${CalendarDates.isoDate(first)} to ${CalendarDates.isoDate(last)})";
+  }
+}
+
+/// Any entry with a part in the days from [first] to [last] on [zone]'s
+/// clock, both inclusive, may have changed: a [CalendarZonedDataSource]
+/// announces it. A `CachingCalendarStore`, over a source of either clock,
+/// reads again the days of its own clock that those days' instants touch,
+/// from the day the start of [first]'s date lies on to the day of the
+/// instant before the start of the date after [last]'s, widened to hold
+/// [first]'s and [last]'s dates, where an all-day entry of them lies, as an
+/// `invalidate` of those days.
+final class CalendarZonedDaysChanged<T> extends CalendarSourceChange<T> {
+  /// The change of the days from [first] to [last] on [zone]'s clock.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `first` or `last`
+  /// for a `TZDateTime` whose location is not [zone], then `last` for a
+  /// [last] whose day comes before [first]'s. The days compare by their
+  /// year, month and day, so a [last] earlier on [first]'s day is taken.
+  CalendarZonedDaysChanged(this.first, this.last, {required this.zone}) {
+    final start = first;
+    if (start is TZDateTime && start.location != zone) {
+      throw ArgumentError.value(
+        start,
+        "first",
+        "A change of ${zone.name}'s days names its days on that clock",
+      );
+    }
+    final end = last;
+    if (end is TZDateTime && end.location != zone) {
+      throw ArgumentError.value(
+        end,
+        "last",
+        "A change of ${zone.name}'s days names its days on that clock",
+      );
+    }
+    final before = last.year != first.year
+        ? last.year < first.year
+        : last.month != first.month
+        ? last.month < first.month
+        : last.day < first.day;
+    if (before) {
+      throw ArgumentError.value(
+        last,
+        "last",
+        "A change of days ends on its first day or a later one, $first",
+      );
+    }
+  }
+
+  /// The first changed day.
+  final DateTime first;
+
+  /// The last changed day.
+  final DateTime last;
+
+  /// The zone whose clock [first] and [last] are on.
+  final Location zone;
+}
+
+/// The availability a [CalendarZonedAvailabilitySource] answers may have
+/// changed at any instant of the days from [first] to [last] on [zone]'s
+/// clock, both inclusive. A `CachingCalendarStore` whose data source
+/// answers availability reads again, entries and availability, the days of
+/// its own clock a [CalendarZonedDaysChanged] of the same days reads; one
+/// whose source answers none ignores it.
+final class CalendarZonedAvailabilityDaysChanged<T>
+    extends CalendarSourceChange<T> {
+  /// The change of the availability of the days from [first] to [last] on
+  /// [zone]'s clock.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `first` or `last`
+  /// for a `TZDateTime` whose location is not [zone], then `last` for a
+  /// [last] whose day comes before [first]'s. The days compare by their
+  /// year, month and day, so a [last] earlier on [first]'s day is taken.
+  CalendarZonedAvailabilityDaysChanged(
+    this.first,
+    this.last, {
+    required this.zone,
+  }) {
+    final start = first;
+    if (start is TZDateTime && start.location != zone) {
+      throw ArgumentError.value(
+        start,
+        "first",
+        "A change of ${zone.name}'s days names its days on that clock",
+      );
+    }
+    final end = last;
+    if (end is TZDateTime && end.location != zone) {
+      throw ArgumentError.value(
+        end,
+        "last",
+        "A change of ${zone.name}'s days names its days on that clock",
+      );
+    }
+    final before = last.year != first.year
+        ? last.year < first.year
+        : last.month != first.month
+        ? last.month < first.month
+        : last.day < first.day;
+    if (before) {
+      throw ArgumentError.value(
+        last,
+        "last",
+        "A change of availability ends on its first day or a later one, "
+            "$first",
+      );
+    }
+  }
+
+  /// The first changed day.
+  final DateTime first;
+
+  /// The last changed day.
+  final DateTime last;
+
+  /// The zone whose clock [first] and [last] are on.
+  final Location zone;
 }

@@ -540,20 +540,39 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// setting an equal one notifies nothing. The hours are minutes of a day
   /// on the store's clock and do not move. A time the new zone cannot
   /// represent throws an [ArgumentError], leaving the zone and the entries
-  /// as they were. A calendar listening builds again at a notify, so a host
-  /// sets the zone outside a build.
+  /// as they were. Setting null where [allowsDeviceZone] is false throws an
+  /// [ArgumentError] naming `zone`, in every build, changing nothing and
+  /// notifying nothing. A calendar listening builds again at a notify, so a
+  /// host sets the zone outside a build.
   @override
   Location? get zone {
     return _zone;
   }
 
   set zone(Location? value) {
+    if (value == null && !allowsDeviceZone) {
+      throw ArgumentError.value(
+        value,
+        "zone",
+        "This store reads a named zone's clock and takes no device clock",
+      );
+    }
     if (value == _zone) {
       return;
     }
     final commit = prepareZone(value);
     _zone = value;
     commit();
+  }
+
+  /// Whether [zone] may be set to null, the device's clock: true here. A
+  /// store whose source keeps no device clock answers false, and its
+  /// [zone] setter then throws an [ArgumentError] at null, in every build,
+  /// changing nothing and notifying nothing; a host's store opts in by
+  /// overriding it. A picker of the store's zone offers the device's zone
+  /// only where it is true.
+  bool get allowsDeviceZone {
+    return true;
   }
 
   /// Builds what this store will hold under the zone [next], changing

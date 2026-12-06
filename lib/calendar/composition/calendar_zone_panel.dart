@@ -91,22 +91,32 @@ final class CalendarZoneController extends ChangeNotifier {
 ///
 /// It shows one of two lists, switching between them at once. The first
 /// shows a bar holding a button that opens the second, then a row for the
-/// device's own zone and a row for each zone of [controller], in its
-/// order: a tap on a row reports its zone through [onChanged], null for
-/// the device's, and each zone's row ends with a button that removes it
-/// from [controller]. The row of [value], or the device's row where
-/// [value] is null, is marked; no row is where [controller] holds no zone
-/// of [value]'s name. The second shows a back button and a search field,
-/// then a row for each of [zones], or with none each zone of the loaded
-/// zone database ([CalendarDates.loadedZones]), sorted by name, whose id or
-/// city holds the search text, ignoring case and the text's outer spaces;
-/// a row of a zone [controller] holds is marked. A tap on a row adds its
-/// zone to [controller], or removes it where [controller] holds it, and
-/// reports nothing through [onChanged]. A removal of the zone of [value],
-/// from either list, reports null through [onChanged] after [controller]
-/// notifies. The back button clears the search text and shows the first
-/// list. With no zone to list, the second shows a message in place of
-/// the list.
+/// device's own zone, where [offersDeviceZone] is true, and a row for each
+/// zone of [controller], in its order: a tap on a row reports its zone
+/// through [onChanged], null for the device's, and each zone's row ends
+/// with a button that removes it from [controller], except, where
+/// [offersDeviceZone] is false, the row of [value]'s zone. The row of
+/// [value], or the device's row where [value] is null, is marked; no row
+/// is where [controller] holds no zone of [value]'s name. The second shows
+/// a back button and a search field, then a row for each of [zones], or
+/// with none each zone of the loaded zone database
+/// ([CalendarDates.loadedZones]), sorted by name, whose id or city holds
+/// the search text, ignoring case and the text's outer spaces; a row of a
+/// zone [controller] holds is marked. A tap on a row adds its zone to
+/// [controller], or removes it where [controller] holds it, and reports
+/// nothing through [onChanged]; where [offersDeviceZone] is false, a tap on
+/// the row of [value]'s zone, held, leaves it held. A removal of the zone
+/// of [value], from either list, reports null through [onChanged] after
+/// [controller] notifies, so a panel whose [offersDeviceZone] is false
+/// never reports null. The back button clears the search text and shows the
+/// first list. With no zone to list, the second shows a message in place
+/// of the list.
+///
+/// A host whose store refuses the device's zone
+/// ([CalendarStore.allowsDeviceZone]) passes that getter as
+/// [offersDeviceZone], and makes [controller] holding the store's zone, so
+/// the first list marks the zone the store reads and the user can return
+/// to it.
 ///
 /// Each row shows the zone's city ([cityOf]), its id and its offset from
 /// UTC at [clock]'s reading, the device's row its name and the device's
@@ -134,13 +144,16 @@ class CalendarZonePanel extends StatefulWidget {
     required this.controller,
     this.zones,
     this.clock,
+    this.offersDeviceZone = true,
   });
 
   /// The zone the panel marks, null for the device's.
   final Location? value;
 
   /// Called with the zone of a row tapped in the first list, null for the
-  /// device's, and with null after a removal of the zone of [value].
+  /// device's, and with null after a removal of the zone of [value]; never
+  /// with null where [offersDeviceZone] is false, which lists no device row
+  /// and keeps the zone of [value] from being removed.
   final ValueChanged<Location?> onChanged;
 
   /// The zones the user added, which the first list shows and the second
@@ -156,6 +169,15 @@ class CalendarZonePanel extends StatefulWidget {
   /// Reads the time at which the rows show each zone's offset, once per
   /// build of the panel; null reads [DateTime.now].
   final DateTime Function()? clock;
+
+  /// Whether the panel offers the device's zone: true lists its row first
+  /// in the first list, and lets the zone of [value] be removed, which
+  /// reports null. False lists no device row, gives the row of [value]'s
+  /// zone no remove button, and leaves that zone held at a tap in the
+  /// second list, so the panel reports no null, as a store that refuses
+  /// the device's zone asks. A widget whose value differs from the last
+  /// one's makes the first list's rows again.
+  final bool offersDeviceZone;
 
   /// The city of [zone]: its name's last `/` segment, with each underscore
   /// a space, as "New York" of America/New_York.
@@ -185,8 +207,8 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
   /// Whether the second list shows.
   bool _adding = false;
 
-  /// The first list's rows: null for the device's zone, then the
-  /// controller's zones.
+  /// The first list's rows: null for the device's zone, where the panel
+  /// offers it, then the controller's zones.
   late List<Location?> _userRows = _userRowsOf();
 
   /// While the second list shows, the zones it offers, sorted by name, and
@@ -229,6 +251,8 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
       oldWidget.controller.removeListener(_handleZones);
       widget.controller.addListener(_handleZones);
       _userRows = _userRowsOf();
+    } else if (widget.offersDeviceZone != oldWidget.offersDeviceZone) {
+      _userRows = _userRowsOf();
     }
     if (_adding && !_sameZones(widget.zones, oldWidget.zones)) {
       _readAll();
@@ -255,7 +279,7 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
 
   List<Location?> _userRowsOf() {
     return List<Location?>.unmodifiable(<Location?>[
-      null,
+      if (widget.offersDeviceZone) null,
       ...widget.controller.zones,
     ]);
   }
@@ -354,12 +378,24 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
     }
   }
 
+  /// Adds [zone] to the controller, or removes it where it is held, except
+  /// that a panel offering no device zone keeps [CalendarZonePanel.value]'s
+  /// zone, whose removal would report null.
   void _toggle(Location zone) {
     if (widget.controller.contains(zone)) {
+      if (_keeps(zone)) {
+        return;
+      }
       _remove(zone);
     } else {
       widget.controller.add(zone);
     }
+  }
+
+  /// Whether the panel keeps [zone] from being removed: the zone of
+  /// [CalendarZonePanel.value] where the panel offers no device zone.
+  bool _keeps(Location zone) {
+    return !widget.offersDeviceZone && widget.value?.name == zone.name;
   }
 
   @override
@@ -555,7 +591,8 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
   /// The row of [zone], or of the device's zone for null: its mark, its
   /// city and id, and its offset at [_reading], under one semantics node
   /// that is [marked] as selected, or as checked where [checks]; and in
-  /// the first list, a zone's button that removes it.
+  /// the first list, a zone's button that removes it, unless the panel
+  /// keeps the zone ([_keeps]).
   Widget _buildRow(
     CalendarThemeData theme,
     CalendarLocalizations strings, {
@@ -640,7 +677,7 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
       key: zonePanelRowKey(zone?.name ?? ""),
       children: <Widget>[
         Expanded(child: texts),
-        if (zone != null && !checks)
+        if (zone != null && !checks && !_keeps(zone))
           IconButton(
             icon: const Icon(Icons.close),
             tooltip: strings.removeZoneTooltip(city),
