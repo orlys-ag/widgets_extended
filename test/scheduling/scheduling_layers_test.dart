@@ -1229,4 +1229,29 @@ void main() {
         if (!shown.contains(name)) name,
     ], isEmpty);
   });
+
+  test("SY21 the barrel shows the zoned data source, the zoned availability "
+      "source, their read and their two change kinds", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarDataSource"));
+    const zoned = <String>[
+      "CalendarZonedDataSource",
+      "CalendarZonedAvailabilitySource",
+      "CalendarZonedRead",
+      "CalendarZonedDaysChanged",
+      "CalendarZonedAvailabilityDaysChanged",
+    ];
+    expect(<String>[
+      for (final name in zoned)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  }, skip: true);
 }

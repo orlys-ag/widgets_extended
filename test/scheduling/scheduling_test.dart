@@ -519,4 +519,59 @@ void main() {
     }
     expect(missing, isEmpty);
   });
+
+  test("RS10 the README's Scheduling section names the zoned sources, their "
+      "read, their two change kinds and the zoned caching store, its Time "
+      "zones paragraph the two zoned sources, and its Calendar kit section "
+      "the zoned workspace controller", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    // The lines from the one equal to heading to the next "## " heading.
+    String sectionOf(String heading) {
+      final start = lines.indexOf(heading);
+      // Setup sanity: the scan finds the heading.
+      expect(start, isNot(-1), reason: heading);
+      var end = lines.length;
+      for (var index = start + 1; index < lines.length; index++) {
+        if (lines[index].startsWith("## ")) {
+          end = index;
+          break;
+        }
+      }
+      return lines.sublist(start, end).join("\n");
+    }
+
+    final scheduling = sectionOf("## Scheduling");
+    final kit = sectionOf("## Calendar kit");
+    final zonesAt = lines.indexWhere((line) {
+      return line.startsWith("**Time zones.**");
+    });
+    // Setup sanity: the scan finds the Time zones paragraph.
+    expect(zonesAt, isNot(-1));
+    var zonesEnd = zonesAt;
+    while (zonesEnd < lines.length && lines[zonesEnd].trim().isNotEmpty) {
+      zonesEnd++;
+    }
+    final zones = lines.sublist(zonesAt, zonesEnd).join("\n");
+    final missing = <String>[
+      for (final name in <String>[
+        "CalendarZonedDataSource",
+        "CalendarZonedAvailabilitySource",
+        "CalendarZonedRead",
+        "CalendarZonedDaysChanged",
+        "CalendarZonedAvailabilityDaysChanged",
+        "CachingCalendarStore.zoned",
+      ])
+        if (!scheduling.contains("`$name`")) "Scheduling: $name",
+      for (final name in <String>[
+        "CalendarZonedDataSource",
+        "CalendarZonedAvailabilitySource",
+      ])
+        if (!zones.contains("`$name`")) "Time zones: $name",
+      if (!kit.contains("`CalendarWorkspaceController.zoned`"))
+        "Calendar kit: CalendarWorkspaceController.zoned",
+    ];
+    expect(missing, isEmpty);
+  }, skip: true);
 }
