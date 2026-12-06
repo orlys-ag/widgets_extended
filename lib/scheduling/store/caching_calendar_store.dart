@@ -133,6 +133,122 @@ class _Day {
   int changedAt = 0;
 }
 
+/// The calls a read sends: [entries], and [availability] where the source
+/// answers availability, each closing over the days the read asks for.
+typedef _SourceCalls<T> = ({
+  Future<List<CalendarEntry<T>>> Function() entries,
+  Future<CalendarSourceAvailability> Function()? availability,
+});
+
+/// The data source a [CachingCalendarStore] reads and writes through, on
+/// the clock that source keeps: the days a read asks for, the store's form
+/// of an answered entry, and the form a write sends. The store calls its
+/// source only through these members.
+sealed class _StoreSource<T> {
+  /// Whether the source answers availability, which the store then reads,
+  /// holds and visits.
+  bool get answersAvailability;
+
+  /// The calls of one read of the store's days [first] to [last], by
+  /// [CalendarDates.dayNumber] on the clock of [zone], the store's zone.
+  _SourceCalls<T> readOf(int first, int last, Location? zone);
+
+  /// [entry], which the source answered, in the store's form on [zone]'s
+  /// clock.
+  ///
+  /// Throws an [ArgumentError] for a time the zone cannot represent.
+  CalendarEntry<T> held(CalendarEntry<T> entry, Location? zone);
+
+  /// Sends [draft], in the store's form, to the source's create.
+  Future<CalendarEntry<T>> create(CalendarEntry<T> draft);
+
+  /// Sends [entry], in the store's form, to the source's replace.
+  Future<CalendarEntry<T>> replace(CalendarEntry<T> entry);
+
+  /// Sends [id] to the source's delete.
+  Future<void> delete(String id);
+}
+
+/// A [CalendarDataSource], on the device's clock, which may also be a
+/// [CalendarAvailabilitySource].
+final class _DeviceSource<T> extends _StoreSource<T> {
+  _DeviceSource(CalendarDataSource<T> source)
+    : _entries = source,
+      _availability = _availabilityOf(source);
+
+  final CalendarDataSource<T> _entries;
+
+  /// [_entries] where it also answers availability, and null otherwise.
+  final CalendarAvailabilitySource? _availability;
+
+  /// [source] where it is a [CalendarAvailabilitySource].
+  static CalendarAvailabilitySource? _availabilityOf(Object source) {
+    return source is CalendarAvailabilitySource ? source : null;
+  }
+
+  @override
+  bool get answersAvailability {
+    return _availability != null;
+  }
+
+  /// Asks for the device days covering the store's days [first] to [last]:
+  /// their own numbers with no [zone], and with one the device days holding
+  /// those days' instants, widened to hold their numbers too, so an all-day
+  /// entry on those dates is read wherever the zone lies. The availability
+  /// call asks for the same device days.
+  @override
+  _SourceCalls<T> readOf(int first, int last, Location? zone) {
+    var deviceFirst = first;
+    var deviceLast = last;
+    if (zone != null) {
+      deviceFirst = math.min(
+        CachingCalendarStore._dayAt(dayStartMillis(first, zone), null),
+        first,
+      );
+      deviceLast = math.max(
+        CachingCalendarStore._dayAt(dayStartMillis(last + 1, zone) - 1, null),
+        last,
+      );
+    }
+    final firstAsked = CalendarDates.dateOfDayNumber(deviceFirst);
+    final lastAsked = CalendarDates.dateOfDayNumber(deviceLast);
+    final availability = _availability;
+    return (
+      entries: () {
+        return _entries.read(firstAsked, lastAsked);
+      },
+      availability: availability == null
+          ? null
+          : () {
+              return availability.readAvailability(firstAsked, lastAsked);
+            },
+    );
+  }
+
+  /// [zonedEntryOf] of [entry], whose plain times are the device's.
+  @override
+  CalendarEntry<T> held(CalendarEntry<T> entry, Location? zone) {
+    return zonedEntryOf(entry, zone);
+  }
+
+  /// Sends [draft] in device form ([deviceEntryOf]).
+  @override
+  Future<CalendarEntry<T>> create(CalendarEntry<T> draft) {
+    return _entries.create(deviceEntryOf(draft));
+  }
+
+  /// Sends [entry] in device form ([deviceEntryOf]).
+  @override
+  Future<CalendarEntry<T>> replace(CalendarEntry<T> entry) {
+    return _entries.replace(deviceEntryOf(entry));
+  }
+
+  @override
+  Future<void> delete(String id) {
+    return _entries.delete(id);
+  }
+}
+
 /// A [CalendarStore] over a [CalendarDataSource]: a copy of the entries on
 /// the days it has read, the range the calendar shows, and the writes in
 /// flight. A zone change can leave a day open and unread: its entries are
@@ -287,11 +403,26 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   CachingCalendarStore({
     required CalendarDataSource<T> dataSource,
     Stream<CalendarSourceChange<T>>? changes,
-    super.hours,
-    super.zone,
-    this.readAhead = 0,
-  }) : _dataSource = dataSource,
-       _availabilitySource = _availabilitySourceOf(dataSource) {
+    CalendarDayHours hours = CalendarDayHours.allDay,
+    Location? zone,
+    int readAhead = 0,
+  }) : this._(
+         _DeviceSource<T>(dataSource),
+         changes: changes,
+         hours: hours,
+         zone: zone,
+         readAhead: readAhead,
+       );
+
+  /// A store over [_source], which each public constructor makes for the
+  /// data source it takes.
+  CachingCalendarStore._(
+    this._source, {
+    required Stream<CalendarSourceChange<T>>? changes,
+    required super.hours,
+    required super.zone,
+    required this.readAhead,
+  }) : _readsAvailability = _source.answersAvailability {
     if (readAhead < 0) {
       throw ArgumentError.value(
         readAhead,
@@ -314,16 +445,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// included.
   final int readAhead;
 
-  final CalendarDataSource<T> _dataSource;
+  /// The data source, through which alone the store reads and writes.
+  final _StoreSource<T> _source;
 
-  /// [_dataSource] where it also answers availability, and null otherwise,
-  /// which leaves the store reading, holding and visiting no availability.
-  final CalendarAvailabilitySource? _availabilitySource;
-
-  /// [source] where it is a [CalendarAvailabilitySource].
-  static CalendarAvailabilitySource? _availabilitySourceOf(Object source) {
-    return source is CalendarAvailabilitySource ? source : null;
-  }
+  /// Whether [_source] answers availability; false leaves the store
+  /// reading, holding and visiting no availability.
+  final bool _readsAvailability;
 
   /// The subscription to the changes the source announces, if any.
   StreamSubscription<CalendarSourceChange<T>>? _changes;
@@ -381,7 +508,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// an `identical` answer are joined. Only a read's fill writes it
   /// ([_hold]), and nothing clears it, so between zone changes every bound
   /// is a day start on the store's clock, and every instant of a read day
-  /// lies in one. Empty where [_availabilitySource] is null.
+  /// lies in one. Empty where [_readsAvailability] is false.
   final List<_Held> _held = <_Held>[];
 
   /// The days whose marks the [retry] or [refresh] under way ended, while
@@ -1231,24 +1358,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Sends a read of the store's days [first] to [last], which [done], if
   /// given, waits on, and which a [show], a [retry] or a [refresh] asked for
-  /// where [requested]. The data source is asked for the device days
-  /// covering them: their own numbers with no zone, and with one the device
-  /// days holding those days' instants, widened to hold their numbers too,
-  /// so an all-day entry on those dates is read wherever the zone lies. It
-  /// ends no [readFailed] mark: a [show], a [retry] or a [refresh] ends the
-  /// marks of the days it reads itself. The read is in flight before the
-  /// source is called, so an answer that arrives within the call, as a
-  /// [SynchronousFuture]'s does, finishes it. After [dispose], as when a
-  /// source call disposed the store, it sends nothing and completes [done],
-  /// as [dispose] completes a refresh's.
+  /// where [requested]. The data source is asked for the days
+  /// [_StoreSource.readOf] names. It ends no [readFailed] mark: a [show], a
+  /// [retry] or a [refresh] ends the marks of the days it reads itself. The
+  /// read is in flight before the source is called, so an answer that
+  /// arrives within the call, as a [SynchronousFuture]'s does, finishes it.
+  /// After [dispose], as when a source call disposed the store, it sends
+  /// nothing and completes [done], as [dispose] completes a refresh's.
   ///
   /// Where the store reads availability, the availability call over the
-  /// same device days follows the entries call, made only where the read is
-  /// still in flight once that call returns: not finished within it, nor
-  /// made stale by a zone change or the store disposed from within it. The
-  /// read finishes at the second answer, with both, or at the first
-  /// failure, with its error; the other call's later answer or failure is
-  /// dropped.
+  /// same days follows the entries call, made only where the read is still
+  /// in flight once that call returns: not finished within it, nor made
+  /// stale by a zone change or the store disposed from within it. The read
+  /// finishes at the second answer, with both, or at the first failure,
+  /// with its error; the other call's later answer or failure is dropped.
   void _send(
     int first,
     int last, {
@@ -1259,24 +1382,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       done?.complete();
       return;
     }
+    final calls = _source.readOf(first, last, zone);
     final read = _Read(first, last, ++_clock, done);
     if (requested) {
       read.requestedAt = read.sentAt;
     }
     _reads.add(read);
-    final zone = this.zone;
-    var deviceFirst = first;
-    var deviceLast = last;
-    if (zone != null) {
-      deviceFirst = math.min(_dayAt(dayStartMillis(first, zone), null), first);
-      deviceLast = math.max(
-        _dayAt(dayStartMillis(last + 1, zone) - 1, null),
-        last,
-      );
-    }
-    final source = _availabilitySource;
-    final firstAsked = CalendarDates.dateOfDayNumber(deviceFirst);
-    final lastAsked = CalendarDates.dateOfDayNumber(deviceLast);
+    final availabilityCall = calls.availability;
     // The two calls' answers, each kept until the other's arrives, and
     // whether the read has finished, after which a call's answer or failure
     // is dropped.
@@ -1292,48 +1404,36 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       _finishRead(read, error: error);
     }
 
-    _callSource<List<CalendarEntry<T>>>(
-      () {
-        return _dataSource.read(firstAsked, lastAsked);
-      },
-      (entries) {
-        if (finished) {
-          return;
-        }
-        if (source == null) {
-          finished = true;
-          _finishRead(read, entries: entries);
-          return;
-        }
-        entriesAnswer = entries;
-        final availability = availabilityAnswer;
-        if (availability != null) {
-          finished = true;
-          _finishRead(read, entries: entries, availability: availability);
-        }
-      },
-      fail,
-    );
-    if (source == null || finished || read.stale || _disposed) {
+    _callSource<List<CalendarEntry<T>>>(calls.entries, (entries) {
+      if (finished) {
+        return;
+      }
+      if (availabilityCall == null) {
+        finished = true;
+        _finishRead(read, entries: entries);
+        return;
+      }
+      entriesAnswer = entries;
+      final availability = availabilityAnswer;
+      if (availability != null) {
+        finished = true;
+        _finishRead(read, entries: entries, availability: availability);
+      }
+    }, fail);
+    if (availabilityCall == null || finished || read.stale || _disposed) {
       return;
     }
-    _callSource<CalendarSourceAvailability>(
-      () {
-        return source.readAvailability(firstAsked, lastAsked);
-      },
-      (availability) {
-        if (finished) {
-          return;
-        }
-        availabilityAnswer = availability;
-        final entries = entriesAnswer;
-        if (entries != null) {
-          finished = true;
-          _finishRead(read, entries: entries, availability: availability);
-        }
-      },
-      fail,
-    );
+    _callSource<CalendarSourceAvailability>(availabilityCall, (availability) {
+      if (finished) {
+        return;
+      }
+      availabilityAnswer = availability;
+      final entries = entriesAnswer;
+      if (entries != null) {
+        finished = true;
+        _finishRead(read, entries: entries, availability: availability);
+      }
+    }, fail);
   }
 
   /// Calls the data source through [call], and hears only the first answer
@@ -1495,9 +1595,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
-  /// [entries], the answer of [read], in the store's form ([zonedEntryOf]),
-  /// less, with a zone, each entry with no part in the read's days: the
-  /// device days the read asked for hold entries of other zone days.
+  /// [entries], the answer of [read], in the store's form
+  /// ([_StoreSource.held]), less, with a zone, each entry with no part in
+  /// the read's days: the device days the read asked for hold entries of
+  /// other zone days.
   ///
   /// Throws an [ArgumentError] for a time the zone cannot represent.
   List<CalendarEntry<T>> _zonedAnswer(
@@ -1507,7 +1608,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final zone = this.zone;
     final zoned = <CalendarEntry<T>>[];
     for (final entry in entries) {
-      final converted = zonedEntryOf(entry, zone);
+      final converted = _source.held(entry, zone);
       if (zone == null ||
           (CalendarDates.dayNumber(converted.start) <= read.last &&
               CalendarDates.lastDayNumberOf(converted.start, converted.end) >=
@@ -1933,11 +2034,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         case CalendarAllChanged<T>():
           _changeAll();
         case CalendarAvailabilityDaysChanged<T>(:final first, :final last):
-          if (_availabilitySource != null) {
+          if (_readsAvailability) {
             _invalidateDeviceDays(first, last);
           }
         case CalendarAvailabilityChanged<T>():
-          if (_availabilitySource != null) {
+          if (_readsAvailability) {
             _changeAll();
           }
         default:
@@ -2016,7 +2117,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   void _applyPut(CalendarEntry<T> entry) {
     final CalendarEntry<T> zoned;
     try {
-      zoned = zonedEntryOf(entry, zone);
+      zoned = _source.held(entry, zone);
     } on ArgumentError {
       _changeAll();
       return;
@@ -2135,7 +2236,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     )
     visit,
   ) {
-    if (_availabilitySource == null) {
+    if (!_readsAvailability) {
       return false;
     }
     final from = start.microsecondsSinceEpoch;
@@ -2316,14 +2417,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     return _write<CalendarEntry<T>, CalendarEntry<T>>(
       send: () {
-        return _dataSource.create(deviceEntryOf(zoned));
+        return _source.create(zoned);
       },
       store: (created, sentAt) {
         final id = created.id;
         if (id == null) {
           throw StateError("The data source created an entry with no id.");
         }
-        final answer = zonedEntryOf(created, zone);
+        final answer = _source.held(created, zone);
         if (!_disposed && !_index.isPending(id)) {
           _storeAnswer(id, answer, sentAt);
           _notify();
@@ -2371,7 +2472,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return _write<CalendarEntry<T>, CalendarEntry<T>>(
       lock: id,
       send: () {
-        return _dataSource.replace(deviceEntryOf(zoned));
+        return _source.replace(zoned);
       },
       store: (updated, sentAt) {
         return _storeReplaced(id, updated, sentAt);
@@ -2418,7 +2519,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       lock: id,
       shown: zoned,
       send: () {
-        return _dataSource.replace(deviceEntryOf(zoned));
+        return _source.replace(zoned);
       },
       store: (moved, sentAt) {
         return _storeReplaced(id, moved, sentAt);
@@ -2442,7 +2543,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return _write<void, void>(
       lock: id,
       send: () {
-        return _dataSource.delete(id);
+        return _source.delete(id);
       },
       store: (_, sentAt) {
         if (!_disposed) {
@@ -2582,7 +2683,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         "The data source replaced $id with an entry under ${answer.id}.",
       );
     }
-    final zoned = zonedEntryOf(answer, zone);
+    final zoned = _source.held(answer, zone);
     if (!_disposed) {
       _storeAnswer(id, zoned, sentAt);
     }
