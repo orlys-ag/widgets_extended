@@ -692,6 +692,65 @@ DateTime? endAtWallMinuteInPass(
   return end;
 }
 
+/// The instant a series' occurrence starting at the wall minute [wall] is
+/// placed at, on [zone]'s clock, the device's where it is null: the
+/// earliest instant reading [wall], so a time the clock repeats starts in
+/// its first pass; and where the clock skips [wall], the instant reading
+/// [wall] moved later by the skip's length, [wall] less the offset in force
+/// before the skip. A `TZDateTime` of [zone] where it is given.
+DateTime placedStartAtWallMinute(int wall, Location? zone) {
+  final wallMs = wall * Duration.millisecondsPerMinute;
+  if (zone != null) {
+    final clock = _ZoneClock(zone, wallMs);
+    return _zoneTime(
+      zone,
+      clock._firstReading(wallMs) ?? clock.instantAfterSkip(wallMs),
+    );
+  }
+  return CalendarDates.timeAtWallMinute(wall) ?? _deviceAfterSkip(wallMs);
+}
+
+/// The instant a series' occurrence ending at the wall minute [wall], its
+/// placed start's wall minute plus the series' wall length, is placed at,
+/// on [zone]'s clock, the device's where it is null: where [wall] ends the
+/// first pass of a stretch the clock repeats, the instant the clock goes
+/// back, so an occurrence starting in that pass ends with it; otherwise as
+/// [placedStartAtWallMinute] places a start, the earliest instant reading
+/// [wall], or where the clock skips it that instant moved later by the
+/// skip's length. A `TZDateTime` of [zone] where it is given.
+DateTime placedEndAtWallMinute(int wall, Location? zone) {
+  final wallMs = wall * Duration.millisecondsPerMinute;
+  if (zone != null) {
+    final clock = _ZoneClock(zone, wallMs);
+    return _zoneTime(
+      zone,
+      clock.firstPassEndAt(wall) ??
+          clock._firstReading(wallMs) ??
+          clock.instantAfterSkip(wallMs),
+    );
+  }
+  // The first pass ends where the offset falls one minute after the first
+  // reading of the minute before, as [endAtWallMinuteInPass] reads it.
+  final before = CalendarDates.timeAtWallMinute(wall - 1);
+  if (before != null) {
+    final after = before.add(const Duration(minutes: 1));
+    if (after.timeZoneOffset < before.timeZoneOffset) {
+      return after;
+    }
+  }
+  return CalendarDates.timeAtWallMinute(wall) ?? _deviceAfterSkip(wallMs);
+}
+
+/// The instant reading [wallMs], a wall time the device's clock skips,
+/// moved later by the skip's length: [wallMs] less the offset a day before,
+/// which is the offset in force before the skip, since no zone changes its
+/// offset twice within three days ([_deviceOffsetChange]).
+DateTime _deviceAfterSkip(int wallMs) {
+  return DateTime.fromMillisecondsSinceEpoch(
+    wallMs - _deviceOffsetAt(wallMs - Duration.millisecondsPerDay),
+  );
+}
+
 /// The latest instant reading the wall minute [wall] on the device's clock,
 /// [earliest] being the earliest: [earliest] plus how far the offset falls
 /// near its day ([_deviceFallAround]) where that instant reads [wall] too,
@@ -1236,6 +1295,37 @@ DateTime? parseIsoDate(String text) {
   return date;
 }
 
+/// The day number ([CalendarDates.dayNumber]) of the date [text] names in
+/// the form [CalendarDates.isoDate] writes, or null when it is not a real
+/// date in that form: read as a UTC date, so no clock plays a part and a
+/// date the device's clock skips whole still names its day.
+int? dayNumberOfIsoDate(String text) {
+  final match = _isoDatePattern.firstMatch(text);
+  if (match == null) {
+    return null;
+  }
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final date = DateTime.utc(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) {
+    return null;
+  }
+  return date.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+}
+
+/// The date of the day number [day] ([CalendarDates.dayNumber]) in the
+/// form [CalendarDates.isoDate] writes, read from its UTC date, so no clock
+/// plays a part and a date the device's clock skips whole is still written.
+String isoDateOfDayNumber(int day) {
+  return CalendarDates.isoDate(
+    DateTime.fromMillisecondsSinceEpoch(
+      day * Duration.millisecondsPerDay,
+      isUtc: true,
+    ),
+  );
+}
+
 /// The weeks one month occupies, each starting on [weekdays]' first
 /// weekday, with a column for each weekday [weekdays] holds, in its
 /// order. Row 0 is the first week holding a shown day
@@ -1685,13 +1775,27 @@ final class _ZoneClock {
     if (reading != null) {
       return reading;
     }
+    return _spans[_skipHolding(wallMs)].end;
+  }
+
+  /// The instant reading [wallMs], a wall time the clock skips, moved later
+  /// by the skip's length: [wallMs] less the offset in force before the
+  /// skip, which reads [wallMs] plus the gap.
+  int instantAfterSkip(int wallMs) {
+    _cover(wallMs);
+    return wallMs - _offsetOf(_spans[_skipHolding(wallMs)]);
+  }
+
+  /// The index of the stretch whose end is the boundary of the skip holding
+  /// [wallMs], a wall time the clock skips, in the window covering it.
+  int _skipHolding(int wallMs) {
     // No instant reads a wall time only inside a skip, whose boundary lies
     // between two stretches of the window.
     for (var index = 0; ; index++) {
       final boundary = _spans[index].end;
       if (boundary + _offsetOf(_spans[index]) <= wallMs &&
           wallMs < boundary + _offsetOf(_spans[index + 1])) {
-        return boundary;
+        return index;
       }
     }
   }

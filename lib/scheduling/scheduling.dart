@@ -1,11 +1,15 @@
 /// The scheduling core of a host's entries, without a widget: civil days on
 /// the local wall clock or the clock of a zone a store is given
 /// ([CalendarDates], [CalendarWeekdaySet],
-/// [CalendarDayHours], [CalendarMonthGrid]); availability, the weekly
-/// hours and dated exceptions a resource or a calendar may be booked in,
+/// [CalendarDayHours], [CalendarMonthGrid]); recurrence rules, the
+/// patterns of civil dates a series repeats on, and their endings
+/// ([CalendarRecurrenceRule], [CalendarRecurrenceEnd]); availability, the
+/// weekly hours and dated exceptions a resource or a calendar may be booked in,
 /// on the clock of the zone it names ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
-/// is booked on, and the [CalendarDataSource] contract with the
+/// is booked on; the [CalendarSeries] repeating an entry on a rule, its
+/// occurrences' keys and their own changes ([CalendarOccurrenceKey],
+/// [CalendarOccurrenceChange]); the [CalendarDataSource] contract with the
 /// [CalendarAvailabilitySource] beside it, on the device's clock, and
 /// their counterparts on a named zone's, [CalendarZonedDataSource] and
 /// [CalendarZonedAvailabilitySource]; the limits on edits
@@ -15,9 +19,12 @@
 /// notice-and-horizon rules, [CalendarAvailabilityRule] and
 /// [CalendarBookingWindowRule], and [HistoryLockPolicy]); the
 /// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; a
-/// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
-/// [CachingCalendarStore] reading and writing through a
-/// [CalendarDataSource] or a [CalendarZonedDataSource]; and the slot
+/// [CalendarStore], a [MemoryCalendarStore] of the host's entries and
+/// series or a [CachingCalendarStore] reading and writing through a
+/// [CalendarDataSource] or a [CalendarZonedDataSource], with the series
+/// writes by scope ([CalendarEditScope], [CalendarOccurrenceEdit],
+/// [CalendarOccurrenceDelete]) and their check ([CalendarSeriesRules]);
+/// and the slot
 /// search, the first free slots of a length ([CalendarSlotSearch]). The
 /// calendar, `CalendarView`, builds on it.
 ///
@@ -41,6 +48,15 @@ export 'dates/calendar_dates.dart'
         CalendarMonthGrid,
         CalendarWeekdaySet,
         Location;
+export 'dates/calendar_recurrence.dart'
+    show
+        CalendarDailyRecurrence,
+        CalendarMonthlyRecurrence,
+        CalendarMonthlyWeekdayRecurrence,
+        CalendarRecurrenceEnd,
+        CalendarRecurrenceRule,
+        CalendarWeeklyRecurrence,
+        CalendarYearlyRecurrence;
 export 'entries/calendar_data_source.dart'
     show
         CalendarAllChanged,
@@ -59,8 +75,11 @@ export 'entries/calendar_data_source.dart'
         CalendarZonedDaysChanged,
         CalendarZonedRead;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
+export 'entries/calendar_occurrence.dart'
+    show CalendarOccurrenceChange, CalendarOccurrenceKey;
 export 'entries/calendar_resource.dart' show CalendarResource;
 export 'entries/calendar_schedule.dart' show CalendarSchedule;
+export 'entries/calendar_series.dart' show CalendarSeries;
 export 'policy/availability_rules.dart'
     show
         CalendarAvailabilityRule,
@@ -120,6 +139,14 @@ export 'policy/schedule_problem.dart'
         CalendarScheduleStartSkipped,
         CalendarScheduleTooManyDays;
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
+export 'store/calendar_series_write.dart'
+    show
+        CalendarEditScope,
+        CalendarOccurrenceCheck,
+        CalendarOccurrenceDelete,
+        CalendarOccurrenceEdit,
+        CalendarSeriesRules,
+        CalendarSeriesWrite;
 export 'store/calendar_slot_search.dart'
     show
         CalendarSlot,
@@ -131,6 +158,7 @@ export 'store/calendar_store.dart'
         CalendarEntryReader,
         CalendarHoursException,
         CalendarLoadStatus,
+        CalendarSeriesRefusedException,
         CalendarShownEntry,
         CalendarStaleDays,
         CalendarStore,
@@ -138,4 +166,4 @@ export 'store/calendar_store.dart'
         CalendarWritePendingException,
         compareCalendarEntries;
 export 'store/memory_calendar_store.dart'
-    show CalendarEntryChanged, MemoryCalendarStore;
+    show CalendarEntryChanged, CalendarSeriesChanged, MemoryCalendarStore;

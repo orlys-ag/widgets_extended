@@ -284,6 +284,15 @@ void main() {
           "CalendarWeekdaySet",
           "Location",
         },
+        "lib/scheduling/dates/calendar_recurrence.dart": <String>{
+          "CalendarDailyRecurrence",
+          "CalendarMonthlyRecurrence",
+          "CalendarMonthlyWeekdayRecurrence",
+          "CalendarRecurrenceEnd",
+          "CalendarRecurrenceRule",
+          "CalendarWeeklyRecurrence",
+          "CalendarYearlyRecurrence",
+        },
         "lib/scheduling/entries/calendar_data_source.dart": <String>{
           "CalendarAllChanged",
           "CalendarAvailabilityChanged",
@@ -305,11 +314,18 @@ void main() {
           "CalendarCreateRange",
           "CalendarEntry",
         },
+        "lib/scheduling/entries/calendar_occurrence.dart": <String>{
+          "CalendarOccurrenceChange",
+          "CalendarOccurrenceKey",
+        },
         "lib/scheduling/entries/calendar_resource.dart": <String>{
           "CalendarResource",
         },
         "lib/scheduling/entries/calendar_schedule.dart": <String>{
           "CalendarSchedule",
+        },
+        "lib/scheduling/entries/calendar_series.dart": <String>{
+          "CalendarSeries",
         },
         "lib/scheduling/policy/availability_rules.dart": <String>{
           "CalendarAvailabilityRule",
@@ -379,6 +395,14 @@ void main() {
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
         },
+        "lib/scheduling/store/calendar_series_write.dart": <String>{
+          "CalendarEditScope",
+          "CalendarOccurrenceCheck",
+          "CalendarOccurrenceDelete",
+          "CalendarOccurrenceEdit",
+          "CalendarSeriesRules",
+          "CalendarSeriesWrite",
+        },
         "lib/scheduling/store/calendar_slot_search.dart": <String>{
           "CalendarSlot",
           "CalendarSlotQuery",
@@ -389,6 +413,7 @@ void main() {
           "CalendarEntryReader",
           "CalendarHoursException",
           "CalendarLoadStatus",
+          "CalendarSeriesRefusedException",
           "CalendarShownEntry",
           "CalendarStaleDays",
           "CalendarStore",
@@ -398,6 +423,7 @@ void main() {
         },
         "lib/scheduling/store/memory_calendar_store.dart": <String>{
           "CalendarEntryChanged",
+          "CalendarSeriesChanged",
           "MemoryCalendarStore",
         },
       },
@@ -451,6 +477,7 @@ void main() {
       "CalendarScheduleWarning",
       "CalendarDatedHours",
       "CalendarSlotSearch",
+      "CalendarRecurrenceRule",
     };
     const interfaces = <String>{
       "CalendarDataSource",
@@ -1166,7 +1193,8 @@ void main() {
     ], isEmpty);
   });
 
-  test("SY19 each availability, window and query class whose values a host "
+  test("SY19 each availability, window, query, zoned, recurrence, "
+      "occurrence, series and series write class whose values a host "
       "gives checks them with a throw of an ArgumentError and no assert, and "
       "the doc of each member that throws says it throws an [ArgumentError] "
       "in every build, and none says it asserts or runs in a debug build", () {
@@ -1199,6 +1227,54 @@ void main() {
       (
         path: "lib/scheduling/entries/calendar_data_source.dart",
         name: "CalendarZonedAvailabilityDaysChanged",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarDailyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarWeeklyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarMonthlyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarMonthlyWeekdayRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarYearlyRecurrence",
+      ),
+      (
+        path: "lib/scheduling/dates/calendar_recurrence.dart",
+        name: "CalendarRecurrenceEnd",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_occurrence.dart",
+        name: "CalendarOccurrenceKey",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_occurrence.dart",
+        name: "CalendarOccurrenceChange",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_series.dart",
+        name: "CalendarSeries",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarSeriesRules",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarOccurrenceEdit",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarOccurrenceDelete",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");
@@ -1332,5 +1408,59 @@ void main() {
       expect(doc, contains("[ArgumentError]"), reason: name);
       expect(doc, contains("in every build"), reason: name);
     }
+  });
+
+  test("SY23 the barrel shows the recurrence rules and their ending, the "
+      "occurrence key and change, the series, and the series writes' scope, "
+      "rules, edit, check, write, refusal and report, each from its file", () {
+    schedulingFiles();
+    const recurrence = <String, String>{
+      "CalendarRecurrenceRule": "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarDailyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarWeeklyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarMonthlyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarMonthlyWeekdayRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarYearlyRecurrence":
+          "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarRecurrenceEnd": "lib/scheduling/dates/calendar_recurrence.dart",
+      "CalendarOccurrenceKey":
+          "lib/scheduling/entries/calendar_occurrence.dart",
+      "CalendarOccurrenceChange":
+          "lib/scheduling/entries/calendar_occurrence.dart",
+      "CalendarSeries": "lib/scheduling/entries/calendar_series.dart",
+      "CalendarEditScope": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesRules": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceEdit":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceDelete":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceCheck":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesWrite": "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarSeriesRefusedException":
+          "lib/scheduling/store/calendar_store.dart",
+      "CalendarSeriesChanged":
+          "lib/scheduling/store/memory_calendar_store.dart",
+    };
+    final shownByPath = <String, Set<String>>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        export.path: <String>{...?export.shown},
+    };
+    // Setup sanity: the scan reads the barrel's show clauses by file.
+    expect(
+      shownByPath["lib/scheduling/store/calendar_store.dart"],
+      contains("CalendarStore"),
+    );
+    expect(<String>[
+      for (final MapEntry(key: name, value: path) in recurrence.entries)
+        if (!(shownByPath[path]?.contains(name) ?? false)) name,
+    ], isEmpty);
   });
 }

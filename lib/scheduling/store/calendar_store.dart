@@ -9,7 +9,9 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
+import 'calendar_series_write.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
 /// [CalendarStore.readFailed] (ready), or a day of it is marked, a read of
@@ -120,6 +122,24 @@ final class CalendarHoursException extends CalendarStoreException {
   @override
   String toString() {
     return "CalendarHoursException($start to $end outside $hours)";
+  }
+}
+
+/// A series write the store refuses for the occurrences its check refuses
+/// ([CalendarStore.createSeries], [CalendarStore.updateOccurrences] and
+/// [CalendarStore.deleteOccurrences]): each refused occurrence's check,
+/// with the problems that refuse it. The store changes nothing.
+final class CalendarSeriesRefusedException extends CalendarStoreException {
+  /// The refusal of a series write for the occurrences [refused] names.
+  CalendarSeriesRefusedException(Iterable<CalendarOccurrenceCheck> refused)
+    : refused = List<CalendarOccurrenceCheck>.unmodifiable(refused);
+
+  /// The check of each refused occurrence, in date order; unmodifiable.
+  final List<CalendarOccurrenceCheck> refused;
+
+  @override
+  String toString() {
+    return "CalendarSeriesRefusedException($refused)";
   }
 }
 
@@ -693,6 +713,61 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// or fails with the error that kept it from being deleted, the entry
   /// staying stored.
   Future<void> requestDelete(String id);
+
+  /// Whether this store may hold series of entries ([CalendarSeries]):
+  /// whether its series writes store them and its reads answer their
+  /// occurrences as entries, whether or not it holds one now. False here,
+  /// for a store whose series writes fail with an [UnsupportedError]; a
+  /// store that may hold series overrides it with [storedSeries] and the
+  /// series writes.
+  bool get allowsSeries {
+    return false;
+  }
+
+  /// The series [id] names, as this store holds it, or null where it holds
+  /// none of that id: null here, for a store that holds no series.
+  CalendarSeries<T>? storedSeries(String id) {
+    return null;
+  }
+
+  /// Stores [series], checking each occurrence it writes under [rules]
+  /// over their horizon, and completes with what the store stored, or
+  /// fails with a [CalendarSeriesRefusedException] naming the occurrences
+  /// the check refuses, changing nothing. Here it fails with an
+  /// [UnsupportedError], as a store that may hold no series does
+  /// ([allowsSeries]).
+  Future<CalendarSeriesWrite<T>> createSeries(
+    CalendarSeries<T> series,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
+  }
+
+  /// Writes [edit] over the occurrences its scope reaches, checking each
+  /// occurrence it writes under [rules] over their horizon, and completes
+  /// with what the store stored, or fails with a
+  /// [CalendarSeriesRefusedException] naming the occurrences the check
+  /// refuses, changing nothing. Here it fails with an [UnsupportedError],
+  /// as a store that may hold no series does ([allowsSeries]).
+  Future<CalendarSeriesWrite<T>> updateOccurrences(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
+  }
+
+  /// Deletes the occurrence [delete] names and those its scope reaches,
+  /// asking [rules]' policy whether each it removes may be deleted, and
+  /// completes with what the store stored, or fails with a
+  /// [CalendarSeriesRefusedException] naming the occurrences it refuses,
+  /// changing nothing. Here it fails with an [UnsupportedError], as a store
+  /// that may hold no series does ([allowsSeries]).
+  Future<CalendarSeriesWrite<T>> deleteOccurrences(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
+  }
 
   /// The refusal of [entry] for [hours], or null when the hours hold its
   /// start and its end as [entry]'s kind ([CalendarDayHours.holdsTimes]),

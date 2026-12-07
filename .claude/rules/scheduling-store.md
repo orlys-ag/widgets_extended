@@ -37,7 +37,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   shown range holds one day or more: `show` throws an `ArgumentError` for
   a last day before the first. A listener's throw is reported, whatever
   `Listenable.onError` does, and the other listeners are notified: it
-  fails no write and escapes no call into the store.
+  fails no write and escapes no call into the store. `allowsSeries`, false
+  by default, answers whether the store may hold series, whose occurrences
+  it answers as entries, whether or not it holds one now, and
+  `storedSeries`, null by default, the series an id names.
 - **Hours and the zone.** The store holds the calendar's one copy of its
   hours, which its writes must lie in, and the zone whose clock it reads
   them on; a set of other hours notifies, and a set of another zone refiles
@@ -50,6 +53,45 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   the store's source, a data source or the store itself, has stored it,
   with what the source stored, or fails to its caller; a failed move,
   resize or delete shows the stored entry again.
+- **Series writes.** `createSeries`, `updateOccurrences` and
+  `deleteOccurrences` fail with an `UnsupportedError` by default, and the
+  in-memory store overrides them, its `createSeries` holding a series
+  naming no zone as its constructor does. `updateOccurrences` takes a
+  `CalendarOccurrenceEdit`, the edited occurrence's entry with its scope
+  and an optional rule and ending, and changes each field in which the
+  entry differs from the occurrence shown; `deleteOccurrences` takes a
+  `CalendarOccurrenceDelete`, an occurrence's id with its scope. A
+  `CalendarEditScope` of
+  `thisOccurrence` writes as the existing writes do, `thisAndFollowing`
+  ends the series before the occurrence's date and starts a new series
+  from it carrying the change, and `all` changes the series in place
+  under its id, each acting as `all` from the series' first date; a day
+  move with no rule given takes the rule's `shiftedBy`, a kept ending on a
+  date moving with it. The history lock's boundary bounds
+  `thisAndFollowing` and `all`, the part before it kept under the series'
+  id and so its occurrences under their ids, while the part from it takes
+  the new series' id. Own changes move with the series' days, own times
+  staying the instants agreed, and one with times on a date the changed
+  series does not make becomes a plain entry. Each written occurrence,
+  one the write stores that its origin's occurrence does not show alike,
+  is checked
+  under `CalendarSeriesRules`, its edit rules in the store's hours and its
+  current time on the store's clock, over the store as the write leaves
+  it, filing nothing in the store: the first written, each starting
+  through `CalendarSeriesRules.horizonDays`, 365 by default, from the
+  later of today and the first written, and the first past a booking
+  window's last start, the first written and that one asked with no other
+  entry and no reader where they start outside those days, so the check
+  reads no day outside them; a part whose rule or series fields change
+  writes every occurrence of its pattern. A delete asks the policy whether
+  each occurrence it removes that the same horizon reaches may be deleted.
+  A refusal is a `CalendarSeriesRefusedException` naming each refused
+  occurrence's `CalendarOccurrenceCheck`, changing nothing, while warnings
+  come in `CalendarSeriesWrite.warnings`. A write completes with a
+  `CalendarSeriesWrite` of each series it stores, changes or ends, and in
+  its `removed` each series it removes whole, as held before it. The
+  in-memory store gives a series it adds the next `series-<n>` that no
+  held series has and no held entry's id names as an occurrence's.
 - **Freshness.** `invalidate` and `refresh` take entries to have changed at
   their source, so the store answers those days anew.
 - **The caching store** reads through a data source by days, a
@@ -157,7 +199,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **Booked reads.** Both stores answer `visitBooked` from their index,
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
-  the entries of the resources it is given, on the days it reads.
+  the entries of the resources it is given, on the days it reads; the
+  in-memory store holding a series visits its filed occurrences, filed the
+  same way, beside its entries.
 - **Slot search.** `CalendarSlotSearch` answers a query for the first free
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and
@@ -184,4 +228,19 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do
   nothing, and it reports no stale day: its `isStale` is false. It holds
-  no availability.
+  no availability. It holds series beside its entries, given to its
+  constructor or its `series` setter, a series naming no zone held as
+  naming the store's zone where the store has one, and each series keeping
+  its clock across the store's zone changes. It answers each occurrence as
+  an entry, filed by blocks of 32 days as its reads reach them into an
+  index beside its entries', and a store holding no series answers every
+  read from its entries' index alone. Its `entries` never answer an
+  occurrence, and its constructor and both setters refuse an entry whose
+  id names an occurrence of a held series. `create`, `update`,
+  `requestMove` and `requestDelete` of an occurrence's entry apply to that
+  occurrence alone, recording its own changes, the fields in which the
+  entry written differs from the occurrence shown, or its cancellation; a
+  `create` of a cancelled occurrence restores it. `onSeriesChanged`
+  reports each change of a held series, an occurrence write's included,
+  and `onChanged` each write of an entry the store holds as an entry, so
+  each reports what the store's `series` and `entries` take back.

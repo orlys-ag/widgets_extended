@@ -53,7 +53,10 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   keeps its start and end, as instants, is asked only of the resources it
   adds. `CalendarBookingWindowRule` holds each resource's
   `CalendarBookingWindow`, a notice of elapsed time after now and a
-  horizon of civil days after today, and asks a resource where the change
+  horizon of civil days after today, which a window naming a zone,
+  `CalendarBookingWindow.zone`, counts on that zone's clock, and one
+  naming none on the clock of the current time it is asked at, and asks a
+  resource where the change
   is a create, moves the start, or adds the resource. A resource either
   rule names nothing for is not limited, and where nothing is left to ask
   its range is null. Otherwise its range is the change's own times over no

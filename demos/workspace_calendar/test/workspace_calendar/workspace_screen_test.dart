@@ -15,6 +15,12 @@ import 'package:workspace_calendar/workspace_calendar.dart';
 
 import 'calendar_harness.dart';
 
+/// 09:00 on [today]: the time WD3's create reads, so the add button's create
+/// finds a slot left on today whatever time of day the test runs at.
+DateTime nineOnToday() {
+  return DateTime(today.year, today.month, today.day, 9);
+}
+
 void main() {
   testWidgets("WD1 the screen is one kit workspace below the demo's one "
       "Scaffold, its app bar and add button outside the workspace and the "
@@ -76,7 +82,7 @@ void main() {
       "type grows the sheet into the form for a new item of that type", (
     tester,
   ) async {
-    await pumpCalendar(tester);
+    await pumpCalendar(tester, clock: nineOnToday);
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     expect(typePickerFinder(), findsOneWidget);

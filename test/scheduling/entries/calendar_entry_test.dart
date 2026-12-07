@@ -12,6 +12,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_occurrence.dart';
 
 import '../class_source.dart';
 import '../dst_days.dart';
@@ -361,6 +362,63 @@ void main() {
     );
     expect(timed.toString(), isNot(contains(", all day,")));
     expect(timed.toString(), contains("2026-04-21 00:00 to 2026-04-23 00:00"));
+  });
+
+  test("ET21 an occurrence's key takes part in == and the hash, copyWith "
+      "keeps it, and an entry without one prints and hashes as before", () {
+    final key = CalendarOccurrenceKey(
+      seriesId: "standup",
+      date: DateTime(2026, 4, 21),
+    );
+    final plain = entry(id: "standup@2026-04-21");
+    final occurrence = CalendarEntry<Note>(
+      id: "standup@2026-04-21",
+      start: plain.start,
+      end: plain.end,
+      title: plain.title,
+      color: plain.color,
+      payload: plain.payload,
+      occurrenceKey: key,
+    );
+    expect(plain.occurrenceKey, isNull);
+    expect(occurrence.occurrenceKey, key);
+    expect(occurrence == plain, isFalse);
+    expect(plain == occurrence, isFalse);
+    expect(
+      occurrence,
+      plain.copyWith(occurrenceKey: key),
+      reason: "copyWith sets the key",
+    );
+    expect(occurrence.copyWith(title: "Retro").occurrenceKey, key);
+    expect(
+      occurrence.copyWith(),
+      occurrence,
+      reason: "a null argument keeps the key",
+    );
+    expect(occurrence.hashCode, plain.copyWith(occurrenceKey: key).hashCode);
+    expect(occurrence.toString(), contains("$key"));
+    // An entry without a key hashes as the fields alone do.
+    expect(
+      plain.hashCode,
+      Object.hash(
+        plain.id,
+        plain.start,
+        plain.end,
+        plain.isAllDay,
+        plain.title,
+        plain.color,
+        plain.payload,
+      ),
+    );
+    expect(
+      entry(
+        start: DateTime(2026, 4, 21),
+        end: DateTime(2026, 4, 23),
+        isAllDay: true,
+      ).toString(),
+      "CalendarEntry(entry-1, 2026-04-21 to 2026-04-23, all day, "
+      "\"Review\", ${const Note("agenda")})",
+    );
   });
 
   test("ET16 the CalendarEntry class declares no member of the day, minute "

@@ -6,13 +6,15 @@ paths:
 
 # scheduling architecture: entries
 
-The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `CalendarSchedule` and the data-source contract. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
+The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `CalendarSchedule`, `CalendarSeries<T>` with its occurrences' keys and changes, and the data-source contract. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
 
 - **`CalendarEntry<T>`** is immutable: an id, its start and end, whether
   it is all-day, a title, a colour, a payload of the host's type `T`, and
   the `resources` it is booked on, an unmodifiable set, empty by default,
-  compared as a set; its constructor throws an `ArgumentError` for a time
-  it does not take, in every build. An id names one entry in a store.
+  compared as a set, and `occurrenceKey`, the key of the occurrence of a
+  series it is, null for an entry that is no occurrence; its constructor
+  throws an `ArgumentError` for a time it does not take, in every build.
+  An id names one entry in a store.
 - **`CalendarResource`** is what an entry is booked on, such as a stylist
   or a room: a kind a host declares as its own subclass, and an id. Two
   resources are equal where their runtime types and ids are, an `==` and a
@@ -26,6 +28,28 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   `timesOn` reports as null instead of moving it. A new start time or
   length keeps its `lengthMinutes`, the elapsed minutes between the
   schedule's instants, and a new start day keeps both wall times.
+- **`CalendarSeries<T>`** repeats an entry on a recurrence rule: its first
+  occurrence as a first date, a start wall minute and a wall length on
+  its zone's clock, or the device's where it names none, a rule, an
+  ending, the entry's fields, its cancelled dates and its own changes. An
+  occurrence is a series' instance on one civil date, set apart from a
+  pass, one reading of a wall time its clock repeats, which the shown
+  names `CalendarDates.isLaterOccurrence`,
+  `CalendarEarliestStart.occurrence` and the edit rules' `occurrence`
+  parameter keep meaning. Its expansion of a range of civil dates costs
+  the dates its rule makes in the range and a look-back of the days an
+  occurrence spans, not every date since its first, and a count's last
+  date is walked once, when a series of a new rule, first date or ending
+  is built, counting every date the rule makes, cancelled ones included.
+  `CalendarOccurrenceKey` is an occurrence's series id and original date,
+  whose `entryId`, `"<seriesId>@<yyyy-mm-dd>"`, written and read back from
+  the date's day number with no clock, is its entry's id, and
+  `CalendarOccurrenceChange` the fields changed on one occurrence alone,
+  each null where it takes the series'. An entry written to an occurrence
+  is compared with the occurrence shown field by field: the times as
+  instants where either carries a zone, with their kind; the title and
+  the colour by `==`; the resources as a set; and the payload by
+  `identical`, then by its own `==`.
 - **The data-source contract**: asynchronous reads of the entries covering a
   range of days, and writes that create, replace or delete one entry. A read
   or write completes with what it stored, or fails with an error. Beside
