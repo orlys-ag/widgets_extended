@@ -90,6 +90,7 @@ export '../scheduling/scheduling.dart'
         CalendarScheduleUnreadDays,
         CalendarScheduleWarning,
         CalendarSeries,
+        CalendarSeriesChanged,
         CalendarShownEntry,
         CalendarSlot,
         CalendarSlotQuery,

@@ -414,6 +414,7 @@ void main() {
         },
         "lib/scheduling/store/memory_calendar_store.dart": <String>{
           "CalendarEntryChanged",
+          "CalendarSeriesChanged",
           "MemoryCalendarStore",
         },
       },

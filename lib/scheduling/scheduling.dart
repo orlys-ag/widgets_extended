@@ -154,4 +154,4 @@ export 'store/calendar_store.dart'
         CalendarWritePendingException,
         compareCalendarEntries;
 export 'store/memory_calendar_store.dart'
-    show CalendarEntryChanged, MemoryCalendarStore;
+    show CalendarEntryChanged, CalendarSeriesChanged, MemoryCalendarStore;

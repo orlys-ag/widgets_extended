@@ -1,86 +1,252 @@
-/// The store that holds the entries the host gives it.
+/// The store that holds the entries and the series the host gives it.
 library;
 
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
+import '../entries/calendar_series.dart';
 import 'calendar_store.dart';
+import 'series_edits.dart';
 
-/// Receives each change a [MemoryCalendarStore] applies: the [old] entry
-/// and the new [entry], [old] null for a create and [entry] null for a
-/// delete.
+/// Receives each change of an entry a [MemoryCalendarStore] holds as an
+/// entry: the [old] entry and the new [entry], [old] null for a create and
+/// [entry] null for a delete. A write of a series' occurrence is a change
+/// of the series, which a [CalendarSeriesChanged] receives.
 typedef CalendarEntryChanged<T> =
     void Function(CalendarEntry<T>? old, CalendarEntry<T>? entry);
 
-/// A [CalendarStore] holding the entries the host gives it, always loaded.
+/// Receives each change of a series a [MemoryCalendarStore] holds: the
+/// [old] series and the new [series], [old] null for a series the store
+/// adds and [series] null for one it removes.
+typedef CalendarSeriesChanged<T> =
+    void Function(CalendarSeries<T>? old, CalendarSeries<T>? series);
+
+/// The blocks of days the in-memory stores' reads have filed occurrences
+/// over, in a debug build: one for each block of 32 days a read files,
+/// whatever series the store holds. Tests read differences.
+int debugSeriesBlockFileCount = 0;
+
+/// Adds one to [debugSeriesBlockFileCount] in a debug build.
+void noteSeriesBlockFile() {
+  assert(() {
+    debugSeriesBlockFileCount++;
+    return true;
+  }());
+}
+
+/// The in-memory stores' looks past their entries for an occurrence, in a
+/// debug build: one for each [MemoryCalendarStore.storedEntry] of a store
+/// holding a series that finds no entry of the id. Tests read differences.
+int debugSeriesLookupCount = 0;
+
+/// Adds one to [debugSeriesLookupCount] in a debug build.
+void noteSeriesLookup() {
+  assert(() {
+    debugSeriesLookupCount++;
+    return true;
+  }());
+}
+
+/// A [CalendarStore] holding the entries and the series the host gives it,
+/// always loaded.
+///
+/// It answers each occurrence of a series ([CalendarSeries]) as an entry
+/// carrying its `CalendarEntry.occurrenceKey`, beside its entries, filing
+/// the occurrences of the blocks of days its reads reach; a store holding
+/// no series answers every read from its entries alone.
 ///
 /// It runs the check every store runs, the hours on a create, an update
 /// and a move, and refuses no write for sharing time with another entry.
 /// A write that passes is applied within the call, so no write is ever
-/// pending: the store notifies its listeners once, then calls [onChanged]
-/// with the old and the new entry. A throw from [onChanged] is reported
-/// through [FlutterError.reportError], as the store reports a listener's
-/// ([CalendarStore]), and fails no write: the write has applied its
-/// change by then, and completes as it would without the throw. A
-/// refused write fails to its caller, changing nothing and notifying
-/// nothing. An update, move or delete of an id no entry has fails with an
-/// [ArgumentError].
+/// pending: the store notifies its listeners once, then calls
+/// [onSeriesChanged] with the old and the new series for a write of an
+/// occurrence, and [onChanged] with the old and the new entry for a write
+/// of an entry. A throw from either is reported through
+/// [FlutterError.reportError], as the store reports a listener's
+/// ([CalendarStore]), and fails no write: the write has applied its change
+/// by then, and completes as it would without the throw. A refused write
+/// fails to its caller, changing nothing and notifying nothing. An update,
+/// move or delete of an id that names neither an entry nor a live
+/// occurrence of a held series fails with an [ArgumentError].
 ///
 /// Every range is shown and every day read: [status] is ready, and [show],
 /// [retry] and [prefetch] do nothing. The store is its entries' source,
-/// changed through its writes and [entries], so [invalidate] and [refresh]
-/// do nothing either, and it reports no stale day ([notifyStaleDays]): its
-/// [isStale] answers false. It holds no availability, so its
-/// [visitAvailability] visits nothing; a host on in-memory entries gives an
-/// availability rule its availability as values.
+/// changed through its writes, [entries] and [series], so [invalidate] and
+/// [refresh] do nothing either, and it reports no stale day
+/// ([notifyStaleDays]): its [isStale] answers false. It holds no
+/// availability, so its [visitAvailability] visits nothing; a host on
+/// in-memory entries gives an availability rule its availability as
+/// values.
 base class MemoryCalendarStore<T> extends CalendarStore<T> {
-  /// A store holding [entries], each with an id no other has, taken to the
-  /// store's zone where it has one. Throws an [ArgumentError] for an entry
-  /// with no id or with a repeated one, and for a time the zone cannot
-  /// represent.
+  /// A store holding [entries] and [series], each with an id no other of
+  /// its kind has, each entry taken to the store's zone where it has one,
+  /// and each series naming no zone held as naming the store's zone where
+  /// it has one. An entry keeps no `CalendarEntry.occurrenceKey`.
+  ///
+  /// Throws an [ArgumentError] naming `series` for a series with no id or
+  /// with a repeated one, and naming `entries` for an entry with no id,
+  /// with a repeated one or with the id of an occurrence of one of
+  /// [series] (`CalendarOccurrenceKey.entryId`), and for a time the zone
+  /// cannot represent.
   MemoryCalendarStore({
     Iterable<CalendarEntry<T>> entries = const <Never>[],
+    Iterable<CalendarSeries<T>> series = const <Never>[],
     this.onChanged,
+    this.onSeriesChanged,
     super.hours,
     super.zone,
   }) {
-    _fill(_checked(entries));
+    final held = _checkedSeries(series);
+    _fill(_checked(entries, held.keys.toSet()));
+    _series.addAll(held);
   }
 
-  /// Receives each create, update, move and delete the store applies,
-  /// after its listeners. A throw from it is reported through
-  /// [FlutterError.reportError] and fails no write, which has applied its
-  /// change by then.
+  /// The days of a block the reads file occurrences by, a power of two so
+  /// a day's block is its day number shifted right, which floors a
+  /// negative day.
+  static const int _blockDays = 32;
+
+  /// The shift that takes a day number to its block's number.
+  static const int _blockShift = 5;
+
+  /// Receives each create, update, move and delete of an entry the store
+  /// holds as an entry, after its listeners, and never a write of a
+  /// series' occurrence, which [onSeriesChanged] receives as a change of
+  /// its series: so what it reports is what [entries] takes back. A throw
+  /// from it is reported through [FlutterError.reportError] and fails no
+  /// write, which has applied its change by then.
   final CalendarEntryChanged<T>? onChanged;
 
+  /// Receives each change of a held series a write makes, after its
+  /// listeners and before [onChanged]: a write of an occurrence changes
+  /// its series' own changes or cancellations. So what it reports is what
+  /// [series] takes back. A throw from it is reported through
+  /// [FlutterError.reportError] and fails no write, which has applied its
+  /// change by then.
+  final CalendarSeriesChanged<T>? onSeriesChanged;
+
   CalendarEntryIndex<T> _index = CalendarEntryIndex<T>(opensEveryDay: true);
+
+  /// The series held, by id, in the order the store took them.
+  final Map<String, CalendarSeries<T>> _series = <String, CalendarSeries<T>>{};
+
+  /// The occurrences filed, on the store's clock: every occurrence with a
+  /// part in a day of a block of [_filedBlocks], as its series makes it.
+  final CalendarEntryIndex<T> _occurrences = CalendarEntryIndex<T>(
+    opensEveryDay: true,
+  );
+
+  /// The numbers of the blocks whose occurrences [_occurrences] holds.
+  final Set<int> _filedBlocks = <int>{};
+
+  /// For each held series' id, the ids of its occurrences [_occurrences]
+  /// holds.
+  final Map<String, Set<String>> _filedIds = <String, Set<String>>{};
 
   /// The number of the next `entry-<n>` id [create] gives a draft with
   /// none; it only counts up.
   int _nextId = 1;
 
-  /// Every entry the store holds, in no set order; unmodifiable.
+  /// Every entry the store holds as an entry, never an occurrence of a
+  /// series, in no set order; unmodifiable.
   List<CalendarEntry<T>> get entries {
     return List<CalendarEntry<T>>.unmodifiable(_index.storedEntries);
   }
 
   /// Replaces every entry with [value], whose entries each have an id no
   /// other has, taken to the store's zone where it has one, and notifies
-  /// once; calls no [onChanged]. Throws an [ArgumentError], changing
-  /// nothing, for an entry with no id or with a repeated one, and for a time
+  /// once; calls no [onChanged]. An entry keeps no
+  /// `CalendarEntry.occurrenceKey`. Throws an [ArgumentError] naming
+  /// `entries`, changing nothing, for an entry with no id, with a repeated
+  /// one or with the id of an occurrence of a held series, and for a time
   /// the zone cannot represent.
   set entries(Iterable<CalendarEntry<T>> value) {
-    final checked = _checked(value);
+    final checked = _checked(value, _series.keys.toSet());
     _index.clear();
     _fill(checked);
     notifyListeners();
   }
 
-  /// [entries] as a list in the store's zone, once each id is checked to
-  /// be there and unique.
-  List<CalendarEntry<T>> _checked(Iterable<CalendarEntry<T>> entries) {
+  /// Every series the store holds, in the order it took them; unmodifiable.
+  List<CalendarSeries<T>> get series {
+    return List<CalendarSeries<T>>.unmodifiable(_series.values);
+  }
+
+  /// Replaces every series with [value], whose series each have an id no
+  /// other has, each naming no zone held as naming the store's zone where
+  /// it has one, and notifies once; calls no [onSeriesChanged].
+  ///
+  /// Throws an [ArgumentError], changing nothing, naming `series` for a
+  /// series with no id or with a repeated one, and naming `entries` where
+  /// a held entry has the id of an occurrence of one of [value].
+  set series(Iterable<CalendarSeries<T>> value) {
+    final held = _checkedSeries(value);
+    if (held.isNotEmpty) {
+      final ids = held.keys.toSet();
+      for (final entry in _index.storedEntries) {
+        _checkNoOccurrenceId(entry.id!, ids);
+      }
+    }
+    _series
+      ..clear()
+      ..addAll(held);
+    _forgetOccurrences();
+    notifyListeners();
+  }
+
+  /// True: the store holds series, given to its constructor or [series].
+  @override
+  bool get holdsSeries {
+    return true;
+  }
+
+  /// The series [id] names as the store holds it, or null where it holds
+  /// none of that id.
+  @override
+  CalendarSeries<T>? storedSeries(String id) {
+    return _series[id];
+  }
+
+  /// [series] by id as the store holds them, once each id is checked to be
+  /// there and unique.
+  Map<String, CalendarSeries<T>> _checkedSeries(
+    Iterable<CalendarSeries<T>> series,
+  ) {
+    final held = <String, CalendarSeries<T>>{};
+    for (final one in series) {
+      final id = one.id;
+      if (id == null) {
+        throw ArgumentError.value(one, "series", "A series has no id.");
+      }
+      if (held.containsKey(id)) {
+        throw ArgumentError.value(id, "series", "Two series share an id.");
+      }
+      held[id] = _heldSeries(one);
+    }
+    return held;
+  }
+
+  /// [series] as the store holds it: naming the store's zone where it
+  /// names none and the store has one, and else as it is, so a series
+  /// keeps the clock it has when the store takes it.
+  CalendarSeries<T> _heldSeries(CalendarSeries<T> series) {
+    final zone = this.zone;
+    if (series.zone != null || zone == null) {
+      return series;
+    }
+    return series.copyWith(zone: zone);
+  }
+
+  /// [entries] as a list in the store's zone, without occurrence keys,
+  /// once each id is checked to be there, unique and no occurrence's of
+  /// the series [seriesIds] names.
+  List<CalendarEntry<T>> _checked(
+    Iterable<CalendarEntry<T>> entries,
+    Set<String> seriesIds,
+  ) {
     final list = List<CalendarEntry<T>>.of(entries);
     final ids = <String>{};
     for (var i = 0; i < list.length; i++) {
@@ -91,9 +257,42 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
       if (!ids.add(id)) {
         throw ArgumentError.value(id, "entries", "Two entries share an id.");
       }
-      list[i] = zonedEntryOf(list[i], zone);
+      if (seriesIds.isNotEmpty) {
+        _checkNoOccurrenceId(id, seriesIds);
+      }
+      list[i] = _plainEntryOf(zonedEntryOf(list[i], zone));
     }
     return list;
+  }
+
+  /// Throws an [ArgumentError] naming `entries` where [id] is the id of an
+  /// occurrence of a series [seriesIds] names.
+  void _checkNoOccurrenceId(String id, Set<String> seriesIds) {
+    final key = occurrenceKeyOfId(id);
+    if (key != null && seriesIds.contains(key.seriesId)) {
+      throw ArgumentError.value(
+        id,
+        "entries",
+        "An entry has the id of an occurrence of a held series.",
+      );
+    }
+  }
+
+  /// [entry] as the store holds an entry: without an occurrence key.
+  CalendarEntry<T> _plainEntryOf(CalendarEntry<T> entry) {
+    if (entry.occurrenceKey == null) {
+      return entry;
+    }
+    return CalendarEntry<T>(
+      id: entry.id,
+      start: entry.start,
+      end: entry.end,
+      title: entry.title,
+      color: entry.color,
+      payload: entry.payload,
+      isAllDay: entry.isAllDay,
+      resources: entry.resources,
+    );
   }
 
   void _fill(List<CalendarEntry<T>> entries) {
@@ -101,6 +300,100 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
       _index.addIfAbsent(entry);
     }
     _index.open();
+  }
+
+  /// Drops every filed occurrence and block, so the reads file them anew.
+  void _forgetOccurrences() {
+    _occurrences.clear();
+    _filedBlocks.clear();
+    _filedIds.clear();
+  }
+
+  /// Files the occurrences of every held series over each block of
+  /// [_blockDays] days from the day numbered [first]'s to [last]'s that is
+  /// not filed: expands them, puts those [_occurrences] does not hold with
+  /// one [CalendarEntryIndex.putAll], and only then marks the blocks filed,
+  /// so a throw from a rule's hook leaves the blocks unfiled and the index
+  /// as it was. Notifies nothing, and builds nothing where every block is
+  /// filed.
+  void _fileBlocks(int first, int last) {
+    final lastBlock = last >> _blockShift;
+    List<int>? unfiled;
+    for (var block = first >> _blockShift; block <= lastBlock; block++) {
+      if (!_filedBlocks.contains(block)) {
+        (unfiled ??= <int>[]).add(block);
+      }
+    }
+    if (unfiled == null) {
+      return;
+    }
+    final found = <CalendarEntry<T>>[];
+    final zone = this.zone;
+    var runStart = 0;
+    while (runStart < unfiled.length) {
+      // A run of consecutive blocks expands as one range of days.
+      var runEnd = runStart + 1;
+      while (runEnd < unfiled.length &&
+          unfiled[runEnd] == unfiled[runEnd - 1] + 1) {
+        runEnd++;
+      }
+      final firstDay = unfiled[runStart] << _blockShift;
+      final lastDay = (unfiled[runEnd - 1] << _blockShift) + _blockDays - 1;
+      for (final series in _series.values) {
+        for (final entry in occurrencesOverDays(
+          series,
+          firstDay,
+          lastDay,
+          zone,
+        )) {
+          if (_occurrences.stored(entry.id!) == null) {
+            found.add(entry);
+          }
+        }
+      }
+      runStart = runEnd;
+    }
+    _occurrences.putAll(found);
+    for (final entry in found) {
+      (_filedIds[entry.occurrenceKey!.seriesId] ??= <String>{}).add(entry.id!);
+    }
+    for (final block in unfiled) {
+      _filedBlocks.add(block);
+      noteSeriesBlockFile();
+    }
+  }
+
+  /// [entries] and [occurrences], each sorted by [compareCalendarEntries],
+  /// merged in that order; one of them itself where the other is empty.
+  List<CalendarShownEntry<T>> _merged(
+    List<CalendarShownEntry<T>> entries,
+    List<CalendarShownEntry<T>> occurrences,
+  ) {
+    if (occurrences.isEmpty) {
+      return entries;
+    }
+    if (entries.isEmpty) {
+      return occurrences;
+    }
+    final merged = <CalendarShownEntry<T>>[];
+    var i = 0;
+    var j = 0;
+    while (i < entries.length && j < occurrences.length) {
+      if (compareCalendarEntries(entries[i].entry, occurrences[j].entry) < 0) {
+        merged.add(entries[i]);
+        i++;
+      } else {
+        merged.add(occurrences[j]);
+        j++;
+      }
+    }
+    for (; i < entries.length; i++) {
+      merged.add(entries[i]);
+    }
+    for (; j < occurrences.length; j++) {
+      merged.add(occurrences[j]);
+    }
+    return merged;
   }
 
   /// Ready: every range is read.
@@ -178,27 +471,54 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return true;
   }
 
+  /// The entries and the occurrences covering [day], in
+  /// [compareCalendarEntries]'s order. Throws what a series' rule throws
+  /// while the store files the occurrences of [day]'s block, filing none.
   @override
   List<CalendarShownEntry<T>> entriesOn(DateTime day) {
-    return _index.entriesOn(CalendarDates.dayNumber(day));
+    final number = CalendarDates.dayNumber(day);
+    if (_series.isEmpty) {
+      return _index.entriesOn(number);
+    }
+    _fileBlocks(number, number);
+    return _merged(_index.entriesOn(number), _occurrences.entriesOn(number));
   }
 
+  /// The entries and the occurrences with a part in a day from [first] to
+  /// [last], each once, in [compareCalendarEntries]'s order. Throws what a
+  /// series' rule throws while the store files the occurrences of those
+  /// days' blocks, filing none.
   @override
   List<CalendarShownEntry<T>> entriesBetween(DateTime first, DateTime last) {
-    return _index.entriesBetween(
-      CalendarDates.dayNumber(first),
-      CalendarDates.dayNumber(last),
+    final firstDay = CalendarDates.dayNumber(first);
+    final lastDay = CalendarDates.dayNumber(last);
+    if (_series.isEmpty) {
+      return _index.entriesBetween(firstDay, lastDay);
+    }
+    _fileBlocks(firstDay, lastDay);
+    return _merged(
+      _index.entriesBetween(firstDay, lastDay),
+      _occurrences.entriesBetween(firstDay, lastDay),
     );
   }
 
-  /// Whether an entry covers [day].
+  /// Whether an entry or an occurrence covers [day]. Throws what a series'
+  /// rule throws while the store files the occurrences of [day]'s block,
+  /// filing none.
   @override
   bool dayHasShownEntries(DateTime day) {
-    return _index.hasShownOn(CalendarDates.dayNumber(day));
+    final number = CalendarDates.dayNumber(day);
+    if (_series.isEmpty) {
+      return _index.hasShownOn(number);
+    }
+    _fileBlocks(number, number);
+    return _index.hasShownOn(number) || _occurrences.hasShownOn(number);
   }
 
-  /// Visits the entries booked on [resources] from the store's filings of
-  /// each resource, examining no entry booked on none of them.
+  /// Visits the entries, then the occurrences, booked on [resources] from
+  /// the store's filings of each resource, examining none booked on none
+  /// of them. Throws what a series' rule throws while the store files the
+  /// occurrences of the days' blocks, filing none.
   @override
   bool visitBooked(
     Set<CalendarResource> resources,
@@ -206,12 +526,14 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     DateTime end,
     bool Function(CalendarEntry<T> entry) visit,
   ) {
-    return _index.visitBooked(
-      resources,
-      CalendarDates.dayNumber(start),
-      CalendarDates.lastDayNumberOf(start, end),
-      visit,
-    );
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    if (_series.isEmpty) {
+      return _index.visitBooked(resources, first, last, visit);
+    }
+    _fileBlocks(first, last);
+    return _index.visitBooked(resources, first, last, visit) ||
+        _occurrences.visitBooked(resources, first, last, visit);
   }
 
   /// False: every write applies within its call.
@@ -220,17 +542,94 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return false;
   }
 
+  /// The entry [id] names, or the occurrence of a held series it names
+  /// (`CalendarOccurrenceKey.entryId`) on the store's clock, filed or not;
+  /// null for any other id, a cancelled occurrence's included. Files
+  /// nothing.
   @override
   CalendarEntry<T>? storedEntry(String id) {
-    return _index.stored(id);
+    final stored = _index.stored(id);
+    if (stored != null || _series.isEmpty) {
+      return stored;
+    }
+    noteSeriesLookup();
+    return _occurrences.stored(id) ?? _occurrenceOf(id);
+  }
+
+  /// The occurrence [id] names on the store's clock, worked out from its
+  /// series: null where [id] names no live occurrence of a held series, or
+  /// where the store's clock cannot hold it.
+  CalendarEntry<T>? _occurrenceOf(String id) {
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return null;
+    }
+    final series = _series[key.seriesId];
+    if (series == null) {
+      return null;
+    }
+    return _onStoreClock(series.occurrenceOn(key.date));
+  }
+
+  /// [occurrence] on the store's clock; null for a null [occurrence] or
+  /// one the clock cannot hold, such as an all-day date it skips whole.
+  CalendarEntry<T>? _onStoreClock(CalendarEntry<T>? occurrence) {
+    if (occurrence == null) {
+      return null;
+    }
+    try {
+      return zonedEntryOf(occurrence, zone);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// The held series and the original date of the occurrence [id] names
+  /// (`CalendarOccurrenceKey.entryId`), made or not; null where it names
+  /// no held series' occurrence.
+  ({CalendarSeries<T> series, CalendarOccurrenceKey key})? _heldKeyOf(
+    String id,
+  ) {
+    if (_series.isEmpty) {
+      return null;
+    }
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return null;
+    }
+    final series = _series[key.seriesId];
+    return series == null ? null : (series: series, key: key);
+  }
+
+  /// The live occurrence [id] names, with its series and its original
+  /// date, as the store shows it; throws an [ArgumentError] naming [name]
+  /// where [id] names none.
+  ({
+    CalendarSeries<T> series,
+    CalendarOccurrenceKey key,
+    CalendarEntry<T> shown,
+  })
+  _liveOccurrence(String id, String name) {
+    final held = _heldKeyOf(id);
+    final shown = held == null ? null : storedEntry(id);
+    if (held == null || shown == null) {
+      throw ArgumentError.value(id, name, "No entry.");
+    }
+    return (series: held.series, key: held.key, shown: shown);
   }
 
   /// Stores [draft], taken to the store's zone where it has one, and
   /// completes with the stored entry: [draft] under its own id, or, when it
   /// has none, under the next `entry-<n>` no held entry has, counting from
-  /// 1. Fails with a [CalendarHoursException] for a draft outside [hours],
-  /// and with an [ArgumentError] for one whose own id a held entry has and
-  /// for a time the zone cannot represent, changing nothing.
+  /// 1; an entry keeps no `CalendarEntry.occurrenceKey`. A draft whose id
+  /// names a cancelled occurrence of a held series
+  /// (`CalendarOccurrenceKey.entryId`) restores it instead, with the
+  /// draft's fields that differ from the series' as its own, and completes
+  /// with the occurrence. Fails with a [CalendarHoursException] for a draft
+  /// outside [hours], and with an [ArgumentError] for one whose own id a
+  /// held entry or a live occurrence has, or names a date its held series
+  /// does not make, and for a time the zone cannot represent, changing
+  /// nothing.
   @override
   Future<CalendarEntry<T>> create(CalendarEntry<T> draft) async {
     final zoned = zonedEntryOf(draft, zone);
@@ -248,6 +647,29 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     if (id != null && _index.stored(id) != null) {
       throw ArgumentError.value(id, "draft", "An entry has this id.");
     }
+    final held = id == null ? null : _heldKeyOf(id);
+    if (held != null) {
+      final day = occurrenceKeyDay(held.key);
+      if (!seriesMakesDay(held.series, day)) {
+        throw ArgumentError.value(
+          id,
+          "draft",
+          "The series makes no occurrence on this date.",
+        );
+      }
+      if (!seriesCancelledDays(held.series).contains(day)) {
+        throw ArgumentError.value(id, "draft", "An occurrence has this id.");
+      }
+      return _applyOccurrence(
+        editOfOccurrence<T>(
+          series: held.series,
+          date: held.key.date,
+          written: zoned,
+        ),
+        held.key,
+        zoned,
+      )!;
+    }
     while (id == null) {
       final next = "entry-$_nextId";
       _nextId++;
@@ -255,20 +677,35 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         id = next;
       }
     }
-    final created = zoned.id == id ? zoned : zoned.copyWith(id: id);
+    final created = _plainEntryOf(
+      zoned.id == id ? zoned : zoned.copyWith(id: id),
+    );
     _apply(null, created);
     return created;
   }
 
   /// Writes [entry], taken to the store's zone where it has one, over the
-  /// stored entry its id names and completes with it. Fails with an
-  /// [ArgumentError] for an entry with no id or an id no entry has and for a
-  /// time the zone cannot represent, and with a [CalendarHoursException]
-  /// when [hoursRefusalOf] refuses it, changing nothing.
+  /// stored entry its id names and completes with it; an entry keeps no
+  /// `CalendarEntry.occurrenceKey`. Over a live occurrence of a held series
+  /// the id names (`CalendarOccurrenceKey.entryId`), it records each field
+  /// in which [entry] differs from the occurrence as the store shows it as
+  /// the occurrence's own, dropping each own field equal to the series',
+  /// and completes with the occurrence. Fails with an [ArgumentError] for
+  /// an entry with no id or an id that names neither an entry nor a live
+  /// occurrence and for a time the zone cannot represent, with a
+  /// [CalendarHoursException] when [hoursRefusalOf] refuses it, and with
+  /// what the payload's `==` throws, changing nothing.
   @override
   Future<CalendarEntry<T>> update(CalendarEntry<T> entry) async {
-    final old = _storedFor(entry.id, "entry");
-    final zoned = zonedEntryOf(entry, zone);
+    final id = entry.id;
+    if (id == null) {
+      throw ArgumentError.value(id, "entry", "An update needs an id.");
+    }
+    final old = _index.stored(id);
+    if (old == null) {
+      return _writeOccurrence(_liveOccurrence(id, "entry"), entry);
+    }
+    final zoned = _plainEntryOf(zonedEntryOf(entry, zone));
     final refusal = hoursRefusalOf(zoned);
     if (refusal != null) {
       throw refusal;
@@ -279,10 +716,15 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
 
   /// Moves or resizes the stored entry to [requested], taken to the store's
   /// zone where it has one, and completes with it; a move onto another
-  /// entry's time is applied. Fails with an [ArgumentError] for an entry
-  /// with no id or an id no entry has and for a time the zone cannot
-  /// represent, and with a [CalendarHoursException] when [hoursRefusalOf]
-  /// refuses it, changing nothing.
+  /// entry's time is applied, and an entry keeps no
+  /// `CalendarEntry.occurrenceKey`. Over a live occurrence of a held series
+  /// the id names (`CalendarOccurrenceKey.entryId`), it records the
+  /// occurrence's own times, as [update] records its fields, and completes
+  /// with the occurrence. Fails with an [ArgumentError] for an entry with
+  /// no id or an id that names neither an entry nor a live occurrence and
+  /// for a time the zone cannot represent, with a [CalendarHoursException]
+  /// when [hoursRefusalOf] refuses it, and with what the payload's `==`
+  /// throws, changing nothing.
   @override
   Future<CalendarEntry<T>> requestMove(CalendarEntry<T> requested) async {
     final id = requested.id;
@@ -291,9 +733,9 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     }
     final old = _index.stored(id);
     if (old == null) {
-      throw ArgumentError.value(id, "id", "No entry.");
+      return _writeOccurrence(_liveOccurrence(id, "id"), requested);
     }
-    final zoned = zonedEntryOf(requested, zone);
+    final zoned = _plainEntryOf(zonedEntryOf(requested, zone));
     final refusal = hoursRefusalOf(zoned);
     if (refusal != null) {
       throw refusal;
@@ -302,13 +744,25 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return zoned;
   }
 
-  /// Deletes the entry [id], and completes. Fails with an [ArgumentError],
-  /// changing nothing, when no entry has it.
+  /// Deletes the entry [id], or cancels the live occurrence of a held
+  /// series it names (`CalendarOccurrenceKey.entryId`), and completes.
+  /// Fails with an [ArgumentError], changing nothing, when [id] names
+  /// neither.
   @override
   Future<void> requestDelete(String id) async {
     final old = _index.stored(id);
     if (old == null) {
-      throw ArgumentError.value(id, "id", "No entry.");
+      final occurrence = _liveOccurrence(id, "id");
+      _applyOccurrence(
+        editOfOccurrence<T>(
+          series: occurrence.series,
+          date: occurrence.key.date,
+          shown: occurrence.shown,
+        ),
+        occurrence.key,
+        null,
+      );
+      return;
     }
     _index.forget(id);
     notifyListeners();
@@ -317,7 +771,8 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
 
   /// Puts the entries under [next]'s clock, refusing a time it cannot
   /// represent before anything changes, and answers the function that puts
-  /// them in place and notifies.
+  /// them in place, drops the filed occurrences so the reads file them
+  /// under [next]'s clock, and notifies. Each held series keeps its clock.
   @override
   VoidCallback prepareZone(Location? next) {
     final refiled = _index.refiled((entry) {
@@ -325,21 +780,67 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     });
     return () {
       _index = refiled;
+      _forgetOccurrences();
       notifyListeners();
     };
   }
 
-  /// The stored entry [id] names; throws an [ArgumentError], named [name],
-  /// for a null id or one no entry has.
-  CalendarEntry<T> _storedFor(String? id, String name) {
-    if (id == null) {
-      throw ArgumentError.value(id, name, "An update needs an id.");
+  /// Writes [written] over [occurrence], held to the hours as an entry
+  /// is, and answers the occurrence as the store then shows it.
+  CalendarEntry<T> _writeOccurrence(
+    ({
+      CalendarSeries<T> series,
+      CalendarOccurrenceKey key,
+      CalendarEntry<T> shown,
+    })
+    occurrence,
+    CalendarEntry<T> written,
+  ) {
+    final zoned = zonedEntryOf(written, zone);
+    final refusal = hoursRefusalOf(zoned);
+    if (refusal != null) {
+      throw refusal;
     }
-    final stored = _index.stored(id);
-    if (stored == null) {
-      throw ArgumentError.value(id, name, "No entry.");
+    return _applyOccurrence(
+      editOfOccurrence<T>(
+        series: occurrence.series,
+        date: occurrence.key.date,
+        shown: occurrence.shown,
+        written: zoned,
+      ),
+      occurrence.key,
+      zoned,
+    )!;
+  }
+
+  /// Applies [edit], a write of the occurrence [key] names alone: works out
+  /// the occurrence as the changed series makes it on the store's clock,
+  /// then holds the series, forgets the occurrence's filing and puts it
+  /// again, keeping the series' other filed occurrences as they are,
+  /// notifies, and reports the series' change. Answers the occurrence, or
+  /// [written] where the store's clock cannot hold it, and null where the
+  /// edit cancels it.
+  CalendarEntry<T>? _applyOccurrence(
+    SeriesEdit<T> edit,
+    CalendarOccurrenceKey key,
+    CalendarEntry<T>? written,
+  ) {
+    final part = edit.parts.single;
+    final before = part.before!;
+    final after = part.after!;
+    final seriesId = after.id!;
+    final entryId = key.entryId;
+    final occurrence = _onStoreClock(after.occurrenceOn(key.date));
+    _series[seriesId] = after;
+    _occurrences.forget(entryId);
+    _filedIds[seriesId]?.remove(entryId);
+    if (occurrence != null) {
+      _occurrences.put(occurrence);
+      (_filedIds[seriesId] ??= <String>{}).add(entryId);
     }
-    return stored;
+    notifyListeners();
+    _reportSeriesChange(before, after);
+    return occurrence ?? (written == null ? null : _plainEntryOf(written));
   }
 
   /// Stores [entry] in place of [old], notifies, then reports the change.
@@ -362,16 +863,37 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     try {
       onChanged(old, entry);
     } on Object catch (exception, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: exception,
-          stack: stack,
-          library: "widgets_extended calendar",
-          context: ErrorDescription(
-            "while calling the onChanged of a MemoryCalendarStore",
-          ),
-        ),
-      );
+      _reportCallbackError(exception, stack, "onChanged");
     }
+  }
+
+  /// Calls [onSeriesChanged] with [old] and [series], once the change is
+  /// applied and the listeners notified, reporting its throw as
+  /// [_reportChange] does.
+  void _reportSeriesChange(CalendarSeries<T>? old, CalendarSeries<T>? series) {
+    final onSeriesChanged = this.onSeriesChanged;
+    if (onSeriesChanged == null) {
+      return;
+    }
+    try {
+      onSeriesChanged(old, series);
+    } on Object catch (exception, stack) {
+      _reportCallbackError(exception, stack, "onSeriesChanged");
+    }
+  }
+
+  /// Reports [exception], thrown by the callback [name], through
+  /// [FlutterError.reportError].
+  void _reportCallbackError(Object exception, StackTrace stack, String name) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: exception,
+        stack: stack,
+        library: "widgets_extended calendar",
+        context: ErrorDescription(
+          "while calling the $name of a MemoryCalendarStore",
+        ),
+      ),
+    );
   }
 }

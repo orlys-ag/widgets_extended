@@ -37,7 +37,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   shown range holds one day or more: `show` throws an `ArgumentError` for
   a last day before the first. A listener's throw is reported, whatever
   `Listenable.onError` does, and the other listeners are notified: it
-  fails no write and escapes no call into the store.
+  fails no write and escapes no call into the store. `holdsSeries`, false
+  by default, answers whether the store holds series, whose occurrences it
+  answers as entries, and `storedSeries`, null by default, the series an
+  id names.
 - **Hours and the zone.** The store holds the calendar's one copy of its
   hours, which its writes must lie in, and the zone whose clock it reads
   them on; a set of other hours notifies, and a set of another zone refiles
@@ -157,7 +160,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **Booked reads.** Both stores answer `visitBooked` from their index,
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
-  the entries of the resources it is given, on the days it reads.
+  the entries of the resources it is given, on the days it reads; the
+  in-memory store holding a series visits its filed occurrences, filed the
+  same way, beside its entries.
 - **Slot search.** `CalendarSlotSearch` answers a query for the first free
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and
@@ -184,4 +189,19 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do
   nothing, and it reports no stale day: its `isStale` is false. It holds
-  no availability.
+  no availability. It holds series beside its entries, given to its
+  constructor or its `series` setter, a series naming no zone held as
+  naming the store's zone where the store has one, and each series keeping
+  its clock across the store's zone changes. It answers each occurrence as
+  an entry, filed by blocks of 32 days as its reads reach them into an
+  index beside its entries', and a store holding no series answers every
+  read from its entries' index alone. Its `entries` never answer an
+  occurrence, and its constructor and both setters refuse an entry whose
+  id names an occurrence of a held series. `create`, `update`,
+  `requestMove` and `requestDelete` of an occurrence's entry apply to that
+  occurrence alone, recording its own changes, the fields in which the
+  entry written differs from the occurrence shown, or its cancellation; a
+  `create` of a cancelled occurrence restores it. `onSeriesChanged`
+  reports each change of a held series, an occurrence write's included,
+  and `onChanged` each write of an entry the store holds as an entry, so
+  each reports what the store's `series` and `entries` take back.

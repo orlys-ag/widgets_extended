@@ -262,6 +262,7 @@ void main() {
       CalendarEntryReader,
       CalendarStaleDays,
       CalendarEntryChanged,
+      CalendarSeriesChanged,
       CalendarStoreException,
       CalendarHoursException,
       CalendarWritePendingException,

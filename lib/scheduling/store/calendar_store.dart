@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
@@ -693,6 +694,19 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// or fails with the error that kept it from being deleted, the entry
   /// staying stored.
   Future<void> requestDelete(String id);
+
+  /// Whether this store holds series of entries ([CalendarSeries]), whose
+  /// occurrences it answers as entries: false here, for a store that holds
+  /// none. A store that holds them overrides it with [storedSeries].
+  bool get holdsSeries {
+    return false;
+  }
+
+  /// The series [id] names, as this store holds it, or null where it holds
+  /// none of that id: null here, for a store that holds no series.
+  CalendarSeries<T>? storedSeries(String id) {
+    return null;
+  }
 
   /// The refusal of [entry] for [hours], or null when the hours hold its
   /// start and its end as [entry]'s kind ([CalendarDayHours.holdsTimes]),
