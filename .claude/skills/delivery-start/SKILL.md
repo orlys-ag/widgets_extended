@@ -28,9 +28,13 @@ bug request in the conversation. If neither is clear, ask what to start.
 Say which row applies and why, in one sentence. Unless it is the workflow row,
 stop there.
 
-The workflow's agents start with the guidance this session loaded. If
-`AGENTS.md`, `CLAUDE.md` or a file under `.claude/` changed since this session
-started, ask the user to start a new session before launching.
+The workflow's agents start with the guidance this session loaded when it
+started: `AGENTS.md`, `CLAUDE.md` and its imports, the rules under
+`.claude/rules/` without `paths:`, and, taken as loaded then, the agents,
+skills, hooks and settings under `.claude/`. If one of those changed since this
+session started, ask the user to start a new session before launching. A rule
+with `paths:` is read when it attaches, so a change to one needs no new
+session.
 
 ## Step 2: check for an existing run
 

@@ -15,9 +15,12 @@ How Claude Code loads these files:
   after an unpiped shell read of one (`cat`, `head`, `tail`, `sed`, `grep`), but
   not after a piped command or a command that does not print the file, such as
   `wc` or `git log` (observed), so the guidance map, not `paths:`, is what makes
-  a rule reach every agent that needs it.
+  a rule reach every agent that needs it. Such a rule is read from disk when it
+  attaches, in a session and in the subagents it starts alike (observed), so an
+  edit to it reaches the next agent that reads one of its files, with no new
+  session.
 - `CLAUDE.md` and its `@` imports load at launch, and a subagent starts with the
-  copy its session loaded (observed), so a guidance edit reaches agents from the
+  copy its session loaded (observed), so an edit to them reaches agents from the
   next session on. The built-in Explore and Plan agents start without it.
 - A directory's `CLAUDE.md` loads only when a file in that directory is read, so
   a rule that must always apply never goes in one.
