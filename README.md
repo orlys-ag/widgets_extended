@@ -504,6 +504,9 @@ of a resource the change books, with a `CalendarScheduleUnavailable`.
 a notice, the elapsed time a booking's start lies after now at the
 least, and a horizon, the days after today its start may lie on at the
 most, refusing with `CalendarScheduleTooSoon` and `CalendarScheduleTooFar`.
+A window counts its horizon's days on the clock of the zone it names
+(`zone:`), such as that of the site where the resource works, and with none
+on the clock of the current time, the store's when `CalendarView` asks.
 A resource a rule holds nothing for is not limited by it, and each rule
 asks a change of a stored entry only about what it books anew, so a change
 that keeps its times is asked only about the resources it adds. Each
@@ -863,6 +866,109 @@ final slots = await search.searchSlots(
   ),
 );
 // slots: Ana at 10:00, 10:15 and 10:30 on Tuesday, after her trim.
+```
+
+**Recurrence.** A `CalendarSeries` repeats an entry on a
+`CalendarRecurrenceRule`: every n days (`CalendarDailyRecurrence`), chosen
+weekdays every n weeks (`CalendarWeeklyRecurrence`), a day of the month every
+n months (`CalendarMonthlyRecurrence`), the nth or nth-from-last weekday every
+n months (`CalendarMonthlyWeekdayRecurrence`), a month and day every n years
+(`CalendarYearlyRecurrence`), or a kind of your own that extends
+`CalendarRecurrenceRule`, in a class you declare `final` or `base`, and
+implements `firstDayFrom`. A date a month or a year lacks, such as the 31st or
+February 29, makes no occurrence. A series ends as its `CalendarRecurrenceEnd`
+says: never, on a date, or after a count of the dates its rule makes, a
+cancelled one included. You build it from its first occurrence's times, or
+from a first date, a start minute and a length in wall minutes
+(`CalendarSeries.wall`), on the clock of the zone it names, or else of the
+store that holds it. A start the clock skips moves later by the gap's length,
+a start it repeats is its first pass, and each occurrence lasts the series'
+length in wall minutes.
+
+Give series to a `MemoryCalendarStore` at construction (`series:`) or later
+through its `series`. Its reads answer each occurrence as an entry, so
+`CalendarView` and the slot search show and read occurrences as they do
+entries. An occurrence's entry carries its `occurrenceKey`, a
+`CalendarOccurrenceKey` of the series' id and the occurrence's original date,
+and the id that key forms, `"<series id>@<yyyy-mm-dd>"`, which stays the
+occurrence's when the series' times change. The store's writes of an
+occurrence's entry, `create`, `update`, `requestMove` and `requestDelete`,
+change that occurrence alone, so the calendar's gestures and the kit's forms
+edit one occurrence. `onSeriesChanged` reports each change a write makes to a
+series, a write of one occurrence included, and `onChanged` only the writes of
+entries the store holds as entries.
+
+Its series writes reach further. `createSeries` stores a new series,
+`updateOccurrences` writes a `CalendarOccurrenceEdit`, an occurrence's edited
+entry with a `CalendarEditScope` and, where you give them, a new rule and
+ending, and `deleteOccurrences` deletes by scope: `thisOccurrence` reaches the
+occurrence alone, `thisAndFollowing` ends the series before the occurrence's
+date and starts a new series from it carrying the change, and `all` changes
+the series in place. An occurrence keeps what was changed on it alone, and
+under a `HistoryLockPolicy` a write of `thisAndFollowing` or `all` applies from
+the first occurrence the lock leaves free. Each write checks the occurrences
+it writes under the policy and booking rules of its `CalendarSeriesRules`,
+through `horizonDays` from the later of today and the first it writes, 365 by
+default. A write the rules refuse fails with a
+`CalendarSeriesRefusedException` naming each refused occurrence's
+`CalendarOccurrenceCheck`, changing nothing; one they admit completes with a
+`CalendarSeriesWrite` of the series it stored and the occurrences they warned
+of. A `CachingCalendarStore` holds no series: its `holdsSeries` is false, and
+its series writes fail with an `UnsupportedError`. A weekly trim, one of its
+occurrences moved alone, and the trims from January moved to 10:00:
+
+```dart
+const ana = Stylist("ana");
+final eastern = tz.getLocation("America/New_York");
+final store = MemoryCalendarStore<String>(
+  zone: eastern,
+  series: <CalendarSeries<String>>[
+    CalendarSeries<String>(
+      id: "trim",
+      start: tz.TZDateTime(eastern, 2026, 12, 7, 9),
+      end: tz.TZDateTime(eastern, 2026, 12, 7, 10),
+      rule: CalendarWeeklyRecurrence(
+        weekdays: CalendarWeekdaySet.of(const <int>[0]),
+      ),
+      ending: CalendarRecurrenceEnd.afterCount(10),
+      title: "Trim",
+      color: const Color(0xFF3366CC),
+      payload: "salon",
+      resources: <CalendarResource>{ana},
+    ),
+  ],
+);
+final second = store.storedEntry("trim@2026-12-14")!;
+await store.requestMove(
+  second.copyWith(
+    start: tz.TZDateTime(eastern, 2026, 12, 14, 11),
+    end: tz.TZDateTime(eastern, 2026, 12, 14, 12),
+  ),
+);
+final fifth = store.storedEntry("trim@2027-01-04")!;
+final write = await store.updateOccurrences(
+  CalendarOccurrenceEdit<String>(
+    entry: fifth.copyWith(
+      start: tz.TZDateTime(eastern, 2027, 1, 4, 10),
+      end: tz.TZDateTime(eastern, 2027, 1, 4, 11),
+    ),
+    scope: CalendarEditScope.thisAndFollowing,
+  ),
+  CalendarSeriesRules<String>(
+    editRules: CalendarEditRules<String>(
+      policy: const NoResourceOverlapsPolicy<String, Stylist>(),
+      hours: store.hours,
+      slotMinutes: 15,
+    ),
+    now: CalendarNow(
+      time: tz.TZDateTime(eastern, 2026, 12, 6, 12),
+      today: tz.TZDateTime(eastern, 2026, 12, 6),
+    ),
+  ),
+);
+// December 14's trim alone is at 11:00, its id still "trim@2026-12-14".
+// write.series: "trim", now ending on January 3, and "series-1", its
+// last six trims, at 10:00 from January 4.
 ```
 
 ## Calendar

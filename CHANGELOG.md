@@ -181,6 +181,50 @@ its `CalendarSettingsZoneSection` and `showCalendarSettings` take
 `offersDeviceZone`, true by default, and so does `CalendarZonePanel`: where
 it is false they offer no device zone and keep the chosen zone from removal,
 so they report no null zone.
+- Added recurrence to `scheduling`. A `CalendarSeries` repeats an entry on a
+`CalendarRecurrenceRule`, an `abstract base` class a host extends through its
+one hook, `firstDayFrom`, and `shiftedBy`, null by default, until its
+`CalendarRecurrenceEnd`: never, on a date, or after a count of every date the
+rule makes, cancelled ones included. The rule's five kinds are
+`CalendarDailyRecurrence`, `CalendarWeeklyRecurrence`,
+`CalendarMonthlyRecurrence`, `CalendarMonthlyWeekdayRecurrence` and
+`CalendarYearlyRecurrence`, and a date a month or a year lacks makes no
+occurrence. A series holds its first date, start minute and wall length on
+the clock of the zone it names, or the device's, its cancelled dates and the
+`CalendarOccurrenceChange`s made on one occurrence alone; a start the clock
+skips moves later by the gap's length, a repeated one is its first pass, and
+an occurrence lasts the series' wall minutes.
+`CalendarSeries.occurrencesBetween` and `CalendarSeries.occurrenceOn` answer
+its occurrences' entries, at a cost of the dates asked rather than every date
+since the first, each carrying `CalendarEntry.occurrenceKey`, a
+`CalendarOccurrenceKey` of the series' id and the original date, whose
+`entryId` is the entry's id. `MemoryCalendarStore` takes `series`, at
+construction or through its setter, a series naming no zone held as naming
+the store's zone where it has one, and refuses an entry whose id names one
+of their occurrences; it answers each occurrence as an
+entry, filing occurrences by blocks of days as its reads reach them, and
+applies `create`, `update`, `requestMove` and `requestDelete` of an
+occurrence's entry to that occurrence alone. Its `onSeriesChanged`, a
+`CalendarSeriesChanged`, reports each change of a series, an occurrence
+write's included, and `onChanged` each write of an entry it holds as an entry.
+`CalendarStore` gains `holdsSeries`, false by default, `storedSeries`, null by
+default, and the series writes `createSeries`, `updateOccurrences` and
+`deleteOccurrences`, which fail with an `UnsupportedError` unless a store
+overrides them, as the in-memory store does. `updateOccurrences` takes a
+`CalendarOccurrenceEdit`, an occurrence's edited entry with a
+`CalendarEditScope` (`thisOccurrence`, `thisAndFollowing`, which splits the
+series, or `all`) and an optional rule and ending; the history lock bounds
+every scoped write, and an occurrence keeps what was changed on it alone. Each
+series write checks the occurrences it writes under a `CalendarSeriesRules`
+through its `horizonDays`, `CalendarSeriesRules.defaultHorizonDays` (365)
+where none is given, and completes with a `CalendarSeriesWrite` of the series
+it stored and the occurrences warned of, or fails with a
+`CalendarSeriesRefusedException` naming each refused occurrence's
+`CalendarOccurrenceCheck`, changing nothing. Each new value throws an
+`ArgumentError` naming a value it does not take, in every build.
+`CalendarBookingWindow` takes a `zone`, on whose clock its horizon's days are
+counted; a window naming none counts them on the current time's clock, as
+before.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with
