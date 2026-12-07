@@ -42,7 +42,8 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   date is walked once, when a series of a new rule, first date or ending
   is built, counting every date the rule makes, cancelled ones included.
   `CalendarOccurrenceKey` is an occurrence's series id and original date,
-  whose `entryId`, `"<seriesId>@<yyyy-mm-dd>"`, is its entry's id, and
+  whose `entryId`, `"<seriesId>@<yyyy-mm-dd>"`, written and read back from
+  the date's day number with no clock, is its entry's id, and
   `CalendarOccurrenceChange` the fields changed on one occurrence alone,
   each null where it takes the series'. An entry written to an occurrence
   is compared with the occurrence shown field by field: the times as

@@ -714,10 +714,13 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// staying stored.
   Future<void> requestDelete(String id);
 
-  /// Whether this store holds series of entries ([CalendarSeries]), whose
-  /// occurrences it answers as entries: false here, for a store that holds
-  /// none. A store that holds them overrides it with [storedSeries].
-  bool get holdsSeries {
+  /// Whether this store may hold series of entries ([CalendarSeries]):
+  /// whether its series writes store them and its reads answer their
+  /// occurrences as entries, whether or not it holds one now. False here,
+  /// for a store whose series writes fail with an [UnsupportedError]; a
+  /// store that may hold series overrides it with [storedSeries] and the
+  /// series writes.
+  bool get allowsSeries {
     return false;
   }
 
@@ -731,8 +734,8 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// over their horizon, and completes with what the store stored, or
   /// fails with a [CalendarSeriesRefusedException] naming the occurrences
   /// the check refuses, changing nothing. Here it fails with an
-  /// [UnsupportedError], as a store that holds no series does
-  /// ([holdsSeries]).
+  /// [UnsupportedError], as a store that may hold no series does
+  /// ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> createSeries(
     CalendarSeries<T> series,
     CalendarSeriesRules<T> rules,
@@ -745,7 +748,7 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// with what the store stored, or fails with a
   /// [CalendarSeriesRefusedException] naming the occurrences the check
   /// refuses, changing nothing. Here it fails with an [UnsupportedError],
-  /// as a store that holds no series does ([holdsSeries]).
+  /// as a store that may hold no series does ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> updateOccurrences(
     CalendarOccurrenceEdit<T> edit,
     CalendarSeriesRules<T> rules,
@@ -753,15 +756,14 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
     throw UnsupportedError("This store holds no series");
   }
 
-  /// Deletes the occurrence [id] names and those [scope] reaches, asking
-  /// [rules]' policy whether each it removes may be deleted, and completes
-  /// with what the store stored, or fails with a
+  /// Deletes the occurrence [delete] names and those its scope reaches,
+  /// asking [rules]' policy whether each it removes may be deleted, and
+  /// completes with what the store stored, or fails with a
   /// [CalendarSeriesRefusedException] naming the occurrences it refuses,
   /// changing nothing. Here it fails with an [UnsupportedError], as a store
-  /// that holds no series does ([holdsSeries]).
+  /// that may hold no series does ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> deleteOccurrences(
-    String id,
-    CalendarEditScope scope,
+    CalendarOccurrenceDelete delete,
     CalendarSeriesRules<T> rules,
   ) async {
     throw UnsupportedError("This store holds no series");

@@ -1,7 +1,16 @@
 {
+  "conventions": {
+    "skipped": "A start or an end at a wall time the clock skips is placed at the instant reading that wall time moved later by the skip's length: the wall time less the offset in force before the skip.",
+    "repeated": "A start or an end at a wall time the clock repeats is placed at its first pass, the earliest instant reading it.",
+    "end": "An end's wall time is the placed start's wall time plus the series' wall length in minutes, placed as the skipped and repeated conventions say.",
+    "repeatedStretchEnd": "An end at the wall time a stretch the clock repeats ends at is placed at the instant the clock goes back, which ends the stretch's first pass, not at the later instant the clock first reads that wall time."
+  },
   "cases": [
     {
       "name": "New York, 02:30 for 60 across the skip",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -34,6 +43,10 @@
     },
     {
       "name": "New York, 01:30 for 60, ending in the skip",
+      "pins": [
+        "end",
+        "skipped"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -66,6 +79,10 @@
     },
     {
       "name": "New York, 01:30 for 15 in the repeated hour",
+      "pins": [
+        "repeated",
+        "end"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -98,6 +115,10 @@
     },
     {
       "name": "New York, 00:30 for 60, ending in the repeated hour",
+      "pins": [
+        "end",
+        "repeated"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -130,6 +151,10 @@
     },
     {
       "name": "New York, 01:30 for 30, ending at the repeated hour's end",
+      "pins": [
+        "repeated",
+        "repeatedStretchEnd"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -162,6 +187,9 @@
     },
     {
       "name": "Havana, 00:30 for 60 in the skipped midnight hour",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "daily",
@@ -194,6 +222,10 @@
     },
     {
       "name": "Havana, 23:30 for 60, ending in the skipped midnight hour",
+      "pins": [
+        "end",
+        "skipped"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "daily",
@@ -226,6 +258,10 @@
     },
     {
       "name": "Havana, 00:30 for 15 in the repeated midnight hour",
+      "pins": [
+        "repeated",
+        "end"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "daily",
@@ -258,6 +294,9 @@
     },
     {
       "name": "Havana, 00:30 for 60 across the repeated midnight hour",
+      "pins": [
+        "repeated"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "daily",
@@ -290,6 +329,10 @@
     },
     {
       "name": "Havana, 23:30 for 60, ending in the repeated midnight hour",
+      "pins": [
+        "end",
+        "repeated"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "daily",
@@ -322,6 +365,10 @@
     },
     {
       "name": "Santiago, 23:30 for 15 in the repeated last hour",
+      "pins": [
+        "repeated",
+        "end"
+      ],
       "zone": "America/Santiago",
       "rule": {
         "kind": "daily",
@@ -354,6 +401,10 @@
     },
     {
       "name": "Santiago, 22:30 for 60, ending in the repeated last hour",
+      "pins": [
+        "end",
+        "repeated"
+      ],
       "zone": "America/Santiago",
       "rule": {
         "kind": "daily",
@@ -386,6 +437,10 @@
     },
     {
       "name": "Santiago, 23:00 for 60, ending at the repeated last hour's end",
+      "pins": [
+        "repeated",
+        "repeatedStretchEnd"
+      ],
       "zone": "America/Santiago",
       "rule": {
         "kind": "daily",
@@ -418,6 +473,9 @@
     },
     {
       "name": "New York, Sundays at 02:30 for 60",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "weekly",
@@ -454,6 +512,9 @@
     },
     {
       "name": "New York, the second Sunday at 02:30 for 60",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "monthlyWeekday",
@@ -488,6 +549,9 @@
     },
     {
       "name": "Havana, the 8th at 00:30 for 60",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "monthlyDay",
@@ -511,6 +575,9 @@
     },
     {
       "name": "Havana, November 1 at 00:30 for 60",
+      "pins": [
+        "repeated"
+      ],
       "zone": "America/Havana",
       "rule": {
         "kind": "yearly",
@@ -535,6 +602,9 @@
     },
     {
       "name": "New York, 02:30 for 60 after 8",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/New_York",
       "rule": {
         "kind": "daily",
@@ -568,6 +638,9 @@
     },
     {
       "name": "Santiago, 00:30 for 60 until September 7, across the skipped midnight hour",
+      "pins": [
+        "skipped"
+      ],
       "zone": "America/Santiago",
       "rule": {
         "kind": "daily",

@@ -1,8 +1,9 @@
 /// What a store's series writes take and answer: the scope of an edit of a
 /// series' occurrences ([CalendarEditScope]), the rules and the time a
 /// write is checked under ([CalendarSeriesRules]), an edit of an
-/// occurrence and those it reaches ([CalendarOccurrenceEdit]), the check
-/// of one occurrence ([CalendarOccurrenceCheck]), and what a write stored
+/// occurrence and those it reaches ([CalendarOccurrenceEdit]), a delete of
+/// them ([CalendarOccurrenceDelete]), the check of one occurrence
+/// ([CalendarOccurrenceCheck]), and what a write stored
 /// ([CalendarSeriesWrite]).
 library;
 
@@ -163,6 +164,32 @@ final class CalendarOccurrenceEdit<T> {
   }
 }
 
+/// A delete of a series' occurrence and those its [scope] reaches: [id],
+/// the id of the occurrence's entry (`CalendarOccurrenceKey.entryId`).
+@immutable
+final class CalendarOccurrenceDelete {
+  /// The delete of the occurrence [id] names over [scope].
+  ///
+  /// Throws an [ArgumentError], in every build, naming `id` for an empty
+  /// [id].
+  CalendarOccurrenceDelete({required this.id, required this.scope}) {
+    if (id.isEmpty) {
+      throw ArgumentError.value(id, "id", "A delete's id is not empty");
+    }
+  }
+
+  /// The id of the occurrence's entry.
+  final String id;
+
+  /// The occurrences the delete reaches.
+  final CalendarEditScope scope;
+
+  @override
+  String toString() {
+    return "CalendarOccurrenceDelete($id, ${scope.name})";
+  }
+}
+
 /// What a series write's check answered of one occurrence: its [key], its
 /// times on the store's clock, and the [problems] that refuse it or the
 /// [warnings] that let it go ahead.
@@ -204,19 +231,27 @@ final class CalendarOccurrenceCheck {
 }
 
 /// What a series write stored: each series it stored, changed or ended,
-/// as stored, and the occurrences its check warned of.
+/// as stored, each it removed whole, as it was held, and the occurrences
+/// its check warned of.
 @immutable
 final class CalendarSeriesWrite<T> {
-  /// The write of [series], in date order, with [warnings].
+  /// The write of [series] and [removed], each in date order, with
+  /// [warnings].
   CalendarSeriesWrite({
     required Iterable<CalendarSeries<T>> series,
+    Iterable<CalendarSeries<T>> removed = const <Never>[],
     Iterable<CalendarOccurrenceCheck> warnings = const <Never>[],
   }) : series = List<CalendarSeries<T>>.unmodifiable(series),
+       removed = List<CalendarSeries<T>>.unmodifiable(removed),
        warnings = List<CalendarOccurrenceCheck>.unmodifiable(warnings);
 
   /// Each series the write stored, changed or ended, as stored, in the
   /// order of their first dates; unmodifiable.
   final List<CalendarSeries<T>> series;
+
+  /// Each series the write removed whole, as the store held it before the
+  /// write, in the order of their first dates; unmodifiable.
+  final List<CalendarSeries<T>> removed;
 
   /// The checks of the occurrences the booking rules warned of, in date
   /// order, each with its warnings; unmodifiable.
@@ -225,6 +260,7 @@ final class CalendarSeriesWrite<T> {
   @override
   String toString() {
     return "CalendarSeriesWrite($series"
+        "${removed.isEmpty ? "" : ", removed $removed"}"
         "${warnings.isEmpty ? "" : ", warned $warnings"})";
   }
 }

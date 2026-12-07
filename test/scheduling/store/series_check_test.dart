@@ -404,4 +404,53 @@ void main() {
     // Setup sanity: the write expands its own series over its horizon.
     expect(alone, greaterThan(50));
   });
+
+  test("SK9 an occurrence outside the horizon is asked only what reads no "
+      "day: a first written before today meets no entry of its day, nor "
+      "does the first past a booking window that ends past the "
+      "horizon", () async {
+    final pastFirst = storeOf(
+      entries: <CalendarEntry<String>>[plain("cut", ny(2026, 11, 30, 9, 30))],
+    );
+    await expectLater(
+      pastFirst.createSeries(
+        weekly(first: ny(2026, 11, 30, 9)),
+        rulesOf(
+          CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+            const HistoryLockPolicy<String>(),
+            resourceOverlaps,
+          ]),
+        ),
+      ),
+      refusing(<String>["2026-11-30 CalendarSchedulePastDay"]),
+    );
+    final pastWindow = storeOf(
+      entries: <CalendarEntry<String>>[plain("cut", ny(2027, 4, 12, 9, 30))],
+    );
+    await expectLater(
+      pastWindow.createSeries(
+        weekly(),
+        rulesOf(
+          CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+            resourceOverlaps,
+            CalendarBookingWindowRule<String>(
+              resources: <CalendarResource, CalendarBookingWindow>{
+                stylistA: CalendarBookingWindow(horizonDays: 120),
+              },
+            ),
+          ]),
+          horizonDays: 90,
+        ),
+      ),
+      refusing(<String>["2027-04-12 CalendarScheduleTooFar"]),
+    );
+    // Setup sanity: inside the horizon the same entry is met.
+    final inside = storeOf(
+      entries: <CalendarEntry<String>>[plain("cut", ny(2027, 1, 4, 9, 30))],
+    );
+    await expectLater(
+      inside.createSeries(weekly(), rulesOf(resourceOverlaps, horizonDays: 90)),
+      refusing(<String>["2027-01-04 CalendarScheduleOverlapRefused<String>"]),
+    );
+  });
 }

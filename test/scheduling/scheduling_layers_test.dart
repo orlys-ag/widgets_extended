@@ -398,6 +398,7 @@ void main() {
         "lib/scheduling/store/calendar_series_write.dart": <String>{
           "CalendarEditScope",
           "CalendarOccurrenceCheck",
+          "CalendarOccurrenceDelete",
           "CalendarOccurrenceEdit",
           "CalendarSeriesRules",
           "CalendarSeriesWrite",
@@ -1271,6 +1272,10 @@ void main() {
         path: "lib/scheduling/store/calendar_series_write.dart",
         name: "CalendarOccurrenceEdit",
       ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarOccurrenceDelete",
+      ),
     ];
     final asserts = RegExp(r"\bassert\(");
     final collected = <String>[];
@@ -1430,6 +1435,8 @@ void main() {
       "CalendarEditScope": "lib/scheduling/store/calendar_series_write.dart",
       "CalendarSeriesRules": "lib/scheduling/store/calendar_series_write.dart",
       "CalendarOccurrenceEdit":
+          "lib/scheduling/store/calendar_series_write.dart",
+      "CalendarOccurrenceDelete":
           "lib/scheduling/store/calendar_series_write.dart",
       "CalendarOccurrenceCheck":
           "lib/scheduling/store/calendar_series_write.dart",

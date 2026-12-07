@@ -39,10 +39,12 @@ void main() {
   setUpAll(ensureZones);
 
   test("ZW1 a window naming New York refuses a create its clock puts on "
-      "tomorrow, which the window naming no zone admits on Tokyo's today", () {
+      "tomorrow, which the window naming no zone admits on Tokyo's today, "
+      "over a store on Tokyo given its times on its own clock", () {
     final newYork = tz.getLocation("America/New_York");
+    final tokyo = tz.getLocation("Asia/Tokyo");
     final now = tokyoNow();
-    final store = MemoryCalendarStore<String>();
+    final store = MemoryCalendarStore<String>(zone: tokyo);
     addTearDown(store.dispose);
     List<CalendarScheduleProblem> refusalsFrom(
       CalendarBookingWindowRule<String> rule,
@@ -66,8 +68,14 @@ void main() {
           .refusals;
     }
 
-    final beforeMidnight = tz.TZDateTime(newYork, 2026, 3, 10, 23, 45);
-    final afterMidnight = tz.TZDateTime(newYork, 2026, 3, 11, 0, 15);
+    final beforeMidnight = tz.TZDateTime.from(
+      tz.TZDateTime(newYork, 2026, 3, 10, 23, 45),
+      tokyo,
+    );
+    final afterMidnight = tz.TZDateTime.from(
+      tz.TZDateTime(newYork, 2026, 3, 11, 0, 15),
+      tokyo,
+    );
     final zoned = todayAloneOn(newYork);
     expect(
       <List<CalendarScheduleProblem>>[

@@ -203,6 +203,9 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
 /// where `bookingWindowBoundsOf` gives the series' resources a last start,
 /// the first starting after it. Its entry is the stored occurrence it
 /// replaces, and the reader leaves it out, so no occurrence meets itself.
+/// The first written and the one past the last start, where they start
+/// outside those days, are asked with no other entry and no reader, so the
+/// check reads no day outside them.
 /// Where no part writes one, the write is a delete, and each occurrence it
 /// removes that the same horizon reaches is asked of the policy's
 /// `CalendarEditPolicy.mayDelete`, a refusal being
@@ -261,7 +264,7 @@ checkSeriesEdit<T>({
       continue;
     }
     writes = true;
-    final days = _checkedDays<T>(
+    final checked = _checkedDays<T>(
       first: CalendarDates.dayNumber(firstWritten),
       nextFrom: writing.writtenDayFrom,
       isChecked: writing.writes,
@@ -278,14 +281,16 @@ checkSeriesEdit<T>({
         now,
       ).lastStart,
     );
-    for (final day in days) {
+    for (final day in checked.days) {
       final occurrence = onStoreClock(writing.occurrenceOn(day));
       if (occurrence == null) {
         continue;
       }
       final replaced = writing.originOccurrenceOn(day);
       final stored = replaced == null ? null : store.storedEntry(replaced.id!);
-      final booked = reader.skipping(occurrence.id!);
+      final booked = checked.outside.contains(day)
+          ? null
+          : reader.skipping(occurrence.id!);
       final check = CalendarScheduleCheck<T>(
         schedule: CalendarSchedule.of(
           occurrence.start,
@@ -294,7 +299,9 @@ checkSeriesEdit<T>({
         ),
         rules: editRules,
         now: now,
-        others: booked.entriesOver(occurrence.start, occurrence.end),
+        others:
+            booked?.entriesOver(occurrence.start, occurrence.end) ??
+            const <Never>[],
         entry: stored,
         resources: occurrence.resources,
         booked: booked,
@@ -334,15 +341,10 @@ checkSeriesEdit<T>({
         ...seriesCancelledDays(origin),
       ]..sort();
       CalendarEntry<T>? removedOn(int day) {
-        return store.storedEntry(
-          CalendarOccurrenceKey(
-            seriesId: origin.id!,
-            date: CalendarDates.dateOfDayNumber(day),
-          ).entryId,
-        );
+        return store.storedEntry(occurrenceKeyOfDay(origin.id!, day).entryId);
       }
 
-      final days = _checkedDays<T>(
+      final checked = _checkedDays<T>(
         first: first,
         nextFrom: (day) {
           return _removedDayFrom(origin, covering, day);
@@ -361,7 +363,7 @@ checkSeriesEdit<T>({
           now,
         ).lastStart,
       );
-      for (final day in days) {
+      for (final day in checked.days) {
         final removed = removedOn(day);
         if (removed == null || editRules.policy.mayDelete(removed, now)) {
           continue;
@@ -379,7 +381,9 @@ checkSeriesEdit<T>({
   }
   int byStart(CalendarOccurrenceCheck a, CalendarOccurrenceCheck b) {
     final order = a.start.compareTo(b.start);
-    return order != 0 ? order : a.key.date.compareTo(b.key.date);
+    return order != 0
+        ? order
+        : occurrenceKeyDay(a.key).compareTo(occurrenceKeyDay(b.key));
   }
 
   refused.sort(byStart);
@@ -388,14 +392,16 @@ checkSeriesEdit<T>({
 }
 
 /// The day numbers, on a series' clock, of the occurrences a check asks
-/// of, sorted: [first], the first [nextFrom] answers; each [nextFrom]
-/// answers whose entry ([entryOf], on the store's clock) starts on a day
-/// from D0, the later of [today] and [first]'s entry's start day, through
-/// D0 plus [horizonDays] less one, the walk reading [_margin] days past
-/// them and each of [ownDays] [isChecked] answers true for; and, where
-/// [lastStart] is given, the one starting first after it, the walk from
-/// its date less [_margin] and [ownDays] alike.
-List<int> _checkedDays<T>({
+/// of, sorted in [days]: [first], the first [nextFrom] answers; each
+/// [nextFrom] answers whose entry ([entryOf], on the store's clock) starts
+/// on a day of the horizon, from D0, the later of [today] and [first]'s
+/// entry's start day, through D0 plus [horizonDays] less one, the walk
+/// reading [_margin] days past them and each of [ownDays] [isChecked]
+/// answers true for; and, where [lastStart] is given, the one starting
+/// first after it, the walk from its date less [_margin] and [ownDays]
+/// alike. [outside] holds those of [days] whose entry starts on no day of
+/// the horizon: at most [first] and the one after [lastStart].
+({List<int> days, Set<int> outside}) _checkedDays<T>({
   required int first,
   required int? Function(int day) nextFrom,
   required bool Function(int day) isChecked,
@@ -409,7 +415,7 @@ List<int> _checkedDays<T>({
   final days = <int>{first};
   final firstEntry = entryOf(first);
   if (firstEntry == null) {
-    return <int>[first];
+    return (days: <int>[first], outside: <int>{first});
   }
   final start = math.max(today, CalendarDates.dayNumber(firstEntry.start));
   final end = start + horizonDays - 1;
@@ -422,6 +428,7 @@ List<int> _checkedDays<T>({
     return startDay >= start && startDay <= end;
   }
 
+  final outside = <int>{if (!inHorizon(first)) first};
   var at = nextFrom(start - _margin);
   while (at != null && at <= end + _margin) {
     if (inHorizon(at)) {
@@ -469,11 +476,11 @@ List<int> _checkedDays<T>({
       }
     }
     final found = past;
-    if (found != null) {
-      days.add(found);
+    if (found != null && days.add(found) && !inHorizon(found)) {
+      outside.add(found);
     }
   }
-  return days.toList()..sort();
+  return (days: days.toList()..sort(), outside: outside);
 }
 
 /// The first day number on or after [day] of [origin]'s clock whose live

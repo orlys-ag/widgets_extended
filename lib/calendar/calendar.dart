@@ -58,6 +58,7 @@ export '../scheduling/scheduling.dart'
         CalendarNow,
         CalendarOccurrenceChange,
         CalendarOccurrenceCheck,
+        CalendarOccurrenceDelete,
         CalendarOccurrenceEdit,
         CalendarOccurrenceKey,
         CalendarOverlapCandidate,

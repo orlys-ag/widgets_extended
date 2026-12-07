@@ -207,18 +207,21 @@ applies `create`, `update`, `requestMove` and `requestDelete` of an
 occurrence's entry to that occurrence alone. Its `onSeriesChanged`, a
 `CalendarSeriesChanged`, reports each change of a series, an occurrence
 write's included, and `onChanged` each write of an entry it holds as an entry.
-`CalendarStore` gains `holdsSeries`, false by default, `storedSeries`, null by
+`CalendarStore` gains `allowsSeries`, false by default, whether the store may
+hold series, `storedSeries`, null by
 default, and the series writes `createSeries`, `updateOccurrences` and
 `deleteOccurrences`, which fail with an `UnsupportedError` unless a store
 overrides them, as the in-memory store does. `updateOccurrences` takes a
 `CalendarOccurrenceEdit`, an occurrence's edited entry with a
 `CalendarEditScope` (`thisOccurrence`, `thisAndFollowing`, which splits the
-series, or `all`) and an optional rule and ending; the history lock bounds
+series, or `all`) and an optional rule and ending, and `deleteOccurrences` a
+`CalendarOccurrenceDelete`, an occurrence's id with a scope; the history lock bounds
 every scoped write, and an occurrence keeps what was changed on it alone. Each
 series write checks the occurrences it writes under a `CalendarSeriesRules`
 through its `horizonDays`, `CalendarSeriesRules.defaultHorizonDays` (365)
 where none is given, and completes with a `CalendarSeriesWrite` of the series
-it stored and the occurrences warned of, or fails with a
+it stored, changed or ended, those it removed whole and the occurrences warned
+of, or fails with a
 `CalendarSeriesRefusedException` naming each refused occurrence's
 `CalendarOccurrenceCheck`, changing nothing. Each new value throws an
 `ArgumentError` naming a value it does not take, in every build.

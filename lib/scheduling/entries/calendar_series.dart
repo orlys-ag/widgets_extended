@@ -501,10 +501,7 @@ final class CalendarSeries<T> {
       if (times == null) {
         continue;
       }
-      final key = CalendarOccurrenceKey(
-        seriesId: id,
-        date: CalendarDates.dateOfDayNumber(day),
-      );
+      final key = occurrenceKeyOfDay(id, day);
       final CalendarEntry<T> entry;
       try {
         entry = zonedEntryOf(
@@ -604,10 +601,7 @@ final class CalendarSeries<T> {
         zone,
       );
     }
-    final key = CalendarOccurrenceKey(
-      seriesId: id,
-      date: CalendarDates.dateOfDayNumber(day),
-    );
+    final key = occurrenceKeyOfDay(id, day);
     return CalendarEntry<T>(
       id: key.entryId,
       start: start,

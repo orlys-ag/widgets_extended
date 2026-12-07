@@ -838,4 +838,68 @@ void main() {
       ),
     );
   });
+
+  test("OK2 a zoned series keys each occurrence by its civil date with no "
+      "device clock: Pacific/Apia's December 30, 2011, a date its clock "
+      "skips whole, keys its occurrence on that date, whose id reads back, "
+      "whatever the device's zone", () {
+    final apia = tz.getLocation("Pacific/Apia");
+    final series = CalendarSeries<String>(
+      id: "daily",
+      start: tz.TZDateTime(apia, 2011, 12, 28, 9),
+      end: tz.TZDateTime(apia, 2011, 12, 28, 10),
+      rule: CalendarDailyRecurrence(),
+      zone: apia,
+      title: "Daily",
+      color: blue,
+      payload: "daily",
+    );
+    final ids = <String>[
+      for (final entry in series.occurrencesBetween(
+        DateTime(2011, 12, 28),
+        DateTime(2012, 1, 1),
+      ))
+        entry.id!,
+    ];
+    expect(ids, <String>[
+      "daily@2011-12-28",
+      "daily@2011-12-29",
+      "daily@2011-12-30",
+      "daily@2011-12-31",
+      "daily@2012-01-01",
+    ]);
+    final skipped = occurrenceKeyOfId("daily@2011-12-30");
+    expect(skipped?.entryId, "daily@2011-12-30");
+    expect(skipped.toString(), "CalendarOccurrenceKey(daily, 2011-12-30)");
+  });
+
+  test("OK3 a key's id and its reading back hold on the first and last day "
+      "of every month of years sampled from 0 to 9999, and a date that does "
+      "not exist names no key", () {
+    for (final year in <int>[0, 1, 1600, 1900, 1970, 2000, 2024, 9999]) {
+      for (var month = 1; month <= 12; month++) {
+        final last = DateTime.utc(year, month + 1, 0).day;
+        for (final day in <int>[1, last]) {
+          final text =
+              "${year.toString().padLeft(4, "0")}-"
+              "${month.toString().padLeft(2, "0")}-"
+              "${day.toString().padLeft(2, "0")}";
+          final key = occurrenceKeyOfId("s@$text");
+          expect(key?.entryId, "s@$text", reason: text);
+          expect(
+            occurrenceKeyDay(key!),
+            DateTime.utc(year, month, day).millisecondsSinceEpoch ~/
+                Duration.millisecondsPerDay,
+            reason: text,
+          );
+        }
+      }
+    }
+    expect(occurrenceKeyOfId("s@2023-02-29"), isNull);
+    expect(occurrenceKeyOfId("s@2024-02-29")?.entryId, "s@2024-02-29");
+    expect(occurrenceKeyOfId("s@2024-13-01"), isNull);
+    expect(occurrenceKeyOfId("s@2024-00-10"), isNull);
+    expect(occurrenceKeyOfId("s@2024-04-31"), isNull);
+    expect(occurrenceKeyOfId("s@2024-04-00"), isNull);
+  });
 }

@@ -204,9 +204,11 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     notifyListeners();
   }
 
-  /// True: the store holds series, given to its constructor or [series].
+  /// True: the store may hold series, given to its constructor or
+  /// [series] or stored by its series writes, whether or not it holds one
+  /// now.
   @override
-  bool get holdsSeries {
+  bool get allowsSeries {
     return true;
   }
 
@@ -994,15 +996,6 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return checks.warned;
   }
 
-  /// The series ids that held entries' ids name as occurrences'
-  /// (`CalendarOccurrenceKey.entryId`).
-  Set<String> _seriesIdsOfEntries() {
-    return <String>{
-      for (final entry in _index.storedEntries)
-        if (occurrenceKeyOfId(entry.id!) case final key?) key.seriesId,
-    };
-  }
-
   /// Stores [series], naming it the next `series-<n>` no held series has,
   /// counting from 1, where it has no id, and holding it as naming the
   /// store's zone where it names none and the store has one; checks each
@@ -1021,25 +1014,18 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     CalendarSeriesRules<T> rules,
   ) async {
     _checkRulesClock(rules);
-    final taken = _seriesIdsOfEntries();
-    var id = series.id;
-    if (id != null && (_series.containsKey(id) || taken.contains(id))) {
+    final ids = _SeriesIds<T>(_series, _index, _nextSeriesId);
+    final given = series.id;
+    if (given != null && ids.takes(given)) {
       throw ArgumentError.value(
-        id,
+        given,
         "series",
-        _series.containsKey(id)
+        _series.containsKey(given)
             ? "A series has this id."
             : "An entry has the id of an occurrence of this series.",
       );
     }
-    var nextSeriesId = _nextSeriesId;
-    while (id == null) {
-      final next = "series-$nextSeriesId";
-      nextSeriesId++;
-      if (!_series.containsKey(next) && !taken.contains(next)) {
-        id = next;
-      }
-    }
+    final id = given ?? ids.take();
     final held = _heldSeries(
       series.id == id ? series : series.copyWith(id: id),
     );
@@ -1049,11 +1035,8 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
       ],
     );
     final warned = _checkAndApply(edit, rules);
-    _nextSeriesId = nextSeriesId;
-    return CalendarSeriesWrite<T>(
-      series: <CalendarSeries<T>>[held],
-      warnings: warned,
-    );
+    _nextSeriesId = ids.next;
+    return _writeOf(edit, warned);
   }
 
   /// Writes [edit] over the live occurrence of a held series its entry's id
@@ -1088,7 +1071,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     _checkRulesClock(rules);
     final occurrence = _liveOccurrence(edit.entry.id!, "edit");
     final SeriesEdit<T> seriesEdit;
-    var nextSeriesId = _nextSeriesId;
+    final seriesIds = _SeriesIds<T>(_series, _index, _nextSeriesId);
     var nextEntryId = _nextId;
     if (edit.scope == CalendarEditScope.thisOccurrence) {
       seriesEdit = editOfOccurrence<T>(
@@ -1109,15 +1092,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         shown: occurrence.shown,
         edit: edit,
         boundary: boundary,
-        nextSeriesId: () {
-          while (true) {
-            final next = "series-$nextSeriesId";
-            nextSeriesId++;
-            if (!_series.containsKey(next)) {
-              return next;
-            }
-          }
-        },
+        nextSeriesId: seriesIds.take,
         nextEntryId: () {
           while (true) {
             final next = "entry-$nextEntryId";
@@ -1131,43 +1106,38 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
       );
     }
     final warned = _checkAndApply(seriesEdit, rules);
-    _nextSeriesId = nextSeriesId;
+    _nextSeriesId = seriesIds.next;
     _nextId = nextEntryId;
-    return CalendarSeriesWrite<T>(
-      series: <CalendarSeries<T>>[
-        for (final part in seriesEdit.parts)
-          if (part.after != null) part.after!,
-      ],
-      warnings: warned,
-    );
+    return _writeOf(seriesEdit, warned);
   }
 
-  /// Deletes the live occurrence of a held series [id] names and those
-  /// [scope] reaches: with [CalendarEditScope.thisOccurrence] it cancels
-  /// the occurrence, as [requestDelete] does; otherwise, from the later of
-  /// the occurrence's date, or the series' first for
+  /// Deletes the live occurrence of a held series [delete]'s id names and
+  /// those its scope reaches: with [CalendarEditScope.thisOccurrence] it
+  /// cancels the occurrence, as [requestDelete] does; otherwise, from the
+  /// later of the occurrence's date, or the series' first for
   /// [CalendarEditScope.all], and the first date the history lock leaves
   /// open, it removes the series where that is its first date and ends it
   /// on the date before otherwise. Asks [rules]' policy whether each
   /// occurrence it removes that the horizon reaches may be deleted
   /// (`CalendarEditPolicy.mayDelete`), and completes with each series it
-  /// changed or ended, notifying once, then reporting each series through
-  /// [onSeriesChanged].
+  /// changed or ended in [CalendarSeriesWrite.series] and each it removed
+  /// in [CalendarSeriesWrite.removed], notifying once, then reporting each
+  /// series through [onSeriesChanged].
   ///
   /// Fails with a [CalendarSeriesRefusedException] naming each occurrence
   /// the policy refuses, or the occurrence where the history lock leaves no
   /// date of its series open, as [CalendarScheduleLocked], with an
-  /// [ArgumentError] naming `id` for an id that names no live occurrence of
-  /// a held series and naming `rules` where its current time is not on the
-  /// store's clock, changing nothing and notifying nothing.
+  /// [ArgumentError] naming `delete` for an id that names no live
+  /// occurrence of a held series and naming `rules` where its current time
+  /// is not on the store's clock, changing nothing and notifying nothing.
   @override
   Future<CalendarSeriesWrite<T>> deleteOccurrences(
-    String id,
-    CalendarEditScope scope,
+    CalendarOccurrenceDelete delete,
     CalendarSeriesRules<T> rules,
   ) async {
     _checkRulesClock(rules);
-    final occurrence = _liveOccurrence(id, "id");
+    final scope = delete.scope;
+    final occurrence = _liveOccurrence(delete.id, "delete");
     DateTime? boundary;
     if (scope != CalendarEditScope.thisOccurrence) {
       boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
@@ -1183,10 +1153,21 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
       boundary: boundary,
     );
     final warned = _checkAndApply(seriesEdit, rules);
+    return _writeOf(seriesEdit, warned);
+  }
+
+  /// What [edit] stored, as a series write completes with it: each series
+  /// it stores, changes or ends, as stored, each it removes whole, as held
+  /// before it, and the checks [warned] of.
+  CalendarSeriesWrite<T> _writeOf(
+    SeriesEdit<T> edit,
+    List<CalendarOccurrenceCheck> warned,
+  ) {
     return CalendarSeriesWrite<T>(
-      series: <CalendarSeries<T>>[
-        for (final part in seriesEdit.parts)
-          if (part.after != null) part.after!,
+      series: <CalendarSeries<T>>[for (final part in edit.parts) ?part.after],
+      removed: <CalendarSeries<T>>[
+        for (final part in edit.parts)
+          if (part.after == null) ?part.before,
       ],
       warnings: warned,
     );
@@ -1244,5 +1225,45 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         ),
       ),
     );
+  }
+}
+
+/// The ids a series write may give a series it adds: `series-<n>`,
+/// counting from [next], skipping each id a held series has or a held
+/// entry's id names as an occurrence's (`CalendarOccurrenceKey.entryId`),
+/// so no id a write gives names two entries. The store takes [next] back
+/// once the write is applied, so a refused write uses up no number.
+final class _SeriesIds<T> {
+  _SeriesIds(this._series, this._entries, this.next);
+
+  final Map<String, CalendarSeries<T>> _series;
+  final CalendarEntryIndex<T> _entries;
+
+  /// The number of the next `series-<n>` id [take] tries.
+  int next;
+
+  /// The series ids held entries' ids name as occurrences', read once, at
+  /// the first id a held series does not take.
+  late final Set<String> _namedByEntries = <String>{
+    for (final entry in _entries.storedEntries)
+      if (occurrenceKeyOfId(entry.id!) case final key?) key.seriesId,
+  };
+
+  /// Whether [id] is taken: a held series has it, or a held entry's id
+  /// names an occurrence of a series of that id.
+  bool takes(String id) {
+    return _series.containsKey(id) || _namedByEntries.contains(id);
+  }
+
+  /// The next `series-<n>` id from [next] that is not taken, counting
+  /// [next] past it.
+  String take() {
+    while (true) {
+      final id = "series-$next";
+      next++;
+      if (!takes(id)) {
+        return id;
+      }
+    }
   }
 }

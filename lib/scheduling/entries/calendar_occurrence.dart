@@ -15,8 +15,11 @@ import 'calendar_resource.dart';
 /// rule makes, which a change of the occurrence's own times keeps.
 ///
 /// Its [entryId], `"<seriesId>@<yyyy-mm-dd>"`, is the id of the
-/// occurrence's entry in a store, so the id names the occurrence whatever
-/// the series' times.
+/// occurrence's entry in a store, formed from the date's day number with no
+/// clock. The id names the occurrence while its series keeps its id and its
+/// dates: a change of the series' times of day keeps it, while a change of
+/// its dates gives each occurrence the key of its new date, and a split
+/// gives the occurrences from its first date the new series' id.
 @immutable
 final class CalendarOccurrenceKey {
   /// The key of the occurrence of the series [seriesId] on [date]'s year,
@@ -24,8 +27,15 @@ final class CalendarOccurrenceKey {
   ///
   /// Throws an [ArgumentError], in every build, naming `seriesId` for an
   /// empty [seriesId].
-  CalendarOccurrenceKey({required this.seriesId, required DateTime date})
-    : _day = CalendarDates.dayNumber(date) {
+  CalendarOccurrenceKey({required String seriesId, required DateTime date})
+    : this._ofDay(seriesId, CalendarDates.dayNumber(date));
+
+  /// The key of the occurrence of the series [seriesId] on the day
+  /// numbered [_day].
+  ///
+  /// Throws an [ArgumentError], in every build, naming `seriesId` for an
+  /// empty [seriesId].
+  CalendarOccurrenceKey._ofDay(this.seriesId, this._day) {
     if (seriesId.isEmpty) {
       throw ArgumentError.value(
         seriesId,
@@ -48,9 +58,9 @@ final class CalendarOccurrenceKey {
 
   /// The id of the occurrence's entry: the series' id, `@` and the original
   /// date in the form `CalendarDates.isoDate` writes, such as
-  /// `standup@2026-12-14`.
+  /// `standup@2026-12-14`, written from its day number with no clock.
   String get entryId {
-    return "$seriesId@${CalendarDates.isoDate(date)}";
+    return "$seriesId@${isoDateOfDayNumber(_day)}";
   }
 
   @override
@@ -67,7 +77,7 @@ final class CalendarOccurrenceKey {
 
   @override
   String toString() {
-    return "CalendarOccurrenceKey($seriesId, ${CalendarDates.isoDate(date)})";
+    return "CalendarOccurrenceKey($seriesId, ${isoDateOfDayNumber(_day)})";
   }
 }
 
@@ -76,19 +86,29 @@ int occurrenceKeyDay(CalendarOccurrenceKey key) {
   return key._day;
 }
 
+/// The key of the occurrence of the series [seriesId] on the day numbered
+/// [day] ([CalendarDates.dayNumber]), built with no clock.
+///
+/// Throws an [ArgumentError], in every build, naming `seriesId` for an
+/// empty [seriesId].
+CalendarOccurrenceKey occurrenceKeyOfDay(String seriesId, int day) {
+  return CalendarOccurrenceKey._ofDay(seriesId, day);
+}
+
 /// The key an entry id names in the form [CalendarOccurrenceKey.entryId]
 /// writes: split at its last `@`, a series id that is not empty and a real
-/// date of four, two and two digits; null for any other id.
+/// date of four, two and two digits, read with no clock; null for any
+/// other id.
 CalendarOccurrenceKey? occurrenceKeyOfId(String id) {
   final at = id.lastIndexOf("@");
   if (at <= 0) {
     return null;
   }
-  final date = parseIsoDate(id.substring(at + 1));
-  if (date == null) {
+  final day = dayNumberOfIsoDate(id.substring(at + 1));
+  if (day == null) {
     return null;
   }
-  return CalendarOccurrenceKey(seriesId: id.substring(0, at), date: date);
+  return CalendarOccurrenceKey._ofDay(id.substring(0, at), day);
 }
 
 /// The fields changed on one occurrence of a series alone, each null where

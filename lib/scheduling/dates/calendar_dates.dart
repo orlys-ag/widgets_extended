@@ -1295,6 +1295,37 @@ DateTime? parseIsoDate(String text) {
   return date;
 }
 
+/// The day number ([CalendarDates.dayNumber]) of the date [text] names in
+/// the form [CalendarDates.isoDate] writes, or null when it is not a real
+/// date in that form: read as a UTC date, so no clock plays a part and a
+/// date the device's clock skips whole still names its day.
+int? dayNumberOfIsoDate(String text) {
+  final match = _isoDatePattern.firstMatch(text);
+  if (match == null) {
+    return null;
+  }
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final date = DateTime.utc(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) {
+    return null;
+  }
+  return date.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+}
+
+/// The date of the day number [day] ([CalendarDates.dayNumber]) in the
+/// form [CalendarDates.isoDate] writes, read from its UTC date, so no clock
+/// plays a part and a date the device's clock skips whole is still written.
+String isoDateOfDayNumber(int day) {
+  return CalendarDates.isoDate(
+    DateTime.fromMillisecondsSinceEpoch(
+      day * Duration.millisecondsPerDay,
+      isUtc: true,
+    ),
+  );
+}
+
 /// The weeks one month occupies, each starting on [weekdays]' first
 /// weekday, with a column for each weekday [weekdays] holds, in its
 /// order. Row 0 is the first week holding a shown day

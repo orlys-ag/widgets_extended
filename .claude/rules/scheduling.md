@@ -48,7 +48,8 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarRecurrenceEnd`, `CalendarOccurrenceKey`,
   `CalendarOccurrenceChange` and `CalendarSeries`, and the series writes'
   `CalendarSeriesRules`, `CalendarOccurrenceEdit`,
-  `CalendarOccurrenceCheck`, `CalendarSeriesWrite` and
+  `CalendarOccurrenceDelete`, `CalendarOccurrenceCheck`,
+  `CalendarSeriesWrite` and
   `CalendarSeriesRefusedException`, which are `final`. A
   vocabulary that will grow, such as item kinds, refusal reasons, resource
   kinds, dated exceptions to an availability's hours or recurrence rules,

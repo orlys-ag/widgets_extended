@@ -22,8 +22,9 @@
 /// [CalendarStore], a [MemoryCalendarStore] of the host's entries and
 /// series or a [CachingCalendarStore] reading and writing through a
 /// [CalendarDataSource] or a [CalendarZonedDataSource], with the series
-/// writes by scope ([CalendarEditScope], [CalendarOccurrenceEdit]) and
-/// their check ([CalendarSeriesRules]); and the slot
+/// writes by scope ([CalendarEditScope], [CalendarOccurrenceEdit],
+/// [CalendarOccurrenceDelete]) and their check ([CalendarSeriesRules]);
+/// and the slot
 /// search, the first free slots of a length ([CalendarSlotSearch]). The
 /// calendar, `CalendarView`, builds on it.
 ///
@@ -142,6 +143,7 @@ export 'store/calendar_series_write.dart'
     show
         CalendarEditScope,
         CalendarOccurrenceCheck,
+        CalendarOccurrenceDelete,
         CalendarOccurrenceEdit,
         CalendarSeriesRules,
         CalendarSeriesWrite;

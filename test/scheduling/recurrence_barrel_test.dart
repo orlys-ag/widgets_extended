@@ -179,12 +179,13 @@ void main() {
       CalendarEditScope,
       CalendarSeriesRules,
       CalendarOccurrenceEdit,
+      CalendarOccurrenceDelete,
       CalendarOccurrenceCheck,
       CalendarSeriesWrite,
       CalendarSeriesRefusedException,
       CalendarSeriesChanged,
     ];
-    expect(names.toSet(), hasLength(17));
+    expect(names.toSet(), hasLength(18));
   });
 
   test("RS11 the README's series sample runs and is verbatim: a weekly "

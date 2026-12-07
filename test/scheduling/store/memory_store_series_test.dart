@@ -949,8 +949,10 @@ void main() {
 
     final deleting = locked();
     await deleting.deleteOccurrences(
-      "standup@2026-12-14",
-      CalendarEditScope.all,
+      CalendarOccurrenceDelete(
+        id: "standup@2026-12-14",
+        scope: CalendarEditScope.all,
+      ),
       rules,
     );
     expect(
@@ -970,8 +972,10 @@ void main() {
     });
     await expectLater(
       refusing.deleteOccurrences(
-        "standup@2026-11-30",
-        CalendarEditScope.thisOccurrence,
+        CalendarOccurrenceDelete(
+          id: "standup@2026-11-30",
+          scope: CalendarEditScope.thisOccurrence,
+        ),
         rules,
       ),
       throwsA(
@@ -1091,10 +1095,11 @@ void main() {
     );
   });
 
-  test("MSS13 a caching store holds no series, and its series writes fail "
-      "as unsupported", () async {
+  test("MSS13 a caching store may hold no series, and its series writes fail "
+      "as unsupported, while an in-memory store holding none may", () async {
+    expect(MemoryCalendarStore<String>().allowsSeries, isTrue);
     final store = CachingCalendarStore<String>(dataSource: _EmptySource());
-    expect(store.holdsSeries, isFalse);
+    expect(store.allowsSeries, isFalse);
     expect(store.storedSeries("standup"), isNull);
     final rules = free();
     await expectLater(
@@ -1117,8 +1122,10 @@ void main() {
     );
     await expectLater(
       store.deleteOccurrences(
-        "standup@2026-12-14",
-        CalendarEditScope.all,
+        CalendarOccurrenceDelete(
+          id: "standup@2026-12-14",
+          scope: CalendarEditScope.all,
+        ),
         rules,
       ),
       throwsA(isA<UnsupportedError>()),
@@ -1432,6 +1439,113 @@ void main() {
     );
     expect(windowed.storedSeries("standup")!.changes, isEmpty);
     expect(standupOn(windowed, 12, 28)!.title, "Standup");
+  });
+
+  test("MSS19 a split names its new series past every id a held entry names "
+      "as an occurrence's, as createSeries does, so each id names one entry "
+      "and what the store holds rebuilds it", () async {
+    final squatter = plain(
+      "series-1@2027-01-11",
+      ny(2027, 1, 11, 13),
+      ny(2027, 1, 11, 14),
+    );
+    final store = suchAStore(entries: <CalendarEntry<String>>[squatter]);
+    final write = await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 1, 11)!.copyWith(
+          start: ny(2027, 1, 11, 9, 30),
+          end: ny(2027, 1, 11, 10, 30),
+        ),
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      free(),
+    );
+    expect(
+      <String?>[for (final series in write.series) series.id],
+      <String>["standup", "series-2"],
+    );
+    expect(
+      store.storedEntry("series-2@2027-01-11")!.start,
+      atInstantOn(ny(2027, 1, 11, 9, 30), newYork),
+    );
+    final ids = idsOf(store.entriesBetween(ny(2027, 1, 11), ny(2027, 1, 12)));
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(
+      ids,
+      unorderedEquals(<String>["series-2@2027-01-11", "series-1@2027-01-11"]),
+    );
+    final rebuilt = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: store.series,
+      entries: store.entries,
+    );
+    expect(
+      rebuilt.entriesBetween(ny(2027, 1, 1), ny(2027, 1, 31)),
+      store.entriesBetween(ny(2027, 1, 1), ny(2027, 1, 31)),
+    );
+  });
+
+  test("MSS20 a delete's write reports a series it removes whole in removed, "
+      "as held before, and one it ends in series; a delete names its id, "
+      "refusing an empty one, and the store names the delete for an id of "
+      "no occurrence", () async {
+    final store = suchAStore();
+    final held = store.storedSeries("standup")!;
+    final removing = await store.deleteOccurrences(
+      CalendarOccurrenceDelete(
+        id: "standup@2026-12-07",
+        scope: CalendarEditScope.all,
+      ),
+      free(),
+    );
+    expect(removing.removed, <CalendarSeries<String>>[held]);
+    expect(removing.series, isEmpty);
+
+    final ending = suchAStore();
+    final ended = await ending.deleteOccurrences(
+      CalendarOccurrenceDelete(
+        id: "standup@2026-12-21",
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      free(),
+    );
+    expect(ended.series, <CalendarSeries<String>>[
+      ending.storedSeries("standup")!,
+    ]);
+    expect(ended.removed, isEmpty);
+
+    Matcher naming(String name) {
+      return throwsA(
+        isA<ArgumentError>().having(
+          (error) {
+            return error.name;
+          },
+          "name",
+          name,
+        ),
+      );
+    }
+
+    await expectLater(
+      ending.deleteOccurrences(
+        CalendarOccurrenceDelete(
+          id: "retro@2026-12-21",
+          scope: CalendarEditScope.all,
+        ),
+        free(),
+      ),
+      naming("delete"),
+    );
+    expect(() {
+      CalendarOccurrenceDelete(id: "", scope: CalendarEditScope.all);
+    }, naming("id"));
+    expect(
+      CalendarOccurrenceDelete(
+        id: "standup@2026-12-21",
+        scope: CalendarEditScope.thisAndFollowing,
+      ).toString(),
+      "CalendarOccurrenceDelete(standup@2026-12-21, thisAndFollowing)",
+    );
   });
 }
 

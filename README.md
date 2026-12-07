@@ -890,8 +890,11 @@ through its `series`. Its reads answer each occurrence as an entry, so
 `CalendarView` and the slot search show and read occurrences as they do
 entries. An occurrence's entry carries its `occurrenceKey`, a
 `CalendarOccurrenceKey` of the series' id and the occurrence's original date,
-and the id that key forms, `"<series id>@<yyyy-mm-dd>"`, which stays the
-occurrence's when the series' times change. The store's writes of an
+and the id that key forms, `"<series id>@<yyyy-mm-dd>"`. The id stays the
+occurrence's when the series' times of day change in place; a change of the
+series' dates gives each occurrence the id of its new date, and a split gives
+the occurrences from its first date the new series' id, those before it
+keeping theirs. The store's writes of an
 occurrence's entry, `create`, `update`, `requestMove` and `requestDelete`,
 change that occurrence alone, so the calendar's gestures and the kit's forms
 edit one occurrence. `onSeriesChanged` reports each change a write makes to a
@@ -901,7 +904,8 @@ entries the store holds as entries.
 Its series writes reach further. `createSeries` stores a new series,
 `updateOccurrences` writes a `CalendarOccurrenceEdit`, an occurrence's edited
 entry with a `CalendarEditScope` and, where you give them, a new rule and
-ending, and `deleteOccurrences` deletes by scope: `thisOccurrence` reaches the
+ending, and `deleteOccurrences` writes a `CalendarOccurrenceDelete`, an
+occurrence's id with a scope: `thisOccurrence` reaches the
 occurrence alone, `thisAndFollowing` ends the series before the occurrence's
 date and starts a new series from it carrying the change, and `all` changes
 the series in place. An occurrence keeps what was changed on it alone, and
@@ -912,9 +916,10 @@ through `horizonDays` from the later of today and the first it writes, 365 by
 default. A write the rules refuse fails with a
 `CalendarSeriesRefusedException` naming each refused occurrence's
 `CalendarOccurrenceCheck`, changing nothing; one they admit completes with a
-`CalendarSeriesWrite` of the series it stored and the occurrences they warned
-of. A `CachingCalendarStore` holds no series: its `holdsSeries` is false, and
-its series writes fail with an `UnsupportedError`. A weekly trim, one of its
+`CalendarSeriesWrite` of the series it stored, changed or ended, those it
+removed whole, and the occurrences they warned of. A `CachingCalendarStore`
+may hold no series: its `allowsSeries` is false, and its series writes fail
+with an `UnsupportedError`. A weekly trim, one of its
 occurrences moved alone, and the trims from January moved to 10:00:
 
 ```dart

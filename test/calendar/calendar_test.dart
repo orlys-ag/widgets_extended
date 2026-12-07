@@ -268,6 +268,7 @@ void main() {
       CalendarEditScope.thisOccurrence,
       CalendarSeriesRules,
       CalendarOccurrenceEdit,
+      CalendarOccurrenceDelete,
       CalendarOccurrenceCheck,
       CalendarSeriesWrite,
       CalendarStoreException,

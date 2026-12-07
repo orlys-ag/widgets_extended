@@ -168,4 +168,46 @@ void main() {
       expect(found, unorderedEquals(expected), reason: name);
     }
   });
+
+  test("RX2 the corpus states the placement conventions its cases pin, each "
+      "case naming those it pins and each convention pinned by a case", () {
+    final corpus =
+        jsonDecode(File(corpusPath).readAsStringSync()) as Map<String, Object?>;
+    final conventions = corpus["conventions"]! as Map<String, Object?>;
+    expect(
+      conventions.keys,
+      unorderedEquals(<String>[
+        "skipped",
+        "repeated",
+        "end",
+        "repeatedStretchEnd",
+      ]),
+    );
+    for (final MapEntry(:key, :value) in conventions.entries) {
+      expect(
+        value,
+        isA<String>().having(
+          (text) {
+            return text.isEmpty;
+          },
+          "isEmpty",
+          isFalse,
+        ),
+        reason: key,
+      );
+    }
+    final pinned = <String>{};
+    for (final item in corpus["cases"]! as List<Object?>) {
+      final json = item! as Map<String, Object?>;
+      final pins = (json["pins"]! as List<Object?>).cast<String>();
+      expect(pins, isNotEmpty, reason: json["name"]! as String);
+      expect(
+        conventions.keys,
+        containsAll(pins),
+        reason: json["name"]! as String,
+      );
+      pinned.addAll(pins);
+    }
+    expect(pinned, unorderedEquals(conventions.keys));
+  });
 }
