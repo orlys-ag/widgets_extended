@@ -208,9 +208,10 @@ List<({DateTime start, DateTime end})> _intersected(
 /// The bounds the [CalendarBookingWindowRule]s of [rules] put on the start
 /// of a create booking [resources] at [now]: the latest floor a window's
 /// notice gives one of [resources], and the last start the earliest of
-/// their horizons admits, the last instant of its last day on [now]'s
-/// clock; each null where no window gives one. Such a rule refuses every
-/// create starting before that floor or after that last start.
+/// their horizons admits, the last instant of its last day, on the clock
+/// of the zone a window names or else on [now]'s, read on [now]'s clock;
+/// each null where no window gives one. Such a rule refuses every create
+/// starting before that floor or after that last start.
 ({DateTime? noticeFloor, DateTime? lastStart}) bookingWindowBoundsOf<T>(
   Iterable<CalendarBookingRule<T>> rules,
   Set<CalendarResource> resources,
@@ -233,10 +234,19 @@ List<({DateTime start, DateTime end})> _intersected(
       }
       final horizon = window.horizonDays;
       if (horizon != null) {
-        final last = CalendarDates.addDays(
-          now.today,
-          horizon + 1,
-        ).subtract(const Duration(microseconds: 1));
+        final zone = window.zone;
+        final last = zone == null
+            ? CalendarDates.addDays(
+                now.today,
+                horizon + 1,
+              ).subtract(const Duration(microseconds: 1))
+            : CalendarDates.inZone(
+                CalendarDates.dateOfDayNumber(
+                  _todayOnZone(now, zone) + horizon + 1,
+                  zone: zone,
+                ).subtract(const Duration(microseconds: 1)),
+                zone: zoneOf(now.time),
+              );
         if (lastStart == null || last.isBefore(lastStart)) {
           lastStart = last;
         }
@@ -505,18 +515,24 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
 /// How far ahead a resource is booked: no sooner than [notice] after the
 /// current time, elapsed time compared as instants, and, where
 /// [horizonDays] is given, on a civil day no more than [horizonDays] days
-/// after today, counted on the current time's clock, so every start on the
+/// after today, counted on the clock of [zone] where the window names one
+/// and otherwise on the current time's clock, so every start on the
 /// horizon's last day is admitted whatever clock change lies between.
 ///
-/// Compared by both fields.
+/// Compared by its three fields.
 @immutable
 final class CalendarBookingWindow {
-  /// A window of [notice] and, where given, [horizonDays].
+  /// A window of [notice] and, where given, [horizonDays], its days counted
+  /// on [zone]'s clock where it is given.
   ///
   /// Throws an [ArgumentError], in every build, naming `notice` for a
   /// negative [notice] and for one that is not a whole number of minutes,
   /// and `horizonDays` for a negative [horizonDays].
-  CalendarBookingWindow({this.notice = Duration.zero, this.horizonDays}) {
+  CalendarBookingWindow({
+    this.notice = Duration.zero,
+    this.horizonDays,
+    this.zone,
+  }) {
     if (notice.isNegative) {
       throw ArgumentError.value(notice, "notice", "A notice is not negative");
     }
@@ -544,29 +560,49 @@ final class CalendarBookingWindow {
   /// today alone; null for no horizon.
   final int? horizonDays;
 
+  /// The zone whose clock the horizon's days are counted on: a booking's
+  /// start date there, and today as the date the current time reads there,
+  /// moved by as many days as `CalendarNow.today` lies from the current
+  /// time's own date. Null to count them on the current time's clock.
+  final Location? zone;
+
   @override
   bool operator ==(Object other) {
     return other is CalendarBookingWindow &&
         other.notice == notice &&
-        other.horizonDays == horizonDays;
+        other.horizonDays == horizonDays &&
+        other.zone == zone;
   }
 
   @override
   int get hashCode {
-    return Object.hash(notice, horizonDays);
+    return Object.hash(notice, horizonDays, zone);
   }
 
   @override
   String toString() {
+    final named = zone;
     return "CalendarBookingWindow(notice: $notice, "
-        "horizonDays: ${horizonDays ?? "none"})";
+        "horizonDays: ${horizonDays ?? "none"}"
+        "${named == null ? "" : ", zone: ${named.name}"})";
   }
+}
+
+/// The day number of today on [zone]'s clock, as a window naming [zone]
+/// counts its horizon from: the date `CalendarNow.time` reads there, moved
+/// by as many days as [now]'s today lies from that time's own date.
+int _todayOnZone(CalendarNow now, Location zone) {
+  return CalendarDates.dayNumber(CalendarDates.inZone(now.time, zone: zone)) +
+      CalendarDates.dayNumber(now.today) -
+      CalendarDates.dayNumber(now.time);
 }
 
 /// A rule that holds each resource's bookings to its window
 /// ([CalendarBookingWindow]) of [resources]: a booking on such a resource
 /// starts no sooner than its notice after `CalendarNow.time`, and on a
-/// civil day no more than its horizon's days after `CalendarNow.today`. A
+/// civil day no more than its horizon's days after today, counted on the
+/// clock its window names or else on `CalendarNow.time`'s, from
+/// `CalendarNow.today` ([CalendarBookingWindow.zone]). A
 /// resource the map gives no window is not limited. The policies'
 /// `CalendarEditPolicy.earliestStartOn` applies beside it, so the later
 /// floor wins.
@@ -621,9 +657,11 @@ final class CalendarBookingWindowRule<T> extends CalendarBookingRule<T> {
   /// For each asked resource with a window, in the candidate's resource
   /// order, a [CalendarScheduleTooSoon] where the change starts less than
   /// its notice after `CalendarNow.time`, and a [CalendarScheduleTooFar]
-  /// where the start's civil day on that time's clock lies more than its
-  /// horizon's days after `CalendarNow.today`;
-  /// [CalendarBookingAnswer.admitted] where neither is.
+  /// where the start's civil day lies more than its horizon's days after
+  /// today: on that time's clock and after `CalendarNow.today`, or for a
+  /// window naming a zone on that zone's clock, after today there
+  /// ([CalendarBookingWindow.zone]); [CalendarBookingAnswer.admitted]
+  /// where neither is.
   @override
   CalendarBookingAnswer answerOf(
     CalendarBookingAsk<T> ask,
@@ -650,7 +688,17 @@ final class CalendarBookingWindowRule<T> extends CalendarBookingRule<T> {
         );
       }
       final horizon = window.horizonDays;
-      if (horizon != null) {
+      final zone = window.zone;
+      if (horizon != null && zone != null) {
+        final days =
+            CalendarDates.dayNumber(CalendarDates.inZone(start, zone: zone)) -
+            _todayOnZone(now, zone);
+        if (days > horizon) {
+          (refusals ??= <CalendarScheduleProblem>[]).add(
+            CalendarScheduleTooFar(resource, horizon),
+          );
+        }
+      } else if (horizon != null) {
         startDay ??= CalendarDates.dayNumber(
           CalendarDates.inZone(start, zone: zoneOf(now.time)),
         );

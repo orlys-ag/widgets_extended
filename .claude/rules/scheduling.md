@@ -53,7 +53,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   class, which can never gain a value or a subtype. A new ability of a data
   source is a new interface. Package timezone's `Location` is the one foreign
   type on the public surface: a store's zone, an availability's zone, a
-  series' zone, the
+  series' zone, a booking window's zone, the
   `zone` parameter of each `CalendarDates` helper and `CalendarSchedule`
   method that takes one, the zone of a `CalendarZonedRead` and of the two
   zoned change kinds, `CalendarZonedDaysChanged` and
