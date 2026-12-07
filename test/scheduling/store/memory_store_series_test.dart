@@ -48,6 +48,18 @@ List<String> bookedIds(
   return visited..sort();
 }
 
+/// Each occurrence [refusal] names, as its original date and the types of
+/// the problems refusing it.
+List<String> refusedOf(CalendarSeriesRefusedException refusal) {
+  return <String>[
+    for (final check in refusal.refused)
+      "${CalendarDates.isoDate(check.key.date)} "
+          "${check.problems.map((problem) {
+            return problem.runtimeType;
+          }).join(", ")}",
+  ];
+}
+
 /// Whether [time] is a `TZDateTime` of [zone] at the instant of [instant].
 Matcher atInstantOn(DateTime instant, tz.Location? zone) {
   return predicate<DateTime>((time) {
@@ -161,6 +173,59 @@ void main() {
       onChanged: onChanged,
       onSeriesChanged: onSeriesChanged,
     );
+  }
+
+  /// The rules of [policy] in all-day hours on a slot of 15 minutes, at
+  /// [now], by default 2026-12-06 12:00 New York.
+  CalendarSeriesRules<String> rulesOf(
+    CalendarEditPolicy<String> policy, {
+    CalendarNow? now,
+    int horizonDays = CalendarSeriesRules.defaultHorizonDays,
+  }) {
+    return CalendarSeriesRules<String>(
+      editRules: CalendarEditRules<String>(
+        policy: policy,
+        hours: CalendarDayHours.allDay,
+        slotMinutes: 15,
+      ),
+      now:
+          now ??
+          CalendarNow(time: ny(2026, 12, 6, 12), today: DateTime(2026, 12, 6)),
+      horizonDays: horizonDays,
+    );
+  }
+
+  /// The unrestricted rules at 2026-12-06 12:00 New York.
+  CalendarSeriesRules<String> free() {
+    return rulesOf(const UnrestrictedEditPolicy<String>());
+  }
+
+  /// [store]'s occurrence of `standup` on 2026-[month]-[day], or of
+  /// 2027 where [month] is 1.
+  CalendarEntry<String>? standupOn(
+    CalendarStore<String> store,
+    int month,
+    int day, {
+    String series = "standup",
+  }) {
+    final year = month == 1 ? 2027 : 2026;
+    return store.storedEntry(
+      CalendarOccurrenceKey(
+        seriesId: series,
+        date: DateTime(year, month, day),
+      ).entryId,
+    );
+  }
+
+  /// Gives [store]'s `standup` MSS2's own changes: Dec 21 moved to 11:00,
+  /// Dec 28 titled "Retro" alone, and Jan 4 deleted.
+  Future<void> ownChanges(MemoryCalendarStore<String> store) async {
+    final monday = standupOn(store, 12, 21)!;
+    await store.requestMove(
+      monday.copyWith(start: ny(2026, 12, 21, 11), end: ny(2026, 12, 21, 12)),
+    );
+    await store.update(standupOn(store, 12, 28)!.copyWith(title: "Retro"));
+    await store.requestDelete("standup@2027-01-04");
   }
 
   test("MSS1 each read answers each occurrence of a held series, keyed by "
@@ -408,7 +473,8 @@ void main() {
   test("MSS11 a held series keeps its clock: its instants across the "
       "store's zone change, answered on the store's clock; one naming no "
       "zone is held naming a zoned store's, and repeats on a device-clock "
-      "store's clock across that store's zone change", () {
+      "store's clock across that store's zone change, as does a series a "
+      "split cuts from it", () async {
     final store = suchAStore();
     store.zone = tokyo;
     final day = store.entriesOn(tz.TZDateTime(tokyo, 2026, 12, 14));
@@ -442,6 +508,27 @@ void main() {
       idsOf(device.entriesBetween(occurrence.start, occurrence.end)),
       <String>["standup@2026-12-14"],
     );
+    await device.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: device
+            .storedEntry("standup@2027-01-11")!
+            .copyWith(title: "Sync"),
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      rulesOf(
+        const UnrestrictedEditPolicy<String>(),
+        now: CalendarNow(
+          time: tz.TZDateTime(tokyo, 2026, 12, 6, 12),
+          today: DateTime(2026, 12, 6),
+        ),
+      ),
+    );
+    final cut = device.storedSeries("series-1")!;
+    expect(cut.zone, isNull);
+    expect(cut.firstDate, DateTime(2027, 1, 11));
+    final following = device.storedEntry("series-1@2027-01-18")!;
+    expect(following.title, "Sync");
+    expect(following.start, atInstantOn(DateTime(2027, 1, 18, 9), tokyo));
   });
 
   test("MSS12 onChanged reports each plain write; an occurrence's move is "
@@ -680,4 +767,717 @@ void main() {
       isTrue,
     );
   });
+
+  test("MSS2 an all-scoped edit reaches every occurrence but the fields "
+      "changed on one alone; an update of an occurrence with a fresh entry of "
+      "its values records no own change", () async {
+    final fresh = suchAStore();
+    final shown = standupOn(fresh, 12, 14)!;
+    final copy = CalendarEntry<String>(
+      id: shown.id,
+      start: DateTime.fromMicrosecondsSinceEpoch(
+        shown.start.microsecondsSinceEpoch,
+      ),
+      end: DateTime.fromMicrosecondsSinceEpoch(
+        shown.end.microsecondsSinceEpoch,
+      ),
+      title: shown.title,
+      color: shown.color,
+      payload: String.fromCharCodes(shown.payload.codeUnits),
+      resources: <CalendarResource>{...shown.resources},
+    );
+    // Setup sanity: the copy is another instance of each value.
+    expect(identical(copy.payload, shown.payload), isFalse);
+    expect(copy.start is tz.TZDateTime, isFalse);
+    await fresh.update(copy);
+    expect(fresh.storedSeries("standup")!.changes, isEmpty);
+
+    final store = suchAStore();
+    await ownChanges(store);
+    final write = await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          store,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 14, 10), end: ny(2026, 12, 14, 11)),
+        scope: CalendarEditScope.all,
+      ),
+      free(),
+    );
+    expect(write.series, <CalendarSeries<String>>[
+      store.storedSeries("standup")!,
+    ]);
+    expect(
+      standupOn(store, 12, 7)!.start,
+      atInstantOn(ny(2026, 12, 7, 10), newYork),
+    );
+    expect(
+      standupOn(store, 12, 14)!.start,
+      atInstantOn(ny(2026, 12, 14, 10), newYork),
+    );
+    final moved = standupOn(store, 12, 21)!;
+    expect(moved.start, atInstantOn(ny(2026, 12, 21, 11), newYork));
+    expect(moved.occurrenceKey?.date, DateTime(2026, 12, 21));
+    final retro = standupOn(store, 12, 28)!;
+    expect(retro.start, atInstantOn(ny(2026, 12, 28, 10), newYork));
+    expect(retro.title, "Retro");
+    expect(retro.occurrenceKey?.date, DateTime(2026, 12, 28));
+    expect(standupOn(store, 1, 4), isNull);
+    expect(
+      idsOf(store.entriesBetween(ny(2026, 12, 21), ny(2027, 1, 11))),
+      <String>[
+        "standup@2026-12-21",
+        "standup@2026-12-28",
+        "standup@2027-01-11",
+      ],
+    );
+  });
+
+  test("MSS4 a this-and-following edit ends the series before the edited "
+      "date and stores a new series from it carrying the edit", () async {
+    final store = suchAStore();
+    await ownChanges(store);
+    final write = await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 1, 11)!.copyWith(
+          start: ny(2027, 1, 11, 9, 30),
+          end: ny(2027, 1, 11, 10, 30),
+        ),
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      free(),
+    );
+    final standup = store.storedSeries("standup")!;
+    final next = store.storedSeries("series-1")!;
+    expect(write.series, <CalendarSeries<String>>[standup, next]);
+    expect(standup.ending, CalendarRecurrenceEnd.onDate(DateTime(2027, 1, 10)));
+    expect(next.firstDate, DateTime(2027, 1, 11));
+    expect(next.startMinute, 9 * 60 + 30);
+    expect(next.rule, standup.rule);
+    expect(
+      standupOn(store, 12, 21)!.start,
+      atInstantOn(ny(2026, 12, 21, 11), newYork),
+    );
+    expect(standupOn(store, 12, 28)!.title, "Retro");
+    expect(standupOn(store, 1, 11), isNull);
+    expect(
+      standupOn(store, 1, 18, series: "series-1")!.start,
+      atInstantOn(ny(2027, 1, 18, 9, 30), newYork),
+    );
+  });
+
+  test("MSS5 an all-scoped title change leaves an occurrence's own "
+      "title", () async {
+    final store = suchAStore();
+    await ownChanges(store);
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 12, 14)!.copyWith(title: "Sync"),
+        scope: CalendarEditScope.all,
+      ),
+      free(),
+    );
+    expect(store.storedSeries("standup")!.title, "Sync");
+    expect(standupOn(store, 12, 14)!.title, "Sync");
+    expect(standupOn(store, 12, 21)!.title, "Sync");
+    expect(standupOn(store, 12, 28)!.title, "Retro");
+  });
+
+  test("MSS6 the history lock bounds a scoped write: an all-scoped edit "
+      "keeps the past and the occurrence in progress under the series' id, an "
+      "all-scoped delete ends the series after it, and a delete of a past "
+      "occurrence is refused", () async {
+    MemoryCalendarStore<String> locked() {
+      return MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[
+          CalendarSeries<String>(
+            id: "standup",
+            start: ny(2026, 11, 2, 9),
+            end: ny(2026, 11, 2, 10),
+            rule: mondays,
+            zone: newYork,
+            title: "Standup",
+            color: blue,
+            payload: "standup",
+            resources: <CalendarResource>{stylistA},
+          ),
+        ],
+      );
+    }
+
+    final rules = rulesOf(
+      const HistoryLockPolicy<String>(lockEarlierToday: true),
+      now: CalendarNow(
+        time: ny(2026, 12, 7, 9, 30),
+        today: DateTime(2026, 12, 7),
+      ),
+    );
+    final store = locked();
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          store,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 14, 10), end: ny(2026, 12, 14, 11)),
+        scope: CalendarEditScope.all,
+      ),
+      rules,
+    );
+    for (final day in <int>[2, 9, 16, 23, 30]) {
+      expect(
+        standupOn(store, 11, day)!.start,
+        atInstantOn(ny(2026, 11, day, 9), newYork),
+      );
+    }
+    expect(
+      standupOn(store, 12, 7)!.start,
+      atInstantOn(ny(2026, 12, 7, 9), newYork),
+    );
+    expect(
+      store.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 13)),
+    );
+    final next = store.storedSeries("series-1")!;
+    expect(next.firstDate, DateTime(2026, 12, 14));
+    expect(
+      standupOn(store, 12, 14, series: "series-1")!.start,
+      atInstantOn(ny(2026, 12, 14, 10), newYork),
+    );
+
+    final deleting = locked();
+    await deleting.deleteOccurrences(
+      "standup@2026-12-14",
+      CalendarEditScope.all,
+      rules,
+    );
+    expect(
+      deleting.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 13)),
+    );
+    expect(
+      idsOf(deleting.entriesBetween(ny(2026, 11, 30), ny(2027, 1, 31))),
+      <String>["standup@2026-11-30", "standup@2026-12-07"],
+    );
+
+    final refusing = locked();
+    final held = refusing.storedSeries("standup");
+    var notified = 0;
+    refusing.addListener(() {
+      notified++;
+    });
+    await expectLater(
+      refusing.deleteOccurrences(
+        "standup@2026-11-30",
+        CalendarEditScope.thisOccurrence,
+        rules,
+      ),
+      throwsA(
+        isA<CalendarSeriesRefusedException>().having(
+          refusedOf,
+          "refused",
+          <String>["2026-11-30 CalendarScheduleLocked"],
+        ),
+      ),
+    );
+    expect(identical(refusing.storedSeries("standup"), held), isTrue);
+    expect(notified, 0);
+  });
+
+  test("MSS7 own changes follow the series' days, own times staying the "
+      "instants agreed, and one with times on a date the series no longer "
+      "makes is detached as a plain entry", () async {
+    final store = suchAStore();
+    await ownChanges(store);
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          store,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 15, 9), end: ny(2026, 12, 15, 10)),
+        scope: CalendarEditScope.all,
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(const <int>[1]),
+        ),
+      ),
+      free(),
+    );
+    final standup = store.storedSeries("standup")!;
+    expect(standup.firstDate, DateTime(2026, 12, 8));
+    expect(standup.changes.keys.toSet(), <DateTime>{
+      DateTime(2026, 12, 22),
+      DateTime(2026, 12, 29),
+    });
+    expect(standup.cancelled, <DateTime>{DateTime(2027, 1, 5)});
+    final moved = standupOn(store, 12, 22)!;
+    expect(moved.start, atInstantOn(ny(2026, 12, 21, 11), newYork));
+    expect(standupOn(store, 12, 29)!.title, "Retro");
+    expect(standupOn(store, 1, 5), isNull);
+
+    final detaching = suchAStore();
+    await ownChanges(detaching);
+    await detaching.requestMove(
+      standupOn(
+        detaching,
+        12,
+        28,
+      )!.copyWith(start: ny(2026, 12, 28, 11), end: ny(2026, 12, 28, 12)),
+    );
+    final changes = <(CalendarEntry<String>?, CalendarEntry<String>?)>[];
+    final reporting = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: detaching.series,
+      onChanged: (old, entry) {
+        changes.add((old, entry));
+      },
+    );
+    await reporting.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(reporting, 12, 14)!,
+        scope: CalendarEditScope.all,
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(const <int>[0]),
+          interval: 2,
+        ),
+      ),
+      free(),
+    );
+    expect(
+      standupOn(reporting, 12, 21)!.start,
+      atInstantOn(ny(2026, 12, 21, 11), newYork),
+    );
+    expect(standupOn(reporting, 1, 4), isNull);
+    expect(reporting.storedSeries("standup")!.cancelled, <DateTime>{
+      DateTime(2027, 1, 4),
+    });
+    expect(standupOn(reporting, 12, 28), isNull);
+    final detached = reporting.storedEntry("entry-1")!;
+    expect(detached.start, atInstantOn(ny(2026, 12, 28, 11), newYork));
+    expect(detached.title, "Retro");
+    expect(detached.occurrenceKey, isNull);
+    expect(changes, <(CalendarEntry<String>?, CalendarEntry<String>?)>[
+      (null, detached),
+    ]);
+  });
+
+  test("MSS8 a this-and-following edit of a counted series stores a new "
+      "series of the count less the dates made before it", () async {
+    final store = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: <CalendarSeries<String>>[
+        standup().copyWith(ending: CalendarRecurrenceEnd.afterCount(10)),
+      ],
+    );
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 12, 28)!.copyWith(title: "Retro"),
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      free(),
+    );
+    expect(
+      store.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 27)),
+    );
+    final next = store.storedSeries("series-1")!;
+    expect(next.ending, CalendarRecurrenceEnd.afterCount(7));
+    expect(next.title, "Retro");
+    expect(
+      store.entriesBetween(ny(2026, 12, 1), ny(2027, 6, 30)),
+      hasLength(10),
+    );
+  });
+
+  test("MSS13 a caching store holds no series, and its series writes fail "
+      "as unsupported", () async {
+    final store = CachingCalendarStore<String>(dataSource: _EmptySource());
+    expect(store.holdsSeries, isFalse);
+    expect(store.storedSeries("standup"), isNull);
+    final rules = free();
+    await expectLater(
+      store.createSeries(standup(), rules),
+      throwsA(isA<UnsupportedError>()),
+    );
+    await expectLater(
+      store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: plain(
+            "standup@2026-12-14",
+            ny(2026, 12, 14, 9),
+            ny(2026, 12, 14, 10),
+          ),
+          scope: CalendarEditScope.all,
+        ),
+        rules,
+      ),
+      throwsA(isA<UnsupportedError>()),
+    );
+    await expectLater(
+      store.deleteOccurrences(
+        "standup@2026-12-14",
+        CalendarEditScope.all,
+        rules,
+      ),
+      throwsA(isA<UnsupportedError>()),
+    );
+    store.dispose();
+  });
+
+  test("MSS14 an all-scoped day move with no rule given moves the rule "
+      "through its shiftedBy, own changes following, and a kept ending on a "
+      "date moves with it only where no rule is given; a rule that cannot "
+      "move fails naming rule, changing nothing", () async {
+    final store = suchAStore();
+    await ownChanges(store);
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          store,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 15, 9), end: ny(2026, 12, 15, 10)),
+        scope: CalendarEditScope.all,
+      ),
+      free(),
+    );
+    final shifted = store.storedSeries("standup")!;
+    expect(shifted.firstDate, DateTime(2026, 12, 8));
+    expect(shifted.rule, mondays.shiftedBy(1));
+    expect(
+      standupOn(store, 12, 22)!.start,
+      atInstantOn(ny(2026, 12, 21, 11), newYork),
+    );
+    expect(standupOn(store, 12, 29)!.title, "Retro");
+    expect(shifted.cancelled, <DateTime>{DateTime(2027, 1, 5)});
+    expect(
+      standupOn(store, 12, 15)!.start,
+      atInstantOn(ny(2026, 12, 15, 9), newYork),
+    );
+
+    CalendarSeries<String> ending() {
+      return standup().copyWith(
+        ending: CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 28)),
+      );
+    }
+
+    final kept = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: <CalendarSeries<String>>[ending()],
+    );
+    await kept.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          kept,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 15, 9), end: ny(2026, 12, 15, 10)),
+        scope: CalendarEditScope.all,
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(const <int>[1]),
+        ),
+      ),
+      free(),
+    );
+    expect(
+      kept.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 28)),
+    );
+    expect(standupOn(kept, 12, 22), isNotNull);
+    expect(standupOn(kept, 12, 29), isNull);
+    final moving = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: <CalendarSeries<String>>[ending()],
+    );
+    await moving.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(
+          moving,
+          12,
+          14,
+        )!.copyWith(start: ny(2026, 12, 15, 9), end: ny(2026, 12, 15, 10)),
+        scope: CalendarEditScope.all,
+      ),
+      free(),
+    );
+    expect(
+      moving.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2026, 12, 29)),
+    );
+    expect(standupOn(moving, 12, 29), isNotNull);
+
+    final monthly = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: <CalendarSeries<String>>[
+        CalendarSeries<String>(
+          id: "rent",
+          start: ny(2027, 1, 31, 9),
+          end: ny(2027, 1, 31, 10),
+          rule: CalendarMonthlyRecurrence(day: 31),
+          zone: newYork,
+          title: "Rent",
+          color: blue,
+          payload: "rent",
+        ),
+      ],
+    );
+    final held = monthly.storedSeries("rent");
+    final first = monthly.storedEntry("rent@2027-01-31")!;
+    await expectLater(
+      monthly.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: first.copyWith(
+            start: ny(2027, 2, 1, 9),
+            end: ny(2027, 2, 1, 10),
+          ),
+          scope: CalendarEditScope.all,
+        ),
+        free(),
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) {
+            return error.name;
+          },
+          "name",
+          "rule",
+        ),
+      ),
+    );
+    expect(identical(monthly.storedSeries("rent"), held), isTrue);
+  });
+
+  test("MSS16 createSeries refuses a held series' id and one whose "
+      "occurrences' ids a held entry has, changing nothing", () async {
+    final store = suchAStore();
+    var notified = 0;
+    store.addListener(() {
+      notified++;
+    });
+    await expectLater(
+      store.createSeries(standup(title: "Again"), free()),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) {
+            return error.name;
+          },
+          "name",
+          "series",
+        ),
+      ),
+    );
+    expect(store.storedSeries("standup")!.title, "Standup");
+    final squatter = plain(
+      "retro@2026-12-15",
+      ny(2026, 12, 15, 9),
+      ny(2026, 12, 15, 10),
+    );
+    final holder = MemoryCalendarStore<String>(
+      zone: newYork,
+      entries: <CalendarEntry<String>>[squatter],
+    );
+    holder.addListener(() {
+      notified++;
+    });
+    await expectLater(
+      holder.createSeries(
+        CalendarSeries<String>(
+          id: "retro",
+          start: ny(2026, 12, 8, 9),
+          end: ny(2026, 12, 8, 10),
+          rule: CalendarWeeklyRecurrence(
+            weekdays: CalendarWeekdaySet.of(const <int>[1]),
+          ),
+          zone: newYork,
+          title: "Retro",
+          color: blue,
+          payload: "retro",
+        ),
+        free(),
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) {
+            return error.name;
+          },
+          "name",
+          "series",
+        ),
+      ),
+    );
+    expect(holder.series, isEmpty);
+    expect(holder.storedEntry("retro@2026-12-15"), squatter);
+    expect(notified, 0);
+  });
+
+  test("MSS17 a detaching edit notifies once, then reports the series, then "
+      "the detached entry, and what was reported rebuilds the "
+      "store", () async {
+    final seed = suchAStore();
+    await ownChanges(seed);
+    await seed.requestMove(
+      standupOn(
+        seed,
+        12,
+        28,
+      )!.copyWith(start: ny(2026, 12, 28, 11), end: ny(2026, 12, 28, 12)),
+    );
+    final events = <String>[];
+    final seriesChanges =
+        <(CalendarSeries<String>?, CalendarSeries<String>?)>[];
+    final entryChanges = <(CalendarEntry<String>?, CalendarEntry<String>?)>[];
+    final store = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: seed.series,
+      onChanged: (old, entry) {
+        events.add("entry");
+        entryChanges.add((old, entry));
+      },
+      onSeriesChanged: (old, series) {
+        events.add("series");
+        seriesChanges.add((old, series));
+      },
+    );
+    store.addListener(() {
+      events.add("notify");
+    });
+    final before = store.storedSeries("standup")!;
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 12, 14)!,
+        scope: CalendarEditScope.all,
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(const <int>[0]),
+          interval: 2,
+        ),
+      ),
+      free(),
+    );
+    expect(events, <String>["notify", "series", "entry"]);
+    expect(seriesChanges, <(CalendarSeries<String>?, CalendarSeries<String>?)>[
+      (before, store.storedSeries("standup")),
+    ]);
+    expect(entryChanges, <(CalendarEntry<String>?, CalendarEntry<String>?)>[
+      (null, store.storedEntry("entry-1")),
+    ]);
+    final rebuilt = MemoryCalendarStore<String>(
+      zone: newYork,
+      series: <CalendarSeries<String>>[
+        for (final (_, series) in seriesChanges) series!,
+      ],
+      entries: <CalendarEntry<String>>[
+        for (final (_, entry) in entryChanges) entry!,
+      ],
+    );
+    expect(
+      rebuilt.entriesBetween(ny(2026, 12, 1), ny(2026, 12, 31)),
+      store.entriesBetween(ny(2026, 12, 1), ny(2026, 12, 31)),
+    );
+  });
+
+  test("MSS18 a write that changes no occurrence of a never-ending series, "
+      "and one that changes a single occurrence's own field under a booking "
+      "window, end their checks", () async {
+    final store = suchAStore();
+    final refusing = rulesOf(
+      CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const UnrestrictedEditPolicy<String>(),
+        _RefusesBooking(),
+      ]),
+    );
+    final before = store.storedSeries("standup")!;
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 12, 14)!,
+        scope: CalendarEditScope.all,
+      ),
+      refusing,
+    );
+    expect(store.storedSeries("standup"), before);
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(store, 1, 11)!,
+        scope: CalendarEditScope.thisAndFollowing,
+      ),
+      refusing,
+    );
+    expect(
+      store.storedSeries("standup")!.ending,
+      CalendarRecurrenceEnd.onDate(DateTime(2027, 1, 10)),
+    );
+    expect(store.storedSeries("series-1")!.firstDate, DateTime(2027, 1, 11));
+
+    final windowed = suchAStore();
+    await windowed.update(
+      standupOn(windowed, 12, 28)!.copyWith(title: "Retro"),
+    );
+    final window = rulesOf(
+      CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const UnrestrictedEditPolicy<String>(),
+        CalendarBookingWindowRule<String>(
+          resources: <CalendarResource, CalendarBookingWindow>{
+            stylistA: CalendarBookingWindow(horizonDays: 30),
+          },
+        ),
+      ]),
+    );
+    await windowed.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: standupOn(windowed, 12, 28)!.copyWith(title: "Standup"),
+        scope: CalendarEditScope.all,
+      ),
+      window,
+    );
+    expect(windowed.storedSeries("standup")!.changes, isEmpty);
+    expect(standupOn(windowed, 12, 28)!.title, "Standup");
+  });
+}
+
+/// A data source with no entry, which takes no write.
+final class _EmptySource implements CalendarDataSource<String> {
+  @override
+  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
+    return SynchronousFuture<List<CalendarEntry<String>>>(
+      <CalendarEntry<String>>[],
+    );
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> delete(String id) {
+    throw UnimplementedError();
+  }
+}
+
+/// A booking rule refusing every timed change it is asked of, over the
+/// change's own times.
+final class _RefusesBooking extends CalendarBookingRule<String> {
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return CalendarBookingRange(
+      start: ask.candidate.start,
+      end: ask.candidate.end,
+    );
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    return const CalendarBookingAnswer(
+      refusals: <CalendarScheduleProblem>[CalendarScheduleLocked()],
+    );
+  }
 }

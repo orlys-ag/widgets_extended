@@ -53,6 +53,35 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   the store's source, a data source or the store itself, has stored it,
   with what the source stored, or fails to its caller; a failed move,
   resize or delete shows the stored entry again.
+- **Series writes.** `createSeries`, `updateOccurrences` and
+  `deleteOccurrences` fail with an `UnsupportedError` by default, and the
+  in-memory store overrides them, its `createSeries` holding a series
+  naming no zone as its constructor does. `updateOccurrences` takes a
+  `CalendarOccurrenceEdit`, the edited occurrence's entry with its scope
+  and an optional rule and ending, and changes each field in which the
+  entry differs from the occurrence shown. A `CalendarEditScope` of
+  `thisOccurrence` writes as the existing writes do, `thisAndFollowing`
+  ends the series before the occurrence's date and starts a new series
+  from it carrying the change, and `all` changes the series in place
+  under its id, each acting as `all` from the series' first date; a day
+  move with no rule given takes the rule's `shiftedBy`, a kept ending on a
+  date moving with it. The history lock's boundary bounds
+  `thisAndFollowing` and `all`, the part before it kept under the series'
+  id. Own changes move with the series' days, own times staying the
+  instants agreed, and one with times on a date the changed series does
+  not make becomes a plain entry. Each written occurrence, one the write
+  stores that its origin's occurrence does not show alike, is checked
+  under `CalendarSeriesRules`, its edit rules in the store's hours and its
+  current time on the store's clock, over the store as the write leaves
+  it, filing nothing in the store: the first written, each starting
+  through `CalendarSeriesRules.horizonDays`, 365 by default, from the
+  later of today and the first written, and the first past a booking
+  window's last start; a part whose rule or series fields change writes
+  every occurrence of its pattern. A delete asks the policy whether each
+  occurrence it removes that the same horizon reaches may be deleted. A
+  refusal is a `CalendarSeriesRefusedException` naming each refused
+  occurrence's `CalendarOccurrenceCheck`, changing nothing, while warnings
+  come in `CalendarSeriesWrite.warnings`.
 - **Freshness.** `invalidate` and `refresh` take entries to have changed at
   their source, so the store answers those days anew.
 - **The caching store** reads through a data source by days, a

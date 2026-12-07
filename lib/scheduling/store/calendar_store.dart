@@ -11,6 +11,7 @@ import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
+import 'calendar_series_write.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
 /// [CalendarStore.readFailed] (ready), or a day of it is marked, a read of
@@ -121,6 +122,24 @@ final class CalendarHoursException extends CalendarStoreException {
   @override
   String toString() {
     return "CalendarHoursException($start to $end outside $hours)";
+  }
+}
+
+/// A series write the store refuses for the occurrences its check refuses
+/// ([CalendarStore.createSeries], [CalendarStore.updateOccurrences] and
+/// [CalendarStore.deleteOccurrences]): each refused occurrence's check,
+/// with the problems that refuse it. The store changes nothing.
+final class CalendarSeriesRefusedException extends CalendarStoreException {
+  /// The refusal of a series write for the occurrences [refused] names.
+  CalendarSeriesRefusedException(Iterable<CalendarOccurrenceCheck> refused)
+    : refused = List<CalendarOccurrenceCheck>.unmodifiable(refused);
+
+  /// The check of each refused occurrence, in date order; unmodifiable.
+  final List<CalendarOccurrenceCheck> refused;
+
+  @override
+  String toString() {
+    return "CalendarSeriesRefusedException($refused)";
   }
 }
 
@@ -706,6 +725,46 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// none of that id: null here, for a store that holds no series.
   CalendarSeries<T>? storedSeries(String id) {
     return null;
+  }
+
+  /// Stores [series], checking each occurrence it writes under [rules]
+  /// over their horizon, and completes with what the store stored, or
+  /// fails with a [CalendarSeriesRefusedException] naming the occurrences
+  /// the check refuses, changing nothing. Here it fails with an
+  /// [UnsupportedError], as a store that holds no series does
+  /// ([holdsSeries]).
+  Future<CalendarSeriesWrite<T>> createSeries(
+    CalendarSeries<T> series,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
+  }
+
+  /// Writes [edit] over the occurrences its scope reaches, checking each
+  /// occurrence it writes under [rules] over their horizon, and completes
+  /// with what the store stored, or fails with a
+  /// [CalendarSeriesRefusedException] naming the occurrences the check
+  /// refuses, changing nothing. Here it fails with an [UnsupportedError],
+  /// as a store that holds no series does ([holdsSeries]).
+  Future<CalendarSeriesWrite<T>> updateOccurrences(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
+  }
+
+  /// Deletes the occurrence [id] names and those [scope] reaches, asking
+  /// [rules]' policy whether each it removes may be deleted, and completes
+  /// with what the store stored, or fails with a
+  /// [CalendarSeriesRefusedException] naming the occurrences it refuses,
+  /// changing nothing. Here it fails with an [UnsupportedError], as a store
+  /// that holds no series does ([holdsSeries]).
+  Future<CalendarSeriesWrite<T>> deleteOccurrences(
+    String id,
+    CalendarEditScope scope,
+    CalendarSeriesRules<T> rules,
+  ) async {
+    throw UnsupportedError("This store holds no series");
   }
 
   /// The refusal of [entry] for [hours], or null when the hours hold its

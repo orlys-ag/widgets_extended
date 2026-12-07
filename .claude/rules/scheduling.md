@@ -15,7 +15,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
 | Dates | `lib/scheduling/dates/` | `scheduling-dates.md` | Of Flutter, only `package:flutter/foundation.dart`; of packages, `calendar_dates.dart` alone imports `package:timezone/timezone.dart` and re-exports its `Location` and `TZDateTime` to the layers above; of the module, nothing outside this layer | `CalendarDates`, day numbers, wall minutes, month grids, weekday sets, day hours, the hour label format, availability: `CalendarAvailability`, its `CalendarWeeklyHours` and its `CalendarDatedHours` exceptions, recurrence rules and their endings, and the placement of a series' occurrences on a clock |
 | Entries | `lib/scheduling/entries/` | `scheduling-entries.md` | `dart:ui` for `Color`, and of Flutter only `package:flutter/foundation.dart` | `CalendarEntry<T>`, the `CalendarResource`s it is booked on, `CalendarCreateRange`, `CalendarSchedule`, the series `CalendarSeries<T>` with its occurrences' keys and their own changes, and the data-source contract with the availability source beside it, on the device's clock, and their zoned counterparts, `CalendarZonedDataSource` and `CalendarZonedAvailabilitySource`, on a named zone's |
 | Policy | `lib/scheduling/policy/` | `scheduling-policy.md` | Of Flutter, only `package:flutter/foundation.dart` | The overlap rule, the per-resource conflict policy `NoResourceOverlapsPolicy`, the history lock, `CalendarEditPolicy`, the booking rules on `CalendarBookingRule` with their `CalendarScheduleWarning`s, among them the availability rule `CalendarAvailabilityRule` and the notice-and-horizon rule `CalendarBookingWindowRule`, `CalendarEditRules`, the schedule check |
-| Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores, and the slot search `CalendarSlotSearch` |
+| Store | `lib/scheduling/store/` | `scheduling-store.md` | Of Flutter, only `package:flutter/foundation.dart` | `CalendarEntryReader`, `CalendarStore` and its two stores, the series writes by scope and their check, and the slot search `CalendarSlotSearch` |
 
 ## Conventions of the module
 
@@ -46,7 +46,10 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarWeeklyRecurrence`, `CalendarMonthlyRecurrence`,
   `CalendarMonthlyWeekdayRecurrence` and `CalendarYearlyRecurrence`,
   `CalendarRecurrenceEnd`, `CalendarOccurrenceKey`,
-  `CalendarOccurrenceChange` and `CalendarSeries`, which are `final`. A
+  `CalendarOccurrenceChange` and `CalendarSeries`, and the series writes'
+  `CalendarSeriesRules`, `CalendarOccurrenceEdit`,
+  `CalendarOccurrenceCheck`, `CalendarSeriesWrite` and
+  `CalendarSeriesRefusedException`, which are `final`. A
   vocabulary that will grow, such as item kinds, refusal reasons, resource
   kinds, dated exceptions to an availability's hours or recurrence rules,
   is a class hierarchy later code extends, never an enum or a sealed

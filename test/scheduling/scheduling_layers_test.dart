@@ -395,6 +395,13 @@ void main() {
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
         },
+        "lib/scheduling/store/calendar_series_write.dart": <String>{
+          "CalendarEditScope",
+          "CalendarOccurrenceCheck",
+          "CalendarOccurrenceEdit",
+          "CalendarSeriesRules",
+          "CalendarSeriesWrite",
+        },
         "lib/scheduling/store/calendar_slot_search.dart": <String>{
           "CalendarSlot",
           "CalendarSlotQuery",
@@ -405,6 +412,7 @@ void main() {
           "CalendarEntryReader",
           "CalendarHoursException",
           "CalendarLoadStatus",
+          "CalendarSeriesRefusedException",
           "CalendarShownEntry",
           "CalendarStaleDays",
           "CalendarStore",
@@ -1185,7 +1193,7 @@ void main() {
   });
 
   test("SY19 each availability, window, query, zoned, recurrence, "
-      "occurrence and series class whose values a host "
+      "occurrence, series and series write class whose values a host "
       "gives checks them with a throw of an ArgumentError and no assert, and "
       "the doc of each member that throws says it throws an [ArgumentError] "
       "in every build, and none says it asserts or runs in a debug build", () {
@@ -1254,6 +1262,14 @@ void main() {
       (
         path: "lib/scheduling/entries/calendar_series.dart",
         name: "CalendarSeries",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarSeriesRules",
+      ),
+      (
+        path: "lib/scheduling/store/calendar_series_write.dart",
+        name: "CalendarOccurrenceEdit",
       ),
     ];
     final asserts = RegExp(r"\bassert\(");
@@ -1439,5 +1455,5 @@ void main() {
       for (final MapEntry(key: name, value: path) in recurrence.entries)
         if (!(shownByPath[path]?.contains(name) ?? false)) name,
     ], isEmpty);
-  }, skip: true);
+  });
 }

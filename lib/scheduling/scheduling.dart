@@ -19,9 +19,11 @@
 /// notice-and-horizon rules, [CalendarAvailabilityRule] and
 /// [CalendarBookingWindowRule], and [HistoryLockPolicy]); the
 /// [CalendarSchedule] a form edits and its [CalendarScheduleCheck]; a
-/// [CalendarStore], a [MemoryCalendarStore] of the host's entries or a
-/// [CachingCalendarStore] reading and writing through a
-/// [CalendarDataSource] or a [CalendarZonedDataSource]; and the slot
+/// [CalendarStore], a [MemoryCalendarStore] of the host's entries and
+/// series or a [CachingCalendarStore] reading and writing through a
+/// [CalendarDataSource] or a [CalendarZonedDataSource], with the series
+/// writes by scope ([CalendarEditScope], [CalendarOccurrenceEdit]) and
+/// their check ([CalendarSeriesRules]); and the slot
 /// search, the first free slots of a length ([CalendarSlotSearch]). The
 /// calendar, `CalendarView`, builds on it.
 ///
@@ -136,6 +138,13 @@ export 'policy/schedule_problem.dart'
         CalendarScheduleStartSkipped,
         CalendarScheduleTooManyDays;
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
+export 'store/calendar_series_write.dart'
+    show
+        CalendarEditScope,
+        CalendarOccurrenceCheck,
+        CalendarOccurrenceEdit,
+        CalendarSeriesRules,
+        CalendarSeriesWrite;
 export 'store/calendar_slot_search.dart'
     show
         CalendarSlot,
@@ -147,6 +156,7 @@ export 'store/calendar_store.dart'
         CalendarEntryReader,
         CalendarHoursException,
         CalendarLoadStatus,
+        CalendarSeriesRefusedException,
         CalendarShownEntry,
         CalendarStaleDays,
         CalendarStore,
