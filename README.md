@@ -1566,6 +1566,15 @@ keeping the times. The form's fields show under their labels, in boxes
 like the schedule's Start and End rows, through `CalendarLabeledFormField`,
 which a delegate of your own can use for its fields too.
 
+**Recurrence.** Give `CalendarWorkspace`, or `CalendarEntryForm` and its
+create and edit openers, `offersRepeat: true`, and over a store that allows
+series the create form shows a `CalendarRepeatField`, whose value is a
+`CalendarRepeat`; Save then creates the series, checked over
+`seriesHorizonDays`. Moving, resizing, saving or deleting an occurrence asks
+which occurrences the change reaches through `showCalendarEditScopeChoice`.
+`calendarRecurrenceSummaryOf` words a `CalendarRepeat`, and the default and
+styled entries mark an occurrence with `CalendarThemeData.repeatIcon`.
+
 `demos/workspace_calendar/` is the reference app built that way: its screen
 is a `CalendarWorkspace` in its own `Scaffold`, under its app bar, with its
 add button, over its mock API's data source, with its own item types, form
