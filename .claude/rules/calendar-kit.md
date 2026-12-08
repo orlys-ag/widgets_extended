@@ -60,15 +60,15 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   or `didChangeDependencies` resolved, from the kit theme or from a theme
   its widget takes.
 - **Motion families.** The kit theme holds four `AnimationStyle`s:
-  `quickMotion` for the Material parts' small motions, a menu's and a
-  chip's delete button; `standardMotion` for every motion the parts run
-  themselves, each over its `duration` both ways, forward on its `curve`
-  and, where a part reverses a curve, back on `standardReverseCurve`;
-  `surfaceMotion` for the settings sheet's and the entry form's routes,
-  the form's snack bar and the workspace's snack bars; and `dialogMotion`
-  for the delete confirmation and the edit-scope choice. A standard
-  motion of zero duration is off in every part, which then shows each
-  change at once: it builds no `AnimatedSize` for it, its tree rows take `TreeAnimationStyle.disabled`,
+  `quickMotion` for the Material parts' small motions, a menu's and a chip's
+  delete button; `standardMotion` for every motion the parts run themselves,
+  each over its `duration` both ways, forward on its `curve` and, where a
+  part reverses a curve, back on `standardReverseCurve`; `surfaceMotion` for
+  the settings sheet's and the entry form's routes, the form's snack bar and
+  the workspace's snack bars; and `dialogMotion` for the delete confirmation
+  and the edit-scope choice. A standard motion of zero duration is off in
+  every part, which then shows each change at once: it builds no
+  `AnimatedSize` for it, its tree rows take `TreeAnimationStyle.disabled`,
   and a scroll that would animate jumps.
 - **The kit strings.** Each word a part shows that the calendar's strings
   lack is a whole label of `CalendarKitLocalizations`, read through

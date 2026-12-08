@@ -607,4 +607,48 @@ void main() {
     await moveStartDay(tester, DateTime(2026, 3, 8));
     expect(find.text("Weekly on Sunday"), findsOneWidget);
   });
+
+  testWidgets("OF21 a build of a form that shows no repeat field reads no "
+      "time now, and a build of one that shows it reads it", (tester) async {
+    final store = suchAStore(
+      entries: <CalendarEntry<String>>[
+        CalendarEntry<String>(
+          id: "cut",
+          start: DateTime(2026, 12, 15, 9),
+          end: DateTime(2026, 12, 15, 10),
+          title: "Cut",
+          color: standupColor,
+          payload: "Cut",
+        ),
+      ],
+    );
+    addTearDown(store.dispose);
+    var reads = 0;
+    CalendarNow counted() {
+      reads++;
+      return wednesdayNoon();
+    }
+
+    Future<int> readsOfABuild() async {
+      reads = 0;
+      tester.element(formFinder()).markNeedsBuild();
+      await tester.pump();
+      return reads;
+    }
+
+    final start = DateTime(2026, 12, 7, 9);
+    final end = DateTime(2026, 12, 7, 10);
+    await pumpFormOpener(
+      tester,
+      createFormOf(store, start, end, offersRepeat: false, now: counted),
+    );
+    expect(await readsOfABuild(), 0);
+
+    await pumpFormOpener(tester, repeatEditOf(store, "cut", now: counted));
+    expect(await readsOfABuild(), 0);
+
+    await pumpFormOpener(tester, createFormOf(store, start, end, now: counted));
+    expect(find.byKey(formRepeatKey), findsOneWidget);
+    expect(await readsOfABuild(), greaterThan(0));
+  });
 }

@@ -1589,14 +1589,24 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     return seriesRepeat;
   }
 
-  /// Whether the repeat field takes input at [now]: on a draft, where the
-  /// form offers a repeat over a store that allows series; on an
-  /// occurrence, where it offers one, is not read-only, the store holds the
-  /// series and shows the occurrence, the repeat makes the start day, and
-  /// [calendarKitRepeatMayChange] holds.
-  bool _repeatTakesInput(CalendarNow now) {
+  /// Whether the form shows the repeat field: on a draft, where it offers a
+  /// repeat over a store that allows series; on an occurrence, where the
+  /// store holds the series.
+  bool get _showsRepeat {
     if (_isDraft) {
       return widget.offersRepeat && widget.store.allowsSeries;
+    }
+    return _series != null;
+  }
+
+  /// Whether the repeat field takes input at [now]: on a draft, where the
+  /// form shows it ([_showsRepeat]); on an occurrence, where it offers one,
+  /// is not read-only, the store holds the series and shows the occurrence,
+  /// the repeat makes the start day, and [calendarKitRepeatMayChange]
+  /// holds.
+  bool _repeatTakesInput(CalendarNow now) {
+    if (_isDraft) {
+      return _showsRepeat;
     }
     final series = _series;
     final shown = _shown;
@@ -1724,10 +1734,10 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   }
 
   /// The check of the schedule now, against [_othersNow], under the fields'
-  /// [CalendarEntryFormFields.scheduleOptions], booking the resources of
-  /// the occurrence the store shows, or else the entry's, and reading the entries booked on them through the store;
-  /// keeps what it read of the store as [_checkedOthers], [_checkedZone]
-  /// and [_checkedHours].
+  /// [CalendarEntryFormFields.scheduleOptions], booking the resources of the
+  /// occurrence the store shows, or else the entry's, and reading the entries
+  /// booked on them through the store; keeps what it read of the store as
+  /// [_checkedOthers], [_checkedZone] and [_checkedHours].
   CalendarScheduleCheck<T> _checkNow() {
     final store = widget.store;
     final others = _othersNow();
@@ -2453,20 +2463,23 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       ),
       ..._buildFields(context),
     ];
-    final now = _now();
-    final repeatTakesInput = _repeatTakesInput(now);
-    final Widget? repeatField = (_isDraft ? repeatTakesInput : _series != null)
-        ? CalendarRepeatField(
-            key: formRepeatKey,
-            value: _isDraft ? _repeat : _repeat ?? _untouchedRepeat,
-            startDate: _schedule.startDay,
-            firstColumn: widget.firstColumn,
-            today: now.today,
-            offersNone: _isDraft,
-            locked: _locked,
-            onChanged: repeatTakesInput ? _repeatChanged : null,
-          )
-        : null;
+    Widget? repeatField;
+    // Only the repeat field reads the time now, so a form without it adds no
+    // call of the host's clock to its build.
+    if (_showsRepeat) {
+      final now = _now();
+      final repeatTakesInput = _repeatTakesInput(now);
+      repeatField = CalendarRepeatField(
+        key: formRepeatKey,
+        value: _isDraft ? _repeat : _repeat ?? _untouchedRepeat,
+        startDate: _schedule.startDay,
+        firstColumn: widget.firstColumn,
+        today: now.today,
+        offersNone: _isDraft,
+        locked: _locked,
+        onChanged: repeatTakesInput ? _repeatChanged : null,
+      );
+    }
     final schedulingCard = KeyedSubtree(
       key: formSchedulingCardKey,
       child: CalendarScheduleEditor<T>(

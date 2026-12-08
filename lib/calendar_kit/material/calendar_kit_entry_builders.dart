@@ -117,15 +117,15 @@ Color _tintOf(CalendarKitEntryStyle style, CalendarThemeData theme) {
       );
 }
 
-/// [title], the title of [entry] in [style], as the styled entries draw
-/// it: for an occurrence, an entry with a `CalendarEntry.occurrenceKey`,
-/// one paragraph of [title]'s text, style, lines and overflow after
-/// [theme]'s [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12
-/// where it gives none, and 2 apart, so a box too narrow for the mark
-/// clips the paragraph as it clips any title; a screen reader hears it as
-/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is
-/// no semantics boundary, so it merges into the node around the entry, as
-/// the title's own text does; [title] alone for any other entry.
+/// [title], the title of [entry] in [style], as the styled entries draw it: for
+/// an occurrence, an entry with a `CalendarEntry.occurrenceKey`, one paragraph
+/// of [title]'s text, laid out as [title] lays it out, after [theme]'s
+/// [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12 where
+/// it gives none, and 2 apart, so a box too narrow for the mark clips the
+/// paragraph as it clips any title; a screen reader hears it as
+/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is no
+/// semantics boundary, so it merges into the node around the entry, as the
+/// title's own text does; [title] alone for any other entry.
 ///
 /// It reads the calendar's strings from [context], the entry's build
 /// context, only for an occurrence, so a plain entry's title adds no
@@ -160,10 +160,19 @@ Widget _titleOf(
           TextSpan(text: title.data),
         ],
       ),
-      maxLines: title.maxLines,
-      overflow: title.overflow,
-      softWrap: title.softWrap,
       style: title.style,
+      strutStyle: title.strutStyle,
+      textAlign: title.textAlign,
+      textDirection: title.textDirection,
+      locale: title.locale,
+      softWrap: title.softWrap,
+      overflow: title.overflow,
+      textScaler: title.textScaler,
+      maxLines: title.maxLines,
+      textWidthBasis: title.textWidthBasis,
+      textHeightBehavior: title.textHeightBehavior,
+      hyphens: title.hyphens,
+      selectionColor: title.selectionColor,
     ),
   );
 }

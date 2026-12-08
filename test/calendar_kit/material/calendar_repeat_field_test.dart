@@ -504,4 +504,26 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  testWidgets("RF7 a weekly value the host moves from Monday to Thursday "
+      "keeps its weekday buttons in the field's week, from Monday, and a "
+      "weekday picked then keeps the rule's own week start", (tester) async {
+    await pumpField(tester, start: DateTime(2026, 12, 7));
+    await pick(tester, "Weekly on Monday");
+    host.moveStart(DateTime(2026, 12, 10));
+    await tester.pumpAndSettle();
+    final buttons = tester.widget<SegmentedButton<int>>(
+      find.byType(SegmentedButton<int>),
+    );
+    expect(
+      <int>[for (final segment in buttons.segments) segment.value],
+      <int>[0, 1, 2, 3, 4, 5, 6],
+    );
+
+    final moved = host.value!.rule as CalendarWeeklyRecurrence;
+    await tapAndSettle(tester, weekdaySegment("Fri"));
+    final picked = host.reports.last!.rule as CalendarWeeklyRecurrence;
+    expect(picked.weekdays.columns, <int>[3, 4]);
+    expect(picked.weekdays.firstColumn, moved.weekdays.firstColumn);
+  });
 }

@@ -352,18 +352,18 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// time now on the store's zone's clock, read from [clock], its day
 /// [today] where given.
 ///
-/// A move or a resize writes [CalendarStore.requestMove], or for an
-/// occurrence asks which occurrences it reaches and writes
-/// [CalendarStore.updateOccurrences], and once it is written hands a request with warnings to [onMoveWarnings]; where it, or a
-/// card's delete, fails, a snack bar says why in [delegate]'s words
+/// A move or a resize writes [CalendarStore.requestMove], or for an occurrence
+/// asks which occurrences it reaches and writes
+/// [CalendarStore.updateOccurrences], and once it is written hands a request
+/// with warnings to [onMoveWarnings]; where it, or a card's delete, fails, a
+/// snack bar says why in [delegate]'s words
 /// ([CalendarEntryFormDelegate.moveFailureMessageOf] or
-/// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's
-/// words for a store's refusal, else that the entry was not saved or not
-/// deleted; where that member throws, the snack bar shows the last and the
-/// throw goes on to the zone the gesture ran in. A create on a day with no
-/// time left says [CalendarKitLocalizations.createRefusedMessage], and one
-/// on a day whose read failed
-/// [CalendarKitLocalizations.createReadFailedMessage]. A failure that
+/// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's words
+/// for a store's refusal, else that the entry was not saved or not deleted;
+/// where that member throws, the snack bar shows the last and the throw goes on
+/// to the zone the gesture ran in. A create on a day with no time left says
+/// [CalendarKitLocalizations.createRefusedMessage], and one on a day whose read
+/// failed [CalendarKitLocalizations.createReadFailedMessage]. A failure that
 /// arrives after the workspace left the tree shows nothing.
 ///
 /// A scoped write keeps an occurrence's id where it keeps its series and
@@ -375,10 +375,10 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 ///
 /// The kit theme ([CalendarKitTheme.of]) and the kit strings
 /// ([CalendarKitLocalizations.of]) are read as the workspace's dependencies
-/// change; the delete confirmation and the scope choice run the kit
-/// theme's dialog motion and the settings sheet's route its surface motion. The forms draw in
-/// [formTheme], or the kit theme where it is null, and every snack bar the
-/// workspace shows runs that theme's surface motion, after the platform's
+/// change; the delete confirmation and the scope choice run the kit theme's
+/// dialog motion and the settings sheet's route its surface motion. The forms
+/// draw in [formTheme], or the kit theme where it is null, and every snack bar
+/// the workspace shows runs that theme's surface motion, after the platform's
 /// animation setting, the motion a form's own Delete runs.
 ///
 /// The workspace builds again only at a notify of [controller] or a build

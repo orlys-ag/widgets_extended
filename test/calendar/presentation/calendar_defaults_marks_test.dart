@@ -139,4 +139,39 @@ void main() {
     }
     semantics.dispose();
   });
+
+  testWidgets("BD15 the default card of an occurrence lays its title out on "
+      "the strut of the card of an entry that is no occurrence", (
+    tester,
+  ) async {
+    StrutStyle? titleStrutOf({required bool occurrence}) {
+      final paragraphs = tester.widgetList<RichText>(find.byType(RichText));
+      return paragraphs.singleWhere((paragraph) {
+        return paragraph.text.toPlainText().contains("Standup");
+      }).strutStyle;
+    }
+
+    Widget card(BuildContext context, {required bool occurrence}) {
+      return defaultCalendarCardBuilder(
+        context,
+        standup(occurrence: occurrence),
+        const CalendarCardDetails(),
+      );
+    }
+
+    await tester.pumpWidget(
+      host((context) {
+        return card(context, occurrence: false);
+      }),
+    );
+    final plain = titleStrutOf(occurrence: false);
+    expect(plain?.forceStrutHeight, isTrue);
+
+    await tester.pumpWidget(
+      host((context) {
+        return card(context, occurrence: true);
+      }),
+    );
+    expect(titleStrutOf(occurrence: true), plain);
+  });
 }

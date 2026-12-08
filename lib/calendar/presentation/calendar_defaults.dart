@@ -50,15 +50,15 @@ Color _tintOf(Color color, CalendarThemeData theme) {
   );
 }
 
-/// [title], the title of [entry] in [style], as the default entries draw
-/// it: for an occurrence, an entry with a `CalendarEntry.occurrenceKey`,
-/// one paragraph of [title]'s text, style, lines and overflow after
-/// the theme's [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12
-/// where it gives none, and 2 apart, so a box too narrow for the mark
-/// clips the paragraph as it clips any title; a screen reader hears it as
-/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is
-/// no semantics boundary, so it merges into the node around the entry, as
-/// the title's own text does; [title] alone for any other entry.
+/// [title], the title of [entry] in [style], as the default entries draw it:
+/// for an occurrence, an entry with a `CalendarEntry.occurrenceKey`, one
+/// paragraph of [title]'s text, laid out as [title] lays it out, after the
+/// theme's [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12
+/// where it gives none, and 2 apart, so a box too narrow for the mark clips the
+/// paragraph as it clips any title; a screen reader hears it as
+/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is no
+/// semantics boundary, so it merges into the node around the entry, as the
+/// title's own text does; [title] alone for any other entry.
 Widget _titleOf(
   CalendarEntry<Object?> entry,
   Text title,
@@ -89,10 +89,19 @@ Widget _titleOf(
           TextSpan(text: title.data),
         ],
       ),
-      maxLines: title.maxLines,
-      overflow: title.overflow,
-      softWrap: title.softWrap,
       style: title.style,
+      strutStyle: title.strutStyle,
+      textAlign: title.textAlign,
+      textDirection: title.textDirection,
+      locale: title.locale,
+      softWrap: title.softWrap,
+      overflow: title.overflow,
+      textScaler: title.textScaler,
+      maxLines: title.maxLines,
+      textWidthBasis: title.textWidthBasis,
+      textHeightBehavior: title.textHeightBehavior,
+      hyphens: title.hyphens,
+      selectionColor: title.selectionColor,
     ),
   );
 }

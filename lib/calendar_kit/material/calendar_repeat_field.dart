@@ -87,7 +87,10 @@ class CalendarRepeatField extends StatelessWidget {
   /// panel laid out.
   final bool locked;
 
-  /// The weekday column a week starts on, 0 for Monday to 6 for Sunday.
+  /// The weekday column a week starts on, 0 for Monday to 6 for Sunday:
+  /// the first of the weekday buttons and of the day picker's weeks, and the
+  /// week start of the weekly preset. A weekday picked keeps the week start
+  /// of [value]'s rule, which decides the weeks its interval counts.
   final int firstColumn;
 
   /// Whether the menu offers no repeat.
@@ -282,10 +285,10 @@ class CalendarRepeatField extends StatelessWidget {
             segments: <ButtonSegment<int>>[
               for (var offset = 0; offset < DateTime.daysPerWeek; offset++)
                 ButtonSegment<int>(
-                  value: rule.weekdays.columnAt(offset),
+                  value: (firstColumn + offset) % DateTime.daysPerWeek,
                   label: Text(
                     calendarStrings.weekdayAbbreviation(
-                      rule.weekdays.columnAt(offset) + 1,
+                      (firstColumn + offset) % DateTime.daysPerWeek + 1,
                     ),
                     style: const TextStyle(fontSize: 13.0),
                   ),
