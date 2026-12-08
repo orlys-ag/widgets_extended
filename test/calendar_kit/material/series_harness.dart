@@ -2,8 +2,10 @@
 /// stylists it is booked on, the store that records the writes called on
 /// it, the clock at noon on Wednesday 2026-12-02, and the host that pumps
 /// a workspace over a store holding series, with the drag of a Week block
-/// to a step of another day.
+/// to a step of another day, and the host that opens an entry form.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kPressTimeout;
 import 'package:flutter_test/flutter_test.dart';
@@ -221,4 +223,113 @@ Future<void> dragBlock(
   } else {
     await tester.pump();
   }
+}
+
+/// What the opener the last [pumpFormOpener] opened completes with.
+late Future<CalendarEntry<String>?> formOpened;
+
+/// Pumps a new app on a tall surface whose button opens [open] at its
+/// context, keeping what it completes with as [formOpened], and taps it.
+/// [delegates] go to the app.
+Future<void> pumpFormOpener(
+  WidgetTester tester,
+  Future<CalendarEntry<String>?> Function(BuildContext context) open, {
+  List<LocalizationsDelegate<Object?>> delegates =
+      const <LocalizationsDelegate<Object?>>[],
+}) async {
+  tester.view.physicalSize = const Size(800.0, 2400.0);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      key: UniqueKey(),
+      localizationsDelegates: delegates,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () {
+                formOpened = open(context);
+              },
+              child: const Text("open"),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text("open"));
+  await tester.pumpAndSettle();
+}
+
+/// An opener of the edit form of [id] over [store], with [NoteDelegate],
+/// under [policy], its clock [now].
+Future<CalendarEntry<String>?> Function(BuildContext context) editFormOf(
+  CalendarStore<String> store,
+  String id, {
+  CalendarEditPolicy<String>? policy,
+  ValueGetter<CalendarNow> now = wednesdayNoon,
+  CalendarKitThemeData? theme,
+}) {
+  return (context) {
+    return showCalendarEntryEditForm<String>(
+      context,
+      store: store,
+      id: id,
+      delegate: const NoteDelegate(),
+      hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+      policy: policy,
+      now: now,
+      theme: theme,
+    );
+  };
+}
+
+/// Moves the open form's start day to [day], keeping its times, as the
+/// schedule editor reports a pick of its start date.
+Future<void> moveStartDay(WidgetTester tester, DateTime day) async {
+  final editor = tester.widget<CalendarScheduleEditor<String>>(
+    find.byType(CalendarScheduleEditor<String>),
+  );
+  editor.onChanged(editor.check.schedule.withStartDay(day));
+  await tester.pumpAndSettle();
+}
+
+/// Gives the open form's title [title].
+Future<void> enterTitle(WidgetTester tester, String title) async {
+  await tester.enterText(
+    find.descendant(of: formFinder(), matching: find.byType(TextField)),
+    title,
+  );
+  await tester.pump();
+}
+
+/// The open form's Save.
+Finder saveButton() {
+  return find.descendant(
+    of: formFinder(),
+    matching: find.widgetWithText(FilledButton, "Save"),
+  );
+}
+
+/// Taps [finder] and settles.
+Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Taps [finder] inside a zone that collects what the tap leaves uncaught,
+/// lets the app settle, and answers the collected errors.
+Future<List<Object>> tapCollecting(WidgetTester tester, Finder finder) async {
+  final uncaught = <Object>[];
+  await runZonedGuarded(
+    () async {
+      await tester.tap(finder);
+    },
+    (error, stackTrace) {
+      uncaught.add(error);
+    },
+  );
+  await tester.pumpAndSettle();
+  return uncaught;
 }
