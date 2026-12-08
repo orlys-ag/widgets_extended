@@ -9,6 +9,7 @@ import 'dart:ui' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_occurrence.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
 
@@ -423,5 +424,92 @@ void main() {
     expect(index.entriesOn(day(0)), <CalendarShownEntry<String>>[
       CalendarShownEntry<String>(kept, pending: true),
     ]);
+  });
+
+  test("IX7 an index tracking series answers the stored ids of each "
+      "series' occurrences through addIfAbsent, put and putAll, drops one "
+      "at forget, at a put of its id with no key and at clear, and keeps "
+      "them through refiled; one not tracking answers none", () {
+    /// [task] as the occurrence of [series] on the day [offset] days after
+    /// 21 April 2026.
+    CalendarEntry<String> occurrence(String series, int offset) {
+      final key = CalendarOccurrenceKey(
+        seriesId: series,
+        date: DateTime(2026, 4, 21 + offset),
+      );
+      return task(
+        key.entryId,
+        600,
+        660,
+        dayOffset: offset,
+      ).copyWith(occurrenceKey: key);
+    }
+
+    final index = CalendarEntryIndex<String>(
+      opensEveryDay: false,
+      tracksSeries: true,
+    );
+    index.open(<int>[day(0), day(1), day(2)]);
+    final first = occurrence("standup", 0);
+    final second = occurrence("standup", 1);
+    final third = occurrence("standup", 2);
+    final retro = occurrence("retro", 0);
+    expect(index.addIfAbsent(first), isTrue);
+    index.put(second);
+    index.putAll(<CalendarEntry<String>>[third, retro, task("plain", 0, 60)]);
+    expect(index.occurrenceIdsOf("standup"), <String>{
+      first.id!,
+      second.id!,
+      third.id!,
+    });
+    expect(index.occurrenceIdsOf("retro"), <String>{retro.id!});
+    expect(index.occurrenceIdsOf("plain"), isEmpty);
+    expect(() {
+      index.occurrenceIdsOf("standup").add("x");
+    }, throwsUnsupportedError);
+
+    // Refiled under a clock that keeps the times, the ids stay tracked.
+    final next = index.refiled((entry) {
+      return entry;
+    });
+    expect(next.tracksSeries, isTrue);
+    expect(next.occurrenceIdsOf("standup"), hasLength(3));
+    expect(next.occurrenceIdsOf("retro"), <String>{retro.id!});
+
+    index.forget(first.id!);
+    expect(index.occurrenceIdsOf("standup"), <String>{
+      second.id!,
+      third.id!,
+    });
+    // A put of the id with no key stores a plain entry, no occurrence.
+    index.put(task(second.id!, 600, 660, dayOffset: 1));
+    expect(index.occurrenceIdsOf("standup"), <String>{third.id!});
+    // A putAll replacing an occurrence with another series' moves its id.
+    index.putAll(<CalendarEntry<String>>[
+      task(third.id!, 600, 660, dayOffset: 2).copyWith(
+        occurrenceKey: CalendarOccurrenceKey(
+          seriesId: "other",
+          date: DateTime(2026, 4, 23),
+        ),
+      ),
+    ]);
+    expect(index.occurrenceIdsOf("standup"), isEmpty);
+    expect(index.occurrenceIdsOf("other"), <String>{third.id!});
+    index.clear();
+    expect(index.occurrenceIdsOf("retro"), isEmpty);
+    expect(index.occurrenceIdsOf("other"), isEmpty);
+
+    final untracked = CalendarEntryIndex<String>(opensEveryDay: true);
+    expect(untracked.tracksSeries, isFalse);
+    untracked.put(first);
+    untracked.addIfAbsent(retro);
+    expect(untracked.occurrenceIdsOf("standup"), isEmpty);
+    expect(untracked.occurrenceIdsOf("retro"), isEmpty);
+    expect(
+      untracked.refiled((entry) {
+        return entry;
+      }).occurrenceIdsOf("standup"),
+      isEmpty,
+    );
   });
 }

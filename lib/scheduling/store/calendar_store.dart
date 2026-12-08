@@ -2,6 +2,7 @@
 /// fail with, and the index of entries by day both stores keep.
 library;
 
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -832,15 +833,27 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
 /// entries booked on it, so [visitBooked] examines the entries of the
 /// resources it is given and no other.
 ///
+/// With [tracksSeries], it also keeps the ids of the stored occurrences of
+/// each series, by the series id of their `occurrenceKey`, which
+/// [occurrenceIdsOf] answers.
+///
 /// Days are [CalendarDates.dayNumber]s, on the clock of the entries' times.
 class CalendarEntryIndex<T> {
   /// An empty index. With [opensEveryDay], [put] opens every day an entry
   /// covers, and a day [put] or [forget] empties closes; otherwise only
-  /// [open] opens a day, and an open day stays open until [clear].
-  CalendarEntryIndex({required this.opensEveryDay});
+  /// [open] opens a day, and an open day stays open until [clear]. With
+  /// [tracksSeries], each write keeps [occurrenceIdsOf] in step.
+  CalendarEntryIndex({required this.opensEveryDay, this.tracksSeries = false});
 
   /// Whether every day a stored entry covers is open, and only those.
   final bool opensEveryDay;
+
+  /// Whether the index keeps the stored ids of each series' occurrences.
+  final bool tracksSeries;
+
+  /// The stored ids of each series' occurrences, by series id, each set
+  /// not empty; filled only with [tracksSeries].
+  final Map<String, Set<String>> _bySeries = <String, Set<String>>{};
 
   final Map<String, CalendarEntry<T>> _stored = <String, CalendarEntry<T>>{};
 
@@ -876,6 +889,51 @@ class CalendarEntryIndex<T> {
     return _stored[id];
   }
 
+  /// The ids of the stored entries whose `occurrenceKey` names the series
+  /// [seriesId]: an unmodifiable view, which the index's later writes
+  /// change, empty where none is stored or the index does not track series
+  /// ([tracksSeries]).
+  Set<String> occurrenceIdsOf(String seriesId) {
+    final ids = _bySeries[seriesId];
+    if (ids == null) {
+      return const <String>{};
+    }
+    return UnmodifiableSetView<String>(ids);
+  }
+
+  /// Files [entry]'s id under its series, where the index tracks series and
+  /// [entry] is an occurrence.
+  void _trackSeries(CalendarEntry<T> entry) {
+    if (!tracksSeries) {
+      return;
+    }
+    final key = entry.occurrenceKey;
+    if (key == null) {
+      return;
+    }
+    (_bySeries[key.seriesId] ??= <String>{}).add(entry.id!);
+  }
+
+  /// Unfiles [entry]'s id from its series, where the index tracks series
+  /// and [entry] is an occurrence.
+  void _untrackSeries(CalendarEntry<T> entry) {
+    if (!tracksSeries) {
+      return;
+    }
+    final key = entry.occurrenceKey;
+    if (key == null) {
+      return;
+    }
+    final ids = _bySeries[key.seriesId];
+    if (ids == null) {
+      return;
+    }
+    ids.remove(entry.id);
+    if (ids.isEmpty) {
+      _bySeries.remove(key.seriesId);
+    }
+  }
+
   /// Every stored entry, in no set order.
   Iterable<CalendarEntry<T>> get storedEntries {
     return _stored.values;
@@ -906,6 +964,7 @@ class CalendarEntryIndex<T> {
       return false;
     }
     _stored[id] = entry;
+    _trackSeries(entry);
     _showStored(id, entry);
     return true;
   }
@@ -978,6 +1037,7 @@ class CalendarEntryIndex<T> {
     final id = entry.id!;
     forget(id);
     _stored[id] = entry;
+    _trackSeries(entry);
     _showStored(id, entry);
     final first = _firstDayOf(entry);
     final last = _lastDayOf(entry);
@@ -1011,6 +1071,7 @@ class CalendarEntryIndex<T> {
     for (final MapEntry(key: id, value: entry) in byId.entries) {
       final old = _stored[id];
       if (old != null) {
+        _untrackSeries(old);
         final last = _lastDayOf(old);
         for (var day = _firstDayOf(old); day <= last; day++) {
           if (_byDay.containsKey(day)) {
@@ -1020,6 +1081,7 @@ class CalendarEntryIndex<T> {
         }
       }
       _stored[id] = entry;
+      _trackSeries(entry);
       _showStored(id, entry);
       final first = _firstDayOf(entry);
       final last = _lastDayOf(entry);
@@ -1054,6 +1116,7 @@ class CalendarEntryIndex<T> {
     if (old == null) {
       return null;
     }
+    _untrackSeries(old);
     _showStored(id, null);
     final last = _lastDayOf(old);
     for (var day = _firstDayOf(old); day <= last; day++) {
@@ -1079,6 +1142,7 @@ class CalendarEntryIndex<T> {
     _showsStored.clear();
     _byResource.clear();
     _pendingByResource.clear();
+    _bySeries.clear();
   }
 
   /// Whether a write on [id] runs.
@@ -1134,17 +1198,22 @@ class CalendarEntryIndex<T> {
   }
 
   /// A new index holding each stored and pending entry through [convert],
-  /// of the same [opensEveryDay], with the pending ids locked as they are
-  /// here and [days] opened as [open] opens them, none given opening every
-  /// day an entry covers. Throws what [convert] throws, leaving this index
-  /// as it was.
+  /// of the same [opensEveryDay] and [tracksSeries], with the pending ids
+  /// locked as they are here and [days] opened as [open] opens them, none
+  /// given opening every day an entry covers. Throws what [convert] throws,
+  /// leaving this index as it was.
   CalendarEntryIndex<T> refiled(
     CalendarEntry<T> Function(CalendarEntry<T> entry) convert, {
     Iterable<int>? days,
   }) {
-    final next = CalendarEntryIndex<T>(opensEveryDay: opensEveryDay);
+    final next = CalendarEntryIndex<T>(
+      opensEveryDay: opensEveryDay,
+      tracksSeries: tracksSeries,
+    );
     for (final MapEntry(key: id, value: entry) in _stored.entries) {
-      next._stored[id] = convert(entry);
+      final converted = convert(entry);
+      next._stored[id] = converted;
+      next._trackSeries(converted);
     }
     next.open(days);
     for (final MapEntry(key: id, value: filed) in _pending.entries) {
