@@ -56,6 +56,8 @@ export 'foundation/calendar_repeat.dart'
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
+export 'material/calendar_edit_scope_choice.dart'
+    show showCalendarEditScopeChoice;
 export 'material/calendar_entry_form.dart'
     show
         CalendarEntryForm,

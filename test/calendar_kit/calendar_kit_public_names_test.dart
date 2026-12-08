@@ -119,6 +119,7 @@ void main() {
       "showCalendarEntryDeleteConfirmation":
           showCalendarEntryDeleteConfirmation,
       "calendarRecurrenceSummaryOf": calendarRecurrenceSummaryOf,
+      "showCalendarEditScopeChoice": showCalendarEditScopeChoice,
     };
 
     expect(<String>{

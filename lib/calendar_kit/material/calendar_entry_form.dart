@@ -259,12 +259,20 @@ Future<bool> _showDeleteConfirmation(
 
 /// The form's own refusal of [error] in [strings]: the hours' message at
 /// the start or the end the hours refuse, the pending message for a write
-/// in flight, the refused-change message for any other store exception,
-/// and null for any other error.
+/// in flight, for a refused series write that names a refused occurrence
+/// [CalendarKitLocalizations.seriesRefusedMessage] of the first refused
+/// occurrence's start as [materialStrings]' `formatFullDate` writes it,
+/// its first problem as [CalendarEntryForm.scheduleProblemMessage] words
+/// it in [strings] and [calendarStrings], or
+/// [CalendarKitLocalizations.scheduleOtherProblemMessage] where it lists
+/// none, and the count of the others, the refused-change message for any
+/// other store exception, and null for any other error.
 CalendarEntryFormRefusal? calendarKitRefusalOf(
   Object error,
-  CalendarKitLocalizations strings,
-) {
+  CalendarKitLocalizations strings, {
+  CalendarLocalizations calendarStrings = const DefaultCalendarLocalizations(),
+  MaterialLocalizations materialStrings = const DefaultMaterialLocalizations(),
+}) {
   switch (error) {
     case CalendarHoursException():
       return CalendarEntryFormRefusal(
@@ -277,6 +285,21 @@ CalendarEntryFormRefusal? calendarKitRefusalOf(
       );
     case CalendarWritePendingException():
       return CalendarEntryFormRefusal(message: strings.entryPendingMessage);
+    case CalendarSeriesRefusedException(refused: [final first, ...]):
+      final problems = first.problems;
+      return CalendarEntryFormRefusal(
+        message: strings.seriesRefusedMessage(
+          materialStrings.formatFullDate(first.start),
+          problems.isEmpty
+              ? strings.scheduleOtherProblemMessage
+              : CalendarEntryForm.scheduleProblemMessage(
+                  problems.first,
+                  strings: strings,
+                  calendarStrings: calendarStrings,
+                ),
+          error.refused.length - 1,
+        ),
+      );
     case CalendarStoreException():
       return CalendarEntryFormRefusal(
         message: strings.entryWriteRefusedMessage,
@@ -311,9 +334,9 @@ void showCalendarKitSnackBar(
 
 /// Shows on [messenger], through [showCalendarKitSnackBar] on [theme], why
 /// a write failed with [error]: [wordingOf]'s text, else the message of the
-/// form's own refusal of [error] in [strings] ([calendarKitRefusalOf]),
-/// else [fallback]. Where [wordingOf] throws, it shows [fallback] and lets
-/// that throw go on.
+/// form's own refusal of [error] in [strings], [calendarStrings] and
+/// [materialStrings] ([calendarKitRefusalOf]), else [fallback]. Where
+/// [wordingOf] throws, it shows [fallback] and lets that throw go on.
 void showCalendarKitWriteFailure(
   ScaffoldMessengerState messenger, {
   required Object error,
@@ -321,10 +344,19 @@ void showCalendarKitWriteFailure(
   required CalendarKitLocalizations strings,
   required String fallback,
   required CalendarKitThemeData theme,
+  CalendarLocalizations calendarStrings = const DefaultCalendarLocalizations(),
+  MaterialLocalizations materialStrings = const DefaultMaterialLocalizations(),
 }) {
   String? text;
   try {
-    text = wordingOf(error) ?? calendarKitRefusalOf(error, strings)?.message;
+    text =
+        wordingOf(error) ??
+        calendarKitRefusalOf(
+          error,
+          strings,
+          calendarStrings: calendarStrings,
+          materialStrings: materialStrings,
+        )?.message;
   } finally {
     showCalendarKitSnackBar(messenger, text ?? fallback, theme);
   }
