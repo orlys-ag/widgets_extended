@@ -991,7 +991,9 @@ one `CalendarZonedSeriesSourceWrite`: the series the write stores, changes or
 ends, whole, a series it adds with no id; the series it removes whole; and the
 entries it detaches from their series, each with no id. The source stores the
 write whole or nothing, and answers a write of the same kind, giving each
-series and entry it added its id. Every series passing between them names a
+series and entry it added its id, a series' id one it never gave a series
+before, a removed one included. `readSeries` answers the series as the source
+stored them when the read was sent. Every series passing between them names a
 zone, and the times of its occurrences' own changes are `TZDateTime`s. While a
 write of a series is in flight, a write on another of its occurrences fails
 with a `CalendarWritePendingException`. A series write checks the occurrences
@@ -1003,6 +1005,9 @@ occurrence only as its day comes within some days of today declares them as
 `rollingHorizonDays`, and past them the store's check asks no booking window.
 A write naming an occurrence the store does not hold, once the store has read
 the days around its date, fails with a `CalendarOccurrenceMissingException`.
+An id of an occurrence's form, `<series id>@<yyyy-mm-dd>`, names an
+occurrence, so give the plain entries you create over a series source ids of
+another form.
 Announce a change of a series as a `CalendarSeriesPut` of the whole series, or
 a `CalendarSeriesRemoved` of its id, which the store applies without a read.
 

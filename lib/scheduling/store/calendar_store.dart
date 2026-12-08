@@ -803,7 +803,7 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// occurrence. So an occurrence booked on no resource reports none, nor
   /// does a pair sharing no resource, whatever the policy refuses; the
   /// policy's booking rules are not asked. It answers none where the store
-  /// holds no series ([allowsSeries]), where [conflictPolicy] is null, and
+  /// may hold no series ([allowsSeries]), where [conflictPolicy] is null, and
   /// where it allows overlaps ([CalendarEditPolicy.allowsOverlaps]). It
   /// works the answer out when asked, from what the store holds, and
   /// changes nothing, so a read or a write that changes it notifies as

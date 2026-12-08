@@ -993,7 +993,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     required super.zone,
     required this.readAhead,
   }) : _readsAvailability = _source.answersAvailability,
-       _rollingHorizonDays = _source.rollingHorizonDays {
+       _rollingHorizonDays = _source.rollingHorizonDays,
+       _index = CalendarEntryIndex<T>(
+         opensEveryDay: false,
+         tracksSeries: _source.readsSeries,
+       ) {
     final rolling = _rollingHorizonDays;
     if (rolling != null && rolling < 0) {
       throw ArgumentError.value(
@@ -1074,10 +1078,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// The entries the cache knows, filed under the read days and any day a
   /// zone change left open and unread, and the pending writes; over a
   /// series source it tracks each series' occurrences.
-  late CalendarEntryIndex<T> _index = CalendarEntryIndex<T>(
-    opensEveryDay: false,
-    tracksSeries: _source.readsSeries,
-  );
+  CalendarEntryIndex<T> _index;
 
   /// Over a series source, each series' record: its value as the store
   /// holds it, the clock of what last set it, a read's send, a stamp's
@@ -4953,12 +4954,18 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// The next `series-<n>`, counting from 1, that no record has, no
   /// occurrence the index tracks names, no held entry's id names as an
-  /// occurrence's and [taken] does not hold; added to [taken].
+  /// occurrence's and [taken] does not hold; added to [taken]. The held
+  /// entries are walked once, not once per candidate.
   String _provisionalSeriesId(Set<String> taken) {
+    final named = <String>{
+      for (final entry in _index.storedEntries)
+        ?occurrenceKeyOfId(entry.id!)?.seriesId,
+    };
     for (var number = 1; ; number++) {
       final id = "series-$number";
       if (!taken.contains(id) &&
-          !_seriesIdTaken(id) &&
+          !_series.containsKey(id) &&
+          !named.contains(id) &&
           _index.occurrenceIdsOf(id).isEmpty) {
         taken.add(id);
         return id;

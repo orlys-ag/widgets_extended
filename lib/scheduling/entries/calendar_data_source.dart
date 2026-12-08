@@ -414,7 +414,12 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// [CalendarZonedAvailabilitySource] states. The store writes its series
 /// writes through [writeSeries], and where [rollingHorizonDays] is given,
 /// its check of a series write asks no booking window of an occurrence
-/// starting after that many days past today. A read answering each series
+/// starting after that many days past today. It routes a `create`,
+/// `update`, `requestMove` or `requestDelete` by its id alone: an id of an
+/// occurrence's form (`CalendarOccurrenceKey.entryId`) that names no plain
+/// entry the store holds writes that occurrence through [writeSeries], so
+/// a plain entry a host creates over this source takes an id of another
+/// form. A read answering each series
 /// `==` to the store's copy costs the store the expansion of the read's
 /// own days, while one answering a series otherwise, as each read does of
 /// a source whose payload type or host rule kind has no value equality,
