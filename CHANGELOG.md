@@ -230,6 +230,35 @@ of, or fails with a
 `CalendarBookingWindow` takes a `zone`, on whose clock its horizon's days are
 counted; a window naming none counts them on the current time's clock, as
 before.
+- Added a series source to `scheduling`, for a server that stores series.
+A zoned source implements `CalendarZonedSeriesSource` on the object that is
+its `CalendarZonedDataSource`: `readSeries`, given each read's
+`CalendarZonedRead`, answers every series making a live occurrence in the
+read's instants; `writeSeries` stores one `CalendarZonedSeriesSourceWrite`, the
+series a write stores, changes or ends, those it removes and the entries it
+detaches, whole or nothing, and answers in kind with the ids it gives, or
+refuses it with a `CalendarSeriesRefusedException`; and `rollingHorizonDays`
+tells how it books. Every series passing between them names a zone, and its
+own changes' times are `TZDateTime`s. A source announces a change of a series
+as a `CalendarSeriesPut` of the whole series or a `CalendarSeriesRemoved` of
+its id, which a store over no series source ignores. A
+`CachingCalendarStore.zoned` over such a source holds series: its
+`allowsSeries` is true, each read asks for the read's series with its entries
+and answers their occurrences as entries, and its series writes and its
+`create`, `update`, `requestMove` and `requestDelete` of an occurrence's entry
+each send the source one write, the series writes checking the occurrences
+they write over days read through the source and asking no booking window of
+an occurrence past a rolling horizon. A write naming an occurrence the store
+does not hold fails with a `CalendarOccurrenceMissingException`, and one on an
+occurrence of a series another write is writing with a
+`CalendarWritePendingException`. The zoned constructor throws an
+`ArgumentError` naming `dataSource` for a negative `rollingHorizonDays`, and
+the unnamed one for a source that is also a `CalendarZonedSeriesSource`.
+`CalendarStore` gains `conflictPolicy`, null by default, and
+`occurrenceConflictsBetween`, the occurrences with a part in a read day of a
+range that share a resource's time with a timed entry booked on it where the
+policy refuses that, each a `CalendarOccurrenceCheck`; a store that may hold no
+series reports none.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with
