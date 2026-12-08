@@ -82,14 +82,16 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   implements on the object that is its `CalendarZonedDataSource`. Its
   `readSeries`, given a `CalendarZonedRead`, answers every series making a
   live occurrence with any part in the read's instants, an all-day one by
-  its dates, each whole, once, with its id; it may answer others. Its
-  `writeSeries` stores one `CalendarZonedSeriesSourceWrite` whole or
-  nothing: the series the write stores, changes or ends, whole, one it
-  adds with a null id; the series it removes whole, as held; and the
-  entries it detaches from their series, each with a null id. It answers
-  a write of the same kind, its series in the order sent, each with its
-  id, a sent id kept; its removed the sent ids; and its detached entries
-  in the order sent, each with the id it gives. It refuses by failing with
+  its dates, as it stored them when the read was sent, each whole, once,
+  with its id; it may answer others. Its `writeSeries` stores one
+  `CalendarZonedSeriesSourceWrite` whole or nothing: the series the write
+  stores, changes or ends, whole, one it adds with a null id; the series
+  it removes whole, as held; and the entries it detaches from their
+  series, each with a null id. It answers a write of the same kind, its
+  series in the order sent, each with its id, a sent id kept and one it
+  adds given an id it never gave a series before, a removed one included;
+  its removed the sent ids; and its detached entries in the order sent,
+  each with the id it gives. It refuses by failing with
   a `CalendarSeriesRefusedException` of the occurrences that conflict, in
   date order, their times `TZDateTime`s of any zone, an occurrence of a
   series the write sends with no id keyed by a series id it chooses that

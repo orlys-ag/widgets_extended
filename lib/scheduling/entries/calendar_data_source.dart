@@ -395,9 +395,12 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// date, are the plain dates `CalendarSeries` holds, read by their year,
 /// month and day.
 ///
-/// [writeSeries] stores one write of series whole, or nothing, and answers
-/// in kind ([CalendarZonedSeriesSourceWrite]). A source that checks the
-/// occurrences a write stores refuses it by failing with a
+/// [readSeries] answers each series as the source stored it when the read
+/// was sent, as the entries of the same read are answered. [writeSeries]
+/// stores one write of series whole, or nothing, and answers in kind
+/// ([CalendarZonedSeriesSourceWrite]), giving each series the write adds
+/// an id it never gave a series before, a removed one included. A source
+/// that checks the occurrences a write stores refuses it by failing with a
 /// `CalendarSeriesRefusedException` of the occurrences that conflict.
 /// [rollingHorizonDays] tells how the source books: each occurrence as its
 /// day comes within that many days, or every occurrence when the series is
@@ -422,20 +425,23 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// its id, on the store's stream of changes.
 abstract interface class CalendarZonedSeriesSource<T> {
   /// Every series making a live occurrence with any part in the instants
-  /// from `read.first` to `read.end`, an all-day one by its dates, each
-  /// whole, once, with its id, naming a zone, its own changes' times
-  /// `TZDateTime`s; it may answer others.
+  /// from `read.first` to `read.end`, an all-day one by its dates, as the
+  /// source stored them when the read was sent, each whole, once, with its
+  /// id, naming a zone, its own changes' times `TZDateTime`s; it may answer
+  /// others.
   Future<List<CalendarSeries<T>>> readSeries(CalendarZonedRead read);
 
   /// Stores [write] whole, or nothing, and completes with what it stored,
-  /// or fails.
+  /// each series [write] sends with no id under an id the source never
+  /// gave a series before, a removed one included, or fails.
   ///
   /// [write]'s `series` are the series the write stores, changes or ends,
   /// whole, one it adds with a null id; its `removed` the series it removes
   /// whole, as held; and its `detached` the entries it makes of occurrences
   /// leaving their series, each with a null id. The answer is a write of
   /// the same kind: its `series` in the order sent, each with its id, a
-  /// sent id kept and one added given its id by the source; its `removed`
+  /// sent id kept and one added given its id by the source, an id never
+  /// given a series before; its `removed`
   /// the sent series' ids; and its `detached` in the order sent, each with
   /// the id the source gives it.
   ///
