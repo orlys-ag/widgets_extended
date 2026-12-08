@@ -157,6 +157,23 @@ final class CalendarWritePendingException extends CalendarStoreException {
   }
 }
 
+/// The refusal of a write naming an occurrence of a series that the store
+/// does not hold: no copy of its series, or, for a write on the occurrence
+/// itself, no live occurrence of it in that copy. The store sends nothing
+/// of the write.
+final class CalendarOccurrenceMissingException extends CalendarStoreException {
+  /// The refusal of a write naming the occurrence [id].
+  const CalendarOccurrenceMissingException(this.id);
+
+  /// The id of the occurrence's entry (`CalendarOccurrenceKey.entryId`).
+  final String id;
+
+  @override
+  String toString() {
+    return "CalendarOccurrenceMissingException($id)";
+  }
+}
+
 /// The days whose entries may have changed at their source since a reader
 /// read them, which a reader reports to its stale-days listeners
 /// ([CalendarEntryReader.addStaleDaysListener]): the days from [first] to

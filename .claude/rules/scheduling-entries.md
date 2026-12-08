@@ -76,9 +76,35 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   store over either kind of source maps to the days of its own clock that
   their instants touch, widened to hold their dates; a store over a zoned
   source takes a device-day change as every day changed.
+- **The series source contract**: `CalendarZonedSeriesSource`, an
+  interface extending nothing, which a source that stores series
+  implements on the object that is its `CalendarZonedDataSource`. Its
+  `readSeries`, given a `CalendarZonedRead`, answers every series making a
+  live occurrence with any part in the read's instants, an all-day one by
+  its dates, each whole, once, with its id; it may answer others. Its
+  `writeSeries` stores one `CalendarZonedSeriesSourceWrite` whole or
+  nothing: the series the write stores, changes or ends, whole, one it
+  adds with a null id; the series it removes whole, as held; and the
+  entries it detaches from their series, each with a null id. It answers
+  a write of the same kind, its series in the order sent, each with its
+  id, a sent id kept; its removed the sent ids; and its detached entries
+  in the order sent, each with the id it gives. It refuses by failing with
+  a `CalendarSeriesRefusedException` of the occurrences that conflict, in
+  date order, their times `TZDateTime`s of any zone, an occurrence of a
+  series the write sends with no id keyed by a series id it chooses that
+  no series of the write has. Its `rollingHorizonDays` tells how it books:
+  each occurrence as it comes within that many civil days after today on
+  the clock of the store writing through it, 0 or more, or null where it
+  books every occurrence when the series is stored. Times pass on named
+  clocks only: every series it answers or announces names a zone, its own
+  changes' times are `TZDateTime`s taken at their instants, and every time
+  a write sends is a `TZDateTime` of the store's zone; a series' civil
+  dates are the plain dates `CalendarSeries` holds, read by year, month
+  and day.
 - **Source changes**: a `CalendarSourceChange` is a change the source
-  announces, an entry put or removed, a range of days changed, every entry
-  changed, the availability of a range of days changed
+  announces, an entry put or removed, a series put whole or removed by its
+  id (`CalendarSeriesPut`, `CalendarSeriesRemoved`), a range of days
+  changed, every entry changed, the availability of a range of days changed
   (`CalendarAvailabilityDaysChanged`) or of every day
   (`CalendarAvailabilityChanged`), which a store whose source answers no
   availability ignores, or a kind of the host's own, which a store that

@@ -168,7 +168,9 @@ either kind of source, the second where the store reads availability, reads
 again on the days of its own clock their instants touch, widened to their
 dates; a store over a zoned source takes a `CalendarDaysChanged`, or where
 it reads availability a `CalendarAvailabilityDaysChanged`, as every day
-changed.
+changed. A zoned source that stores series implements
+`CalendarZonedSeriesSource` beside them, on the same clock, and stores each
+write of series as one `CalendarZonedSeriesSourceWrite`.
 `CachingCalendarStore.zoned` takes such a source with a zone it requires, and
 either constructor throws an `ArgumentError` naming `dataSource` for a source
 of both clocks' interfaces. `CalendarStore.allowsDeviceZone`, true by
