@@ -307,49 +307,64 @@ void main() {
     expect(next.rule, weeklyOn(<int>[0, 2]));
   });
 
+  /// Saves a weekly draft on [stylistA] at 09:00 to 10:00 on Monday
+  /// 2026-12-07, checked over [horizon] days under
+  /// `NoResourceOverlapsPolicy`, over a store holding "Cut" on [stylistA]
+  /// at the same hours on 2026-12-21; answers the store.
+  Future<MemoryCalendarStore<String>> saveWeeklyBesideCut(
+    WidgetTester tester,
+    int horizon,
+  ) async {
+    final store = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        CalendarEntry<String>(
+          id: "cut",
+          start: DateTime(2026, 12, 21, 9),
+          end: DateTime(2026, 12, 21, 10),
+          title: "Cut",
+          color: standupColor,
+          payload: "Cut",
+          resources: <CalendarResource>{stylistA},
+        ),
+      ],
+    );
+    addTearDown(store.dispose);
+    await pumpFormOpener(
+      tester,
+      createFormOf(
+        store,
+        DateTime(2026, 12, 7, 9),
+        DateTime(2026, 12, 7, 10),
+        policy: const NoResourceOverlapsPolicy<String, CalendarResource>(),
+        resources: <CalendarResource>{stylistA},
+        seriesHorizonDays: horizon,
+      ),
+    );
+    await pickRepeat(tester, "Weekly on Monday");
+    await enterTitle(tester, "Standup");
+    await tapAndSettle(tester, saveButton());
+    return store;
+  }
+
   testWidgets("OF8 a draft's series refused at an occurrence keeps the form "
       "open with the refusal's words and stores nothing", (tester) async {
-    final cut = CalendarEntry<String>(
-      id: "cut",
-      start: DateTime(2026, 12, 21, 9),
-      end: DateTime(2026, 12, 21, 10),
-      title: "Cut",
-      color: standupColor,
-      payload: "Cut",
-      resources: <CalendarResource>{stylistA},
+    final store = await saveWeeklyBesideCut(
+      tester,
+      CalendarSeriesRules.defaultHorizonDays,
     );
-    for (final horizon in <int>[CalendarSeriesRules.defaultHorizonDays, 7]) {
-      final store = MemoryCalendarStore<String>(
-        entries: <CalendarEntry<String>>[cut],
-      );
-      addTearDown(store.dispose);
-      await pumpFormOpener(
-        tester,
-        createFormOf(
-          store,
-          DateTime(2026, 12, 7, 9),
-          DateTime(2026, 12, 7, 10),
-          policy: const NoResourceOverlapsPolicy<String, CalendarResource>(),
-          resources: <CalendarResource>{stylistA},
-          seriesHorizonDays: horizon,
-        ),
-      );
-      await pickRepeat(tester, "Weekly on Monday");
-      await enterTitle(tester, "Standup");
-      await tapAndSettle(tester, saveButton());
-      if (horizon == 7) {
-        // OF9: the refused date lies past a horizon of seven days.
-        expect(formFinder(), findsNothing);
-        expect(store.series, hasLength(1));
-        continue;
-      }
-      expect(formFinder(), findsOneWidget);
-      expect(
-        find.text("On Monday, December 21, 2026: Overlaps Cut."),
-        findsOneWidget,
-      );
-      expect(store.series, isEmpty);
-    }
+    expect(formFinder(), findsOneWidget);
+    expect(
+      find.text("On Monday, December 21, 2026: Overlaps Cut."),
+      findsOneWidget,
+    );
+    expect(store.series, isEmpty);
+  });
+
+  testWidgets("OF9 the same series checked over seven days, which end "
+      "before the refused date, is stored", (tester) async {
+    final store = await saveWeeklyBesideCut(tester, 7);
+    expect(formFinder(), findsNothing);
+    expect(store.series, hasLength(1));
   });
 
   testWidgets("OF11 an occurrence's repeat follows its start day, and an "
