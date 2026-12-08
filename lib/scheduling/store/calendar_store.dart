@@ -2,15 +2,19 @@
 /// fail with, and the index of entries by day both stores keep.
 library;
 
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
+import '../policy/edit_policy.dart';
+import '../policy/schedule_problem.dart';
 import 'calendar_series_write.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
@@ -74,7 +78,9 @@ final class CalendarShownEntry<T> {
   }
 }
 
-/// A write the store refuses itself, sending nothing to a data source.
+/// A write the store refuses itself, sending nothing of the write to a
+/// data source, or a series write a series source refused, which stored
+/// nothing of it.
 ///
 /// A host's store declares its own refusals as subclasses, in a class it
 /// declares `final` or `base`. The module adds subclasses as it learns new
@@ -127,8 +133,13 @@ final class CalendarHoursException extends CalendarStoreException {
 
 /// A series write the store refuses for the occurrences its check refuses
 /// ([CalendarStore.createSeries], [CalendarStore.updateOccurrences] and
-/// [CalendarStore.deleteOccurrences]): each refused occurrence's check,
-/// with the problems that refuse it. The store changes nothing.
+/// [CalendarStore.deleteOccurrences]), or that the series source a caching
+/// store writes through refused for the occurrences its own check refuses
+/// (`CalendarZonedSeriesSource.writeSeries`): each refused occurrence's
+/// check, in date order and on the store's clock, with the problems that
+/// refuse it. The write stores nothing and changes no series or entry; the
+/// reads a caching store sent for it before it refused, through its check
+/// or around a named occurrence's date, fill their days as any read does.
 final class CalendarSeriesRefusedException extends CalendarStoreException {
   /// The refusal of a series write for the occurrences [refused] names.
   CalendarSeriesRefusedException(Iterable<CalendarOccurrenceCheck> refused)
@@ -143,17 +154,46 @@ final class CalendarSeriesRefusedException extends CalendarStoreException {
   }
 }
 
-/// The entry [id] has a write in flight, so the store sends no other.
+/// The entry [id] has a write in flight, so the store sends no other on it,
+/// nor, where that write is a caching store's write of a series, on another
+/// occurrence of that series or a create of a series under that series'
+/// id; or [id] is a series whose create a caching store has in flight, so
+/// it sends no write on an occurrence of that series nor another create of
+/// it.
 final class CalendarWritePendingException extends CalendarStoreException {
-  /// The refusal of a write on [id], which has one in flight.
+  /// The refusal of a write on [id], which has one in flight, or on another
+  /// occurrence of a series whose write names [id], or of a create of that
+  /// series; or, where [id] is a series whose create a caching store has in
+  /// flight, of a write on an occurrence of that series or of another
+  /// create of it.
   const CalendarWritePendingException(this.id);
 
-  /// The id of the entry whose write is in flight.
+  /// The id of the entry whose write is in flight, or of the series whose
+  /// create a caching store has in flight.
   final String id;
 
   @override
   String toString() {
     return "CalendarWritePendingException($id)";
+  }
+}
+
+/// The refusal of a write naming an occurrence of a series that the store
+/// does not hold: no copy of its series, or, for a write on the occurrence
+/// itself, no live occurrence of it in that copy. A caching store over a
+/// series source meets it where a read, a change announced or a write since
+/// the caller took the occurrence dropped or changed its series. The store
+/// sends nothing of the write.
+final class CalendarOccurrenceMissingException extends CalendarStoreException {
+  /// The refusal of a write naming the occurrence [id].
+  const CalendarOccurrenceMissingException(this.id);
+
+  /// The id of the occurrence's entry (`CalendarOccurrenceKey.entryId`).
+  final String id;
+
+  @override
+  String toString() {
+    return "CalendarOccurrenceMissingException($id)";
   }
 }
 
@@ -730,10 +770,128 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
     return null;
   }
 
+  CalendarEditPolicy<T>? _conflictPolicy;
+
+  /// The policy [occurrenceConflictsBetween] asks; null, the default, for
+  /// none. Setting one not `==` to this one notifies the listeners once,
+  /// and an equal one changes nothing.
+  CalendarEditPolicy<T>? get conflictPolicy {
+    return _conflictPolicy;
+  }
+
+  set conflictPolicy(CalendarEditPolicy<T>? value) {
+    if (value == _conflictPolicy) {
+      return;
+    }
+    _conflictPolicy = value;
+    notifyListeners();
+  }
+
+  /// The occurrences with a part in a read day from [first] to [last] that
+  /// share a resource's time with a timed entry booked on it where
+  /// [conflictPolicy] refuses that, each a [CalendarOccurrenceCheck] whose
+  /// problems are a [CalendarScheduleOverlapRefused] per such entry, in the
+  /// order of the occurrences' starts, then of their dates.
+  ///
+  /// Each timed occurrence [entriesBetween] shows over the range, with a
+  /// part in a day of it that [isRead] answers true for, is tested as the
+  /// store shows it, a pending move's requested entry in place of its
+  /// stored one: against each timed entry other than itself that
+  /// [visitBooked] visits on its resources over its days, sharing its time
+  /// ([NoOverlapsPolicy.timesOverlap]), which the policy's
+  /// [CalendarEditPolicy.mayOverlap] refuses for a candidate of the
+  /// occurrence. So an occurrence booked on no resource reports none, nor
+  /// does a pair sharing no resource, whatever the policy refuses; the
+  /// policy's booking rules are not asked. It answers none where the store
+  /// may hold no series ([allowsSeries]), where [conflictPolicy] is null, and
+  /// where it allows overlaps ([CalendarEditPolicy.allowsOverlaps]). It
+  /// works the answer out when asked, from what the store holds, and
+  /// changes nothing, so a read or a write that changes it notifies as
+  /// its own.
+  List<CalendarOccurrenceCheck> occurrenceConflictsBetween(
+    DateTime first,
+    DateTime last,
+  ) {
+    final policy = _conflictPolicy;
+    if (!allowsSeries || policy == null || policy.allowsOverlaps) {
+      return const <CalendarOccurrenceCheck>[];
+    }
+    final firstDay = CalendarDates.dayNumber(first);
+    final lastDay = CalendarDates.dayNumber(last);
+    final checks = <CalendarOccurrenceCheck>[];
+    for (final shown in entriesBetween(first, last)) {
+      final occurrence = shown.entry;
+      final key = occurrence.occurrenceKey;
+      if (key == null || occurrence.isAllDay || occurrence.resources.isEmpty) {
+        continue;
+      }
+      final from = math.max(
+        CalendarDates.dayNumber(occurrence.start),
+        firstDay,
+      );
+      final to = math.min(
+        CalendarDates.lastDayNumberOf(occurrence.start, occurrence.end),
+        lastDay,
+      );
+      var read = false;
+      for (var day = from; day <= to && !read; day++) {
+        read = isRead(CalendarDates.dateOfDayNumber(day, zone: _zone));
+      }
+      if (!read) {
+        continue;
+      }
+      CalendarOverlapCandidate<T>? candidate;
+      final problems = <CalendarScheduleProblem>[];
+      visitBooked(occurrence.resources, occurrence.start, occurrence.end, (
+        other,
+      ) {
+        if (other.id != occurrence.id &&
+            !other.isAllDay &&
+            NoOverlapsPolicy.timesOverlap(
+              occurrence.start,
+              occurrence.end,
+              other.start,
+              other.end,
+            ) &&
+            !policy.mayOverlap(
+              candidate ??= CalendarOverlapCandidate<T>(
+                start: occurrence.start,
+                end: occurrence.end,
+                entry: occurrence,
+              ),
+              other,
+            )) {
+          problems.add(CalendarScheduleOverlapRefused<T>(other));
+        }
+        return false;
+      });
+      if (problems.isNotEmpty) {
+        checks.add(
+          CalendarOccurrenceCheck(
+            key: key,
+            start: occurrence.start,
+            end: occurrence.end,
+            problems: problems,
+          ),
+        );
+      }
+    }
+    checks.sort((a, b) {
+      final order = a.start.compareTo(b.start);
+      return order != 0
+          ? order
+          : occurrenceKeyDay(a.key).compareTo(occurrenceKeyDay(b.key));
+    });
+    return checks;
+  }
+
   /// Stores [series], checking each occurrence it writes under [rules]
   /// over their horizon, and completes with what the store stored, or
   /// fails with a [CalendarSeriesRefusedException] naming the occurrences
-  /// the check refuses, changing nothing. Here it fails with an
+  /// the check, or the series source a caching store writes through,
+  /// refuses, storing nothing of the write, the days a caching store read
+  /// for it, through its check or around a named occurrence's date, filling
+  /// as any read's do. Here it fails with an
   /// [UnsupportedError], as a store that may hold no series does
   /// ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> createSeries(
@@ -746,9 +904,12 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// Writes [edit] over the occurrences its scope reaches, checking each
   /// occurrence it writes under [rules] over their horizon, and completes
   /// with what the store stored, or fails with a
-  /// [CalendarSeriesRefusedException] naming the occurrences the check
-  /// refuses, changing nothing. Here it fails with an [UnsupportedError],
-  /// as a store that may hold no series does ([allowsSeries]).
+  /// [CalendarSeriesRefusedException] naming the occurrences the check, or
+  /// the series source a caching store writes through, refuses, storing
+  /// nothing of the write, the days a caching store read for it, through
+  /// its check or around a named occurrence's date, filling as any read's
+  /// do. Here it fails with an [UnsupportedError], as a store that may hold
+  /// no series does ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> updateOccurrences(
     CalendarOccurrenceEdit<T> edit,
     CalendarSeriesRules<T> rules,
@@ -759,9 +920,12 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// Deletes the occurrence [delete] names and those its scope reaches,
   /// asking [rules]' policy whether each it removes may be deleted, and
   /// completes with what the store stored, or fails with a
-  /// [CalendarSeriesRefusedException] naming the occurrences it refuses,
-  /// changing nothing. Here it fails with an [UnsupportedError], as a store
-  /// that may hold no series does ([allowsSeries]).
+  /// [CalendarSeriesRefusedException] naming the occurrences it, or that
+  /// series source, refuses, storing nothing of the write, the days a
+  /// caching store read for it, through its check or around a named
+  /// occurrence's date, filling as any read's do. Here it fails with an
+  /// [UnsupportedError], as a store that may hold no series does
+  /// ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> deleteOccurrences(
     CalendarOccurrenceDelete delete,
     CalendarSeriesRules<T> rules,
@@ -815,15 +979,27 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
 /// entries booked on it, so [visitBooked] examines the entries of the
 /// resources it is given and no other.
 ///
+/// With [tracksSeries], it also keeps the ids of the stored occurrences of
+/// each series, by the series id of their `occurrenceKey`, which
+/// [occurrenceIdsOf] answers.
+///
 /// Days are [CalendarDates.dayNumber]s, on the clock of the entries' times.
 class CalendarEntryIndex<T> {
   /// An empty index. With [opensEveryDay], [put] opens every day an entry
   /// covers, and a day [put] or [forget] empties closes; otherwise only
-  /// [open] opens a day, and an open day stays open until [clear].
-  CalendarEntryIndex({required this.opensEveryDay});
+  /// [open] opens a day, and an open day stays open until [clear]. With
+  /// [tracksSeries], each write keeps [occurrenceIdsOf] in step.
+  CalendarEntryIndex({required this.opensEveryDay, this.tracksSeries = false});
 
   /// Whether every day a stored entry covers is open, and only those.
   final bool opensEveryDay;
+
+  /// Whether the index keeps the stored ids of each series' occurrences.
+  final bool tracksSeries;
+
+  /// The stored ids of each series' occurrences, by series id, each set
+  /// not empty; filled only with [tracksSeries].
+  final Map<String, Set<String>> _bySeries = <String, Set<String>>{};
 
   final Map<String, CalendarEntry<T>> _stored = <String, CalendarEntry<T>>{};
 
@@ -859,6 +1035,51 @@ class CalendarEntryIndex<T> {
     return _stored[id];
   }
 
+  /// The ids of the stored entries whose `occurrenceKey` names the series
+  /// [seriesId]: an unmodifiable view, which the index's later writes
+  /// change, empty where none is stored or the index does not track series
+  /// ([tracksSeries]).
+  Set<String> occurrenceIdsOf(String seriesId) {
+    final ids = _bySeries[seriesId];
+    if (ids == null) {
+      return const <String>{};
+    }
+    return UnmodifiableSetView<String>(ids);
+  }
+
+  /// Files [entry]'s id under its series, where the index tracks series and
+  /// [entry] is an occurrence.
+  void _trackSeries(CalendarEntry<T> entry) {
+    if (!tracksSeries) {
+      return;
+    }
+    final key = entry.occurrenceKey;
+    if (key == null) {
+      return;
+    }
+    (_bySeries[key.seriesId] ??= <String>{}).add(entry.id!);
+  }
+
+  /// Unfiles [entry]'s id from its series, where the index tracks series
+  /// and [entry] is an occurrence.
+  void _untrackSeries(CalendarEntry<T> entry) {
+    if (!tracksSeries) {
+      return;
+    }
+    final key = entry.occurrenceKey;
+    if (key == null) {
+      return;
+    }
+    final ids = _bySeries[key.seriesId];
+    if (ids == null) {
+      return;
+    }
+    ids.remove(entry.id);
+    if (ids.isEmpty) {
+      _bySeries.remove(key.seriesId);
+    }
+  }
+
   /// Every stored entry, in no set order.
   Iterable<CalendarEntry<T>> get storedEntries {
     return _stored.values;
@@ -889,6 +1110,7 @@ class CalendarEntryIndex<T> {
       return false;
     }
     _stored[id] = entry;
+    _trackSeries(entry);
     _showStored(id, entry);
     return true;
   }
@@ -961,6 +1183,7 @@ class CalendarEntryIndex<T> {
     final id = entry.id!;
     forget(id);
     _stored[id] = entry;
+    _trackSeries(entry);
     _showStored(id, entry);
     final first = _firstDayOf(entry);
     final last = _lastDayOf(entry);
@@ -994,6 +1217,7 @@ class CalendarEntryIndex<T> {
     for (final MapEntry(key: id, value: entry) in byId.entries) {
       final old = _stored[id];
       if (old != null) {
+        _untrackSeries(old);
         final last = _lastDayOf(old);
         for (var day = _firstDayOf(old); day <= last; day++) {
           if (_byDay.containsKey(day)) {
@@ -1003,6 +1227,7 @@ class CalendarEntryIndex<T> {
         }
       }
       _stored[id] = entry;
+      _trackSeries(entry);
       _showStored(id, entry);
       final first = _firstDayOf(entry);
       final last = _lastDayOf(entry);
@@ -1037,6 +1262,7 @@ class CalendarEntryIndex<T> {
     if (old == null) {
       return null;
     }
+    _untrackSeries(old);
     _showStored(id, null);
     final last = _lastDayOf(old);
     for (var day = _firstDayOf(old); day <= last; day++) {
@@ -1062,6 +1288,7 @@ class CalendarEntryIndex<T> {
     _showsStored.clear();
     _byResource.clear();
     _pendingByResource.clear();
+    _bySeries.clear();
   }
 
   /// Whether a write on [id] runs.
@@ -1117,17 +1344,22 @@ class CalendarEntryIndex<T> {
   }
 
   /// A new index holding each stored and pending entry through [convert],
-  /// of the same [opensEveryDay], with the pending ids locked as they are
-  /// here and [days] opened as [open] opens them, none given opening every
-  /// day an entry covers. Throws what [convert] throws, leaving this index
-  /// as it was.
+  /// of the same [opensEveryDay] and [tracksSeries], with the pending ids
+  /// locked as they are here and [days] opened as [open] opens them, none
+  /// given opening every day an entry covers. Throws what [convert] throws,
+  /// leaving this index as it was.
   CalendarEntryIndex<T> refiled(
     CalendarEntry<T> Function(CalendarEntry<T> entry) convert, {
     Iterable<int>? days,
   }) {
-    final next = CalendarEntryIndex<T>(opensEveryDay: opensEveryDay);
+    final next = CalendarEntryIndex<T>(
+      opensEveryDay: opensEveryDay,
+      tracksSeries: tracksSeries,
+    );
     for (final MapEntry(key: id, value: entry) in _stored.entries) {
-      next._stored[id] = convert(entry);
+      final converted = convert(entry);
+      next._stored[id] = converted;
+      next._trackSeries(converted);
     }
     next.open(days);
     for (final MapEntry(key: id, value: filed) in _pending.entries) {

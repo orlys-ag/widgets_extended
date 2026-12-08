@@ -67,13 +67,17 @@ export 'entries/calendar_data_source.dart'
         CalendarDaysChanged,
         CalendarEntryPut,
         CalendarEntryRemoved,
+        CalendarSeriesPut,
+        CalendarSeriesRemoved,
         CalendarSourceAvailability,
         CalendarSourceChange,
         CalendarZonedAvailabilityDaysChanged,
         CalendarZonedAvailabilitySource,
         CalendarZonedDataSource,
         CalendarZonedDaysChanged,
-        CalendarZonedRead;
+        CalendarZonedRead,
+        CalendarZonedSeriesSource,
+        CalendarZonedSeriesSourceWrite;
 export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
 export 'entries/calendar_occurrence.dart'
     show CalendarOccurrenceChange, CalendarOccurrenceKey;
@@ -158,6 +162,7 @@ export 'store/calendar_store.dart'
         CalendarEntryReader,
         CalendarHoursException,
         CalendarLoadStatus,
+        CalendarOccurrenceMissingException,
         CalendarSeriesRefusedException,
         CalendarShownEntry,
         CalendarStaleDays,

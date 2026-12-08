@@ -14,6 +14,7 @@ import '../entries/calendar_schedule.dart';
 import '../entries/calendar_series.dart';
 import '../policy/availability_rules.dart';
 import '../policy/booking.dart';
+import '../policy/edit_rules.dart';
 import '../policy/schedule_check.dart';
 import '../policy/schedule_problem.dart';
 import 'calendar_series_write.dart';
@@ -32,6 +33,39 @@ const int _blockDays = 1 << _blockShift;
 /// whatever the offsets of the series' clock and the store's, and a start
 /// a skip pushes past midnight.
 const int _margin = 3;
+
+/// What a check over a store that reads its days through a source asks of
+/// that store: the series whose occurrences the store holds that the check
+/// hides, as the edit's own series replace them, and which days the check
+/// reads before it decides.
+final class SeriesCheckReads<T> {
+  /// The reads of a check hiding the occurrences of the series [hidden]
+  /// names, recording each day [needsRead] answers true for in [toRead].
+  SeriesCheckReads({required this.hidden, required this.needsRead});
+
+  /// The ids of the series whose occurrences in the store's index the
+  /// check leaves out.
+  final Set<String> hidden;
+
+  /// Whether the day numbered `day` is one the check reads before it
+  /// decides, `availability` true where the check visits the store's
+  /// availability over it.
+  final bool Function(int day, bool availability) needsRead;
+
+  /// The day numbers a run of the check recorded, which the caller clears
+  /// between runs.
+  final Set<int> toRead = <int>{};
+
+  /// Records each day from [first] to [last] that [needsRead] answers true
+  /// for with [availability].
+  void _record(int first, int last, bool availability) {
+    for (var day = first; day <= last; day++) {
+      if (needsRead(day, availability)) {
+        toRead.add(day);
+      }
+    }
+  }
+}
 
 /// The scratch a [SeriesCheckReader] and those it skips share: the
 /// entries the write detaches, and the occurrences of the blocks a visit
@@ -56,18 +90,23 @@ final class _Scratch<T> {
 /// expands a series only over the days its rules read, and files nothing
 /// in the store.
 ///
-/// Every day is read ([isRead]), and its availability is the store's
-/// ([visitAvailability]).
+/// Without [reads], every day is read ([isRead]), and its availability is
+/// the store's ([visitAvailability]). With them, [isRead] answers the
+/// store's, the entries of the series [SeriesCheckReads.hidden] names are
+/// left out of [entries], and each read records in
+/// [SeriesCheckReads.toRead] the days of its range that
+/// [SeriesCheckReads.needsRead] answers true for.
 final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
   /// The reader over [entries], the store's entries' index, the [series]
-  /// as the write leaves them, the write's [detached] entries, and
-  /// [store]'s zone and availability.
+  /// as the write leaves them, the write's [detached] entries, [store]'s
+  /// zone and availability, and, where given, [reads].
   SeriesCheckReader({
     required CalendarEntryIndex<T> entries,
     required List<CalendarSeries<T>> series,
     required List<CalendarEntry<T>> detached,
     required CalendarStore<T> store,
-  }) : this._(entries, series, store, _Scratch<T>(detached), null);
+    SeriesCheckReads<T>? reads,
+  }) : this._(entries, series, store, _Scratch<T>(detached), null, reads);
 
   SeriesCheckReader._(
     this._entries,
@@ -75,6 +114,7 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
     this._store,
     this._scratch,
     this._skipped,
+    this._reads,
   );
 
   final CalendarEntryIndex<T> _entries;
@@ -85,10 +125,31 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
   /// The id of the entry this reader leaves out, or null.
   final String? _skipped;
 
-  /// A reader sharing this one's scratch index and filed blocks that
-  /// leaves out the entry [id].
+  /// What the check asks of a store reading through a source, or null.
+  final SeriesCheckReads<T>? _reads;
+
+  /// A reader sharing this one's scratch index, filed blocks and reads
+  /// that leaves out the entry [id].
   SeriesCheckReader<T> skipping(String id) {
-    return SeriesCheckReader<T>._(_entries, _series, _store, _scratch, id);
+    return SeriesCheckReader<T>._(
+      _entries,
+      _series,
+      _store,
+      _scratch,
+      id,
+      _reads,
+    );
+  }
+
+  /// Whether [entry], of the store's index, is left out: the skipped entry
+  /// or an occurrence of a hidden series.
+  bool _leavesOut(CalendarEntry<T> entry) {
+    if (entry.id == _skipped) {
+      return true;
+    }
+    final hidden = _reads?.hidden;
+    final key = entry.occurrenceKey;
+    return hidden != null && key != null && hidden.contains(key.seriesId);
   }
 
   /// Files the occurrences of every series over each block from the day
@@ -137,25 +198,34 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
   ) {
     final first = CalendarDates.dayNumber(start);
     final last = CalendarDates.lastDayNumberOf(start, end);
+    if (resources.isNotEmpty) {
+      _reads?._record(first, last, false);
+    }
     _file(first, last);
     final skipped = _skipped;
+    bool visitStored(CalendarEntry<T> entry) {
+      return !_leavesOut(entry) && visit(entry);
+    }
+
     bool visitOne(CalendarEntry<T> entry) {
       return entry.id != skipped && visit(entry);
     }
 
-    return _entries.visitBooked(resources, first, last, visitOne) ||
+    return _entries.visitBooked(resources, first, last, visitStored) ||
         _scratch.index.visitBooked(resources, first, last, visitOne);
   }
 
   /// Lazily, the entries with a part in the days from [start]'s to the last
   /// of [start] to [end] ([CalendarDates.lastDayNumberOf]), the one this
-  /// reader skips left out: nothing is filed until the first is read.
+  /// reader skips left out: nothing is filed, nor recorded, until the first
+  /// is read.
   Iterable<CalendarEntry<T>> entriesOver(DateTime start, DateTime end) sync* {
     final first = CalendarDates.dayNumber(start);
     final last = CalendarDates.lastDayNumberOf(start, end);
+    _reads?._record(first, last, false);
     _file(first, last);
     for (final shown in _entries.entriesBetween(first, last)) {
-      if (shown.entry.id != _skipped) {
+      if (!_leavesOut(shown.entry)) {
         yield shown.entry;
       }
     }
@@ -166,15 +236,24 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
     }
   }
 
-  /// True: the reader holds every day the store does, and the store reads
-  /// every day it is asked of ([CalendarEntryReader.isRead]) where it holds
-  /// series.
+  /// True without reads: the reader holds every day the store does, and
+  /// the in-memory store reads every day it is asked of
+  /// ([CalendarEntryReader.isRead]). With them, the store's answer, the day
+  /// recorded where [SeriesCheckReads.needsRead] answers true for it.
   @override
   bool isRead(DateTime day) {
-    return true;
+    final reads = _reads;
+    if (reads == null) {
+      return true;
+    }
+    final number = CalendarDates.dayNumber(day);
+    reads._record(number, number, false);
+    return _store.isRead(day);
   }
 
-  /// The store's availability.
+  /// The store's availability; with reads, each store day the range covers
+  /// recorded where [SeriesCheckReads.needsRead] answers true for it with
+  /// its availability visited.
   @override
   bool visitAvailability(
     DateTime start,
@@ -186,6 +265,14 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
     )
     visit,
   ) {
+    final reads = _reads;
+    if (reads != null && end.isAfter(start)) {
+      reads._record(
+        CalendarDates.dayNumber(start),
+        CalendarDates.lastDayNumberOf(start, end),
+        true,
+      );
+    }
     return _store.visitAvailability(start, end, visit);
   }
 }
@@ -211,6 +298,23 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
 /// `CalendarEditPolicy.mayDelete`, a refusal being
 /// [CalendarScheduleLocked].
 ///
+/// Given [reads], as a store reading its days through a source asks, the
+/// reader answers that store's [CalendarEntryReader.isRead], hides the
+/// occurrences of the series [SeriesCheckReads.hidden] names and records
+/// the days the check needs that are to read ([SeriesCheckReads]); and a
+/// stored entry the store answers null for, as on a day it has not read,
+/// is the origin's occurrence on the store's clock, so the occurrence is
+/// checked as a change of it. Without [reads] the check is as described
+/// above.
+///
+/// Given [rollingDays], as a store over a series source that books each
+/// occurrence as it comes within that many civil days after today asks,
+/// an occurrence starting on the store's clock after the day today plus
+/// [rollingDays] is asked under [rules] less their booking windows
+/// ([rulesWithoutBookingWindows]), and the occurrence after a last start
+/// is asked only where it starts on a day up to today plus [rollingDays].
+/// Without it every occurrence is asked under [rules].
+///
 /// Answers the checks with problems in [refused] and the others with
 /// warnings in [warned], each in the order of the occurrences' starts.
 /// Throws what a rule's hook or the payload's `==` throws.
@@ -221,6 +325,8 @@ checkSeriesEdit<T>({
   required CalendarStore<T> store,
   required CalendarEntryIndex<T> entries,
   required Iterable<CalendarSeries<T>> unchanged,
+  SeriesCheckReads<T>? reads,
+  int? rollingDays,
 }) {
   final editRules = rules.editRules.updated(
     policy: rules.editRules.policy,
@@ -228,6 +334,11 @@ checkSeriesEdit<T>({
     slotMinutes: rules.editRules.slotMinutes,
   );
   final now = rules.now;
+  final today = CalendarDates.dayNumber(now.today);
+  final rollingLast = rollingDays == null ? null : today + rollingDays;
+  final rollingRules = rollingDays == null
+      ? editRules
+      : rulesWithoutBookingWindows<T>(editRules);
   final zone = store.zone;
   final writings = <SeriesPartWriting<T>>[
     for (final part in edit.parts) SeriesPartWriting<T>(part),
@@ -243,6 +354,7 @@ checkSeriesEdit<T>({
     ],
     detached: edit.detached,
     store: store,
+    reads: reads,
   );
 
   CalendarEntry<T>? onStoreClock(CalendarEntry<T>? occurrence) {
@@ -273,13 +385,14 @@ checkSeriesEdit<T>({
       },
       ownDays: writing.ownDays,
       seriesZone: after.zone,
-      today: CalendarDates.dayNumber(now.today),
+      today: today,
       horizonDays: rules.horizonDays,
       lastStart: bookingWindowBoundsOf(
         editRules.bookingRules,
         after.resources,
         now,
       ).lastStart,
+      lastPastDay: rollingLast,
     );
     for (final day in checked.days) {
       final occurrence = onStoreClock(writing.occurrenceOn(day));
@@ -287,7 +400,10 @@ checkSeriesEdit<T>({
         continue;
       }
       final replaced = writing.originOccurrenceOn(day);
-      final stored = replaced == null ? null : store.storedEntry(replaced.id!);
+      final stored = replaced == null
+          ? null
+          : store.storedEntry(replaced.id!) ??
+                (reads == null ? null : onStoreClock(replaced));
       final booked = checked.outside.contains(day)
           ? null
           : reader.skipping(occurrence.id!);
@@ -297,7 +413,11 @@ checkSeriesEdit<T>({
           occurrence.end,
           isAllDay: occurrence.isAllDay,
         ),
-        rules: editRules,
+        rules:
+            rollingLast != null &&
+                CalendarDates.dayNumber(occurrence.start) > rollingLast
+            ? rollingRules
+            : editRules,
         now: now,
         others:
             booked?.entriesOver(occurrence.start, occurrence.end) ??
@@ -341,7 +461,14 @@ checkSeriesEdit<T>({
         ...seriesCancelledDays(origin),
       ]..sort();
       CalendarEntry<T>? removedOn(int day) {
-        return store.storedEntry(occurrenceKeyOfDay(origin.id!, day).entryId);
+        return store.storedEntry(
+              occurrenceKeyOfDay(origin.id!, day).entryId,
+            ) ??
+            (reads == null
+                ? null
+                : onStoreClock(
+                    origin.occurrenceOn(CalendarDates.dateOfDayNumber(day)),
+                  ));
       }
 
       final checked = _checkedDays<T>(
@@ -355,13 +482,14 @@ checkSeriesEdit<T>({
         entryOf: removedOn,
         ownDays: ownDays,
         seriesZone: origin.zone,
-        today: CalendarDates.dayNumber(now.today),
+        today: today,
         horizonDays: rules.horizonDays,
         lastStart: bookingWindowBoundsOf(
           editRules.bookingRules,
           origin.resources,
           now,
         ).lastStart,
+        lastPastDay: rollingLast,
       );
       for (final day in checked.days) {
         final removed = removedOn(day);
@@ -399,7 +527,8 @@ checkSeriesEdit<T>({
 /// reading [_margin] days past them and each of [ownDays] [isChecked]
 /// answers true for; and, where [lastStart] is given, the one starting
 /// first after it, the walk from its date less [_margin] and [ownDays]
-/// alike. [outside] holds those of [days] whose entry starts on no day of
+/// alike, where [lastPastDay] is null or that one starts on a day up to
+/// it. [outside] holds those of [days] whose entry starts on no day of
 /// the horizon: at most [first] and the one after [lastStart].
 ({List<int> days, Set<int> outside}) _checkedDays<T>({
   required int first,
@@ -411,6 +540,7 @@ checkSeriesEdit<T>({
   required int today,
   required int horizonDays,
   required DateTime? lastStart,
+  int? lastPastDay,
 }) {
   final days = <int>{first};
   final firstEntry = entryOf(first);
@@ -476,7 +606,12 @@ checkSeriesEdit<T>({
       }
     }
     final found = past;
-    if (found != null && days.add(found) && !inHorizon(found)) {
+    final foundStart = pastStart;
+    if (found != null &&
+        (lastPastDay == null ||
+            CalendarDates.dayNumber(foundStart!) <= lastPastDay) &&
+        days.add(found) &&
+        !inHorizon(found)) {
       outside.add(found);
     }
   }

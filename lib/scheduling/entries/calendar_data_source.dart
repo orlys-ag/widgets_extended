@@ -1,7 +1,8 @@
 /// The contract of the host's asynchronous reads and writes under the
 /// caching store, with the availability source beside it, and of the
 /// changes a source announces to it: a source on the device's clock, and
-/// its zoned counterpart on the clock of a named zone.
+/// its zoned counterpart on the clock of a named zone, with the series
+/// source beside that.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import '../dates/calendar_availability.dart';
 import '../dates/calendar_dates.dart';
 import 'calendar_entry.dart';
 import 'calendar_resource.dart';
+import 'calendar_series.dart';
 
 /// The host's store of entries, which a `CachingCalendarStore` reads by days
 /// and writes one entry at a time.
@@ -133,8 +135,9 @@ final class CalendarSourceAvailability {
 /// clock of the source that announces it: a [CalendarDaysChanged]'s and a
 /// [CalendarAvailabilityDaysChanged]'s on the device's, a
 /// [CalendarZonedDaysChanged]'s and a [CalendarZonedAvailabilityDaysChanged]'s
-/// on the zone each names, and a [CalendarEntryPut]'s entry on its
-/// source's, as that source answers entries.
+/// on the zone each names, a [CalendarEntryPut]'s entry on its source's, as
+/// that source answers entries, and a [CalendarSeriesPut]'s series on the
+/// clock of the zone it names.
 ///
 /// A stream of changes delivers them in the order the source made them, and
 /// sends a [CalendarAllChanged] after any stretch in which it may have
@@ -178,6 +181,38 @@ final class CalendarEntryRemoved<T> extends CalendarSourceChange<T> {
   const CalendarEntryRemoved(this.id);
 
   /// The removed entry's id.
+  final String id;
+}
+
+/// A [CalendarZonedSeriesSource] stores [series] under its id, created or
+/// changed: the whole series as the source now holds it, naming a zone, its
+/// own changes' times `TZDateTime`s, as the source answers series.
+final class CalendarSeriesPut<T> extends CalendarSourceChange<T> {
+  /// The change storing [series].
+  ///
+  /// Throws an [ArgumentError], in every build, naming `series` for a
+  /// series with no id.
+  CalendarSeriesPut(this.series) {
+    if (series.id == null) {
+      throw ArgumentError.value(
+        series,
+        "series",
+        "A stored series has an id.",
+      );
+    }
+  }
+
+  /// The series as the source stores it.
+  final CalendarSeries<T> series;
+}
+
+/// A [CalendarZonedSeriesSource] no longer stores a series under [id], nor
+/// any of its occurrences.
+final class CalendarSeriesRemoved<T> extends CalendarSourceChange<T> {
+  /// The change removing the series [id].
+  const CalendarSeriesRemoved(this.id);
+
+  /// The removed series' id.
   final String id;
 }
 
@@ -323,10 +358,10 @@ abstract interface class CalendarZonedDataSource<T> {
 ///
 /// [readAvailability] is asked in the same read as the entries, given the
 /// same [CalendarZonedRead] instance as [CalendarZonedDataSource.read]: the
-/// read finishes once both calls have answered, or at the first failure of
-/// either, and its error reaches the store as a failed read's does, so a
-/// day whose availability read failed is marked `readFailed` where a failed
-/// entries read would mark it. A source that changes its availability
+/// read finishes once every call of it has answered, or at the first
+/// failure of any, and its error reaches the store as a failed read's does,
+/// so a day whose availability read failed is marked `readFailed` where a
+/// failed entries read would mark it. A source that changes its availability
 /// announces it as a [CalendarZonedAvailabilityDaysChanged] or a
 /// [CalendarAvailabilityChanged] on the store's stream of changes.
 abstract interface class CalendarZonedAvailabilitySource {
@@ -344,13 +379,151 @@ abstract interface class CalendarZonedAvailabilitySource {
   Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read);
 }
 
+/// A zoned data source's series, which a source that stores series
+/// implements on the object that is its [CalendarZonedDataSource]: each a
+/// `CalendarSeries` repeating an entry on a rule, which the source holds
+/// whole, with its cancelled dates and the changes of single occurrences,
+/// beside the entries [CalendarZonedDataSource] holds.
+///
+/// The source holds each series on the clock of the zone it names, as a
+/// zoned data source holds its entries, and no time passes between it and
+/// the store on the device's clock: every series it answers or announces
+/// names a zone, and each of its own changes' times is a `TZDateTime`, of
+/// that zone or another, taken at its instant; every time a write sends is
+/// a `TZDateTime` of the store's zone. A series' civil dates, its first
+/// date, its cancelled dates, the dates of its changes and an ending's
+/// date, are the plain dates `CalendarSeries` holds, read by their year,
+/// month and day.
+///
+/// [readSeries] answers each series as the source stored it when the read
+/// was sent, as the entries of the same read are answered. [writeSeries]
+/// stores one write of series whole, or nothing, and answers in kind
+/// ([CalendarZonedSeriesSourceWrite]), giving each series the write adds
+/// an id it never gave a series before, a removed one included. A source
+/// that checks the occurrences a write stores refuses it by failing with a
+/// `CalendarSeriesRefusedException` of the occurrences that conflict.
+/// [rollingHorizonDays] tells how the source books: each occurrence as its
+/// day comes within that many days, or every occurrence when the series is
+/// stored.
+///
+/// A `CachingCalendarStore.zoned` over the [CalendarZonedDataSource] that
+/// also implements this interface asks [readSeries] in the same read as
+/// the entries, given the same [CalendarZonedRead] instance: the read
+/// finishes once every call of it has answered, or at the first failure of
+/// any, and its error reaches the store as a failed read's does, as
+/// [CalendarZonedAvailabilitySource] states. The store writes its series
+/// writes through [writeSeries], and where [rollingHorizonDays] is given,
+/// its check of a series write asks no booking window of an occurrence
+/// starting after that many days past today. It routes a `create`,
+/// `update`, `requestMove` or `requestDelete` by its id alone: an id of an
+/// occurrence's form (`CalendarOccurrenceKey.entryId`) that names no plain
+/// entry the store holds writes that occurrence through [writeSeries], so
+/// a plain entry a host creates over this source takes an id of another
+/// form. A read answering each series
+/// `==` to the store's copy costs the store the expansion of the read's
+/// own days, while one answering a series otherwise, as each read does of
+/// a source whose payload type or host rule kind has no value equality,
+/// rebuilds that series over every read day the store holds.
+///
+/// A source that changes its series announces each as a [CalendarSeriesPut]
+/// of the whole series as it now holds it, or a [CalendarSeriesRemoved] of
+/// its id, on the store's stream of changes.
+abstract interface class CalendarZonedSeriesSource<T> {
+  /// Every series making a live occurrence with any part in the instants
+  /// from `read.first` to `read.end`, an all-day one by its dates, as the
+  /// source stored them when the read was sent, each whole, once, with its
+  /// id, naming a zone, its own changes' times `TZDateTime`s; it may answer
+  /// others.
+  Future<List<CalendarSeries<T>>> readSeries(CalendarZonedRead read);
+
+  /// Stores [write] whole, or nothing, and completes with what it stored,
+  /// each series [write] sends with no id under an id the source never
+  /// gave a series before, a removed one included, or fails.
+  ///
+  /// [write]'s `series` are the series the write stores, changes or ends,
+  /// whole, one it adds with a null id; its `removed` the series it removes
+  /// whole, as held; and its `detached` the entries it makes of occurrences
+  /// leaving their series, each with a null id. The answer is a write of
+  /// the same kind: its `series` in the order sent, each with its id, a
+  /// sent id kept and one added given its id by the source, an id never
+  /// given a series before; its `removed`
+  /// the sent series' ids; and its `detached` in the order sent, each with
+  /// the id the source gives it.
+  ///
+  /// A refusal is a `CalendarSeriesRefusedException` of the occurrences
+  /// that conflict, in date order, their times `TZDateTime`s of any zone,
+  /// an occurrence of a series [write] sends with no id keyed by a series
+  /// id that the source chooses and no series of [write] has.
+  Future<CalendarZonedSeriesSourceWrite<T>> writeSeries(
+    CalendarZonedSeriesSourceWrite<T> write,
+  );
+
+  /// The civil days after today, on the clock of the store writing
+  /// through the source, within which the source books each occurrence as
+  /// it comes, 0 or more; null where it books every occurrence when the
+  /// series is stored. Today is the `today` of the current time a write
+  /// is checked at, which a store takes only on its own clock.
+  int? get rollingHorizonDays;
+}
+
+/// One write of series to a [CalendarZonedSeriesSource], or the source's
+/// answer to one: the [series] it stores, changes or ends, whole, the
+/// series it [removed] whole, and the entries it [detached] from their
+/// series as entries of their own.
+///
+/// Sent, a series it adds and each detached entry have a null id; answered,
+/// each holds the id the source stored it under. Immutable.
+@immutable
+final class CalendarZonedSeriesSourceWrite<T> {
+  /// The write of [series], [removed] and [detached], each held as an
+  /// unmodifiable copy in the order given.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `removed` for a
+  /// removed series with no id.
+  CalendarZonedSeriesSourceWrite({
+    Iterable<CalendarSeries<T>> series = const <Never>[],
+    Iterable<CalendarSeries<T>> removed = const <Never>[],
+    Iterable<CalendarEntry<T>> detached = const <Never>[],
+  }) : series = List<CalendarSeries<T>>.unmodifiable(series),
+       removed = List<CalendarSeries<T>>.unmodifiable(removed),
+       detached = List<CalendarEntry<T>>.unmodifiable(detached) {
+    for (final gone in this.removed) {
+      if (gone.id == null) {
+        throw ArgumentError.value(
+          removed,
+          "removed",
+          "A removed series has an id.",
+        );
+      }
+    }
+  }
+
+  /// The series the write stores, changes or ends, whole, in order;
+  /// unmodifiable.
+  final List<CalendarSeries<T>> series;
+
+  /// The series the write removes whole, in order; unmodifiable.
+  final List<CalendarSeries<T>> removed;
+
+  /// The entries the write makes of occurrences leaving their series, in
+  /// order; unmodifiable.
+  final List<CalendarEntry<T>> detached;
+
+  @override
+  String toString() {
+    return "CalendarZonedSeriesSourceWrite(series: $series, "
+        "removed: $removed, detached: $detached)";
+  }
+}
+
 /// The days a read asks a [CalendarZonedDataSource] and a
 /// [CalendarZonedAvailabilitySource] for, on the clock of [zone]: [first]
 /// and [last], the starts of the first and the last date there, and [end],
 /// the start of the date after the last, each a `TZDateTime` of [zone]. A
 /// `CachingCalendarStore.zoned` builds one per read, of its own zone and
-/// days, and gives the same instance to both calls; a host builds one to
-/// test its source.
+/// days, and gives the same instance to every call of the read, a
+/// [CalendarZonedSeriesSource]'s included; a host builds one to test its
+/// source.
 ///
 /// Compared by [zone], [first] and [last].
 @immutable

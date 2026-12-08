@@ -302,6 +302,8 @@ void main() {
           "CalendarDaysChanged",
           "CalendarEntryPut",
           "CalendarEntryRemoved",
+          "CalendarSeriesPut",
+          "CalendarSeriesRemoved",
           "CalendarSourceAvailability",
           "CalendarSourceChange",
           "CalendarZonedAvailabilityDaysChanged",
@@ -309,6 +311,8 @@ void main() {
           "CalendarZonedDataSource",
           "CalendarZonedDaysChanged",
           "CalendarZonedRead",
+          "CalendarZonedSeriesSource",
+          "CalendarZonedSeriesSourceWrite",
         },
         "lib/scheduling/entries/calendar_entry.dart": <String>{
           "CalendarCreateRange",
@@ -413,6 +417,7 @@ void main() {
           "CalendarEntryReader",
           "CalendarHoursException",
           "CalendarLoadStatus",
+          "CalendarOccurrenceMissingException",
           "CalendarSeriesRefusedException",
           "CalendarShownEntry",
           "CalendarStaleDays",
@@ -484,6 +489,7 @@ void main() {
       "CalendarAvailabilitySource",
       "CalendarZonedDataSource",
       "CalendarZonedAvailabilitySource",
+      "CalendarZonedSeriesSource",
     };
     final shown = <String>{
       for (final export in exportsOf(
@@ -1229,6 +1235,14 @@ void main() {
         name: "CalendarZonedAvailabilityDaysChanged",
       ),
       (
+        path: "lib/scheduling/entries/calendar_data_source.dart",
+        name: "CalendarZonedSeriesSourceWrite",
+      ),
+      (
+        path: "lib/scheduling/entries/calendar_data_source.dart",
+        name: "CalendarSeriesPut",
+      ),
+      (
         path: "lib/scheduling/dates/calendar_recurrence.dart",
         name: "CalendarDailyRecurrence",
       ),
@@ -1461,6 +1475,31 @@ void main() {
     expect(<String>[
       for (final MapEntry(key: name, value: path) in recurrence.entries)
         if (!(shownByPath[path]?.contains(name) ?? false)) name,
+    ], isEmpty);
+  });
+
+  test("SY24 the barrel shows the series source, its write, the two series "
+      "change kinds and the refusal of a missing occurrence", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarDataSource"));
+    const series = <String>[
+      "CalendarZonedSeriesSource",
+      "CalendarZonedSeriesSourceWrite",
+      "CalendarSeriesPut",
+      "CalendarSeriesRemoved",
+      "CalendarOccurrenceMissingException",
+    ];
+    expect(<String>[
+      for (final name in series)
+        if (!shown.contains(name)) name,
     ], isEmpty);
   });
 }

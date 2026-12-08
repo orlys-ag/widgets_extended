@@ -699,9 +699,9 @@ beside it where it keeps hours too, and give it to
 `CachingCalendarStore.zoned` with the site's zone. The store asks it for the
 days of the store's zone, each read stated in one `CalendarZonedRead`: the
 zone, the day starts of the first and last dates on its clock, and `end`, the
-day start after the last, the same instance given to both calls. A read
-answers the timed entries with a part in the instants from `first` to `end`,
-and the all-day entries by their dates, which an all-day entry keeps on every
+day start after the last, the same instance given to every call of a read.
+A read answers the timed entries with a part in the instants from `first` to
+`end`, and the all-day entries by their dates, which an all-day entry keeps on every
 clock. No day or time passes between the store and the source on the
 device's clock: a write sends its entry in `TZDateTime`s of the store's zone,
 and every time the source answers is a `TZDateTime`, of any zone, taken at its
@@ -915,11 +915,14 @@ it writes under the policy and booking rules of its `CalendarSeriesRules`,
 through `horizonDays` from the later of today and the first it writes, 365 by
 default. A write the rules refuse fails with a
 `CalendarSeriesRefusedException` naming each refused occurrence's
-`CalendarOccurrenceCheck`, changing nothing; one they admit completes with a
-`CalendarSeriesWrite` of the series it stored, changed or ended, those it
-removed whole, and the occurrences they warned of. A `CachingCalendarStore`
-may hold no series: its `allowsSeries` is false, and its series writes fail
-with an `UnsupportedError`. A weekly trim, one of its
+`CalendarOccurrenceCheck`, storing nothing of the write; one they admit
+completes with a `CalendarSeriesWrite` of the series it stored, changed or
+ended, those it removed whole, and the occurrences they warned of. A
+`CachingCalendarStore.zoned` over a source that is also a
+`CalendarZonedSeriesSource` holds its series, reading them with its entries
+and writing them through that source, while any other `CachingCalendarStore`
+may hold none: its `allowsSeries` is false, and its series writes fail with an
+`UnsupportedError`. A weekly trim, one of its
 occurrences moved alone, and the trims from January moved to 10:00:
 
 ```dart
@@ -975,6 +978,193 @@ final write = await store.updateOccurrences(
 // write.series: "trim", now ending on January 3, and "series-1", its
 // last six trims, at 10:00 from January 4.
 ```
+
+**Series on your server.** Where your server stores series, implement
+`CalendarZonedSeriesSource` on the object that is your
+`CalendarZonedDataSource`, and a `CachingCalendarStore.zoned` over it holds
+them: its `allowsSeries` is true, each read asks `readSeries`, given the same
+`CalendarZonedRead` as the entries, for every series making a live occurrence
+in the read's instants, and the store answers their occurrences as entries, as
+the in-memory store does. Each series write, and each `create`, `update`,
+`requestMove` or `requestDelete` of an occurrence's entry, sends `writeSeries`
+one `CalendarZonedSeriesSourceWrite`: the series the write stores, changes or
+ends, whole, a series it adds with no id; the series it removes whole; and the
+entries it detaches from their series, each with no id. The source stores the
+write whole or nothing, and answers a write of the same kind, giving each
+series and entry it added its id, a series' id one it never gave a series
+before, a removed one included. `readSeries` answers the series as the source
+stored them when the read was sent. Every series passing between them names a
+zone, and the times of its occurrences' own changes are `TZDateTime`s. While a
+write of a series is in flight, a write on another of its occurrences fails
+with a `CalendarWritePendingException`. A series write checks the occurrences
+it writes as the in-memory store's does, reading through the source the days
+its check needs; a source that checks them too refuses a write by failing with
+a `CalendarSeriesRefusedException` of the occurrences that conflict, and the
+write fails with it, storing nothing of the write. A source that books each
+occurrence only as its day comes within some days of today declares them as
+`rollingHorizonDays`, and past them the store's check asks no booking window.
+A write naming an occurrence the store does not hold, once the store has read
+the days around its date, fails with a `CalendarOccurrenceMissingException`.
+An id of an occurrence's form, `<series id>@<yyyy-mm-dd>`, names an
+occurrence, so give the plain entries you create over a series source ids of
+another form.
+Announce a change of a series as a `CalendarSeriesPut` of the whole series, or
+a `CalendarSeriesRemoved` of its id, which the store applies without a read.
+
+```dart
+/// A data source over your studio's server, which keeps its bookings and
+/// its series on the studio's clock, here in memory.
+final class StudioSource
+    implements
+        CalendarZonedDataSource<String>,
+        CalendarZonedSeriesSource<String> {
+  StudioSource(Iterable<CalendarSeries<String>> series) {
+    for (final one in series) {
+      _series[one.id!] = one;
+    }
+  }
+
+  final Map<String, CalendarEntry<String>> _entries =
+      <String, CalendarEntry<String>>{};
+  final Map<String, CalendarSeries<String>> _series =
+      <String, CalendarSeries<String>>{};
+  int _lastId = 0;
+
+  /// Each write of series it stored, as it answered it.
+  final List<CalendarZonedSeriesSourceWrite<String>> written =
+      <CalendarZonedSeriesSourceWrite<String>>[];
+
+  String _nextId() {
+    _lastId += 1;
+    return "$_lastId";
+  }
+
+  /// A timed entry by its instants, and an all-day entry by its dates,
+  /// which it keeps on every clock.
+  @override
+  Future<List<CalendarEntry<String>>> read(CalendarZonedRead read) async {
+    final firstDay = CalendarDates.dayNumber(read.first);
+    final lastDay = CalendarDates.dayNumber(read.last);
+    return <CalendarEntry<String>>[
+      for (final entry in _entries.values)
+        if (entry.isAllDay
+            ? CalendarDates.dayNumber(entry.start) <= lastDay &&
+                  CalendarDates.dayNumber(entry.end) > firstDay
+            : entry.start.isBefore(read.end) && entry.end.isAfter(read.first))
+          entry,
+    ];
+  }
+
+  /// Every series it keeps: a source may answer series with no occurrence
+  /// in the read.
+  @override
+  Future<List<CalendarSeries<String>>> readSeries(
+    CalendarZonedRead read,
+  ) async {
+    return _series.values.toList();
+  }
+
+  /// Stores [write] whole, giving an id to each series it adds and to each
+  /// entry it detaches, and answers what it stored.
+  @override
+  Future<CalendarZonedSeriesSourceWrite<String>> writeSeries(
+    CalendarZonedSeriesSourceWrite<String> write,
+  ) async {
+    final stored = CalendarZonedSeriesSourceWrite<String>(
+      series: <CalendarSeries<String>>[
+        for (final series in write.series)
+          series.id == null ? series.copyWith(id: _nextId()) : series,
+      ],
+      removed: write.removed,
+      detached: <CalendarEntry<String>>[
+        for (final entry in write.detached) entry.copyWith(id: _nextId()),
+      ],
+    );
+    for (final series in stored.removed) {
+      _series.remove(series.id);
+    }
+    for (final series in stored.series) {
+      _series[series.id!] = series;
+    }
+    for (final entry in stored.detached) {
+      _entries[entry.id!] = entry;
+    }
+    written.add(stored);
+    return stored;
+  }
+
+  /// None: it books every occurrence when it stores a series.
+  @override
+  int? get rollingHorizonDays {
+    return null;
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) async {
+    final entry = draft.copyWith(id: _nextId());
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) async {
+    _entries[entry.id!] = entry;
+    return entry;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    _entries.remove(id);
+  }
+}
+```
+
+A studio's weekly standup, through a store on New York's clock over that
+source, with one of its occurrences moved:
+
+```dart
+final studio = tz.getLocation("America/New_York");
+final standup = CalendarSeries<String>(
+  id: "standup",
+  start: tz.TZDateTime(studio, 2026, 12, 7, 9),
+  end: tz.TZDateTime(studio, 2026, 12, 7, 10),
+  rule: CalendarWeeklyRecurrence(
+    weekdays: CalendarWeekdaySet.of(const <int>[0]),
+  ),
+  zone: studio,
+  title: "Standup",
+  color: const Color(0xFF3366CC),
+  payload: "studio",
+);
+final source = StudioSource(<CalendarSeries<String>>[standup]);
+final store = CachingCalendarStore<String>.zoned(
+  dataSource: source,
+  zone: studio,
+);
+store.show(DateTime(2026, 12, 7), DateTime(2026, 12, 13));
+final moved = await store.requestMove(
+  standup
+      .occurrenceOn(DateTime(2026, 12, 7))!
+      .copyWith(
+        start: tz.TZDateTime(studio, 2026, 12, 7, 11),
+        end: tz.TZDateTime(studio, 2026, 12, 7, 12),
+      ),
+);
+// moved: standup@2026-12-07 at 11:00 to 12:00 on New York's clock, the
+// occurrence's own time. source.written: one write, of the standup
+// series holding that change.
+```
+
+**Conflict reports.** A store that may hold series (`allowsSeries`) reports
+the occurrences that conflict with other bookings. Give its `conflictPolicy` a
+policy, such as `NoResourceOverlapsPolicy`, and `occurrenceConflictsBetween`
+answers a `CalendarOccurrenceCheck` of each timed occurrence with a part in a
+day of the range the store has read that shares a resource's time with a timed
+entry booked on it where the policy refuses that, its problems a
+`CalendarScheduleOverlapRefused` per such entry, in the order of the
+occurrences' starts. It is worked out when asked, from what the store holds,
+and asks no booking rule; setting another policy notifies the store's
+listeners.
 
 ## Calendar
 

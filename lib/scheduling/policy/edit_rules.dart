@@ -154,7 +154,7 @@ final class CalendarEarliestStart {
 /// answers the calendar gives.
 ///
 /// Two compare equal where their type arguments, policies, hours and slot
-/// lengths do.
+/// lengths do, and where both or neither leave out the booking windows.
 @immutable
 final class CalendarEditRules<T> {
   /// The rules of [policy] in [hours] and slots of [slotMinutes], reading
@@ -186,8 +186,9 @@ final class CalendarEditRules<T> {
     this.dayLimit,
     this.allowsOverlaps,
     this.refusesOverlapsByResource,
-    this.bookingRules,
-  ) {
+    this.bookingRules, {
+    bool withoutBookingWindows = false,
+  }) : _withoutBookingWindows = withoutBookingWindows {
     if (!CalendarDates.slotMinuteChoices.contains(slotMinutes)) {
       throw ArgumentError.value(
         slotMinutes,
@@ -237,7 +238,14 @@ final class CalendarEditRules<T> {
   /// [policy]'s [CalendarEditPolicy.bookingRules], as it answered when
   /// these rules were made, in order; unmodifiable. [admitsBooking] and
   /// [bookingAnswerOf] ask them, and [firstSlot] where it is told the time.
+  /// In the rules a caching store's series check asks of an occurrence past
+  /// its series source's rolling booking horizon, those less its
+  /// `CalendarBookingWindowRule`s.
   final List<CalendarBookingRule<T>> bookingRules;
+
+  /// Whether these rules leave out the `CalendarBookingWindowRule`s of
+  /// [policy]'s booking rules ([rulesWithoutBookingWindows]).
+  final bool _withoutBookingWindows;
 
   /// The rules of [policy] in [hours] and slots of [slotMinutes]: these
   /// rules where all three equal theirs; where only [policy] does, these
@@ -272,6 +280,7 @@ final class CalendarEditRules<T> {
       allowsOverlaps,
       refusesOverlapsByResource,
       bookingRules,
+      withoutBookingWindows: _withoutBookingWindows,
     );
   }
 
@@ -939,12 +948,13 @@ final class CalendarEditRules<T> {
         other is CalendarEditRules<T> &&
         other.policy == policy &&
         other.hours == hours &&
-        other.slotMinutes == slotMinutes;
+        other.slotMinutes == slotMinutes &&
+        other._withoutBookingWindows == _withoutBookingWindows;
   }
 
   @override
   int get hashCode {
-    return Object.hash(policy, hours, slotMinutes);
+    return Object.hash(policy, hours, slotMinutes, _withoutBookingWindows);
   }
 
   @override
@@ -1052,4 +1062,35 @@ bool _startsIn(List<({DateTime start, DateTime end})> windows, DateTime start) {
     }
   }
   return false;
+}
+
+/// [rules] less the `CalendarBookingWindowRule`s of their
+/// [CalendarEditRules.bookingRules], the rules a caching store's series
+/// check asks of an occurrence past its series source's rolling booking
+/// horizon: [rules] itself where none of them is one, and otherwise rules
+/// of [rules]' policy, hours and slots, with the day limit and the answers
+/// on overlaps [rules] read, holding their other booking rules in order.
+/// A window refuses only through its range hook, which those booking rules
+/// surface, so these rules ask the policy every other question as [rules]
+/// do; they equal no rules the constructor makes.
+CalendarEditRules<T> rulesWithoutBookingWindows<T>(CalendarEditRules<T> rules) {
+  if (!rules.bookingRules.any((rule) {
+    return rule is CalendarBookingWindowRule<T>;
+  })) {
+    return rules;
+  }
+  return CalendarEditRules<T>._(
+    rules.policy,
+    rules.hours,
+    rules.slotMinutes,
+    rules.dayLimit,
+    rules.allowsOverlaps,
+    rules.refusesOverlapsByResource,
+    List<CalendarBookingRule<T>>.unmodifiable(
+      rules.bookingRules.where((rule) {
+        return rule is! CalendarBookingWindowRule<T>;
+      }),
+    ),
+    withoutBookingWindows: true,
+  );
 }
