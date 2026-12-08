@@ -524,6 +524,39 @@ void main() {
       );
     });
 
+    test("of a create, keyed by an id picked as the refusal arrives, past a "
+        "series a read recorded during the source call", () async {
+      final source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+      final store = seriesStoreOf(source);
+      showWeek1(store);
+      lastRead(source).answer();
+      await settle();
+      final write = store.createSeries(weekly(id: null), unrestricted);
+      expect(source.heldSeriesWrites, hasLength(1));
+      expect(source.seriesWrites.single.series.single.id, isNull);
+      store.prefetch(date(2027, 1, 4), date(2027, 1, 10));
+      lastRead(source).answer(
+        series: <CalendarSeries<String>>[
+          weekly(id: "series-1", first: date(2027, 1, 4)),
+        ],
+      );
+      await settle();
+      expect(store.storedSeries("series-1"), isNotNull);
+      source.heldSeriesWrites.single.completeError(
+        CalendarSeriesRefusedException(<CalendarOccurrenceCheck>[
+          refusedAt("new@2028-01-03", utc(2028, 1, 3, 14)),
+        ]),
+      );
+      await expectLater(
+        write,
+        throwsA(
+          isA<CalendarSeriesRefusedException>().having((error) {
+            return error.refused.single.key.entryId;
+          }, "key", "series-2@2028-01-03"),
+        ),
+      );
+    });
+
     test("refuses a check at a plain time", () async {
       final (:source, :store) = shown(series: const <CalendarSeries<String>>[]);
       source.writeError = CalendarSeriesRefusedException(
@@ -1861,6 +1894,148 @@ void main() {
       });
     });
   });
+
+  group("CSW18 a write of a series locks it from its call to its end", () {
+    test("a series write waiting on a create refuses every other write on "
+        "its series' occurrences", () async {
+      final (:source, :store) = shown();
+      source.holdsSeriesWrites = true;
+      final create = store.createSeries(weekly(id: null), unrestricted);
+      expect(source.seriesWrites, hasLength(1));
+      final updated = store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: movedTo(occurrenceOn(store, 7), ny(2026, 12, 7, 10)),
+          scope: CalendarEditScope.all,
+        ),
+        unrestricted,
+      );
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      expect(store.isPending("standup@2026-12-07"), isTrue);
+      final calls = source.calls;
+      final on14 = occurrenceOn(store, 14);
+      await expectLater(
+        store.updateOccurrences(
+          CalendarOccurrenceEdit<String>(
+            entry: on14.copyWith(title: "Retro"),
+            scope: CalendarEditScope.thisOccurrence,
+          ),
+          unrestricted,
+        ),
+        throwsA(pendingOf("standup@2026-12-07")),
+      );
+      await expectLater(
+        store.deleteOccurrences(
+          CalendarOccurrenceDelete(
+            id: on14.id!,
+            scope: CalendarEditScope.thisOccurrence,
+          ),
+          unrestricted,
+        ),
+        throwsA(pendingOf("standup@2026-12-07")),
+      );
+      await expectLater(
+        store.requestMove(movedTo(on14, ny(2026, 12, 14, 11))),
+        throwsA(pendingOf("standup@2026-12-07")),
+      );
+      expect(source.calls, calls);
+      source.heldSeriesWrites.first.complete(
+        source.storedWrite(source.seriesWrites.first),
+      );
+      await create;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      final sent = source.seriesWrites.last.series.single;
+      expect(sent.id, "standup");
+      expect(sent.startMinute, 600);
+      source.heldSeriesWrites.last.complete(
+        source.storedWrite(source.seriesWrites.last),
+      );
+      expect((await updated).series.single, sent);
+    });
+
+    test("a create under the id of a series whose write of an occurrence "
+        "reads is refused before that read answers", () async {
+      final (:source, :store, :taken) = await droppedSeriesStore(standup);
+      final reads = heldReadsOf(source).length;
+      final write = store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: taken[14]!.copyWith(title: "Retro"),
+          scope: CalendarEditScope.thisOccurrence,
+        ),
+        unrestricted,
+      );
+      expect(heldReadsOf(source), hasLength(reads + 1));
+      final calls = source.calls;
+      await expectLater(
+        store.createSeries(standup, unrestricted),
+        throwsA(pendingOf("standup@2026-12-14")),
+      );
+      expect(source.calls, calls);
+      heldReadsOf(source).last.answer(
+        series: <CalendarSeries<String>>[standup],
+      );
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      await write;
+    });
+
+    test("a create of a series under its id locks that id", () async {
+      final (:source, :store) = shown();
+      source.holdsSeriesWrites = true;
+      final gym = gymSeries;
+      final create = store.createSeries(gym, unrestricted);
+      expect(source.seriesWrites, hasLength(1));
+      final calls = source.calls;
+      final retitle = CalendarOccurrenceEdit<String>(
+        entry: gym.occurrenceOn(date(2026, 12, 29))!.copyWith(title: "Spin"),
+        scope: CalendarEditScope.thisOccurrence,
+      );
+      await expectLater(
+        store.createSeries(gym, unrestricted),
+        throwsA(pendingOf("gym")),
+      );
+      await expectLater(
+        store.updateOccurrences(retitle, unrestricted),
+        throwsA(pendingOf("gym")),
+      );
+      expect(source.calls, calls);
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+      await create;
+      final updated = store.updateOccurrences(retitle, unrestricted);
+      await settle();
+      expect(source.calls, calls + 1);
+      expect(source.seriesWrites, hasLength(2));
+      final sent = source.seriesWrites.last.series.single;
+      expect(sent.id, "gym");
+      expect(sent.changes.keys, <DateTime>[date(2026, 12, 29)]);
+      expect(sent.changes[date(2026, 12, 29)]!.title, "Spin");
+      source.heldSeriesWrites.last.complete(
+        source.storedWrite(source.seriesWrites.last),
+      );
+      expect((await updated).series.single, sent);
+    });
+  });
+}
+
+/// A matcher of a [CalendarWritePendingException] of [id].
+Matcher pendingOf(String id) {
+  return isA<CalendarWritePendingException>().having((error) {
+    return error.id;
+  }, "id", id);
+}
+
+/// `gym`, a weekly series of that id on [stylistB] on Tuesdays 09:00 to
+/// 10:00 New York from 2026-12-29, never ending, naming New York.
+CalendarSeries<String> get gymSeries {
+  return weekly(
+    id: "gym",
+    first: date(2026, 12, 29),
+    rule: CalendarWeeklyRecurrence(weekdays: CalendarWeekdaySet.of(<int>[1])),
+    resources: <CalendarResource>{stylistB},
+  );
 }
 
 /// The day number of 2026-12-[day].

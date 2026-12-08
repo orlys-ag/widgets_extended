@@ -156,13 +156,20 @@ final class CalendarSeriesRefusedException extends CalendarStoreException {
 
 /// The entry [id] has a write in flight, so the store sends no other on it,
 /// nor, where that write is a caching store's write of a series, on another
-/// occurrence of that series.
+/// occurrence of that series or a create of a series under that series'
+/// id; or [id] is a series whose create a caching store has in flight, so
+/// it sends no write on an occurrence of that series nor another create of
+/// it.
 final class CalendarWritePendingException extends CalendarStoreException {
   /// The refusal of a write on [id], which has one in flight, or on another
-  /// occurrence of a series whose write names [id].
+  /// occurrence of a series whose write names [id], or of a create of that
+  /// series; or, where [id] is a series whose create a caching store has in
+  /// flight, of a write on an occurrence of that series or of another
+  /// create of it.
   const CalendarWritePendingException(this.id);
 
-  /// The id of the entry whose write is in flight.
+  /// The id of the entry whose write is in flight, or of the series whose
+  /// create a caching store has in flight.
   final String id;
 
   @override

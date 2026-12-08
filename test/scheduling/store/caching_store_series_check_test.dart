@@ -1376,4 +1376,37 @@ void main() {
       expect(source.seriesWrites, isEmpty);
     });
   });
+
+  test("CSC27 a create's provisional id is picked anew after its check's "
+      "reads, past a series they recorded", () async {
+    final held = Held(
+      series: <CalendarSeries<String>>[
+        weekly(id: "series-1", first: date(2027, 1, 4)),
+      ],
+    );
+    final source = sourceOf(held);
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    Object? caught;
+    try {
+      await store.createSeries(weekly(id: null), noOverlaps());
+    } on CalendarSeriesRefusedException catch (error) {
+      caught = error;
+    }
+    expect(store.storedSeries("series-1"), isNotNull);
+    expect(source.seriesWrites, isEmpty);
+    final refused = (caught! as CalendarSeriesRefusedException).refused;
+    expect(<String>[for (final check in refused) check.key.entryId], <String>[
+      for (
+        var day = dayOf(date(2027, 1, 4));
+        day <= dayOf(date(2027, 12, 6));
+        day += 7
+      )
+        CalendarOccurrenceKey(
+          seriesId: "series-2",
+          date: CalendarDates.dateOfDayNumber(day),
+        ).entryId,
+    ]);
+    expect(refused.first.problems, contains(overlapOf("series-1@2027-01-04")));
+  });
 }

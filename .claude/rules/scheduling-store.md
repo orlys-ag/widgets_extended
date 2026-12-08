@@ -251,9 +251,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   whose expansion throws storing nothing and taken as every entry changed,
   as is an entry put or removal naming an occurrence; a store over no
   series source ignores both. The series writes over such a store lock the
-  series they name by its id, refusing a write on another of its
-  occurrences with a `CalendarWritePendingException` of the occurrence the
-  write names, and mark that occurrence pending through the index. Each
+  series they name by its id, a `createSeries` with a given id locking
+  that id, from the call to the end, refusing at its call a write on
+  another occurrence of a locked series, and a create of a series under a
+  locked id, with a `CalendarWritePendingException` of the id the lock
+  names, the occurrence the write names or the created series' id, and
+  mark that occurrence pending through the index. Each
   waits for the writes in flight at its call to end; where the store holds
   no record of the named occurrence's series it reads the days from two
   before the key's date to two after that a drop or a withheld value
@@ -261,8 +264,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   one read per run, and once they answer refuses it with a
   `CalendarOccurrenceMissingException` where the series is still not held
   or makes no live occurrence of that date. After every wait the call's
-  refusals run again and the edit is computed again where the series'
-  record changed. Its check then reads through the store each day it needs
+  refusals of an id and of a history lock run again, and the edit is
+  computed again from the records the store then holds, its provisional
+  ids picked anew. Its check then reads through the store each day it needs
   on which what it asks is unknown to the store: an unread day, one a drop
   emptied since its last fill, and, where the check visits the store's
   availability over it and the store reads availability, one marked
@@ -285,8 +289,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   tick and its occurrences stored, the shown range's changed days read
   once after the whole answer. A source's refusal fails the write in the
   store's form, its times in the store's zone and an occurrence of the
-  series the write adds keyed by that series' provisional `series-<n>`
-  id; one at a plain time fails it with an `ArgumentError` naming `start`
+  series the write adds keyed by a provisional `series-<n>` id picked as
+  the refusal arrives, one no record, held entry or tracked id then has;
+  one at a plain time fails it with an `ArgumentError` naming `start`
   or `end`. An answer of another count of series, a changed sent id, a
   series with no id or two of one id, other removed series or detached
   entries than sent, a series naming no zone, a plain own time or a series
@@ -294,7 +299,9 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `create`, `update`, `requestMove` or `requestDelete` is routed by its id
   alone: one whose id has an occurrence's form and names no plain entry
   the store holds writes that occurrence alone, as the in-memory store's
-  occurrence writes do, through one `writeSeries` of its series sent with
+  occurrence writes do, refused first, at its call, with a
+  `CalendarWritePendingException` of the id the lock names where a write
+  in flight locks its series, through one `writeSeries` of its series sent with
   no check and its answer decided as a series write's, locking the series
   and marking the occurrence pending as a series write does, a move
   showing its requested entry; where the store holds no record of the

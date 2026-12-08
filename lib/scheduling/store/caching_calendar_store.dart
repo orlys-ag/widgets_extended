@@ -176,10 +176,12 @@ typedef _SeriesTime<T> = ({
   int? checksReadsAfter,
 });
 
-/// A series write in flight on a series ([CachingCalendarStore._seriesLocks]):
-/// the occurrence it names, null for none, and the clock its source write
-/// was sent at, null until it is sent.
-typedef _SeriesLock = ({String? named, int? sentAt});
+/// A write of a series in flight on a series
+/// ([CachingCalendarStore._seriesLocks]): the id the refusal of another
+/// write on the series names, the occurrence the write names or, for a
+/// create of a series under a given id, that id; and the clock its source
+/// write was sent at, null until it is sent.
+typedef _SeriesLock = ({String named, int? sentAt});
 
 /// What a read's answer does to the series a store over a series source
 /// holds, worked out before anything of the answer is applied
@@ -289,9 +291,10 @@ final class _SeriesWrite<T> extends _WriteOfSeries<T> {
   final Completer<CalendarSeriesWrite<T>> done =
       Completer<CalendarSeriesWrite<T>>();
 
-  /// The edit last computed, and the record value it was computed from.
+  /// The edit computed since the call or the last wait, which every wait
+  /// clears, so the edit is computed again from the records the store
+  /// then holds, its provisional ids picked anew.
   SeriesEdit<T>? computed;
-  CalendarSeries<T>? computedFrom;
 
   /// The days of the runs the check sent or took a read for, once those
   /// reads answered, which the check reads no more.
@@ -753,13 +756,19 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 ///
 /// The series writes over a series source, [createSeries],
 /// [updateOccurrences] and [deleteOccurrences], lock the series they name,
-/// refusing every other write on its occurrences with a
-/// [CalendarWritePendingException], and mark the occurrence they name
-/// pending, showing it as stored, until they end. Each waits for every
-/// write in flight at its call to end, and where the store holds no record
-/// of the named occurrence's series, for a read of each of the days around
-/// its date that the store has not read there or that a drop emptied since
-/// they were filled; it then checks each occurrence it writes over the
+/// a [createSeries] of a series with an id locking that id, from the call
+/// until they end: every other write on an occurrence of a locked series,
+/// and every create of a series under a locked id, sends nothing and fails
+/// with a [CalendarWritePendingException] of the id the lock names, the
+/// named occurrence or the created series' id. They mark the occurrence
+/// they name pending, showing it as stored, until they end. Each waits for
+/// every write in flight at its call to end, and where the store holds no
+/// record of the named occurrence's series, for a read of each of the days
+/// around its date that the store has not read there or that a drop
+/// emptied since they were filled; after every wait it computes its edit
+/// again from the series as the store then holds it, a series it adds
+/// named anew by the next `series-<n>` no series the store holds has. It
+/// then checks each occurrence it writes over the
 /// store as the write leaves it, as [CalendarStore.updateOccurrences]
 /// states, reading through the store, before it decides, each day the
 /// check needs on which what it asks is unknown to the store: an unread
@@ -780,8 +789,9 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// occurrences stored. The write completes with the source's answer all
 /// the same. A source's [CalendarSeriesRefusedException] fails the write
 /// in the store's form: its times in the store's zone, and an occurrence of
-/// the series the write adds keyed by that series' provisional
-/// `series-<n>` id, as the store's check keys it.
+/// the series the write adds keyed by a provisional `series-<n>` id picked
+/// as the refusal arrives, one no series the store then holds has, as the
+/// store's check keys it.
 ///
 /// Over a series source, a [create], an [update], a [requestMove] or a
 /// [requestDelete] is routed by its id alone. One whose id has the form of
@@ -4047,9 +4057,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Over a [CalendarZonedSeriesSource], stores [series] through it, as the
-  /// series writes over a series source do ([CachingCalendarStore]): waits
-  /// for every write in flight at the call to end, checks each occurrence
-  /// it writes under [rules], reading the days the check needs, and sends
+  /// series writes over a series source do ([CachingCalendarStore]): where
+  /// [series] has an id, locks it from the call until the write ends, so
+  /// every write on an occurrence of a series of that id and every other
+  /// create of it fails meanwhile with a [CalendarWritePendingException]
+  /// of that id; waits for every write in flight at the call to end, checks
+  /// each occurrence it writes under [rules], reading the days the check
+  /// needs, and sends
   /// one [CalendarZonedSeriesSource.writeSeries], completing with the
   /// source's answer, its series with the id the source gave it. It sends
   /// nothing and fails with a [StateError] after [dispose], and where
@@ -4179,13 +4193,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       _seriesWriting++;
       _writeEnds.add(write.end);
       final key = write.key;
-      if (key != null) {
-        write.locked = key.seriesId;
-        _seriesLocks[key.seriesId] = (named: write.named, sentAt: null);
-        if (_index.lock(write.named!, null)) {
-          write.marked = true;
-          _notify();
-        }
+      final locked = key?.seriesId ?? write.series?.id;
+      if (locked != null) {
+        write.locked = locked;
+        _seriesLocks[locked] = (named: write.named ?? locked, sentAt: null);
+      }
+      if (key != null && _index.lock(write.named!, null)) {
+        write.marked = true;
+        _notify();
       }
       final waits = <Future<void>>[];
       if (writesAtCall.isNotEmpty) {
@@ -4246,7 +4261,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final lock = atCall ? _seriesLocks[given] : null;
       if (lock != null) {
         return (
-          error: CalendarWritePendingException(lock.named ?? given),
+          error: CalendarWritePendingException(lock.named),
           toRead: null,
         );
       }
@@ -4283,7 +4298,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final lock = _seriesLocks[key.seriesId];
       if (lock != null) {
         return (
-          error: CalendarWritePendingException(lock.named ?? id),
+          error: CalendarWritePendingException(lock.named),
           toRead: null,
         );
       }
@@ -4435,23 +4450,34 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// store as it now is, or the days around the key's date it reads first
   /// where the store holds no record of the key's series
   /// ([_occurrenceDaysToRead]), deferring to them each refusal that reads
-  /// the record. In the in-memory store's order: an occurrence of a series
-  /// of no record and no such day to read, or for an update, a move or a
-  /// delete, one the record makes no live occurrence of, with a
+  /// the record. First, at the call ([atCall]) alone, a series a write of
+  /// a series locks, whether or not the index holds the occurrence, or a
+  /// pending occurrence, with a [CalendarWritePendingException] of the id
+  /// that lock names. Then, in the in-memory store's order: an occurrence
+  /// of a series of no record and no such day to read, or for an update, a
+  /// move or a delete, one the record makes no live occurrence of, with a
   /// [CalendarOccurrenceMissingException]; an update's or a move's times
   /// outside [hours], unless they keep the start, the end and the kind of
   /// the occurrence as the store shows it, with a
-  /// [CalendarHoursException]; a create of a date the series does not make
-  /// or of a live occurrence's id, with an [ArgumentError] naming `draft`;
-  /// and at the call ([atCall]), a series under a write or a pending
-  /// occurrence, with a [CalendarWritePendingException]. Where all pass,
-  /// the occurrence is as the store shows it, which [write] keeps.
+  /// [CalendarHoursException]; and a create of a date the series does not
+  /// make or of a live occurrence's id, with an [ArgumentError] naming
+  /// `draft`. Where all pass, the occurrence is as the store shows it,
+  /// which [write] keeps.
   ({Object? error, List<int>? toRead}) _occurrenceWriteRefusal(
     _OccurrenceWrite<T> write, {
     required bool atCall,
   }) {
     final id = write.named!;
     final key = write.key!;
+    if (atCall) {
+      final lock = _seriesLocks[key.seriesId];
+      if (lock != null) {
+        return (error: CalendarWritePendingException(lock.named), toRead: null);
+      }
+      if (_index.isPending(id)) {
+        return (error: CalendarWritePendingException(id), toRead: null);
+      }
+    }
     final record = _series[key.seriesId];
     List<int>? toRead;
     if (record == null) {
@@ -4493,18 +4519,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         }
       }
       write.shown = shown;
-    }
-    if (atCall) {
-      final lock = _seriesLocks[key.seriesId];
-      if (lock != null) {
-        return (
-          error: CalendarWritePendingException(lock.named ?? id),
-          toRead: null,
-        );
-      }
-      if (_index.isPending(id)) {
-        return (error: CalendarWritePendingException(id), toRead: null);
-      }
     }
     return (error: null, toRead: toRead);
   }
@@ -4685,6 +4699,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       switch (write) {
         case _SeriesWrite<T>():
+          write.computed = null;
           _checkSeriesWrite(write);
         case _OccurrenceWrite<T>():
           final SeriesEdit<T> edit;
@@ -4763,25 +4778,27 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// [write]'s edit, computed from the record of the series it names, or
-  /// for a create from its series, and computed again where that record
-  /// changed since; a series added names the next `series-<n>` and a
-  /// detached entry the next `entry-<n>` no record, held entry or tracked
-  /// id has, each provisional ([_SeriesWrite.provisional]).
+  /// for a create from its series, once since the call or the last wait
+  /// ([_SeriesWrite.computed]); a series added names the next `series-<n>`
+  /// and a detached entry the next `entry-<n>` that no record, held entry
+  /// or tracked id has as it is computed, each provisional
+  /// ([_SeriesWrite.provisional]), so none names a series a read recorded
+  /// while the write waited.
   ///
   /// Throws what [editOfOccurrence], [editOfOccurrences],
   /// [deleteOfOccurrences] and [zonedEntryOf] throw.
   SeriesEdit<T> _seriesEditOf(_SeriesWrite<T> write) {
-    final created = write.series;
-    if (created != null) {
-      return write.computed ??= _createEditOf(write, created);
-    }
-    final key = write.key!;
-    final record = _series[key.seriesId]!.value;
     final computed = write.computed;
-    if (computed != null && identical(write.computedFrom, record)) {
+    if (computed != null) {
       return computed;
     }
     write.provisional.clear();
+    final created = write.series;
+    if (created != null) {
+      return write.computed = _createEditOf(write, created);
+    }
+    final key = write.key!;
+    final record = _series[key.seriesId]!.value;
     final shown = write.shown!;
     final edit = write.edit;
     final SeriesEdit<T> next;
@@ -4818,7 +4835,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       );
     }
     write.computed = next;
-    write.computedFrom = record;
     return next;
   }
 
@@ -4878,7 +4894,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final sentAt = ++_clock;
     final locked = write.locked;
     if (locked != null) {
-      _seriesLocks[locked] = (named: write.named, sentAt: sentAt);
+      _seriesLocks[locked] = (
+        named: _seriesLocks[locked]!.named,
+        sentAt: sentAt,
+      );
     }
     final provisional = write.provisional;
     final CalendarZonedSeriesSourceWrite<T> sent;
@@ -5011,8 +5030,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [error], a series source's failure of [sent], in the store's form: a
   /// [CalendarSeriesRefusedException] of the source's checks, in their
   /// order, each check's times taken to the store's zone at their instants
-  /// and a key naming no series [sent] sends re-keyed to the provisional id
-  /// of the series [edit] adds, as the store's check keys it; any other
+  /// and a key naming no series [sent] sends re-keyed to a provisional id
+  /// of the series [edit] adds, picked as the refusal arrives: the next
+  /// `series-<n>` that no record, held entry or tracked id then has, so no
+  /// key names a series a read recorded during the source call; any other
   /// error as it is. A check with a time that is not a `TZDateTime` gives
   /// an [ArgumentError] naming `start` or `end`, and one keyed to no sent
   /// series where [edit] adds none a [StateError].
@@ -5029,13 +5050,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       for (final series in sent.series) ?series.id,
       for (final series in sent.removed) series.id!,
     };
+    final adds = edit.parts.any((part) {
+      return provisional.contains(part.after?.id);
+    });
     String? added;
-    for (final part in edit.parts) {
-      final id = part.after?.id;
-      if (provisional.contains(id)) {
-        added = id;
-      }
-    }
     final zone = this.zone!;
     final refused = <CalendarOccurrenceCheck>[];
     for (final check in error.refused) {
@@ -5053,12 +5071,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       var key = check.key;
       if (!sentIds.contains(key.seriesId)) {
-        if (added == null) {
+        if (!adds) {
           return StateError(
             "The series source refused the occurrence ${key.entryId} of a "
             "series the write sends no id of, where it adds none.",
           );
         }
+        added ??= _provisionalSeriesId(<String>{});
         key = CalendarOccurrenceKey(seriesId: added, date: key.date);
       }
       refused.add(
@@ -5514,7 +5533,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (lock == null) {
       return null;
     }
-    return lock.named ?? id;
+    return lock.named;
   }
 
   /// A future failing with [error], a refused write's, with the stack
