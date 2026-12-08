@@ -75,6 +75,7 @@ export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
 export 'material/calendar_labeled_form_field.dart'
     show CalendarLabeledFormField;
+export 'material/calendar_repeat_field.dart' show CalendarRepeatField;
 export 'material/calendar_schedule_editor.dart'
     show CalendarScheduleEditor, CalendarScheduleEditorState;
 export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;

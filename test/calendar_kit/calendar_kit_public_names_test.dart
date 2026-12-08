@@ -98,6 +98,7 @@ void main() {
       CalendarEntryFormRefusal,
       CalendarEntryKind<String>,
       CalendarLabeledFormField,
+      CalendarRepeatField,
       CalendarEntryForm<String>,
       CalendarSchemaFormDelegate<String>,
       CalendarFormFieldSpec,
