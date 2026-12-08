@@ -249,4 +249,67 @@ void main() {
       "Book no more than 30 days ahead.",
     );
   });
+
+  test("LC6 the English default of the repeat field's labels, counts and "
+      "tooltips, of the edit-scope choice, of a refused series write and of "
+      "the repeat a Save can no longer write", () {
+    const strings = DefaultCalendarKitLocalizations();
+    expect(strings.repeatLabel, "Repeat");
+    expect(strings.doesNotRepeatLabel, "Does not repeat");
+    expect(strings.repeatIntervalLabel, "Every");
+    expect(strings.repeatWeekdaysLabel, "On");
+    expect(strings.repeatEndsLabel, "Ends");
+    expect(strings.repeatEndsNeverLabel, "Never");
+    expect(strings.repeatEndsOnDateLabel, "On date");
+    expect(strings.repeatEndsAfterCountLabel, "After");
+    expect(strings.repeatIntervalDays(1), "1 day");
+    expect(strings.repeatIntervalDays(2), "2 days");
+    expect(strings.repeatIntervalWeeks(1), "1 week");
+    expect(strings.repeatIntervalWeeks(2), "2 weeks");
+    expect(strings.repeatIntervalMonths(1), "1 month");
+    expect(strings.repeatIntervalMonths(2), "2 months");
+    expect(strings.repeatIntervalYears(1), "1 year");
+    expect(strings.repeatIntervalYears(2), "2 years");
+    expect(strings.repeatCount(1), "1 time");
+    expect(strings.repeatCount(2), "2 times");
+    expect(strings.repeatIntervalDecreaseTooltip, "Decrease interval");
+    expect(strings.repeatIntervalIncreaseTooltip, "Increase interval");
+    expect(strings.repeatCountDecreaseTooltip, "Decrease count");
+    expect(strings.repeatCountIncreaseTooltip, "Increase count");
+    expect(
+      strings.repeatLockedMessage,
+      "The repeat can no longer change from this item.",
+    );
+    expect(strings.editScopeTitle, "Change repeating item");
+    expect(strings.deleteScopeTitle, "Delete repeating item");
+    expect(strings.thisOccurrenceLabel, "This item");
+    expect(strings.thisAndFollowingLabel, "This and following items");
+    expect(strings.allOccurrencesLabel, "All items");
+    expect(
+      strings.seriesRefusedMessage(
+        "Monday, December 21, 2026",
+        "Overlaps Cut.",
+        0,
+      ),
+      "On Monday, December 21, 2026: Overlaps Cut.",
+    );
+    expect(
+      strings.seriesRefusedMessage(
+        "Monday, December 21, 2026",
+        "Overlaps Cut.",
+        1,
+      ),
+      "On Monday, December 21, 2026: Overlaps Cut. 1 other date is refused "
+      "too.",
+    );
+    expect(
+      strings.seriesRefusedMessage(
+        "Monday, December 21, 2026",
+        "Overlaps Cut.",
+        2,
+      ),
+      "On Monday, December 21, 2026: Overlaps Cut. 2 other dates are refused "
+      "too.",
+    );
+  });
 }

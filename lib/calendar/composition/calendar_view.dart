@@ -504,7 +504,10 @@ class CalendarView<T> extends StatefulWidget {
   /// view, or a grid built anew as a switch between Week and Day builds
   /// one, shows the store's entry meanwhile. A failure of the function,
   /// whether it throws within the call or its future fails, is not caught:
-  /// a host that handles one passes a function that does.
+  /// a host that handles one passes a function that does. An occurrence's
+  /// request carries its key on its entry and its requested entry
+  /// (`CalendarEntry.occurrenceKey`); with no function, the calendar's own
+  /// write moves that occurrence alone.
   final Future<void> Function(CalendarMoveRequest<T> request)? onMoveRequest;
 
   /// An edit request from an Agenda card, with the stored entry: a

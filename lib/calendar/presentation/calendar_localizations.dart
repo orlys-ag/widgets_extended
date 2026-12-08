@@ -371,6 +371,14 @@ abstract base class CalendarLocalizations {
   String timePickerMinute(int minuteOfHour) {
     return minuteOfHour.toString().padLeft(2, "0");
   }
+
+  /// What a screen reader hears for an occurrence of a series, where
+  /// [label] names the entry: its title on a block's, chip's or card's
+  /// repeat mark, and what [entryLabel] gives on Month's chip. English:
+  /// "$label, repeats".
+  String repeatingEntryLabel(String label) {
+    return "$label, repeats";
+  }
 }
 
 /// [CalendarLocalizations] in US English.

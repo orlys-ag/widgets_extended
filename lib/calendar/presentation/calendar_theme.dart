@@ -73,6 +73,7 @@ final class CalendarThemeData with Diagnosticable {
     this.durationIcon = _durationIcon,
     this.entryMenuIcon = _entryMenuIcon,
     this.addEntryIcon = _addEntryIcon,
+    this.repeatIcon = _repeatIcon,
     this.hourLabelStyle = _hourLabelStyle,
     this.dayHeaderWeekdayStyle = _dayHeaderWeekdayStyle,
     this.dayHeaderNumberStyle = _dayHeaderNumberStyle,
@@ -196,6 +197,7 @@ final class CalendarThemeData with Diagnosticable {
       durationIcon = _durationIcon,
       entryMenuIcon = _entryMenuIcon,
       addEntryIcon = _addEntryIcon,
+      repeatIcon = _repeatIcon,
       hourLabelStyle = _hourLabelStyle,
       dayHeaderWeekdayStyle = _dayHeaderWeekdayStyle,
       dayHeaderNumberStyle = _dayHeaderNumberStyle,
@@ -302,7 +304,7 @@ final class CalendarThemeData with Diagnosticable {
   // Code points of the MaterialIcons font, as the Material library's
   // `Icons` declares them, so the presentation layer needs no Material
   // import: keyboard_arrow_up, keyboard_arrow_down, hourglass_empty,
-  // more_horiz and add.
+  // more_horiz, add and repeat.
   static const IconData _beforeHoursIcon = IconData(
     0xe356,
     fontFamily: "MaterialIcons",
@@ -321,6 +323,10 @@ final class CalendarThemeData with Diagnosticable {
   );
   static const IconData _addEntryIcon = IconData(
     0xe047,
+    fontFamily: "MaterialIcons",
+  );
+  static const IconData _repeatIcon = IconData(
+    0xe51f,
     fontFamily: "MaterialIcons",
   );
 
@@ -573,6 +579,10 @@ final class CalendarThemeData with Diagnosticable {
   /// The icon of the button that adds an entry in a gap.
   final IconData addEntryIcon;
 
+  /// The mark the default entry builders draw before an occurrence's
+  /// title, an entry with a `CalendarEntry.occurrenceKey`.
+  final IconData repeatIcon;
+
   /// The hour labels in Week's and Day's gutter, and the label of their
   /// all-day strip in that gutter. Its colour is not used: they draw in
   /// [textSecondary].
@@ -802,6 +812,7 @@ final class CalendarThemeData with Diagnosticable {
     IconData? durationIcon,
     IconData? entryMenuIcon,
     IconData? addEntryIcon,
+    IconData? repeatIcon,
     TextStyle? hourLabelStyle,
     TextStyle? dayHeaderWeekdayStyle,
     TextStyle? dayHeaderNumberStyle,
@@ -867,6 +878,7 @@ final class CalendarThemeData with Diagnosticable {
       durationIcon: durationIcon ?? this.durationIcon,
       entryMenuIcon: entryMenuIcon ?? this.entryMenuIcon,
       addEntryIcon: addEntryIcon ?? this.addEntryIcon,
+      repeatIcon: repeatIcon ?? this.repeatIcon,
       hourLabelStyle: hourLabelStyle ?? this.hourLabelStyle,
       dayHeaderWeekdayStyle:
           dayHeaderWeekdayStyle ?? this.dayHeaderWeekdayStyle,
@@ -1000,6 +1012,7 @@ final class CalendarThemeData with Diagnosticable {
       durationIcon: switched.durationIcon,
       entryMenuIcon: switched.entryMenuIcon,
       addEntryIcon: switched.addEntryIcon,
+      repeatIcon: switched.repeatIcon,
       hourLabelStyle: TextStyle.lerp(a.hourLabelStyle, b.hourLabelStyle, t)!,
       dayHeaderWeekdayStyle: TextStyle.lerp(
         a.dayHeaderWeekdayStyle,
@@ -1171,6 +1184,7 @@ final class CalendarThemeData with Diagnosticable {
         other.durationIcon == durationIcon &&
         other.entryMenuIcon == entryMenuIcon &&
         other.addEntryIcon == addEntryIcon &&
+        other.repeatIcon == repeatIcon &&
         other.hourLabelStyle == hourLabelStyle &&
         other.dayHeaderWeekdayStyle == dayHeaderWeekdayStyle &&
         other.dayHeaderNumberStyle == dayHeaderNumberStyle &&
@@ -1239,6 +1253,7 @@ final class CalendarThemeData with Diagnosticable {
       durationIcon,
       entryMenuIcon,
       addEntryIcon,
+      repeatIcon,
       ..._textStyles,
     ]);
   }
@@ -1378,6 +1393,13 @@ final class CalendarThemeData with Diagnosticable {
           "addEntryIcon",
           addEntryIcon,
           defaultValue: _addEntryIcon,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<IconData>(
+          "repeatIcon",
+          repeatIcon,
+          defaultValue: _repeatIcon,
         ),
       );
     void addStyle(String name, TextStyle value, TextStyle builtIn) {

@@ -50,6 +50,62 @@ Color _tintOf(Color color, CalendarThemeData theme) {
   );
 }
 
+/// [title], the title of [entry] in [style], as the default entries draw it:
+/// for an occurrence, an entry with a `CalendarEntry.occurrenceKey`, one
+/// paragraph of [title]'s text, laid out as [title] lays it out, after the
+/// theme's [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12
+/// where it gives none, and 2 apart, so a box too narrow for the mark clips the
+/// paragraph as it clips any title; a screen reader hears it as
+/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is no
+/// semantics boundary, so it merges into the node around the entry, as the
+/// title's own text does; [title] alone for any other entry.
+Widget _titleOf(
+  CalendarEntry<Object?> entry,
+  Text title,
+  TextStyle style,
+  CalendarThemeData theme,
+  CalendarLocalizations strings,
+) {
+  if (entry.occurrenceKey == null) {
+    return title;
+  }
+  return Semantics(
+    label: strings.repeatingEntryLabel(entry.title),
+    excludeSemantics: true,
+    child: Text.rich(
+      TextSpan(
+        children: <InlineSpan>[
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 2.0),
+              child: Icon(
+                theme.repeatIcon,
+                size: style.fontSize ?? 12.0,
+                color: theme.textSecondary,
+              ),
+            ),
+          ),
+          TextSpan(text: title.data),
+        ],
+      ),
+      style: title.style,
+      strutStyle: title.strutStyle,
+      textAlign: title.textAlign,
+      textDirection: title.textDirection,
+      locale: title.locale,
+      softWrap: title.softWrap,
+      overflow: title.overflow,
+      textScaler: title.textScaler,
+      maxLines: title.maxLines,
+      textWidthBasis: title.textWidthBasis,
+      textHeightBehavior: title.textHeightBehavior,
+      hyphens: title.hyphens,
+      selectionColor: title.selectionColor,
+    ),
+  );
+}
+
 /// The default block of Week's and Day's timed grid: the entry's tint with
 /// a 4 px edge of its colour, its title, and on a detailed block
 /// ([CalendarBlockDetails.detailed]) its times beside the title, an arrow
@@ -59,6 +115,11 @@ Color _tintOf(Color color, CalendarThemeData theme) {
 /// The text is laid out at its own height and clipped to the block, so a
 /// block the board lays out at a new extent each frame neither overflows
 /// nor rebuilds.
+///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// theme's `CalendarThemeData.repeatIcon` before its title, and a screen
+/// reader hears the title as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
 Widget defaultCalendarBlockBuilder<T>(
   BuildContext context,
   CalendarShownEntry<T> entry,
@@ -74,11 +135,17 @@ Widget defaultCalendarBlockBuilder<T>(
       child: Wrap(
         spacing: 8.0,
         children: <Widget>[
-          Text(
-            calendarEntry.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.detailedBlockTitleStyle.copyWith(color: theme.text),
+          _titleOf(
+            calendarEntry,
+            Text(
+              calendarEntry.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.detailedBlockTitleStyle.copyWith(color: theme.text),
+            ),
+            theme.detailedBlockTitleStyle,
+            theme,
+            strings,
           ),
           Text(
             strings.entryTimes(
@@ -98,11 +165,17 @@ Widget defaultCalendarBlockBuilder<T>(
   } else {
     lines = Padding(
       padding: const EdgeInsets.fromLTRB(4.0, 2.0, 4.0, 2.0),
-      child: Text(
-        calendarEntry.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.blockTitleStyle.copyWith(color: theme.text),
+      child: _titleOf(
+        calendarEntry,
+        Text(
+          calendarEntry.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.blockTitleStyle.copyWith(color: theme.text),
+        ),
+        theme.blockTitleStyle,
+        theme,
+        strings,
       ),
     );
   }
@@ -171,6 +244,11 @@ Widget defaultCalendarBlockBuilder<T>(
 /// not continue past and square where it does, the left end standing for
 /// the earlier days as the views' columns run, and dimmed while the entry
 /// is pending.
+///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// theme's `CalendarThemeData.repeatIcon` before its title, and a screen
+/// reader hears the title as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
 Widget defaultCalendarChipBuilder<T>(
   BuildContext context,
   CalendarShownEntry<T> entry,
@@ -186,12 +264,18 @@ Widget defaultCalendarChipBuilder<T>(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          calendarEntry.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          softWrap: false,
-          style: theme.monthCardTitleStyle.copyWith(color: theme.text),
+        _titleOf(
+          calendarEntry,
+          Text(
+            calendarEntry.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: theme.monthCardTitleStyle.copyWith(color: theme.text),
+          ),
+          theme.monthCardTitleStyle,
+          theme,
+          strings,
         ),
         Text(
           strings.entryTimes(
@@ -210,12 +294,18 @@ Widget defaultCalendarChipBuilder<T>(
   } else {
     content = Align(
       alignment: AlignmentDirectional.centerStart,
-      child: Text(
-        calendarEntry.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        softWrap: false,
-        style: theme.chipTitleStyle.copyWith(color: theme.text),
+      child: _titleOf(
+        calendarEntry,
+        Text(
+          calendarEntry.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+          style: theme.chipTitleStyle.copyWith(color: theme.text),
+        ),
+        theme.chipTitleStyle,
+        theme,
+        strings,
       ),
     );
   }
@@ -257,6 +347,11 @@ Widget defaultCalendarChipBuilder<T>(
 /// It reads neither [CalendarCardDetails.onEdit] nor
 /// [CalendarCardDetails.onDelete], takes no gesture and offers no Edit or
 /// Delete.
+///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// theme's `CalendarThemeData.repeatIcon` before its title, and a screen
+/// reader hears the title as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
 Widget defaultCalendarCardBuilder<T>(
   BuildContext context,
   CalendarShownEntry<T> entry,
@@ -289,13 +384,19 @@ Widget defaultCalendarCardBuilder<T>(
                 titleStyle,
                 MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
               ),
-              child: Text(
-                calendarEntry.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                softWrap: false,
-                style: titleStyle.copyWith(color: theme.text),
-                strutStyle: _cardTitleStrutOf(titleStyle),
+              child: _titleOf(
+                calendarEntry,
+                Text(
+                  calendarEntry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: titleStyle.copyWith(color: theme.text),
+                  strutStyle: _cardTitleStrutOf(titleStyle),
+                ),
+                titleStyle,
+                theme,
+                strings,
               ),
             ),
           ),

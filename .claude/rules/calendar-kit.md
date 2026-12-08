@@ -12,8 +12,8 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
 
 | Layer | Directory | Imports | Holds |
 |---|---|---|---|
-| Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController`, the form delegate, `CalendarEntryFormDelegate`, with its fields, session and refusal, and `CalendarEntryKind`, a kind a create's picker offers |
-| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers, its create's kind picker and delete confirmation, `CalendarLabeledFormField`, a form field under its label, the schema delegate, `CalendarSchemaFormDelegate`, with its field specs, the workspace, `CalendarWorkspace`, with its controller, `CalendarWorkspaceController`, whose `CalendarWorkspaceController.zoned` takes a `CalendarZonedDataSource` and whose sheet over such a store offers no device zone |
+| Foundation | `lib/calendar_kit/foundation/` | Of Flutter, `package:flutter/widgets.dart` and the libraries below it; of the package, the calendar and scheduling barrels | `CalendarKitThemeData`, `CalendarKitLocalizations` and its English default, `CalendarSettings`, `CalendarKitEntryStyle` and its function type, `CalendarZoneManagingController`, the form delegate, `CalendarEntryFormDelegate`, with its fields, session and refusal, `CalendarEntryKind`, a kind a create's picker offers, and `CalendarRepeat`, how a series repeats, with its summary, `calendarRecurrenceSummaryOf` |
+| Material | `lib/calendar_kit/material/` | The foundation's, `package:material_ui/material_ui.dart`, the foundation layer's files and the sliver_tree barrel | `CalendarKitTheme` and `CalendarKitThemeExtension`, the settings sheet and its sections, the schedule editor, heading, summary and overlap notice, the styled entry builders, `CalendarKitEntryBuilders` with its block, chip and card, the entry form, `CalendarEntryForm`, with its openers, its create's kind picker and delete confirmation, `CalendarLabeledFormField`, a form field under its label, the schema delegate, `CalendarSchemaFormDelegate`, with its field specs, the repeat field, `CalendarRepeatField`, and the edit-scope choice, `showCalendarEditScopeChoice`, the workspace, `CalendarWorkspace`, with its controller, `CalendarWorkspaceController`, whose `CalendarWorkspaceController.zoned` takes a `CalendarZonedDataSource` and whose sheet over such a store offers no device zone |
 
 ## Conventions that cut across every layer
 
@@ -60,14 +60,14 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   or `didChangeDependencies` resolved, from the kit theme or from a theme
   its widget takes.
 - **Motion families.** The kit theme holds four `AnimationStyle`s:
-  `quickMotion` for the Material parts' small motions, a menu's and a
-  chip's delete button; `standardMotion` for every motion the parts run
-  themselves, each over its `duration` both ways, forward on its `curve`
-  and, where a part reverses a curve, back on `standardReverseCurve`;
-  `surfaceMotion` for the settings sheet's and the entry form's routes,
-  the form's snack bar and the workspace's snack bars; and `dialogMotion`
-  for the delete confirmation. A standard motion of zero duration is off
-  in every part, which then shows each change at once: it builds no
+  `quickMotion` for the Material parts' small motions, a menu's and a chip's
+  delete button; `standardMotion` for every motion the parts run themselves,
+  each over its `duration` both ways, forward on its `curve` and, where a
+  part reverses a curve, back on `standardReverseCurve`; `surfaceMotion` for
+  the settings sheet's and the entry form's routes, the form's snack bar and
+  the workspace's snack bars; and `dialogMotion` for the delete confirmation
+  and the edit-scope choice. A standard motion of zero duration is off in
+  every part, which then shows each change at once: it builds no
   `AnimatedSize` for it, its tree rows take `TreeAnimationStyle.disabled`,
   and a scroll that would animate jumps.
 - **The kit strings.** Each word a part shows that the calendar's strings

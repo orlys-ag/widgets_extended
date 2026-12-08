@@ -117,6 +117,66 @@ Color _tintOf(CalendarKitEntryStyle style, CalendarThemeData theme) {
       );
 }
 
+/// [title], the title of [entry] in [style], as the styled entries draw it: for
+/// an occurrence, an entry with a `CalendarEntry.occurrenceKey`, one paragraph
+/// of [title]'s text, laid out as [title] lays it out, after [theme]'s
+/// [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12 where
+/// it gives none, and 2 apart, so a box too narrow for the mark clips the
+/// paragraph as it clips any title; a screen reader hears it as
+/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is no
+/// semantics boundary, so it merges into the node around the entry, as the
+/// title's own text does; [title] alone for any other entry.
+///
+/// It reads the calendar's strings from [context], the entry's build
+/// context, only for an occurrence, so a plain entry's title adds no
+/// lookup of them and no dependency on them.
+Widget _titleOf(
+  CalendarEntry<Object?> entry,
+  Text title,
+  TextStyle style,
+  CalendarThemeData theme,
+  BuildContext context,
+) {
+  if (entry.occurrenceKey == null) {
+    return title;
+  }
+  return Semantics(
+    label: CalendarLocalizations.of(context).repeatingEntryLabel(entry.title),
+    excludeSemantics: true,
+    child: Text.rich(
+      TextSpan(
+        children: <InlineSpan>[
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 2.0),
+              child: Icon(
+                theme.repeatIcon,
+                size: style.fontSize ?? 12.0,
+                color: theme.textSecondary,
+              ),
+            ),
+          ),
+          TextSpan(text: title.data),
+        ],
+      ),
+      style: title.style,
+      strutStyle: title.strutStyle,
+      textAlign: title.textAlign,
+      textDirection: title.textDirection,
+      locale: title.locale,
+      softWrap: title.softWrap,
+      overflow: title.overflow,
+      textScaler: title.textScaler,
+      maxLines: title.maxLines,
+      textWidthBasis: title.textWidthBasis,
+      textHeightBehavior: title.textHeightBehavior,
+      hyphens: title.hyphens,
+      selectionColor: title.selectionColor,
+    ),
+  );
+}
+
 /// What the styled entries draw with, made from one [CalendarThemeData] by
 /// [forTheme]: their text styles, the arrows at the ends the hours cut, the
 /// card's strips, and the card's menu icon of the last label it was asked
@@ -284,7 +344,12 @@ const double _entryTextGap = 4.0;
 /// and square at an end it continues past or the hours cut. Drawn at the
 /// calendar theme's [CalendarThemeData.pendingEntryOpacity] with a
 /// progress indicator while [CalendarShownEntry.pending]. It draws no
-/// icon.
+/// icon but an occurrence's repeat mark.
+///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// calendar theme's [CalendarThemeData.repeatIcon] before its title, which
+/// a screen reader hears as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
 ///
 /// A [CalendarBlockDetails.detailed] block, which a grid of one day column
 /// shows, has its title and its times on its first line, the times
@@ -341,8 +406,13 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
           ),
         ),
         child: details.detailed
-            ? _buildLines(item, styles, CalendarLocalizations.of(context))
-            : _buildCompact(item, styles),
+            ? _buildLines(
+                context,
+                item,
+                styles,
+                CalendarLocalizations.of(context),
+              )
+            : _buildCompact(context, item, styles),
       ),
     );
     if (details.cutAtStart || details.cutAtEnd) {
@@ -374,7 +444,11 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
   /// The title and, when [CalendarBlockDetails.tall], the style's first
   /// summary, laid out at their natural height and clipped to the block,
   /// so a block shorter than its text does not overflow.
-  Widget _buildCompact(CalendarEntry<T> item, _EntryStyles styles) {
+  Widget _buildCompact(
+    BuildContext context,
+    CalendarEntry<T> item,
+    _EntryStyles styles,
+  ) {
     final summaries = style.summaries;
     final summary = details.tall && summaries.isNotEmpty
         ? summaries.first
@@ -395,11 +469,17 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: styles.blockTitle,
+              _titleOf(
+                item,
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: styles.blockTitle,
+                ),
+                styles.blockTitle,
+                styles.theme,
+                context,
               ),
               if (summary != null)
                 Text(
@@ -418,6 +498,7 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
   /// The title and the times, then each of the style's summaries, one per
   /// line, as [_BlockLinesDelegate] paints them.
   Widget _buildLines(
+    BuildContext context,
     CalendarEntry<T> item,
     _EntryStyles styles,
     CalendarLocalizations strings,
@@ -436,11 +517,17 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
             spacing: 8.0,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: styles.detailedTitle,
+              _titleOf(
+                item,
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: styles.detailedTitle,
+                ),
+                styles.detailedTitle,
+                styles.theme,
+                context,
               ),
               Text(
                 strings.entryTimes(
@@ -515,6 +602,11 @@ class _BlockLinesDelegate extends FlowDelegate {
 /// the style's summaries. Drawn at the calendar theme's
 /// [CalendarThemeData.pendingEntryOpacity] while pending.
 ///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// calendar theme's [CalendarThemeData.repeatIcon] before its title, which
+/// a screen reader hears as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
+///
 /// Its text draws in the [CalendarTheme] above it, as the view around it
 /// does.
 class CalendarKitEntryChip<T> extends StatelessWidget {
@@ -545,12 +637,19 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
     final styles = _EntryStyles.of(context);
     final item = entry.entry;
     const radius = _entryRadius;
-    final title = Text(
-      item.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      softWrap: false,
-      style: details.card ? styles.cardTitle : styles.chipTitle,
+    final titleStyle = details.card ? styles.cardTitle : styles.chipTitle;
+    final title = _titleOf(
+      item,
+      Text(
+        item.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
+        style: titleStyle,
+      ),
+      titleStyle,
+      styles.theme,
+      context,
     );
     Widget bar = ClipRRect(
       borderRadius: BorderRadius.horizontal(
@@ -593,7 +692,7 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
   /// [CalendarLocalizations.entryTimes] writes them in the details' hour
   /// format, each line cut short where the day is too narrow for it.
   Widget _buildCardLines(
-    Text title,
+    Widget title,
     CalendarEntry<T> item,
     _EntryStyles styles,
     CalendarLocalizations strings,
@@ -658,6 +757,11 @@ enum _CardAction { edit, delete }
 ///
 /// Its text, strips and menu draw in the [CalendarTheme] above it, as the
 /// view around it does.
+///
+/// An occurrence, an entry with a `CalendarEntry.occurrenceKey`, has the
+/// calendar theme's [CalendarThemeData.repeatIcon] before its title, which
+/// a screen reader hears as `CalendarLocalizations.repeatingEntryLabel`
+/// words it.
 class CalendarKitEntryCard<T> extends StatelessWidget {
   /// The card of [entry] in [style], with the actions and the strips of
   /// those given.
@@ -822,11 +926,17 @@ class CalendarKitEntryCard<T> extends StatelessWidget {
                     ] else
                       const SizedBox(width: _iconIndent),
                     Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: styles.cardTitleText,
+                      child: _titleOf(
+                        item,
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: styles.cardTitleText,
+                        ),
+                        styles.cardTitleText,
+                        styles.theme,
+                        context,
                       ),
                     ),
                     menu,

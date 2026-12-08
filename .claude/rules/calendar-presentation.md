@@ -24,4 +24,7 @@ The contract of the calendar's theme, text and builder signatures. The conventio
   where it loaded none.
 - **Builder signatures** for Week's and Day's blocks, Month's chips,
   Agenda's cards, and the loading and failure states: each takes the
-  context and the entry or the state it builds.
+  context and the entry or the state it builds. The default block, chip
+  and card mark an occurrence with the theme's `repeatIcon` before its
+  title, and a screen reader hears the title as
+  `CalendarLocalizations.repeatingEntryLabel` words it.

@@ -1759,6 +1759,20 @@ calendar's settings, the kit's settings sheet and a
 `CalendarWorkspaceController` made without settings let entries overlap
 unless told otherwise; `CalendarSettings()` now builds an edit policy of no
 part, where it built one of `NoOverlapsPolicy`.
+- Added recurrence to the calendar kit and the calendar: `CalendarRepeat`,
+how a series repeats, and `calendarRecurrenceSummaryOf`, which words it;
+`CalendarRepeatField`, the repeat field the entry form shows; and
+`showCalendarEditScopeChoice`, which asks whether a change reaches an
+occurrence, it and the following ones, or all of them. `offersRepeat` on
+`CalendarWorkspace`, `CalendarEntryForm` and the create and edit openers
+shows the field over a store that allows series, and `seriesHorizonDays`
+sets the days a series write is checked over. Moving, resizing, saving or
+deleting an occurrence asks its scope and writes it through the store's
+series writes. The default and styled entries mark an occurrence with
+`CalendarThemeData.repeatIcon`, heard as
+`CalendarLocalizations.repeatingEntryLabel` words it, and the form and the
+workspace word a refused series write by its first refused occurrence's
+date and problem.
 
 ## 0.0.35
 

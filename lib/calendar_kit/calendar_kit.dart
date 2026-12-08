@@ -29,7 +29,12 @@
 /// [CalendarWorkspace] is the body of an app's calendar screen, a
 /// `CalendarView` with the settings sheet, the entry forms and the delete
 /// confirmation, whose state that outlives a build, its store, calendar
-/// controller, zones and settings, is a [CalendarWorkspaceController].
+/// controller, zones and settings, is a [CalendarWorkspaceController]. A
+/// [CalendarRepeatField] edits how a series repeats, a [CalendarRepeat],
+/// whether a new series or one an occurrence's form changes from that
+/// occurrence on, which [calendarRecurrenceSummaryOf] words, and
+/// [showCalendarEditScopeChoice] asks which occurrences of a series a
+/// change reaches.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling
@@ -51,9 +56,13 @@ export 'foundation/calendar_kit_entry_style.dart'
 export 'foundation/calendar_kit_localizations.dart'
     show CalendarKitLocalizations, DefaultCalendarKitLocalizations;
 export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
+export 'foundation/calendar_repeat.dart'
+    show CalendarRepeat, calendarRecurrenceSummaryOf;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
+export 'material/calendar_edit_scope_choice.dart'
+    show showCalendarEditScopeChoice;
 export 'material/calendar_entry_form.dart'
     show
         CalendarEntryForm,
@@ -71,6 +80,7 @@ export 'material/calendar_kit_theme.dart'
     show CalendarKitTheme, CalendarKitThemeExtension;
 export 'material/calendar_labeled_form_field.dart'
     show CalendarLabeledFormField;
+export 'material/calendar_repeat_field.dart' show CalendarRepeatField;
 export 'material/calendar_schedule_editor.dart'
     show CalendarScheduleEditor, CalendarScheduleEditorState;
 export 'material/calendar_schedule_heading.dart' show CalendarScheduleHeading;

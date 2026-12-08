@@ -5,6 +5,7 @@
 /// and the zone scripts' run of the kit's tests.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -551,5 +552,102 @@ void main() {
       File("tool/test_calendar_in_zone.sh").readAsLinesSync(),
       contains("  set -- test/scheduling test/calendar test/calendar_kit"),
     );
+  });
+
+  test("KR3 the README's kit section holds one Recurrence paragraph after "
+      "the Workspace paragraph and before the last, naming the repeat "
+      "field, its value and summary, the scope choice and the repeat "
+      "icon", () {
+    final paragraphs = kitSectionParagraphs(
+      File("README.md").readAsLinesSync(),
+    );
+    final recurrence = <int>[
+      for (var index = 0; index < paragraphs.length; index++)
+        if (paragraphs[index].startsWith("**Recurrence.**")) index,
+    ];
+    expect(recurrence, hasLength(1));
+    final workspace = paragraphs.indexWhere((paragraph) {
+      return paragraph.startsWith("**Workspace.**");
+    });
+    expect(recurrence.single, greaterThan(workspace));
+    expect(recurrence.single, lessThan(paragraphs.length - 1));
+    final text = paragraphs[recurrence.single];
+    for (final name in <String>[
+      "`offersRepeat",
+      "`seriesHorizonDays`",
+      "`CalendarRepeatField`",
+      "`CalendarRepeat`",
+      "`showCalendarEditScopeChoice`",
+      "`calendarRecurrenceSummaryOf`",
+      "repeatIcon`",
+    ]) {
+      expect(text, contains(name));
+    }
+  });
+
+  test("KG1 the kit's rule, AGENTS.md and the delivery profile name the "
+      "repeat field, its value and summary and the edit-scope choice", () {
+    final rule = File(".claude/rules/calendar-kit.md").readAsLinesSync();
+    final foundation = rule.singleWhere((line) {
+      return line.startsWith("| Foundation |");
+    });
+    expect(foundation, contains("`CalendarRepeat`"));
+    expect(foundation, contains("`calendarRecurrenceSummaryOf`"));
+    final material = rule.singleWhere((line) {
+      return line.startsWith("| Material |");
+    });
+    expect(material, contains("`CalendarRepeatField`"));
+    expect(material, contains("`showCalendarEditScopeChoice`"));
+    expect(
+      rule.join(" ").replaceAll(RegExp(r"\s+"), " "),
+      contains(
+        "`dialogMotion` for the delete confirmation and the edit-scope "
+        "choice",
+      ),
+    );
+    final kitBullet = File("AGENTS.md").readAsLinesSync().singleWhere((line) {
+      return line.startsWith("- **calendar_kit**");
+    });
+    expect(kitBullet, contains("`CalendarRepeatField`"));
+    expect(kitBullet, contains("`showCalendarEditScopeChoice`"));
+    final profile =
+        jsonDecode(File("doc/agents/delivery-profile.json").readAsStringSync())
+            as Map<String, Object?>;
+    final vocabulary = jsonEncode(profile)
+        .split(
+          "lib/calendar_kit/, the "
+          "calendar kit",
+        )
+        .last;
+    expect(vocabulary, contains("repeat field"));
+    expect(vocabulary, contains("scope choice"));
+  });
+
+  test("KG2 the changelog's 0.0.36 section ends with the recurrence item, "
+      "naming what it adds", () {
+    final lines = File("CHANGELOG.md").readAsLinesSync();
+    final start = lines.indexOf("## 0.0.36");
+    final end = lines.indexWhere((line) {
+      return line.startsWith("## ");
+    }, start + 1);
+    final section = lines.sublist(start + 1, end).join("\n");
+    final last = section.split("\n- ").last;
+    expect(
+      last,
+      startsWith("Added recurrence to the calendar kit and the calendar"),
+    );
+    for (final name in <String>[
+      "`CalendarRepeat`",
+      "`CalendarRepeatField`",
+      "`showCalendarEditScopeChoice`",
+      "`calendarRecurrenceSummaryOf`",
+      "`offersRepeat`",
+      "`seriesHorizonDays`",
+      "`CalendarThemeData.repeatIcon`",
+      "`CalendarLocalizations.repeatingEntryLabel`",
+      "refused series write",
+    ]) {
+      expect(last, contains(name));
+    }
   });
 }

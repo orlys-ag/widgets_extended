@@ -26,6 +26,11 @@ enum CalendarMoveKind {
 /// [entry] writes the entry back as it was. Its [warnings] are those the
 /// policy's booking rules answered for the requested times, which let the
 /// change go ahead.
+///
+/// A request on an occurrence of a series carries its key,
+/// `CalendarEntry.occurrenceKey`, on both [entry] and [requested], so a
+/// host tells it from a single entry; `CalendarStore.requestMove` of
+/// [requested] moves that occurrence alone.
 @immutable
 final class CalendarMoveRequest<T> {
   /// The [kind] of gesture, a move or a resize, that gives [entry] the

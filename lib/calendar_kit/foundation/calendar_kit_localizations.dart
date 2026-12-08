@@ -12,9 +12,11 @@ import '../../scheduling/scheduling.dart';
 /// sheet's titles, labels, notes and hints, the schedule editor's,
 /// heading's, summary's and overlap notice's labels, the words that open,
 /// save, delete and describe an entry, name the problems of its fields and
-/// its schedule, and label its actions, and the workspace's settings
-/// tooltip and its messages that a day takes no new entry or could not be
-/// read.
+/// its schedule, and label its actions, the workspace's settings tooltip
+/// and its messages that a day takes no new entry or could not be read,
+/// the repeat field's labels and the summary of how a series repeats, the
+/// choice of which occurrences of a series a change reaches, and the
+/// message of a refused series write.
 ///
 /// A part says the words the calendar already has, such as a zone search's
 /// hint, a zone chip's removal tooltip and the All day label, through
@@ -492,6 +494,249 @@ abstract base class CalendarKitLocalizations {
   /// finds that day's read failed: "This day's items could not be read.".
   String get createReadFailedMessage {
     return "This day's items could not be read.";
+  }
+
+  /// The label of the repeat field: "Repeat".
+  String get repeatLabel {
+    return "Repeat";
+  }
+
+  /// The repeat field's face and menu item for no repeat: "Does not
+  /// repeat".
+  String get doesNotRepeatLabel {
+    return "Does not repeat";
+  }
+
+  /// The label of the repeat field's interval: "Every".
+  String get repeatIntervalLabel {
+    return "Every";
+  }
+
+  /// The label of the repeat field's weekday buttons: "On".
+  String get repeatWeekdaysLabel {
+    return "On";
+  }
+
+  /// The label of the repeat field's ending: "Ends".
+  String get repeatEndsLabel {
+    return "Ends";
+  }
+
+  /// The repeat field's ending of a series that never ends: "Never".
+  String get repeatEndsNeverLabel {
+    return "Never";
+  }
+
+  /// The repeat field's ending on a date: "On date".
+  String get repeatEndsOnDateLabel {
+    return "On date";
+  }
+
+  /// The repeat field's ending after a count: "After".
+  String get repeatEndsAfterCountLabel {
+    return "After";
+  }
+
+  /// The repeat field's interval of [count] days: "1 day" at 1 and
+  /// "$count days" otherwise.
+  String repeatIntervalDays(int count) {
+    return count == 1 ? "1 day" : "$count days";
+  }
+
+  /// The repeat field's interval of [count] weeks: "1 week" at 1 and
+  /// "$count weeks" otherwise.
+  String repeatIntervalWeeks(int count) {
+    return count == 1 ? "1 week" : "$count weeks";
+  }
+
+  /// The repeat field's interval of [count] months: "1 month" at 1 and
+  /// "$count months" otherwise.
+  String repeatIntervalMonths(int count) {
+    return count == 1 ? "1 month" : "$count months";
+  }
+
+  /// The repeat field's interval of [count] years: "1 year" at 1 and
+  /// "$count years" otherwise.
+  String repeatIntervalYears(int count) {
+    return count == 1 ? "1 year" : "$count years";
+  }
+
+  /// The repeat field's ending after [count] dates: "1 time" at 1 and
+  /// "$count times" otherwise.
+  String repeatCount(int count) {
+    return count == 1 ? "1 time" : "$count times";
+  }
+
+  /// The tooltip of the button that lowers the repeat field's interval:
+  /// "Decrease interval".
+  String get repeatIntervalDecreaseTooltip {
+    return "Decrease interval";
+  }
+
+  /// The tooltip of the button that raises the repeat field's interval:
+  /// "Increase interval".
+  String get repeatIntervalIncreaseTooltip {
+    return "Increase interval";
+  }
+
+  /// The tooltip of the button that lowers the repeat field's count:
+  /// "Decrease count".
+  String get repeatCountDecreaseTooltip {
+    return "Decrease count";
+  }
+
+  /// The tooltip of the button that raises the repeat field's count:
+  /// "Increase count".
+  String get repeatCountIncreaseTooltip {
+    return "Increase count";
+  }
+
+  /// The form's message where a Save meets a repeat changed on an
+  /// occurrence that its field no longer takes, as once the minute
+  /// carries the occurrence past the history lock: "The repeat can no
+  /// longer change from this item.".
+  String get repeatLockedMessage {
+    return "The repeat can no longer change from this item.";
+  }
+
+  /// The title of the choice of which occurrences of a series a change
+  /// reaches: "Change repeating item".
+  String get editScopeTitle {
+    return "Change repeating item";
+  }
+
+  /// The title of the choice of which occurrences of a series a delete
+  /// reaches: "Delete repeating item".
+  String get deleteScopeTitle {
+    return "Delete repeating item";
+  }
+
+  /// The choice's button that reaches the occurrence alone: "This item".
+  String get thisOccurrenceLabel {
+    return "This item";
+  }
+
+  /// The choice's button that reaches the occurrence and every later one:
+  /// "This and following items".
+  String get thisAndFollowingLabel {
+    return "This and following items";
+  }
+
+  /// The choice's button that reaches every occurrence: "All items".
+  String get allOccurrencesLabel {
+    return "All items";
+  }
+
+  /// The message where the calendar refuses a series write: its first
+  /// refused occurrence's [date], as Material's localizations write a full
+  /// date, its first [problem], a sentence, and the count of the [others]
+  /// it refuses: "On $date: $problem" with no others, and then " 1 other
+  /// date is refused too." or " $others other dates are refused too.".
+  String seriesRefusedMessage(String date, String problem, int others) {
+    if (others == 0) {
+      return "On $date: $problem";
+    }
+    if (others == 1) {
+      return "On $date: $problem 1 other date is refused too.";
+    }
+    return "On $date: $problem $others other dates are refused too.";
+  }
+
+  /// The summary of a daily rule of [interval] days: "Daily" at 1 and
+  /// "Every $interval days" otherwise.
+  String dailyRecurrenceSummary(int interval) {
+    return interval == 1 ? "Daily" : "Every $interval days";
+  }
+
+  /// The summary of a weekly rule of [interval] weeks on [weekdays], each
+  /// as [weekdayName] gives it, in week order: "Weekly on $list" at 1 and
+  /// "Every $interval weeks on $list" otherwise, `$list` one name alone,
+  /// two as "A and B" and more as "A, B and C".
+  String weeklyRecurrenceSummary(int interval, List<String> weekdays) {
+    final list = _joined(weekdays);
+    return interval == 1 ? "Weekly on $list" : "Every $interval weeks on $list";
+  }
+
+  /// The summary of a monthly rule of [interval] months on [day] of the
+  /// month: "Monthly on day $day" at 1 and "Every $interval months on day
+  /// $day" otherwise.
+  String monthlyRecurrenceSummary(int interval, int day) {
+    return interval == 1
+        ? "Monthly on day $day"
+        : "Every $interval months on day $day";
+  }
+
+  /// The summary of a monthly rule of [interval] months on the [ordinal]th
+  /// [weekday], a name as [weekdayName] gives it, an ordinal of 1 to 5 from
+  /// the month's start or -1 to -5 from its end: "Monthly on the $ord
+  /// $weekday" at 1 and "Every $interval months on the $ord $weekday"
+  /// otherwise, `$ord` "first" to "fifth", "last", or "second to last" to
+  /// "fifth to last".
+  String monthlyWeekdayRecurrenceSummary(
+    int interval,
+    int ordinal,
+    String weekday,
+  ) {
+    final ord = _ordinalName(ordinal);
+    return interval == 1
+        ? "Monthly on the $ord $weekday"
+        : "Every $interval months on the $ord $weekday";
+  }
+
+  /// The summary of a yearly rule of [interval] years on [month], a name
+  /// as `CalendarLocalizations.monthName` gives it, and [day]: "Annually
+  /// on $month $day" at 1 and "Every $interval years on $month $day"
+  /// otherwise.
+  String yearlyRecurrenceSummary(int interval, String month, int day) {
+    return interval == 1
+        ? "Annually on $month $day"
+        : "Every $interval years on $month $day";
+  }
+
+  /// The summary of a rule of a host's own kind: "Repeats".
+  String otherRecurrenceSummary(CalendarRecurrenceRule rule) {
+    return "Repeats";
+  }
+
+  /// [summary], a rule's, joined with an ending after [count] dates:
+  /// "$summary, once" at 1 and "$summary, $count times" otherwise.
+  String recurrenceCountSummary(String summary, int count) {
+    return count == 1 ? "$summary, once" : "$summary, $count times";
+  }
+
+  /// [summary], a rule's, joined with an ending on the date of [month], a
+  /// name as `CalendarLocalizations.monthName` gives it, [day] and [year]:
+  /// "$summary, until $month $day, $year".
+  String recurrenceUntilSummary(
+    String summary,
+    String month,
+    int day,
+    int year,
+  ) {
+    return "$summary, until $month $day, $year";
+  }
+
+  /// [names] joined as English lists them: one alone, two with "and", and
+  /// more with commas and a last "and".
+  static String _joined(List<String> names) {
+    if (names.length <= 1) {
+      return names.join();
+    }
+    final head = names.sublist(0, names.length - 1).join(", ");
+    return "$head and ${names.last}";
+  }
+
+  /// The English name of [ordinal], 1 to 5 from a month's start or -1 to
+  /// -5 from its end.
+  static String _ordinalName(int ordinal) {
+    const names = <String>["first", "second", "third", "fourth", "fifth"];
+    if (ordinal == -1) {
+      return "last";
+    }
+    if (ordinal < 0) {
+      return "${names[-ordinal - 1]} to last";
+    }
+    return names[ordinal - 1];
   }
 }
 

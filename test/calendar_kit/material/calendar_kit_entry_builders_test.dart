@@ -1244,6 +1244,252 @@ void main() {
     await pumpAt(padding + first * 0.5);
     expect(find.byType(Flow), paragraphs(2));
   });
+
+  testWidgets("EB12 each styled block, chip and card draws the calendar "
+      "theme's repeat icon for an occurrence, heard on the node around it as "
+      "its title marked as repeating, and none for a plain entry", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    const containerKey = ValueKey<String>("container");
+    const repeat = IconData(0xe103, fontFamily: "MaterialIcons");
+    Future<void> pump(Widget part, {double width = 200.0}) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: CalendarTheme(
+            data: CalendarThemeData.builtIn.copyWith(repeatIcon: repeat),
+            child: Center(
+              child: SizedBox(
+                width: width,
+                height: 80.0,
+                child: Semantics(
+                  key: containerKey,
+                  container: true,
+                  child: part,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    List<IconData?> iconsUnder() {
+      return tester
+          .widgetList<Icon>(
+            find.descendant(
+              of: find.byKey(containerKey),
+              matching: find.byType(Icon),
+            ),
+          )
+          .map((icon) {
+            return icon.icon;
+          })
+          .toList();
+    }
+
+    for (final MapEntry(key: name, value: part) in styledParts.entries) {
+      // A box narrower than the mark clips it, as it clips any title; the
+      // card's row of its icon column and menu is wider than such a box
+      // whatever its title.
+      if (name != "card") {
+        await pump(part(shownStandup(occurrence: true)), width: 20.0);
+        expect(tester.takeException(), isNull, reason: name);
+      }
+      await pump(part(shownStandup(occurrence: true)));
+      expect(iconsUnder(), <IconData>[repeat], reason: name);
+      expect(
+        find.bySemanticsLabel(RegExp(r"^Standup, repeats")),
+        findsOneWidget,
+        reason: name,
+      );
+      expect(
+        tester.getSemantics(find.byKey(containerKey)).label,
+        startsWith("Standup, repeats"),
+        reason: name,
+      );
+
+      await pump(part(shownStandup(occurrence: false)));
+      expect(iconsUnder(), isEmpty, reason: name);
+      expect(
+        tester.getSemantics(find.byKey(containerKey)).label,
+        startsWith("Standup"),
+        reason: name,
+      );
+      expect(find.bySemanticsLabel(RegExp("repeats")), findsNothing);
+    }
+    semantics.dispose();
+  });
+
+  testWidgets("EB13 a plain entry's compact block and chip read no calendar "
+      "strings, so new ones rebuild neither, while an occurrence's styled "
+      "block, chip and card are heard in the new strings' words", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    Future<void> pump(Widget part, CalendarLocalizations words) {
+      return tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: <LocalizationsDelegate<Object?>>[
+            CalendarWordsDelegate(words),
+          ],
+          home: CalendarTheme(
+            data: CalendarThemeData.builtIn,
+            child: Center(
+              child: SizedBox(width: 200.0, height: 80.0, child: part),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Whether the element of [part] builds again when the same widget is
+    // pumped under new strings: an element depending on the calendar's
+    // strings does, and an identical widget alone rebuilds no element.
+    Future<bool> rebuiltOnNewWords(Widget part) async {
+      await pump(part, const RepeatWords("recurs"));
+      var rebuilt = false;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        rebuilt = rebuilt || identical(element.widget, part);
+      };
+      try {
+        await pump(part, const RepeatWords("again"));
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      return rebuilt;
+    }
+
+    for (final MapEntry(key: name, value: build) in styledParts.entries) {
+      final plain = build(shownStandup(occurrence: false));
+      switch (name) {
+        case "compact block" || "chip":
+          expect(await rebuiltOnNewWords(plain), isFalse, reason: name);
+        case "detailed block" || "chip card":
+          // These write the entry's times in the calendar's strings, so
+          // they show new strings reach the parts that read them.
+          expect(await rebuiltOnNewWords(plain), isTrue, reason: name);
+        case "card":
+        // The card reads the kit's strings in every build, from the same
+        // Localizations, so new strings rebuild it whatever it reads.
+      }
+
+      final occurrence = build(shownStandup(occurrence: true));
+      await pump(occurrence, const RepeatWords("recurs"));
+      expect(
+        find.bySemanticsLabel(RegExp(r"^Standup, recurs")),
+        findsOneWidget,
+        reason: name,
+      );
+      await pump(occurrence, const RepeatWords("again"));
+      expect(
+        find.bySemanticsLabel(RegExp(r"^Standup, again")),
+        findsOneWidget,
+        reason: name,
+      );
+    }
+    semantics.dispose();
+  });
+}
+
+/// The entry "Standup" from 9 to 10 on [wednesday]: the occurrence of the
+/// series "standup" on that day where [occurrence], else a plain entry.
+CalendarShownEntry<String> shownStandup({required bool occurrence}) {
+  return CalendarShownEntry<String>(
+    CalendarEntry<String>(
+      id: occurrence ? "standup@2026-04-22" : "standup",
+      start: at(9),
+      end: at(10),
+      title: "Standup",
+      color: noteColor,
+      payload: "Standup",
+      occurrenceKey: occurrence
+          ? CalendarOccurrenceKey(seriesId: "standup", date: wednesday)
+          : null,
+    ),
+    pending: false,
+  );
+}
+
+/// Each styled part of an entry in [noteStyle], by name: a compact and a
+/// detailed block, a chip and a chip's card form, and an Agenda card.
+final Map<String, Widget Function(CalendarShownEntry<String>)> styledParts =
+    <String, Widget Function(CalendarShownEntry<String>)>{
+      "compact block": (entry) {
+        return CalendarKitEntryBlock<String>(
+          entry: entry,
+          style: noteStyle,
+          details: blockDetails(),
+        );
+      },
+      "detailed block": (entry) {
+        return CalendarKitEntryBlock<String>(
+          entry: entry,
+          style: noteStyle,
+          details: blockDetails(detailed: true),
+        );
+      },
+      "chip": (entry) {
+        return CalendarKitEntryChip<String>(
+          entry: entry,
+          style: noteStyle,
+          details: const CalendarChipDetails(
+            card: false,
+            continuesBefore: false,
+            continuesAfter: false,
+          ),
+        );
+      },
+      "chip card": (entry) {
+        return CalendarKitEntryChip<String>(
+          entry: entry,
+          style: noteStyle,
+          details: const CalendarChipDetails(
+            card: true,
+            continuesBefore: false,
+            continuesAfter: false,
+          ),
+        );
+      },
+      "card": (entry) {
+        return CalendarKitEntryCard<String>(entry: entry, style: noteStyle);
+      },
+    };
+
+/// The calendar's English strings, an occurrence's title heard with
+/// [suffix] after it.
+final class RepeatWords extends DefaultCalendarLocalizations {
+  const RepeatWords(this.suffix);
+
+  final String suffix;
+
+  @override
+  String repeatingEntryLabel(String label) {
+    return "$label, $suffix";
+  }
+}
+
+/// Loads [words] as the calendar's strings, again whenever they change.
+class CalendarWordsDelegate
+    extends LocalizationsDelegate<CalendarLocalizations> {
+  const CalendarWordsDelegate(this.words);
+
+  final CalendarLocalizations words;
+
+  @override
+  bool isSupported(Locale locale) {
+    return true;
+  }
+
+  @override
+  Future<CalendarLocalizations> load(Locale locale) {
+    return SynchronousFuture<CalendarLocalizations>(words);
+  }
+
+  @override
+  bool shouldReload(CalendarWordsDelegate old) {
+    return !identical(old.words, words);
+  }
 }
 
 /// A plain-styled bundle for EB8's notes, whose ids EB1's styles lack.

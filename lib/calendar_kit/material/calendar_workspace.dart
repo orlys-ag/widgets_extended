@@ -11,8 +11,10 @@ import '../foundation/calendar_entry_form_delegate.dart';
 import '../foundation/calendar_entry_kind.dart';
 import '../foundation/calendar_kit_entry_style.dart';
 import '../foundation/calendar_kit_localizations.dart';
+import '../foundation/calendar_kit_series_writes.dart';
 import '../foundation/calendar_kit_theme_data.dart';
 import '../foundation/calendar_settings.dart';
+import 'calendar_edit_scope_choice.dart' show showCalendarKitEditScopeChoice;
 import 'calendar_entry_form.dart'
     show
         showCalendarEntryCreateForm,
@@ -342,31 +344,41 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// the form on a draft of the picked kind's payload and colour
 /// ([showCalendarEntryCreateForm]); an Agenda card's Edit opens the edit form,
 /// and its Delete asks first ([showCalendarEntryDeleteConfirmation]), then
-/// deletes. Each form takes the store, [delegate], [entryStyleOf], the
-/// forms' theme, the settings' hour labels, and where it takes them the
+/// deletes, or, for an occurrence, asks which occurrences it reaches
+/// ([showCalendarEditScopeChoice]) and deletes those. Each form takes the
+/// store, [delegate], [entryStyleOf], [offersRepeat], [seriesHorizonDays],
+/// the forms' theme, the settings' hour labels, and where it takes them the
 /// controller's edit policy, the settings' step and first weekday, and the
 /// time now on the store's zone's clock, read from [clock], its day
 /// [today] where given.
 ///
-/// A move or a resize writes [CalendarStore.requestMove], and once it is
-/// written hands a request with warnings to [onMoveWarnings]; where it, or a
-/// card's delete, fails, a snack bar says why in [delegate]'s words
+/// A move or a resize writes [CalendarStore.requestMove], or for an occurrence
+/// asks which occurrences it reaches and writes
+/// [CalendarStore.updateOccurrences], and once it is written hands a request
+/// with warnings to [onMoveWarnings]; where it, or a card's delete, fails, a
+/// snack bar says why in [delegate]'s words
 /// ([CalendarEntryFormDelegate.moveFailureMessageOf] or
-/// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's
-/// words for a store's refusal, else that the entry was not saved or not
-/// deleted; where that member throws, the snack bar shows the last and the
-/// throw goes on to the zone the gesture ran in. A create on a day with no
-/// time left says [CalendarKitLocalizations.createRefusedMessage], and one
-/// on a day whose read failed
-/// [CalendarKitLocalizations.createReadFailedMessage]. A failure that
+/// [CalendarEntryFormDelegate.deleteFailureMessageOf]), else in the kit's words
+/// for a store's refusal, else that the entry was not saved or not deleted;
+/// where that member throws, the snack bar shows the last and the throw goes on
+/// to the zone the gesture ran in. A create on a day with no time left says
+/// [CalendarKitLocalizations.createRefusedMessage], and one on a day whose read
+/// failed [CalendarKitLocalizations.createReadFailedMessage]. A failure that
 /// arrives after the workspace left the tree shows nothing.
+///
+/// A scoped write keeps an occurrence's id where it keeps its series and
+/// date, and gives each occurrence it moves to another series or date the
+/// id of that series and date: the calendar then shows the occurrence
+/// under its new id, the block or card of its old id leaving and the new
+/// one entering on the calendar theme's motion, at once where that motion
+/// has no duration, and none left pending where the gesture dropped it.
 ///
 /// The kit theme ([CalendarKitTheme.of]) and the kit strings
 /// ([CalendarKitLocalizations.of]) are read as the workspace's dependencies
-/// change; the delete confirmation runs the kit theme's dialog motion and
-/// the settings sheet's route its surface motion. The forms draw in
-/// [formTheme], or the kit theme where it is null, and every snack bar the
-/// workspace shows runs that theme's surface motion, after the platform's
+/// change; the delete confirmation and the scope choice run the kit theme's
+/// dialog motion and the settings sheet's route its surface motion. The forms
+/// draw in [formTheme], or the kit theme where it is null, and every snack bar
+/// the workspace shows runs that theme's surface motion, after the platform's
 /// animation setting, the motion a form's own Delete runs.
 ///
 /// The workspace builds again only at a notify of [controller] or a build
@@ -399,7 +411,9 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.createResources = const <CalendarResource>{},
     this.slotSearch,
     this.onMoveWarnings,
-  });
+    this.offersRepeat = false,
+    this.seriesHorizonDays = CalendarSeriesRules.defaultHorizonDays,
+  }) : assert(seriesHorizonDays >= 1);
 
   /// The state the workspace shows: its store, calendar controller, zones
   /// and settings. Another controller given in a later build takes the
@@ -487,9 +501,19 @@ class CalendarWorkspace<T> extends StatefulWidget {
   /// server; null for the calendar's default search over the store.
   final CalendarSlotSearch? slotSearch;
 
+  /// Whether the create form over a store that allows series shows the
+  /// repeat field, and whether an occurrence's form may change its repeat
+  /// ([CalendarEntryForm.offersRepeat]). False by default.
+  final bool offersRepeat;
+
+  /// The days the series writes are checked over, at least 1
+  /// ([CalendarEntryForm.seriesHorizonDays]).
+  final int seriesHorizonDays;
+
   /// Called with each grid move or resize request whose
   /// [CalendarMoveRequest.warnings] are not empty, once the store has
-  /// written it ([CalendarStore.requestMove]), where the workspace is still
+  /// written it ([CalendarStore.requestMove], or for an occurrence
+  /// [CalendarStore.updateOccurrences]), where the workspace is still
   /// mounted and shows the controller the request came through; never for
   /// a write that fails. The callback called is the one the workspace held
   /// when the request came. Null hands the warnings to no one.
@@ -519,6 +543,11 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
   late CalendarKitThemeData _kitThemeData;
   late CalendarKitThemeData _kitTheme;
 
+  /// The calendar's and Material's strings, which word a refused series
+  /// write, resolved in [didChangeDependencies].
+  late CalendarLocalizations _calendarStrings;
+  late MaterialLocalizations _materialStrings;
+
   /// The forms' theme, which the openers install above each form, and the
   /// same after the platform's animation setting, which the snack bars
   /// run, resolved in [build]. A form applies that setting itself as it
@@ -537,6 +566,8 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _strings = CalendarKitLocalizations.of(context);
+    _calendarStrings = CalendarLocalizations.of(context);
+    _materialStrings = MaterialLocalizations.of(context);
     final kit = calendarKitThemeBeforePlatform(context);
     _kitThemeData = kit;
     _kitTheme = calendarKitThemeOnPlatform(context, kit);
@@ -621,6 +652,8 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       firstColumn: settings.weekdays.firstColumn,
       entryStyleOf: widget.entryStyleOf,
       theme: _formTheme,
+      offersRepeat: widget.offersRepeat,
+      seriesHorizonDays: widget.seriesHorizonDays,
     );
   }
 
@@ -645,30 +678,118 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       kinds:
           widget.draftKindsOf?.call(details.range) ??
           const <CalendarEntryKind<Never>>[],
+      offersRepeat: widget.offersRepeat,
+      seriesHorizonDays: widget.seriesHorizonDays,
     );
+  }
+
+  /// The rules a series write through [controller] is checked under now:
+  /// its edit policy, its store's hours and its settings' step.
+  CalendarSeriesRules<T> _seriesRulesOf(
+    CalendarWorkspaceController<T> controller,
+  ) {
+    return calendarKitSeriesRulesOf(
+      controller.store,
+      editRules: CalendarEditRules<T>(
+        policy: controller.editPolicy,
+        hours: controller.store.hours,
+        slotMinutes: controller.settings.snapMinutes,
+      ),
+      now: _now(),
+      horizonDays: widget.seriesHorizonDays,
+    );
+  }
+
+  /// Shows [error]'s failure in [wordingOf]'s words, else the kit's, else
+  /// [fallback], where the workspace is mounted.
+  void _writeFailed(
+    Object error,
+    String? Function(Object error) wordingOf,
+    String fallback,
+  ) {
+    if (mounted) {
+      showCalendarKitWriteFailure(
+        ScaffoldMessenger.of(context),
+        error: error,
+        wordingOf: wordingOf,
+        strings: _strings,
+        fallback: fallback,
+        theme: _messageTheme,
+        calendarStrings: _calendarStrings,
+        materialStrings: _materialStrings,
+      );
+    }
   }
 
   /// Writes a grid move or resize, and says why where it fails; once it is
   /// written, hands a request with warnings to the
   /// [CalendarWorkspace.onMoveWarnings] read before the write, where the
-  /// workspace still shows the controller the request came through.
+  /// workspace still shows the controller the request came through. For an
+  /// occurrence it first asks which occurrences the move reaches, among
+  /// the scopes the store writes as asked ([calendarKitEditScopesOf]), and
+  /// writes the occurrence the store then shows with the request's times
+  /// and kind through [calendarKitWriteOccurrence]; it writes nothing where
+  /// the choice is cancelled or the workspace no longer shows the
+  /// controller, and says the entry was not saved where the store then
+  /// holds the series or the occurrence no longer, or no longer writes the
+  /// picked scope as asked.
   Future<void> _move(CalendarMoveRequest<T> request) async {
     final controller = widget.controller;
     final delegate = widget.delegate;
     final onMoveWarnings = widget.onMoveWarnings;
+    final store = controller.store;
+    final key = request.entry.occurrenceKey;
     try {
-      await controller.store.requestMove(request.requested);
-    } on Object catch (error) {
-      if (mounted) {
-        showCalendarKitWriteFailure(
-          ScaffoldMessenger.of(context),
-          error: error,
-          wordingOf: delegate.moveFailureMessageOf,
-          strings: _strings,
-          fallback: _strings.saveFailedMessage,
-          theme: _messageTheme,
+      if (key == null) {
+        await store.requestMove(request.requested);
+      } else {
+        final scope = await showCalendarKitEditScopeChoice(
+          context,
+          motion: _kitTheme.dialogMotion,
+          scopes: calendarKitEditScopesOf(
+            series: store.storedSeries(key.seriesId),
+            shown: request.entry,
+            edited: request.requested,
+          ),
+        );
+        if (scope == null || !_shows(controller)) {
+          return;
+        }
+        final series = store.storedSeries(key.seriesId);
+        final shown = store.storedEntry(request.entry.id!);
+        if (series == null || shown == null) {
+          _showMessage(_strings.saveFailedMessage);
+          return;
+        }
+        final requested = request.requested;
+        final edited = shown.copyWith(
+          start: requested.start,
+          end: requested.end,
+          isAllDay: requested.isAllDay,
+        );
+        final offered = calendarKitEditScopesOf(
+          series: series,
+          shown: shown,
+          edited: edited,
+        );
+        if (!offered.contains(scope)) {
+          _showMessage(_strings.saveFailedMessage);
+          return;
+        }
+        await calendarKitWriteOccurrence(
+          store,
+          shown: shown,
+          edited: edited,
+          scope: scope,
+          rules: _seriesRulesOf(controller),
         );
       }
+    } on Object catch (error) {
+      _writeFailed(
+        error,
+        delegate.moveFailureMessageOf,
+        _strings.saveFailedMessage,
+      );
       return;
     }
     if (onMoveWarnings != null &&
@@ -680,30 +801,59 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
 
   /// Asks first, then deletes [entry] from the store of the controller the
   /// request came through, where Delete was pressed and the workspace still
-  /// shows that controller, and says why where the delete fails.
+  /// shows that controller, and says why where the delete fails. For an
+  /// occurrence it asks which occurrences the delete reaches in place of
+  /// the confirmation, deletes those through [calendarKitDeleteOccurrence],
+  /// and deletes nothing, saying so, where the store then holds the series
+  /// or the occurrence no longer.
   Future<void> _confirmDelete(CalendarEntry<T> entry) async {
     final controller = widget.controller;
     final delegate = widget.delegate;
-    final confirmed = await showCalendarEntryDeleteConfirmation(
-      context,
-      theme: _kitTheme,
-    );
-    if (!confirmed || !_shows(controller)) {
-      return;
+    final store = controller.store;
+    final id = entry.id!;
+    final key = entry.occurrenceKey;
+    CalendarEditScope? scope;
+    if (key == null) {
+      final confirmed = await showCalendarEntryDeleteConfirmation(
+        context,
+        theme: _kitTheme,
+      );
+      if (!confirmed || !_shows(controller)) {
+        return;
+      }
+    } else {
+      scope = await showCalendarKitEditScopeChoice(
+        context,
+        motion: _kitTheme.dialogMotion,
+        scopes: calendarKitDeleteScopesOf(store.storedSeries(key.seriesId)),
+        deletes: true,
+      );
+      if (scope == null || !_shows(controller)) {
+        return;
+      }
+      if (store.storedSeries(key.seriesId) == null ||
+          store.storedEntry(id) == null) {
+        _showMessage(_strings.deleteFailedMessage);
+        return;
+      }
     }
     try {
-      await controller.store.requestDelete(entry.id!);
-    } on Object catch (error) {
-      if (mounted) {
-        showCalendarKitWriteFailure(
-          ScaffoldMessenger.of(context),
-          error: error,
-          wordingOf: delegate.deleteFailureMessageOf,
-          strings: _strings,
-          fallback: _strings.deleteFailedMessage,
-          theme: _messageTheme,
+      if (scope == null) {
+        await store.requestDelete(id);
+      } else {
+        await calendarKitDeleteOccurrence(
+          store,
+          id: id,
+          scope: scope,
+          rules: _seriesRulesOf(controller),
         );
       }
+    } on Object catch (error) {
+      _writeFailed(
+        error,
+        delegate.deleteFailureMessageOf,
+        _strings.deleteFailedMessage,
+      );
     }
   }
 
