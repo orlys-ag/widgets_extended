@@ -40,7 +40,20 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   fails no write and escapes no call into the store. `allowsSeries`, false
   by default, answers whether the store may hold series, whose occurrences
   it answers as entries, whether or not it holds one now, and
-  `storedSeries`, null by default, the series an id names.
+  `storedSeries`, null by default, the series an id names. Its
+  `conflictPolicy`, null by default, is the policy its
+  `occurrenceConflictsBetween` asks; setting one not `==` to it notifies
+  once. That query, worked out when asked from what the store holds and
+  changing nothing, tests each timed occurrence `entriesBetween` shows with
+  a part in a read day of its range, as shown, a pending move's requested
+  entry in place of its stored one, against each other timed entry
+  `visitBooked` visits on the occurrence's resources sharing its time that
+  the policy's `mayOverlap` refuses, and answers a `CalendarOccurrenceCheck`
+  of a `CalendarScheduleOverlapRefused` per such entry for each occurrence
+  it reports, in the order of their starts, then of their dates. So it
+  reports no occurrence on no resource and no pair sharing no resource,
+  asks no booking rule, and answers none where the store may hold no
+  series, the policy is null or it allows overlaps.
 - **Hours and the zone.** The store holds the calendar's one copy of its
   hours, which its writes must lie in, and the zone whose clock it reads
   them on; a set of other hours notifies, and a set of another zone refiles
@@ -344,4 +357,7 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `create` of a cancelled occurrence restores it. `onSeriesChanged`
   reports each change of a held series, an occurrence write's included,
   and `onChanged` each write of an entry the store holds as an entry, so
-  each reports what the store's `series` and `entries` take back.
+  each reports what the store's `series` and `entries` take back. Every
+  day of it is read, so its `occurrenceConflictsBetween` reports over
+  every day of its range, its own `entriesBetween` filing the blocks it
+  reaches as any read does.

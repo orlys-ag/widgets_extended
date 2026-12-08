@@ -9,9 +9,12 @@ import 'package:flutter/foundation.dart';
 
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
+import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
+import '../policy/edit_policy.dart';
+import '../policy/schedule_problem.dart';
 import 'calendar_series_write.dart';
 
 /// Whether every day of the range a store shows is read and none is marked
@@ -758,6 +761,121 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// none of that id: null here, for a store that holds no series.
   CalendarSeries<T>? storedSeries(String id) {
     return null;
+  }
+
+  CalendarEditPolicy<T>? _conflictPolicy;
+
+  /// The policy [occurrenceConflictsBetween] asks; null, the default, for
+  /// none. Setting one not `==` to this one notifies the listeners once,
+  /// and an equal one changes nothing.
+  CalendarEditPolicy<T>? get conflictPolicy {
+    return _conflictPolicy;
+  }
+
+  set conflictPolicy(CalendarEditPolicy<T>? value) {
+    if (value == _conflictPolicy) {
+      return;
+    }
+    _conflictPolicy = value;
+    notifyListeners();
+  }
+
+  /// The occurrences with a part in a read day from [first] to [last] that
+  /// share a resource's time with a timed entry booked on it where
+  /// [conflictPolicy] refuses that, each a [CalendarOccurrenceCheck] whose
+  /// problems are a [CalendarScheduleOverlapRefused] per such entry, in the
+  /// order of the occurrences' starts, then of their dates.
+  ///
+  /// Each timed occurrence [entriesBetween] shows over the range, with a
+  /// part in a day of it that [isRead] answers true for, is tested as the
+  /// store shows it, a pending move's requested entry in place of its
+  /// stored one: against each timed entry other than itself that
+  /// [visitBooked] visits on its resources over its days, sharing its time
+  /// ([NoOverlapsPolicy.timesOverlap]), which the policy's
+  /// [CalendarEditPolicy.mayOverlap] refuses for a candidate of the
+  /// occurrence. So an occurrence booked on no resource reports none, nor
+  /// does a pair sharing no resource, whatever the policy refuses; the
+  /// policy's booking rules are not asked. It answers none where the store
+  /// holds no series ([allowsSeries]), where [conflictPolicy] is null, and
+  /// where it allows overlaps ([CalendarEditPolicy.allowsOverlaps]). It
+  /// works the answer out when asked, from what the store holds, and
+  /// changes nothing, so a read or a write that changes it notifies as
+  /// its own.
+  List<CalendarOccurrenceCheck> occurrenceConflictsBetween(
+    DateTime first,
+    DateTime last,
+  ) {
+    final policy = _conflictPolicy;
+    if (!allowsSeries || policy == null || policy.allowsOverlaps) {
+      return const <CalendarOccurrenceCheck>[];
+    }
+    final firstDay = CalendarDates.dayNumber(first);
+    final lastDay = CalendarDates.dayNumber(last);
+    final checks = <CalendarOccurrenceCheck>[];
+    for (final shown in entriesBetween(first, last)) {
+      final occurrence = shown.entry;
+      final key = occurrence.occurrenceKey;
+      if (key == null || occurrence.isAllDay || occurrence.resources.isEmpty) {
+        continue;
+      }
+      final from = math.max(
+        CalendarDates.dayNumber(occurrence.start),
+        firstDay,
+      );
+      final to = math.min(
+        CalendarDates.lastDayNumberOf(occurrence.start, occurrence.end),
+        lastDay,
+      );
+      var read = false;
+      for (var day = from; day <= to && !read; day++) {
+        read = isRead(CalendarDates.dateOfDayNumber(day, zone: _zone));
+      }
+      if (!read) {
+        continue;
+      }
+      CalendarOverlapCandidate<T>? candidate;
+      final problems = <CalendarScheduleProblem>[];
+      visitBooked(occurrence.resources, occurrence.start, occurrence.end, (
+        other,
+      ) {
+        if (other.id != occurrence.id &&
+            !other.isAllDay &&
+            NoOverlapsPolicy.timesOverlap(
+              occurrence.start,
+              occurrence.end,
+              other.start,
+              other.end,
+            ) &&
+            !policy.mayOverlap(
+              candidate ??= CalendarOverlapCandidate<T>(
+                start: occurrence.start,
+                end: occurrence.end,
+                entry: occurrence,
+              ),
+              other,
+            )) {
+          problems.add(CalendarScheduleOverlapRefused<T>(other));
+        }
+        return false;
+      });
+      if (problems.isNotEmpty) {
+        checks.add(
+          CalendarOccurrenceCheck(
+            key: key,
+            start: occurrence.start,
+            end: occurrence.end,
+            problems: problems,
+          ),
+        );
+      }
+    }
+    checks.sort((a, b) {
+      final order = a.start.compareTo(b.start);
+      return order != 0
+          ? order
+          : occurrenceKeyDay(a.key).compareTo(occurrenceKeyDay(b.key));
+    });
+    return checks;
   }
 
   /// Stores [series], checking each occurrence it writes under [rules]
