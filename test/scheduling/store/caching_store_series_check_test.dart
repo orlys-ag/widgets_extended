@@ -543,6 +543,33 @@ void main() {
     });
   });
 
+  test("CSC14 a series write waits for a write of one occurrence's entry in "
+      "flight at its call", () async {
+    final other = weekly(id: "other", hour: 11);
+    final held = Held(series: <CalendarSeries<String>>[other]);
+    final source = sourceOf(held)..holdsSeriesWrites = true;
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    final shownOther = occurrenceOn(store, date(2026, 12, 7));
+    expect(shownOther.id, "other@2026-12-07");
+    final move = store.requestMove(
+      shownOther.copyWith(start: ny(2026, 12, 7, 9), end: ny(2026, 12, 7, 10)),
+    );
+    expect(source.heldSeriesWrites, hasLength(1));
+    final write = store.createSeries(standup, noOverlaps(horizonDays: 7));
+    await settle();
+    expect(source.seriesWrites, hasLength(1));
+    source.heldSeriesWrites.single.complete(
+      source.storedWrite(source.seriesWrites.single),
+    );
+    await move;
+    await expectLater(
+      write,
+      throwsA(refusedNaming("standup@2026-12-07", overlapOf("other@2026-12-07"))),
+    );
+    expect(source.seriesWrites, hasLength(1));
+  });
+
   test("CSC15 a write sent after a series write's call is not waited "
       "for", () async {
     final held = Held();

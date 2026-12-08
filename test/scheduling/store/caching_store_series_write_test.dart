@@ -102,6 +102,80 @@ bool onNewYork(DateTime time) {
   return time is tz.TZDateTime && time.location == newYork;
 }
 
+/// A matcher of a time at the instant of [time].
+Matcher at(DateTime time) {
+  return predicate<DateTime>((value) {
+    return value.isAtSameMomentAs(time);
+  }, "at $time");
+}
+
+/// A matcher of a [CalendarOccurrenceMissingException] of [id].
+Matcher missing(String id) {
+  return isA<CalendarOccurrenceMissingException>().having((error) {
+    return error.id;
+  }, "id", id);
+}
+
+/// The draft of the occurrence of the series [seriesId] on 2026-12-[day],
+/// 09:00 to 10:00 New York, under its id, with the fields [weekly] gives
+/// that series.
+CalendarEntry<String> draftOf(String seriesId, int day) {
+  return CalendarEntry<String>(
+    id: "$seriesId@2026-12-${day.toString().padLeft(2, "0")}",
+    start: ny(2026, 12, day, 9),
+    end: ny(2026, 12, day, 10),
+    title: seriesId,
+    color: seriesBlue,
+    payload: seriesId,
+    resources: <CalendarResource>{stylistA},
+  );
+}
+
+/// A store over a source whose reads are held, with week 1 shown and a
+/// prefetch of 2026-12-14 to 2026-12-20 read, each answered with
+/// [series], and the entry it shows on each 2026-12-[days] taken; then,
+/// after [beforeDrop], a prefetch of 2026-12-21 to 2026-12-27 answered
+/// with no series drops the series' record, the series making an
+/// occurrence on a day that prefetch opens.
+Future<
+  ({
+    HeldZonedSeriesSource source,
+    CachingCalendarStore<String> store,
+    Map<int, CalendarEntry<String>> taken,
+  })
+>
+droppedSeriesStore(
+  CalendarSeries<String> series, {
+  List<int> days = const <int>[7, 14],
+  void Function(CachingCalendarStore<String> store)? beforeDrop,
+}) async {
+  final source = HeldZonedSeriesSource();
+  final store = seriesStoreOf(source);
+  showWeek1(store);
+  lastRead(source).answer(series: <CalendarSeries<String>>[series]);
+  await settle();
+  store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+  lastRead(source).answer(series: <CalendarSeries<String>>[series]);
+  await settle();
+  final taken = <int, CalendarEntry<String>>{
+    for (final day in days) day: shownOn(store, date(2026, 12, day)).single,
+  };
+  beforeDrop?.call(store);
+  store.prefetch(date(2026, 12, 21), date(2026, 12, 27));
+  lastRead(source).answer();
+  await settle();
+  expect(store.storedSeries(series.id!), isNull);
+  return (source: source, store: store, taken: taken);
+}
+
+/// The days of each read [source] sent after its first [count], as day
+/// numbers.
+List<(int, int)> readDaysAfter(HeldSeriesCalls source, int count) {
+  return <(int, int)>[
+    for (final read in heldReadsOf(source).skip(count)) (read.first, read.last),
+  ];
+}
+
 void main() {
   ensureZones();
 
@@ -626,6 +700,732 @@ void main() {
       expect(sent, hasLength(reads + 1));
       expect(sent.last.first, lessThanOrEqualTo(dayNumberOf(8)));
       expect(sent.last.last, greaterThanOrEqualTo(dayNumberOf(9)));
+    });
+  });
+
+  group("CSW9 a move of one occurrence's entry over a series source", () {
+    test("sends one write of its series with the occurrence's own "
+        "times", () async {
+      final (:source, :store) = shown();
+      source.holdsSeriesWrites = true;
+      final move = store.requestMove(
+        movedTo(occurrenceOn(store, 14), ny(2026, 12, 14, 11)),
+      );
+      expect(source.replaced, isEmpty);
+      final sent = source.seriesWrites.single;
+      expect(sent.removed, isEmpty);
+      expect(sent.detached, isEmpty);
+      final series = sent.series.single;
+      expect(series.id, "standup");
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+      final times = series.changes[date(2026, 12, 14)]!.times!;
+      expect(times.start, at(ny(2026, 12, 14, 11)));
+      expect(times.end, at(ny(2026, 12, 14, 12)));
+      expect(series.copyWith(changes: const <DateTime, Never>{}), standup);
+      final pending = store.entriesOn(date(2026, 12, 14)).single;
+      expect(pending.pending, isTrue);
+      expect(pending.entry.start, at(ny(2026, 12, 14, 11)));
+      source.heldSeriesWrites.single.complete(source.storedWrite(sent));
+      final moved = await move;
+      expect(moved.start, at(ny(2026, 12, 14, 11)));
+      expect(moved.occurrenceKey, occurrenceKeyOf("standup@2026-12-14"));
+      expect(store.isPending("standup@2026-12-14"), isFalse);
+    });
+
+    test("to a day its series does not make keeps the key's date", () async {
+      final (:source, :store) = shown();
+      final move = store.requestMove(
+        movedTo(occurrenceOn(store, 7), ny(2026, 12, 8, 9)),
+      );
+      final series = source.seriesWrites.single.series.single;
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+      final times = series.changes[date(2026, 12, 7)]!.times!;
+      expect(times.start, at(ny(2026, 12, 8, 9)));
+      expect(times.end, at(ny(2026, 12, 8, 10)));
+      final moved = await move;
+      expect(moved.occurrenceKey, occurrenceKeyOf("standup@2026-12-07"));
+      expect(moved.start, at(ny(2026, 12, 8, 9)));
+      expect(onNewYork(moved.start), isTrue);
+    });
+  });
+
+  group("CSW10 a write of one occurrence's entry over a series source", () {
+    test("an update of the title sends one write of its series with the "
+        "change", () async {
+      final (:source, :store) = shown();
+      final updated = await store.update(
+        occurrenceOn(store, 7).copyWith(title: "Retro"),
+      );
+      expect(source.replaced, isEmpty);
+      final series = source.seriesWrites.single.series.single;
+      expect(series.id, "standup");
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+      expect(series.changes[date(2026, 12, 7)]!.title, "Retro");
+      expect(updated.title, "Retro");
+      expect(updated.occurrenceKey, occurrenceKeyOf("standup@2026-12-07"));
+    });
+
+    test("an update completes with the occurrence of the key in the answered "
+        "series", () async {
+      final (:source, :store) = shown();
+      source.answerOf = (write) {
+        return CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[
+            weekly(
+              changes: <DateTime, CalendarOccurrenceChange<String>>{
+                date(2026, 12, 7): CalendarOccurrenceChange<String>(
+                  title: "Source",
+                ),
+              },
+            ),
+          ],
+        );
+      };
+      final updated = await store.update(
+        occurrenceOn(store, 7).copyWith(title: "Retro"),
+      );
+      expect(updated.title, "Source");
+      expect(updated.occurrenceKey, occurrenceKeyOf("standup@2026-12-07"));
+      expect(occurrenceOn(store, 7).title, "Source");
+    });
+
+    test("a delete sends one write of its series cancelling it", () async {
+      final (:source, :store) = shown();
+      await store.requestDelete("standup@2026-12-07");
+      expect(source.deleted, isEmpty);
+      final series = source.seriesWrites.single.series.single;
+      expect(series.cancelled, <DateTime>{date(2026, 12, 7)});
+      expect(series.changes, isEmpty);
+      expect(shownOn(store, date(2026, 12, 7)), isEmpty);
+    });
+
+    test("a create of a cancelled occurrence's id restores it", () async {
+      final (:source, :store) = shown(
+        series: <CalendarSeries<String>>[
+          weekly(cancelled: <DateTime>[date(2026, 12, 7)]),
+        ],
+      );
+      expect(shownOn(store, date(2026, 12, 7)), isEmpty);
+      final created = await store.create(draftOf("standup", 7));
+      expect(source.created, isEmpty);
+      final series = source.seriesWrites.single.series.single;
+      expect(series.cancelled, isEmpty);
+      expect(series.changes, isEmpty);
+      expect(created.occurrenceKey, occurrenceKeyOf("standup@2026-12-07"));
+      expect(shownOn(store, date(2026, 12, 7)).single.id, "standup@2026-12-07");
+    });
+
+    test("a create of a live occurrence's id fails", () async {
+      final (:source, :store) = shown();
+      await expectLater(
+        store.create(draftOf("standup", 7)),
+        throwsA(
+          isA<ArgumentError>().having((error) {
+            return error.name;
+          }, "name", "draft"),
+        ),
+      );
+      expect(source.seriesWrites, isEmpty);
+      expect(source.created, isEmpty);
+    });
+
+    test("an answer making no live occurrence of the key fails the "
+        "update", () async {
+      final (:source, :store) = shown();
+      source.answerOf = (write) {
+        return CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[
+            weekly(cancelled: <DateTime>[date(2026, 12, 7)]),
+          ],
+        );
+      };
+      await expectLater(
+        store.update(occurrenceOn(store, 7).copyWith(title: "Retro")),
+        throwsA(isA<StateError>()),
+      );
+      expect(source.seriesWrites, hasLength(1));
+      expect(store.isPending("standup@2026-12-07"), isFalse);
+    });
+
+    test("a plain entry whose id names a series of no record goes to the "
+        "entries source, and once forgotten is refused", () async {
+      final other = timedEntry(
+        "other@2026-12-14",
+        ny(2026, 12, 14, 11),
+        ny(2026, 12, 14, 12),
+      );
+      final entries = <CalendarEntry<String>>[other];
+      final (:source, :store) = shown(entries: entries);
+      expect(store.storedEntry("other@2026-12-14"), isNotNull);
+      source.holdsWrites = true;
+      final keyed = movedTo(
+        other,
+        ny(2026, 12, 14, 13),
+      ).copyWith(occurrenceKey: occurrenceKeyOf("other@2026-12-14"));
+      final move = store.requestMove(keyed);
+      expect(source.replaced.single.id, "other@2026-12-14");
+      expect(source.replaced.single.occurrenceKey, isNull);
+      expect(source.seriesWrites, isEmpty);
+      source.heldWrites.single.complete(keyed);
+      final moved = await move;
+      expect(moved.start, at(ny(2026, 12, 14, 13)));
+      expect(moved.occurrenceKey, isNull);
+      expect(store.storedEntry("other@2026-12-14")!.occurrenceKey, isNull);
+      source.holdsWrites = false;
+      entries.clear();
+      store.invalidate(date(2026, 12, 14), date(2026, 12, 20));
+      store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      expect(store.storedEntry("other@2026-12-14"), isNull);
+      final calls = source.calls;
+      await expectLater(
+        store.requestMove(movedTo(other, ny(2026, 12, 14, 13))),
+        throwsA(missing("other@2026-12-14")),
+      );
+      await expectLater(
+        store.create(draftOf("booking", 7)),
+        throwsA(missing("booking@2026-12-07")),
+      );
+      expect(source.calls, calls);
+    });
+
+    test("an update of an occurrence on a day no read has reached keeping "
+        "its times passes the hours", () async {
+      final (:source, :store) = shown(last: date(2026, 12, 13));
+      store.hours = CalendarDayHours(600, 1080);
+      final entry = standup.occurrenceOn(date(2026, 12, 21))!;
+      final calls = source.calls;
+      final updated = await store.update(entry.copyWith(title: "Retro"));
+      expect(source.calls, calls + 1);
+      final series = source.seriesWrites.single.series.single;
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 21)]);
+      expect(series.changes[date(2026, 12, 21)]!.title, "Retro");
+      expect(updated.title, "Retro");
+      expect(updated.occurrenceKey, occurrenceKeyOf("standup@2026-12-21"));
+    });
+
+    test("a write whose key's date is unread reads that day alone, and "
+        "writes once it brings the series back", () async {
+      final later = weekly(first: date(2026, 12, 14));
+      final source = HeldZonedSeriesSource();
+      final store = seriesStoreOf(source);
+      showWeek1(store);
+      lastRead(source).answer();
+      await settle();
+      expect(store.storedSeries("standup"), isNull);
+      final reads = heldReadsOf(source).length;
+      final update = store.update(
+        later.occurrenceOn(date(2026, 12, 14))!.copyWith(title: "Retro"),
+      );
+      expect(readDaysAfter(source, reads), <(int, int)>[
+        (dayNumberOf(14), dayNumberOf(14)),
+      ]);
+      expect(lastRead(source).series, isNotNull);
+      await settle();
+      expect(source.seriesWrites, isEmpty);
+      lastRead(source).answer(series: <CalendarSeries<String>>[later]);
+      await settle();
+      final series = source.seriesWrites.single.series.single;
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+      expect(series.changes[date(2026, 12, 14)]!.title, "Retro");
+      expect((await update).title, "Retro");
+      expect(readDaysAfter(source, reads), hasLength(1));
+    });
+
+    test("a write whose emptied days around its date make two runs reads "
+        "each with a read of its own", () async {
+      final twice = weekly(
+        id: "twice",
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(<int>[0, 2]),
+        ),
+      );
+      final (:source, :store, :taken) = await droppedSeriesStore(
+        twice,
+        days: const <int>[14],
+      );
+      final reads = heldReadsOf(source).length;
+      final move = store.requestMove(
+        movedTo(taken[14]!, ny(2026, 12, 14, 11)),
+      );
+      expect(readDaysAfter(source, reads), <(int, int)>[
+        (dayNumberOf(14), dayNumberOf(14)),
+        (dayNumberOf(16), dayNumberOf(16)),
+      ]);
+      final own = heldReadsOf(source).skip(reads).toList();
+      expect(
+        own.every((read) {
+          return read.series != null;
+        }),
+        isTrue,
+      );
+      own.first.answer(series: <CalendarSeries<String>>[twice]);
+      await settle();
+      expect(source.seriesWrites, isEmpty);
+      own.last.answer(series: <CalendarSeries<String>>[twice]);
+      await settle();
+      final series = source.seriesWrites.single.series.single;
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+      expect((await move).start, at(ny(2026, 12, 14, 11)));
+    });
+
+    test("a write's run that a read in flight covers in part is read by a "
+        "read of the whole run", () async {
+      final daily = weekly(
+        id: "daily",
+        first: date(2026, 12, 1),
+        rule: CalendarDailyRecurrence(),
+      );
+      final (:source, :store, :taken) = await droppedSeriesStore(
+        daily,
+        days: const <int>[14],
+      );
+      final storeRead = lastRead(source);
+      expect(daysOf(storeRead.read), (
+        first: date(2026, 12, 7),
+        last: date(2026, 12, 13),
+      ));
+      final reads = heldReadsOf(source).length;
+      final update = store.update(taken[14]!.copyWith(title: "Retro"));
+      expect(readDaysAfter(source, reads), <(int, int)>[
+        (dayNumberOf(12), dayNumberOf(16)),
+      ]);
+      final own = lastRead(source);
+      storeRead.answer(series: <CalendarSeries<String>>[daily]);
+      await settle();
+      expect(store.storedSeries("daily"), daily);
+      expect(source.seriesWrites, isEmpty);
+      own.answer(series: <CalendarSeries<String>>[daily]);
+      await settle();
+      final series = source.seriesWrites.single.series.single;
+      expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+      expect((await update).title, "Retro");
+    });
+
+    group("whose series a drop removed", () {
+      /// A move of `standup@2026-12-07` to 11:00, made once the drop of
+      /// [droppedSeriesStore] has sent the store's read of 2026-12-07,
+      /// which the move waits on.
+      Future<
+        ({
+          HeldZonedSeriesSource source,
+          CachingCalendarStore<String> store,
+          HeldRead storeRead,
+          Future<CalendarEntry<String>> move,
+        })
+      >
+      movingOn7() async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        final storeRead = lastRead(source);
+        expect(daysOf(storeRead.read), (
+          first: date(2026, 12, 7),
+          last: date(2026, 12, 7),
+        ));
+        final reads = heldReadsOf(source).length;
+        final move = store.requestMove(
+          movedTo(taken[7]!, ny(2026, 12, 7, 11)),
+        );
+        await settle();
+        expect(heldReadsOf(source), hasLength(reads));
+        expect(source.seriesWrites, isEmpty);
+        expect(store.isPending("standup@2026-12-07"), isTrue);
+        return (source: source, store: store, storeRead: storeRead, move: move);
+      }
+
+      /// Expects that [store] sent no series write and holds no pending
+      /// mark of `standup@2026-12-07`.
+      void expectReleased(
+        HeldZonedSeriesSource source,
+        CachingCalendarStore<String> store,
+      ) {
+        expect(source.seriesWrites, isEmpty);
+        expect(store.isPending("standup@2026-12-07"), isFalse);
+        expect(
+          store.entriesOn(date(2026, 12, 7)).where((shown) {
+            return shown.pending;
+          }),
+          isEmpty,
+        );
+      }
+
+      test("a move waits on the store's read of the key's date, showing the "
+          "requested entry, and writes once it brings the series "
+          "back", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        final pending = store.entriesOn(date(2026, 12, 7)).single;
+        expect(pending.pending, isTrue);
+        expect(pending.entry.start, at(ny(2026, 12, 7, 11)));
+        storeRead.answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+        final series = source.seriesWrites.single.series.single;
+        expect(series.id, "standup");
+        expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+        expect(
+          series.changes[date(2026, 12, 7)]!.times!.start,
+          at(ny(2026, 12, 7, 11)),
+        );
+        expect((await move).start, at(ny(2026, 12, 7, 11)));
+      });
+
+      test("a move of a day no read in flight covers sends a read of its "
+          "own", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        final reads = heldReadsOf(source).length;
+        final move = store.requestMove(
+          movedTo(taken[14]!, ny(2026, 12, 14, 11)),
+        );
+        expect(readDaysAfter(source, reads), <(int, int)>[
+          (dayNumberOf(14), dayNumberOf(14)),
+        ]);
+        final own = lastRead(source);
+        expect(own.series, isNotNull);
+        await settle();
+        expect(source.seriesWrites, isEmpty);
+        own.answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+        final series = source.seriesWrites.single.series.single;
+        expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+        expect(
+          series.changes[date(2026, 12, 14)]!.times!.start,
+          at(ny(2026, 12, 14, 11)),
+        );
+        expect((await move).start, at(ny(2026, 12, 14, 11)));
+      });
+
+      test("a move whose read leaves the series out is refused", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        storeRead.answer();
+        await expectLater(move, throwsA(missing("standup@2026-12-07")));
+        expectReleased(source, store);
+      });
+
+      test("a move whose read fails fails with its error", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        const failure = WriteFailure("E");
+        storeRead.fail(failure);
+        await expectLater(move, throwsA(same(failure)));
+        expectReleased(source, store);
+      });
+
+      test("a move fails at a zone change", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        store.zone = losAngeles;
+        await expectLater(move, throwsA(isA<StateError>()));
+        expectReleased(source, store);
+      });
+
+      test("a move fails at dispose", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        disposeStore(store);
+        await expectLater(move, throwsA(isA<StateError>()));
+        expect(source.seriesWrites, isEmpty);
+        expect(store.isPending("standup@2026-12-07"), isFalse);
+      });
+
+      test("a move fails where a listener sets the zone as its read "
+          "answers", () async {
+        final (:source, :store, :storeRead, :move) = await movingOn7();
+        var set = false;
+        store.addListener(() {
+          if (!set) {
+            set = true;
+            store.zone = losAngeles;
+          }
+        });
+        storeRead.answer(series: <CalendarSeries<String>>[standup]);
+        await expectLater(move, throwsA(isA<StateError>()));
+        expect(set, isTrue);
+        expectReleased(source, store);
+      });
+
+      test("while a move waits, an update of another occurrence of its "
+          "series is refused", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        unawaited(
+          store
+              .requestMove(movedTo(taken[7]!, ny(2026, 12, 7, 11)))
+              .then((_) {}, onError: (Object error) {}),
+        );
+        final calls = source.calls;
+        await expectLater(
+          store.update(taken[14]!.copyWith(title: "Retro")),
+          throwsA(
+            isA<CalendarWritePendingException>().having((error) {
+              return error.id;
+            }, "id", "standup@2026-12-07"),
+          ),
+        );
+        expect(source.calls, calls);
+      });
+
+      test("a move takes the store's read sent again where a read sent "
+          "later withholds the value its read brought", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        final storeRead = lastRead(source);
+        final move = store.requestMove(
+          movedTo(taken[7]!, ny(2026, 12, 7, 11)),
+        );
+        store.prefetch(date(2026, 12, 28), date(2027, 1, 3));
+        lastRead(source).answer();
+        await settle();
+        final reads = heldReadsOf(source).length;
+        storeRead.answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+        expect(store.storedSeries("standup"), isNull);
+        expect(readDaysAfter(source, reads), <(int, int)>[
+          (dayNumberOf(7), dayNumberOf(7)),
+        ]);
+        expect(source.seriesWrites, isEmpty);
+        final ending = CalendarRecurrenceEnd.onDate(date(2026, 12, 27));
+        lastRead(source).answer(
+          series: <CalendarSeries<String>>[weekly(ending: ending)],
+        );
+        await settle();
+        final series = source.seriesWrites.single.series.single;
+        expect(series.ending, ending);
+        expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+        expect(
+          series.changes[date(2026, 12, 7)]!.times!.start,
+          at(ny(2026, 12, 7, 11)),
+        );
+        expect((await move).start, at(ny(2026, 12, 7, 11)));
+        expect(readDaysAfter(source, reads), hasLength(1));
+      });
+
+      test("a move's own read answered within the call writes", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        source
+          ..answersNow = true
+          ..seriesOf = (read) {
+            return <CalendarSeries<String>>[standup];
+          };
+        final move = store.requestMove(
+          movedTo(taken[14]!, ny(2026, 12, 14, 11)),
+        );
+        expect(source.seriesReadsNow, hasLength(1));
+        expect((await move).start, at(ny(2026, 12, 14, 11)));
+        expect(
+          source.seriesWrites.single.series.single.changes.keys,
+          <DateTime>[date(2026, 12, 14)],
+        );
+      });
+
+      test("a move's own read failing within the call fails it", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(standup);
+        const failure = WriteFailure("E");
+        source
+          ..answersNow = true
+          ..readErrorOf = (read) {
+            return failure;
+          };
+        final move = store.requestMove(
+          movedTo(taken[14]!, ny(2026, 12, 14, 11)),
+        );
+        await expectLater(move, throwsA(same(failure)));
+        expect(source.seriesWrites, isEmpty);
+        expect(store.isPending("standup@2026-12-14"), isFalse);
+      });
+
+      test("a move sends a read of its own past a read in flight sent before "
+          "the drop", () async {
+        final (:source, :store, :taken) = await droppedSeriesStore(
+          standup,
+          beforeDrop: (store) {
+            store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+          },
+        );
+        expect(
+          heldReadsOf(source).where((read) {
+            return !read.entries.completer.isCompleted &&
+                read.first <= dayNumberOf(7) &&
+                read.last >= dayNumberOf(7);
+          }),
+          hasLength(1),
+        );
+        final reads = heldReadsOf(source).length;
+        final move = store.requestMove(
+          movedTo(taken[7]!, ny(2026, 12, 7, 11)),
+        );
+        expect(readDaysAfter(source, reads), <(int, int)>[
+          (dayNumberOf(7), dayNumberOf(7)),
+        ]);
+        lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+        expect(source.seriesWrites, hasLength(1));
+        expect((await move).start, at(ny(2026, 12, 7, 11)));
+      });
+
+      test("a move of an occurrence an own change moved past the days "
+          "around its date is refused at once", () async {
+        final moved = weekly(
+          changes: <DateTime, CalendarOccurrenceChange<String>>{
+            date(2026, 12, 7): ownTimes(ny(2026, 12, 10, 9)),
+          },
+        );
+        final (:source, :store, :taken) = await droppedSeriesStore(
+          moved,
+          days: const <int>[10],
+        );
+        expect(taken[10]!.id, "standup@2026-12-07");
+        final calls = source.calls;
+        await expectLater(
+          store.requestMove(movedTo(taken[10]!, ny(2026, 12, 10, 11))),
+          throwsA(missing("standup@2026-12-07")),
+        );
+        expect(source.calls, calls);
+      });
+
+      test("a move of an occurrence on another clock reads the day it lies "
+          "on", () async {
+        final tokyo = weekly(
+          id: "tokyo",
+          first: date(2026, 12, 14),
+          zone: tz.getLocation("Asia/Tokyo"),
+        );
+        final (:source, :store, :taken) = await droppedSeriesStore(
+          tokyo,
+          days: const <int>[13],
+        );
+        expect(taken[13]!.id, "tokyo@2026-12-14");
+        final storeRead = lastRead(source);
+        expect(daysOf(storeRead.read), (
+          first: date(2026, 12, 13),
+          last: date(2026, 12, 13),
+        ));
+        final reads = heldReadsOf(source).length;
+        final move = store.requestMove(
+          taken[13]!.copyWith(
+            start: ny(2026, 12, 13, 20),
+            end: ny(2026, 12, 13, 21),
+          ),
+        );
+        await settle();
+        expect(heldReadsOf(source), hasLength(reads));
+        expect(source.seriesWrites, isEmpty);
+        storeRead.answer(series: <CalendarSeries<String>>[tokyo]);
+        await settle();
+        final series = source.seriesWrites.single.series.single;
+        expect(series.id, "tokyo");
+        expect(series.changes.keys, <DateTime>[date(2026, 12, 14)]);
+        expect((await move).start, at(ny(2026, 12, 13, 20)));
+      });
+
+      group("of a daily series", () {
+        final daily = weekly(
+          id: "daily",
+          first: date(2026, 12, 1),
+          rule: CalendarDailyRecurrence(),
+        );
+
+        test("a move reads the days around the key's date emptied "
+            "again", () async {
+          final (:source, :store, :taken) = await droppedSeriesStore(
+            daily,
+            days: const <int>[7],
+          );
+          final week1 = lastRead(source);
+          expect(daysOf(week1.read), (
+            first: date(2026, 12, 7),
+            last: date(2026, 12, 13),
+          ));
+          var reads = heldReadsOf(source).length;
+          final move = store.requestMove(
+            movedTo(taken[7]!, ny(2026, 12, 7, 11)),
+          );
+          expect(heldReadsOf(source), hasLength(reads));
+          store.prefetch(date(2026, 12, 1), date(2026, 12, 6));
+          lastRead(source).answer(series: <CalendarSeries<String>>[daily]);
+          await settle();
+          expect(store.storedSeries("daily"), daily);
+          store.prefetch(date(2026, 12, 28), date(2027, 1, 3));
+          lastRead(source).answer();
+          await settle();
+          expect(store.storedSeries("daily"), isNull);
+          expect(source.seriesWrites, isEmpty);
+          reads = heldReadsOf(source).length;
+          week1.answer();
+          await settle();
+          final own = heldReadsOf(source).skip(reads).where((read) {
+            return read.first == dayNumberOf(5) && read.last == dayNumberOf(9);
+          }).toList();
+          expect(own, hasLength(1));
+          expect(own.single.series, isNotNull);
+          expect(source.seriesWrites, isEmpty);
+          own.single.answer(series: <CalendarSeries<String>>[daily]);
+          await settle();
+          final series = source.seriesWrites.single.series.single;
+          expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+          expect(
+            series.changes[date(2026, 12, 7)]!.times!.start,
+            at(ny(2026, 12, 7, 11)),
+          );
+          expect((await move).start, at(ny(2026, 12, 7, 11)));
+        });
+
+        test("a create of a live occurrence's id is refused once the read "
+            "brings the series back", () async {
+          final (:source, :store, :taken) = await droppedSeriesStore(
+            daily,
+            days: const <int>[7],
+          );
+          final week1 = lastRead(source);
+          final reads = heldReadsOf(source).length;
+          final create = store.create(draftOf("daily", 8));
+          expect(heldReadsOf(source), hasLength(reads));
+          week1.answer(series: <CalendarSeries<String>>[daily]);
+          await expectLater(
+            create,
+            throwsA(
+              isA<ArgumentError>().having((error) {
+                return error.name;
+              }, "name", "draft"),
+            ),
+          );
+          expect(source.seriesWrites, isEmpty);
+          expect(source.created, isEmpty);
+        });
+
+        test("a create of a cancelled occurrence's id restores it once the "
+            "read brings the series back", () async {
+          final (:source, :store, :taken) = await droppedSeriesStore(
+            daily,
+            days: const <int>[7],
+          );
+          final week1 = lastRead(source);
+          final create = store.create(draftOf("daily", 8));
+          week1.answer(
+            series: <CalendarSeries<String>>[
+              daily.copyWith(cancelled: <DateTime>[date(2026, 12, 8)]),
+            ],
+          );
+          await settle();
+          final series = source.seriesWrites.single.series.single;
+          expect(series.id, "daily");
+          expect(series.cancelled, isEmpty);
+          expect(
+            (await create).occurrenceKey,
+            occurrenceKeyOf("daily@2026-12-08"),
+          );
+        });
+
+        test("an update keeping its times passes the hours once the read "
+            "brings the series back", () async {
+          final (:source, :store, :taken) = await droppedSeriesStore(
+            daily,
+            days: const <int>[7],
+            beforeDrop: (store) {
+              store.hours = CalendarDayHours(600, 1080);
+            },
+          );
+          final week1 = lastRead(source);
+          final update = store.update(taken[7]!.copyWith(title: "Retro"));
+          week1.answer(series: <CalendarSeries<String>>[daily]);
+          await settle();
+          final series = source.seriesWrites.single.series.single;
+          expect(series.changes.keys, <DateTime>[date(2026, 12, 7)]);
+          expect(series.changes[date(2026, 12, 7)]!.title, "Retro");
+          expect((await update).title, "Retro");
+        });
+      });
     });
   });
 

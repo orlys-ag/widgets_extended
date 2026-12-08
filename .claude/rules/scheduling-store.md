@@ -271,10 +271,26 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   or `end`. An answer of another count of series, a changed sent id, a
   series with no id or two of one id, other removed series or detached
   entries than sent, a series naming no zone, a plain own time or a series
-  whose expansion throws fails the write, storing nothing of it. A zone
+  whose expansion throws fails the write, storing nothing of it. A
+  `create`, `update`, `requestMove` or `requestDelete` is routed by its id
+  alone: one whose id has an occurrence's form and names no plain entry
+  the store holds writes that occurrence alone, as the in-memory store's
+  occurrence writes do, through one `writeSeries` of its series sent with
+  no check and its answer decided as a series write's, locking the series
+  and marking the occurrence pending as a series write does, a move
+  showing its requested entry; where the store holds no record of the
+  series it first reads the days around the key's date that a series
+  write reads, and refuses it with a `CalendarOccurrenceMissingException`
+  where the series is still not held or, but for a create, makes no live
+  occurrence of the key. An update or a move keeping the start, the end
+  and the kind of the occurrence as the store shows it passes the hours,
+  and each completes with the occurrence of the key's date in the
+  answered series. Any other write goes to the entries source, its entry
+  sent and stored without an occurrence key. A zone
   change keeps the records, carries the drop marks to the re-keyed days,
   and reads the occurrences again with the days; a zone change or
-  `dispose` fails a series write that is waiting with a `StateError`.
+  `dispose` fails a write of a series that is waiting with a
+  `StateError`.
 - **Booked reads.** Both stores answer `visitBooked` from their index,
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
