@@ -215,7 +215,9 @@ void main() {
     expect(time, isA<tz.TZDateTime>());
     expect((time as tz.TZDateTime).location, newYork);
     expect(time.isAtSameMomentAs(DateTime(2026, 12, 2, 12)), isTrue);
-    expect(rules.now.today, DateTime(2026, 12, 2));
+    // Today is that date's day start on the store's clock, whichever
+    // clock the device keeps.
+    expect(rules.now.today, tz.TZDateTime(newYork, 2026, 12, 2));
     expect(rules.horizonDays, 30);
     final write = await zoned.createSeries(seriesOf(id: null), rules);
     expect(write.series, hasLength(1));
