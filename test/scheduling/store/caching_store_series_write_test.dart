@@ -197,6 +197,18 @@ void main() {
       expect(store.storedSeries("s1"), result.series.single);
     });
 
+    test("answered within the call, leaves a move of the series it added "
+        "waiting on nothing", () async {
+      final (:source, :store) = shown(series: const <CalendarSeries<String>>[]);
+      await store.createSeries(weekly(id: null), unrestricted);
+      final added = shownOn(store, date(2026, 12, 7)).single;
+      expect(added.id, "s1@2026-12-07");
+      final move = store.requestMove(movedTo(added, ny(2026, 12, 7, 10)));
+      expect(source.seriesWrites, hasLength(2));
+      expect(source.seriesWrites.last.series.single.id, "s1");
+      expect((await move).start, at(ny(2026, 12, 7, 10)));
+    });
+
     test("over no series source is unsupported", () async {
       final source = HeldZonedSource()..answersNow = true;
       final store = seriesStoreOf(source);
@@ -780,9 +792,60 @@ void main() {
       expect(moved.start, at(ny(2026, 12, 8, 9)));
       expect(onNewYork(moved.start), isTrue);
     });
+
+    test("in flight alone keeps a removal announced meanwhile over its "
+        "answer", () async {
+      final changes = StreamController<CalendarSourceChange<String>>();
+      addTearDown(changes.close);
+      final source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+      final store = seriesStoreOf(source, changes: changes.stream);
+      store.show(date(2026, 12, 7), date(2026, 12, 20));
+      lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      final reads = heldReadsOf(source).length;
+      final move = store.requestMove(
+        movedTo(occurrenceOn(store, 14), ny(2026, 12, 14, 11)),
+      );
+      expect(source.seriesWrites, hasLength(1));
+      changes.add(const CalendarSeriesRemoved<String>("standup"));
+      await settle();
+      expect(store.storedSeries("standup"), isNull);
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+      expect((await move).start, at(ny(2026, 12, 14, 11)));
+      expect(store.storedSeries("standup"), isNull);
+      expect(shownOn(store, date(2026, 12, 14)), isEmpty);
+      expect(
+        heldReadsOf(source).skip(reads).any((read) {
+          return read.first <= dayNumberOf(14) && read.last >= dayNumberOf(14);
+        }),
+        isTrue,
+      );
+    });
   });
 
   group("CSW10 a write of one occurrence's entry over a series source", () {
+    test("an update of an occurrence of a series whose create under its id "
+        "is in flight is refused", () async {
+      final (:source, :store) = shown();
+      source.holdsSeriesWrites = true;
+      final create = store.createSeries(gymSeries, unrestricted);
+      final calls = source.calls;
+      await expectLater(
+        store.update(
+          gymSeries.occurrenceOn(date(2026, 12, 29))!.copyWith(title: "Spin"),
+        ),
+        throwsA(pendingOf("gym")),
+      );
+      expect(source.calls, calls);
+      expect(store.isPending("gym@2026-12-29"), isFalse);
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+      await create;
+    });
+
     test("an update of the title sends one write of its series with the "
         "change", () async {
       final (:source, :store) = shown();
@@ -2018,6 +2081,563 @@ void main() {
       expect((await updated).series.single, sent);
     });
   });
+
+  group("CSW19 a write of one occurrence waits on the adding write sent "
+      "before its series' record was taken", () {
+    late StreamController<CalendarSourceChange<String>> changes;
+    late HeldZonedSeriesSource source;
+    late CachingCalendarStore<String> store;
+
+    /// Such a store given a new [changes], holding its reads and its series
+    /// writes, showing 2026-12-07 to [last], its read answered with
+    /// [series].
+    Future<void> showing(
+      List<CalendarSeries<String>> series, {
+      int last = 13,
+    }) async {
+      final controller = StreamController<CalendarSourceChange<String>>();
+      addTearDown(controller.close);
+      changes = controller;
+      source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+      store = seriesStoreOf(source, changes: changes.stream);
+      store.show(date(2026, 12, 7), date(2026, 12, last));
+      lastRead(source).answer(series: series);
+      await settle();
+    }
+
+    /// The `createSeries` of `lift` with a null id, its write sent, held.
+    Future<CalendarSeriesWrite<String>> createLift() {
+      final writes = source.seriesWrites.length;
+      final write = store.createSeries(liftOf(), unrestricted);
+      expect(source.seriesWrites, hasLength(writes + 1));
+      expect(source.seriesWrites.last.series.single.id, isNull);
+      return write;
+    }
+
+    /// An `invalidate` of week 1, its read answered with [series].
+    Future<void> invalidateWeek1(List<CalendarSeries<String>> series) async {
+      store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+      lastRead(source).answer(series: series);
+      await settle();
+    }
+
+    /// A move of the occurrence [id] that 2026-12-[day] shows to [hour]
+    /// for an hour.
+    Future<CalendarEntry<String>> move(String id, int day, int hour) {
+      final shown = shownOn(store, date(2026, 12, day)).singleWhere((entry) {
+        return entry.id == id;
+      });
+      return store.requestMove(movedTo(shown, ny(2026, 12, day, hour)));
+    }
+
+    /// Answers the held series write [index] with what it sent.
+    void answerWrite(int index) {
+      source.heldSeriesWrites[index].complete(
+        source.storedWrite(source.seriesWrites[index]),
+      );
+    }
+
+    /// Expects the last series write to be [id]'s with one own change of
+    /// times on 2026-12-[day] at [hour] to an hour later.
+    CalendarSeries<String> expectOwnTimes(String id, int day, int hour) {
+      final sent = source.seriesWrites.last.series.single;
+      expect(sent.id, id);
+      expect(sent.changes.keys, <DateTime>[date(2026, 12, day)]);
+      final times = sent.changes[date(2026, 12, day)]!.times!;
+      expect(times.start, at(ny(2026, 12, day, hour)));
+      expect(times.end, at(ny(2026, 12, day, hour + 1)));
+      return sent;
+    }
+
+    test("a move of an occurrence a read brought back during a create waits "
+        "on it, and sends its series as the store then holds it", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      final s1 = liftOf(id: "s1");
+      await invalidateWeek1(<CalendarSeries<String>>[s1]);
+      expect(shownOn(store, date(2026, 12, 8)).single.id, "s1@2026-12-08");
+      final moved = move("s1@2026-12-08", 8, 11);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      final on8 = store.entriesOn(date(2026, 12, 8)).single;
+      expect(on8.pending, isTrue);
+      expect(on8.entry.start, at(ny(2026, 12, 8, 11)));
+      changes.add(CalendarSeriesPut<String>(s1.copyWith(title: "Gym")));
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      source.heldSeriesWrites.single.complete(
+        CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[s1],
+        ),
+      );
+      await create;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expect(expectOwnTimes("s1", 8, 11).title, "Gym");
+      answerWrite(1);
+      final occurrence = await moved;
+      expect(occurrence.start, at(ny(2026, 12, 8, 11)));
+      expect(occurrence.title, "Gym");
+    });
+
+    test("a move waiting on a create that fails then sends", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      await invalidateWeek1(<CalendarSeries<String>>[liftOf(id: "s1")]);
+      final moved = move("s1@2026-12-08", 8, 11);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      const failure = WriteFailure("E");
+      source.heldSeriesWrites.single.completeError(failure);
+      await expectLater(create, throwsA(same(failure)));
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("s1", 8, 11);
+      answerWrite(1);
+      expect((await moved).start, at(ny(2026, 12, 8, 11)));
+    });
+
+    test("a move of another client's series read back during a create waits "
+        "on it, and sends once the source refuses it", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      await invalidateWeek1(<CalendarSeries<String>>[liftOf(id: "other")]);
+      final moved = move("other@2026-12-08", 8, 11);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      final start = tz.TZDateTime.utc(2027, 12, 14, 14);
+      source.heldSeriesWrites.single.completeError(
+        CalendarSeriesRefusedException(<CalendarOccurrenceCheck>[
+          CalendarOccurrenceCheck(
+            key: occurrenceKeyOf("new@2027-12-14"),
+            start: start,
+            end: start.add(const Duration(hours: 1)),
+            problems: <CalendarScheduleProblem>[
+              CalendarScheduleOverlapRefused<String>(
+                timedEntry(
+                  "blocker",
+                  start,
+                  start.add(const Duration(hours: 1)),
+                ),
+              ),
+            ],
+          ),
+        ]),
+      );
+      await expectLater(create, throwsA(isA<CalendarSeriesRefusedException>()));
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("other", 8, 11);
+      answerWrite(1);
+      expect((await moved).start, at(ny(2026, 12, 8, 11)));
+    });
+
+    test("a move whose occurrence a put cancels while it waits is refused "
+        "once the create ends", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      final s1 = liftOf(id: "s1");
+      await invalidateWeek1(<CalendarSeries<String>>[s1]);
+      final moved = move("s1@2026-12-08", 8, 11);
+      await settle();
+      changes.add(
+        CalendarSeriesPut<String>(
+          s1.copyWith(cancelled: <DateTime>[date(2026, 12, 8)]),
+        ),
+      );
+      await settle();
+      source.heldSeriesWrites.single.complete(
+        CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[s1],
+        ),
+      );
+      await create;
+      await expectLater(moved, throwsA(missing("s1@2026-12-08")));
+      expect(source.seriesWrites, hasLength(1));
+      expect(store.isPending("s1@2026-12-08"), isFalse);
+    });
+
+    test("a move of an occurrence a read took from a put announced during a "
+        "create waits on it", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      final prefetch = lastRead(source);
+      final create = store.createSeries(spinOf(), unrestricted);
+      expect(source.seriesWrites, hasLength(1));
+      final s1 = spinOf(id: "s1");
+      changes.add(CalendarSeriesPut<String>(s1));
+      await settle();
+      expect(store.storedSeries("s1"), isNull);
+      prefetch.answer();
+      await settle();
+      expect(shownOn(store, date(2026, 12, 15)).single.id, "s1@2026-12-15");
+      final moved = move("s1@2026-12-15", 15, 11);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      source.heldSeriesWrites.single.complete(
+        CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[s1],
+        ),
+      );
+      await create;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("s1", 15, 11);
+      answerWrite(1);
+      expect((await moved).start, at(ny(2026, 12, 15, 11)));
+    });
+
+    test("moves of a series held before a create was sent go out at once, "
+        "though their answers set its record again", () async {
+      await showing(<CalendarSeries<String>>[standup]);
+      final create = createLift();
+      final first = move("standup@2026-12-07", 7, 11);
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("standup", 7, 11);
+      answerWrite(1);
+      await first;
+      final second = move("standup@2026-12-07", 7, 12);
+      expect(source.seriesWrites, hasLength(3));
+      expectOwnTimes("standup", 7, 12);
+      answerWrite(2);
+      expect((await second).start, at(ny(2026, 12, 7, 12)));
+      answerWrite(0);
+      await create;
+    });
+
+    /// Over `standup` read before `lift`'s create was sent, that create
+    /// held, [setAgain] sets `standup`'s record again; a move of
+    /// `standup@2026-12-07` then sends at once.
+    Future<void> expectMoveAtOnceAfter(Future<void> Function() setAgain) async {
+      await showing(<CalendarSeries<String>>[standup]);
+      final create = createLift();
+      await setAgain();
+      expect(store.storedSeries("standup"), isNotNull);
+      final moved = move("standup@2026-12-07", 7, 11);
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("standup", 7, 11);
+      answerWrite(1);
+      await moved;
+      answerWrite(0);
+      await create;
+    }
+
+    test("a move of a series held before a create was sent goes out at once "
+        "after an invalidate's read sets its record again", () async {
+      await expectMoveAtOnceAfter(() {
+        return invalidateWeek1(<CalendarSeries<String>>[standup]);
+      });
+    });
+
+    test("a move of a series held before a create was sent goes out at once "
+        "after a prefetch sent during the create sets its record again", () async {
+      await expectMoveAtOnceAfter(() async {
+        store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+        lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+      });
+    });
+
+    test("a move of a series held before a create was sent goes out at once "
+        "after a put of it", () async {
+      await expectMoveAtOnceAfter(() async {
+        changes.add(CalendarSeriesPut<String>(standup.copyWith(title: "Daily")));
+        await settle();
+        expect(store.storedSeries("standup")!.title, "Daily");
+      });
+    });
+
+    test("a move of a series held before a create was sent goes out at once "
+        "after a read of a changed value of it", () async {
+      await expectMoveAtOnceAfter(() async {
+        await invalidateWeek1(<CalendarSeries<String>>[
+          standup.copyWith(title: "Daily"),
+        ]);
+        expect(store.storedSeries("standup")!.title, "Daily");
+      });
+    });
+
+    /// A prefetch of 2026-12-14 to 2026-12-20 sent before `lift`'s create,
+    /// a put of `yoga` announced before that create where [announces], the
+    /// prefetch answered during the create with `yoga`, or else with no
+    /// series; a move of `yoga@2026-12-14` then sends at once.
+    Future<void> expectYogaMoveAtOnce({required bool announces}) async {
+      await showing(const <CalendarSeries<String>>[]);
+      store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      final prefetch = lastRead(source);
+      if (announces) {
+        changes.add(CalendarSeriesPut<String>(yoga));
+        await settle();
+        expect(store.storedSeries("yoga"), isNull);
+      }
+      final create = createLift();
+      prefetch.answer(
+        series: announces
+            ? const <CalendarSeries<String>>[]
+            : <CalendarSeries<String>>[yoga],
+      );
+      await settle();
+      expect(store.storedSeries("yoga"), yoga);
+      final moved = move("yoga@2026-12-14", 14, 13);
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("yoga", 14, 13);
+      answerWrite(1);
+      await moved;
+      answerWrite(0);
+      await create;
+    }
+
+    test("a move of a series that a read sent before a create was sent took "
+        "during it goes out at once", () async {
+      await expectYogaMoveAtOnce(announces: false);
+    });
+
+    test("a move of a series that a read sent before a create was sent "
+        "joined from a put announced before that send goes out at once", () async {
+      await expectYogaMoveAtOnce(announces: true);
+    });
+
+    test("a move of a series no read had brought, whose own read brings it "
+        "back during a create, waits on the create", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      final s1 = liftOf(id: "s1");
+      final reads = heldReadsOf(source).length;
+      final moved = store.requestMove(
+        movedTo(s1.occurrenceOn(date(2026, 12, 15))!, ny(2026, 12, 15, 11)),
+      );
+      final own = heldReadsOf(source);
+      expect(own, hasLength(reads + 1));
+      expect(daysOf(own.last.read), (
+        first: date(2026, 12, 15),
+        last: date(2026, 12, 15),
+      ));
+      own.last.answer(series: <CalendarSeries<String>>[s1]);
+      await settle();
+      expect(store.storedSeries("s1"), s1);
+      expect(source.seriesWrites, hasLength(1));
+      source.heldSeriesWrites.single.complete(
+        CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[s1],
+        ),
+      );
+      await create;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("s1", 15, 11);
+      answerWrite(1);
+      expect((await moved).start, at(ny(2026, 12, 15, 11)));
+    });
+
+    test("a move waits again on an adding write sent before its series' "
+        "record is taken again", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = createLift();
+      final spin = store.createSeries(spinOf(), unrestricted);
+      expect(source.seriesWrites, hasLength(1));
+      final s1 = liftOf(id: "s1");
+      final reads = heldReadsOf(source).length;
+      final moved = store.requestMove(
+        movedTo(s1.occurrenceOn(date(2026, 12, 15))!, ny(2026, 12, 15, 11)),
+      );
+      expect(heldReadsOf(source), hasLength(reads + 1));
+      heldReadsOf(source).last.answer(series: <CalendarSeries<String>>[s1]);
+      await settle();
+      store.prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      lastRead(source).answer();
+      await settle();
+      expect(store.storedSeries("s1"), isNull);
+      source.heldSeriesWrites.single.complete(
+        CalendarZonedSeriesSourceWrite<String>(
+          series: <CalendarSeries<String>>[s1],
+        ),
+      );
+      await create;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expect(source.seriesWrites.last.series.single.id, isNull);
+      final again = lastRead(source);
+      expect(daysOf(again.read), (
+        first: date(2026, 12, 15),
+        last: date(2026, 12, 15),
+      ));
+      again.answer(series: <CalendarSeries<String>>[s1]);
+      await settle();
+      expect(store.storedSeries("s1"), s1);
+      expect(source.seriesWrites, hasLength(2));
+      answerWrite(1);
+      await spin;
+      await settle();
+      expect(source.seriesWrites, hasLength(3));
+      expectOwnTimes("s1", 15, 11);
+      answerWrite(2);
+      expect((await moved).start, at(ny(2026, 12, 15, 11)));
+    });
+
+    test("a move of a series held before a create under a given id was sent "
+        "goes out at once", () async {
+      await showing(const <CalendarSeries<String>>[]);
+      final create = store.createSeries(gymSeries, unrestricted);
+      expect(source.seriesWrites, hasLength(1));
+      await invalidateWeek1(<CalendarSeries<String>>[standup]);
+      final moved = move("standup@2026-12-07", 7, 11);
+      expect(source.seriesWrites, hasLength(2));
+      expectOwnTimes("standup", 7, 11);
+      answerWrite(1);
+      await moved;
+      answerWrite(0);
+      await create;
+    });
+
+    test("a create called while a move reads waits on the move", () async {
+      final (:source, :store, :taken) = await droppedSeriesStore(standup);
+      source.holdsSeriesWrites = true;
+      final reads = heldReadsOf(source).length;
+      final moved = store.requestMove(
+        movedTo(taken[14]!, ny(2026, 12, 14, 11)),
+      );
+      final own = heldReadsOf(source);
+      expect(own, hasLength(reads + 1));
+      final create = store.createSeries(liftOf(), unrestricted);
+      expect(source.seriesWrites, isEmpty);
+      own.last.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      expect(source.seriesWrites.single.series.single.id, "standup");
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+      await moved;
+      await settle();
+      expect(source.seriesWrites, hasLength(2));
+      expect(source.seriesWrites.last.series.single.id, isNull);
+      source.heldSeriesWrites.last.complete(
+        source.storedWrite(source.seriesWrites.last),
+      );
+      await create;
+    });
+
+    group("on a split", () {
+      late Future<CalendarSeriesWrite<String>> split;
+      late CalendarSeries<String> ended;
+      late CalendarSeries<String> s1;
+      late Future<CalendarEntry<String>> moved;
+
+      /// A split of `standup` from 2026-12-14 held, a read of 2026-12-14 to
+      /// 2026-12-20 answered with the series it sends, its added one under
+      /// `s1`, and a move of `s1@2026-12-14` to 11:00 waiting on it.
+      Future<void> waiting() async {
+        await showing(<CalendarSeries<String>>[standup], last: 20);
+        split = store.updateOccurrences(
+          CalendarOccurrenceEdit<String>(
+            entry: movedTo(occurrenceOn(store, 14), ny(2026, 12, 14, 10)),
+            scope: CalendarEditScope.thisAndFollowing,
+          ),
+          unrestricted,
+        );
+        final sent = source.seriesWrites.single.series;
+        expect(sent, hasLength(2));
+        expect(sent.last.id, isNull);
+        ended = sent.first;
+        s1 = sent.last.copyWith(id: "s1");
+        store.invalidate(date(2026, 12, 14), date(2026, 12, 20));
+        lastRead(source).answer(series: <CalendarSeries<String>>[ended, s1]);
+        await settle();
+        final on14 = shownOn(store, date(2026, 12, 14)).single;
+        expect(on14.id, "s1@2026-12-14");
+        expect(on14.start, at(ny(2026, 12, 14, 10)));
+        moved = move("s1@2026-12-14", 14, 11);
+        await settle();
+        expect(source.seriesWrites, hasLength(1));
+      }
+
+      void answerSplit() {
+        source.heldSeriesWrites.single.complete(
+          CalendarZonedSeriesSourceWrite<String>(
+            series: <CalendarSeries<String>>[ended, s1],
+          ),
+        );
+      }
+
+      test("a move of the series it added waits on it", () async {
+        await waiting();
+        answerSplit();
+        await split;
+        await settle();
+        expect(source.seriesWrites, hasLength(2));
+        expectOwnTimes("s1", 14, 11);
+        answerWrite(1);
+        expect((await moved).start, at(ny(2026, 12, 14, 11)));
+      });
+
+      test("a zone a listener sets as its answer ends fails the move", () async {
+        await waiting();
+        var calls = 0;
+        store.addListener(() {
+          if (calls++ == 0) {
+            store.zone = losAngeles;
+          }
+        });
+        answerSplit();
+        await split;
+        await expectLater(moved, throwsA(isA<StateError>()));
+        expect(source.seriesWrites, hasLength(1));
+        expect(store.isPending("s1@2026-12-14"), isFalse);
+      });
+
+      test("a zone set while the move waits fails it", () async {
+        await waiting();
+        store.zone = losAngeles;
+        await expectLater(moved, throwsA(isA<StateError>()));
+        expect(source.seriesWrites, hasLength(1));
+        expect(store.isPending("s1@2026-12-14"), isFalse);
+      });
+
+      test("dispose while the move waits fails it", () async {
+        await waiting();
+        disposeStore(store);
+        await expectLater(moved, throwsA(isA<StateError>()));
+        expect(source.seriesWrites, hasLength(1));
+      });
+    });
+
+    test("a move of a series a split's own read brought before the split "
+        "was sent goes out at once", () async {
+      final (:source, :store, :taken) = await droppedSeriesStore(standup);
+      source.holdsSeriesWrites = true;
+      final reads = heldReadsOf(source).length;
+      final split = store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: movedTo(taken[14]!, ny(2026, 12, 14, 10)),
+          scope: CalendarEditScope.thisAndFollowing,
+        ),
+        unrestricted,
+      );
+      final own = heldReadsOf(source);
+      expect(own, hasLength(reads + 1));
+      expect(source.seriesWrites, isEmpty);
+      own.last.answer(series: <CalendarSeries<String>>[standup, yoga]);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      expect(source.seriesWrites.single.series.last.id, isNull);
+      final on14 = shownOn(store, date(2026, 12, 14)).singleWhere((entry) {
+        return entry.id == "yoga@2026-12-14";
+      });
+      final moved = store.requestMove(movedTo(on14, ny(2026, 12, 14, 13)));
+      expect(source.seriesWrites, hasLength(2));
+      final sent = source.seriesWrites.last.series.single;
+      expect(sent.id, "yoga");
+      expect(sent.changes.keys, <DateTime>[date(2026, 12, 14)]);
+      source.heldSeriesWrites.last.complete(
+        source.storedWrite(source.seriesWrites.last),
+      );
+      await moved;
+      source.heldSeriesWrites.first.complete(
+        source.storedWrite(source.seriesWrites.first),
+      );
+      await split;
+    });
+  });
 }
 
 /// A matcher of a [CalendarWritePendingException] of [id].
@@ -2050,5 +2670,44 @@ CalendarOccurrenceKey occurrenceKeyOf(String id) {
   return CalendarOccurrenceKey(
     seriesId: id.substring(0, at),
     date: date(day.year, day.month, day.day),
+  );
+}
+
+/// The weekly series on [stylistB] on Tuesdays 09:00 to 10:00 New York
+/// from [first], never ending, naming New York, under [id], titled [title].
+CalendarSeries<String> tuesdaysOn(
+  DateTime first, {
+  String? id,
+  required String title,
+  Iterable<DateTime> cancelled = const <DateTime>[],
+}) {
+  return weekly(
+    id: id,
+    first: first,
+    title: title,
+    rule: CalendarWeeklyRecurrence(weekdays: CalendarWeekdaySet.of(<int>[1])),
+    resources: <CalendarResource>{stylistB},
+    cancelled: cancelled,
+  );
+}
+
+/// `lift`, the series of [tuesdaysOn] from 2026-12-08, under [id].
+CalendarSeries<String> liftOf({String? id}) {
+  return tuesdaysOn(date(2026, 12, 8), id: id, title: "lift");
+}
+
+/// `spin`, the series of [tuesdaysOn] from 2026-12-15, under [id].
+CalendarSeries<String> spinOf({String? id}) {
+  return tuesdaysOn(date(2026, 12, 15), id: id, title: "spin");
+}
+
+/// `yoga`, a weekly series of that id on [stylistB] on Mondays 12:00 to
+/// 13:00 New York from 2026-12-14, never ending, naming New York.
+CalendarSeries<String> get yoga {
+  return weekly(
+    id: "yoga",
+    hour: 12,
+    first: date(2026, 12, 14),
+    resources: <CalendarResource>{stylistB},
   );
 }

@@ -308,7 +308,16 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   series it first reads the days around the key's date that a series
   write reads, and refuses it with a `CalendarOccurrenceMissingException`
   where the series is still not held or, but for a create, makes no live
-  occurrence of the key. An update or a move keeping the start, the end
+  occurrence of the key. A series write whose sent edit adds a series
+  with no id is an adding write from its send to its end, and each record
+  keeps the clock at which the store took it where it held none, which no
+  later read, put or answer of the series changes; before it sends, a
+  write of one occurrence waits on the adding write in flight sent before
+  its series' record was taken, which may have added that series, then
+  runs its refusals again over the record then held, waiting or reading
+  again as they find, its edit computed from that record against the
+  occurrence it first found, so one of a series held before that send
+  goes out at once. An update or a move keeping the start, the end
   and the kind of the occurrence as the store shows it passes the hours,
   and each completes with the occurrence of the key's date in the
   answered series. Any other write goes to the entries source, its entry
