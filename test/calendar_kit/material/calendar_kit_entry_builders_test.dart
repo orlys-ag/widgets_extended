@@ -1244,6 +1244,133 @@ void main() {
     await pumpAt(padding + first * 0.5);
     expect(find.byType(Flow), paragraphs(2));
   });
+
+  testWidgets("EB12 each styled block, chip and card draws the calendar "
+      "theme's repeat icon for an occurrence, heard on the node around it as "
+      "its title marked as repeating, and none for a plain entry", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    const containerKey = ValueKey<String>("container");
+    const repeat = IconData(0xe103, fontFamily: "MaterialIcons");
+    CalendarShownEntry<String> standup({required bool occurrence}) {
+      return CalendarShownEntry<String>(
+        CalendarEntry<String>(
+          id: occurrence ? "standup@2026-04-22" : "standup",
+          start: at(9),
+          end: at(10),
+          title: "Standup",
+          color: noteColor,
+          payload: "Standup",
+          occurrenceKey: occurrence
+              ? CalendarOccurrenceKey(seriesId: "standup", date: wednesday)
+              : null,
+        ),
+        pending: false,
+      );
+    }
+
+    final parts = <String, Widget Function(CalendarShownEntry<String>)>{
+      "compact block": (entry) {
+        return CalendarKitEntryBlock<String>(
+          entry: entry,
+          style: noteStyle,
+          details: blockDetails(),
+        );
+      },
+      "detailed block": (entry) {
+        return CalendarKitEntryBlock<String>(
+          entry: entry,
+          style: noteStyle,
+          details: blockDetails(detailed: true),
+        );
+      },
+      "chip": (entry) {
+        return CalendarKitEntryChip<String>(
+          entry: entry,
+          style: noteStyle,
+          details: const CalendarChipDetails(
+            card: false,
+            continuesBefore: false,
+            continuesAfter: false,
+          ),
+        );
+      },
+      "chip card": (entry) {
+        return CalendarKitEntryChip<String>(
+          entry: entry,
+          style: noteStyle,
+          details: const CalendarChipDetails(
+            card: true,
+            continuesBefore: false,
+            continuesAfter: false,
+          ),
+        );
+      },
+      "card": (entry) {
+        return CalendarKitEntryCard<String>(entry: entry, style: noteStyle);
+      },
+    };
+    Future<void> pump(Widget part) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: CalendarTheme(
+            data: CalendarThemeData.builtIn.copyWith(repeatIcon: repeat),
+            child: Center(
+              child: SizedBox(
+                width: 200.0,
+                height: 80.0,
+                child: Semantics(
+                  key: containerKey,
+                  container: true,
+                  child: part,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    List<IconData?> iconsUnder() {
+      return tester
+          .widgetList<Icon>(
+            find.descendant(
+              of: find.byKey(containerKey),
+              matching: find.byType(Icon),
+            ),
+          )
+          .map((icon) {
+            return icon.icon;
+          })
+          .toList();
+    }
+
+    for (final MapEntry(key: name, value: part) in parts.entries) {
+      await pump(part(standup(occurrence: true)));
+      expect(iconsUnder(), <IconData>[repeat], reason: name);
+      expect(
+        find.bySemanticsLabel(RegExp(r"^Standup, repeats")),
+        findsOneWidget,
+        reason: name,
+      );
+      expect(
+        tester.getSemantics(find.byKey(containerKey)).label,
+        startsWith("Standup, repeats"),
+        reason: name,
+      );
+
+      await pump(part(standup(occurrence: false)));
+      expect(iconsUnder(), isEmpty, reason: name);
+      expect(
+        tester.getSemantics(find.byKey(containerKey)).label,
+        startsWith("Standup"),
+        reason: name,
+      );
+      expect(find.bySemanticsLabel(RegExp("repeats")), findsNothing);
+    }
+    semantics.dispose();
+  });
 }
 
 /// A plain-styled bundle for EB8's notes, whose ids EB1's styles lack.
