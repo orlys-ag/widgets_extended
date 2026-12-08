@@ -126,18 +126,22 @@ Color _tintOf(CalendarKitEntryStyle style, CalendarThemeData theme) {
 /// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is
 /// no semantics boundary, so it merges into the node around the entry, as
 /// the title's own text does; [title] alone for any other entry.
+///
+/// It reads the calendar's strings from [context], the entry's build
+/// context, only for an occurrence, so a plain entry's title adds no
+/// lookup of them and no dependency on them.
 Widget _titleOf(
   CalendarEntry<Object?> entry,
   Text title,
   TextStyle style,
   CalendarThemeData theme,
-  CalendarLocalizations strings,
+  BuildContext context,
 ) {
   if (entry.occurrenceKey == null) {
     return title;
   }
   return Semantics(
-    label: strings.repeatingEntryLabel(entry.title),
+    label: CalendarLocalizations.of(context).repeatingEntryLabel(entry.title),
     excludeSemantics: true,
     child: Text.rich(
       TextSpan(
@@ -393,8 +397,13 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
           ),
         ),
         child: details.detailed
-            ? _buildLines(item, styles, CalendarLocalizations.of(context))
-            : _buildCompact(item, styles, CalendarLocalizations.of(context)),
+            ? _buildLines(
+                context,
+                item,
+                styles,
+                CalendarLocalizations.of(context),
+              )
+            : _buildCompact(context, item, styles),
       ),
     );
     if (details.cutAtStart || details.cutAtEnd) {
@@ -427,9 +436,9 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
   /// summary, laid out at their natural height and clipped to the block,
   /// so a block shorter than its text does not overflow.
   Widget _buildCompact(
+    BuildContext context,
     CalendarEntry<T> item,
     _EntryStyles styles,
-    CalendarLocalizations strings,
   ) {
     final summaries = style.summaries;
     final summary = details.tall && summaries.isNotEmpty
@@ -461,7 +470,7 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
                 ),
                 styles.blockTitle,
                 styles.theme,
-                strings,
+                context,
               ),
               if (summary != null)
                 Text(
@@ -480,6 +489,7 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
   /// The title and the times, then each of the style's summaries, one per
   /// line, as [_BlockLinesDelegate] paints them.
   Widget _buildLines(
+    BuildContext context,
     CalendarEntry<T> item,
     _EntryStyles styles,
     CalendarLocalizations strings,
@@ -508,7 +518,7 @@ class CalendarKitEntryBlock<T> extends StatelessWidget {
                 ),
                 styles.detailedTitle,
                 styles.theme,
-                strings,
+                context,
               ),
               Text(
                 strings.entryTimes(
@@ -618,7 +628,6 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
     final styles = _EntryStyles.of(context);
     final item = entry.entry;
     const radius = _entryRadius;
-    final strings = CalendarLocalizations.of(context);
     final titleStyle = details.card ? styles.cardTitle : styles.chipTitle;
     final title = _titleOf(
       item,
@@ -631,7 +640,7 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
       ),
       titleStyle,
       styles.theme,
-      strings,
+      context,
     );
     Widget bar = ClipRRect(
       borderRadius: BorderRadius.horizontal(
@@ -651,7 +660,12 @@ class CalendarKitEntryChip<T> extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: _entryTextGap),
                 child: details.card
-                    ? _buildCardLines(title, item, styles, strings)
+                    ? _buildCardLines(
+                        title,
+                        item,
+                        styles,
+                        CalendarLocalizations.of(context),
+                      )
                     : Align(alignment: Alignment.centerLeft, child: title),
               ),
             ),
@@ -913,7 +927,7 @@ class CalendarKitEntryCard<T> extends StatelessWidget {
                         ),
                         styles.cardTitleText,
                         styles.theme,
-                        CalendarLocalizations.of(context),
+                        context,
                       ),
                     ),
                     menu,
