@@ -75,7 +75,9 @@ final class CalendarShownEntry<T> {
   }
 }
 
-/// A write the store refuses itself, sending nothing to a data source.
+/// A write the store refuses itself, sending nothing of the write to a
+/// data source, or a series write a series source refused, which stored
+/// nothing of it.
 ///
 /// A host's store declares its own refusals as subclasses, in a class it
 /// declares `final` or `base`. The module adds subclasses as it learns new
@@ -128,8 +130,13 @@ final class CalendarHoursException extends CalendarStoreException {
 
 /// A series write the store refuses for the occurrences its check refuses
 /// ([CalendarStore.createSeries], [CalendarStore.updateOccurrences] and
-/// [CalendarStore.deleteOccurrences]): each refused occurrence's check,
-/// with the problems that refuse it. The store changes nothing.
+/// [CalendarStore.deleteOccurrences]), or that the series source a caching
+/// store writes through refused for the occurrences its own check refuses
+/// (`CalendarZonedSeriesSource.writeSeries`): each refused occurrence's
+/// check, in date order and on the store's clock, with the problems that
+/// refuse it. The write stores nothing and changes no series or entry; the
+/// reads a caching store sent for it before it refused, through its check
+/// or around a named occurrence's date, fill their days as any read does.
 final class CalendarSeriesRefusedException extends CalendarStoreException {
   /// The refusal of a series write for the occurrences [refused] names.
   CalendarSeriesRefusedException(Iterable<CalendarOccurrenceCheck> refused)
@@ -144,9 +151,12 @@ final class CalendarSeriesRefusedException extends CalendarStoreException {
   }
 }
 
-/// The entry [id] has a write in flight, so the store sends no other.
+/// The entry [id] has a write in flight, so the store sends no other on it,
+/// nor, where that write is a caching store's write of a series, on another
+/// occurrence of that series.
 final class CalendarWritePendingException extends CalendarStoreException {
-  /// The refusal of a write on [id], which has one in flight.
+  /// The refusal of a write on [id], which has one in flight, or on another
+  /// occurrence of a series whose write names [id].
   const CalendarWritePendingException(this.id);
 
   /// The id of the entry whose write is in flight.
@@ -160,8 +170,10 @@ final class CalendarWritePendingException extends CalendarStoreException {
 
 /// The refusal of a write naming an occurrence of a series that the store
 /// does not hold: no copy of its series, or, for a write on the occurrence
-/// itself, no live occurrence of it in that copy. The store sends nothing
-/// of the write.
+/// itself, no live occurrence of it in that copy. A caching store over a
+/// series source meets it where a read, a change announced or a write since
+/// the caller took the occurrence dropped or changed its series. The store
+/// sends nothing of the write.
 final class CalendarOccurrenceMissingException extends CalendarStoreException {
   /// The refusal of a write naming the occurrence [id].
   const CalendarOccurrenceMissingException(this.id);
@@ -751,7 +763,10 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// Stores [series], checking each occurrence it writes under [rules]
   /// over their horizon, and completes with what the store stored, or
   /// fails with a [CalendarSeriesRefusedException] naming the occurrences
-  /// the check refuses, changing nothing. Here it fails with an
+  /// the check, or the series source a caching store writes through,
+  /// refuses, storing nothing of the write, the days a caching store read
+  /// for it, through its check or around a named occurrence's date, filling
+  /// as any read's do. Here it fails with an
   /// [UnsupportedError], as a store that may hold no series does
   /// ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> createSeries(
@@ -764,9 +779,12 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// Writes [edit] over the occurrences its scope reaches, checking each
   /// occurrence it writes under [rules] over their horizon, and completes
   /// with what the store stored, or fails with a
-  /// [CalendarSeriesRefusedException] naming the occurrences the check
-  /// refuses, changing nothing. Here it fails with an [UnsupportedError],
-  /// as a store that may hold no series does ([allowsSeries]).
+  /// [CalendarSeriesRefusedException] naming the occurrences the check, or
+  /// the series source a caching store writes through, refuses, storing
+  /// nothing of the write, the days a caching store read for it, through
+  /// its check or around a named occurrence's date, filling as any read's
+  /// do. Here it fails with an [UnsupportedError], as a store that may hold
+  /// no series does ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> updateOccurrences(
     CalendarOccurrenceEdit<T> edit,
     CalendarSeriesRules<T> rules,
@@ -777,9 +795,12 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// Deletes the occurrence [delete] names and those its scope reaches,
   /// asking [rules]' policy whether each it removes may be deleted, and
   /// completes with what the store stored, or fails with a
-  /// [CalendarSeriesRefusedException] naming the occurrences it refuses,
-  /// changing nothing. Here it fails with an [UnsupportedError], as a store
-  /// that may hold no series does ([allowsSeries]).
+  /// [CalendarSeriesRefusedException] naming the occurrences it, or that
+  /// series source, refuses, storing nothing of the write, the days a
+  /// caching store read for it, through its check or around a named
+  /// occurrence's date, filling as any read's do. Here it fails with an
+  /// [UnsupportedError], as a store that may hold no series does
+  /// ([allowsSeries]).
   Future<CalendarSeriesWrite<T>> deleteOccurrences(
     CalendarOccurrenceDelete delete,
     CalendarSeriesRules<T> rules,

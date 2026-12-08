@@ -65,7 +65,8 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   device-clock interfaces on the clock of a named zone, extending neither.
   A read is asked for the days of the store's zone, stated in one
   `CalendarZonedRead` of that zone, the first and last dates' day starts
-  and the day start after the last, which both calls are given: it answers
+  and the day start after the last, which every call of a read is given:
+  it answers
   the timed entries by their instants from the first day start to that
   end, and the all-day ones by their dates. Times pass as `TZDateTime`s
   both ways: a write takes the entry in `TZDateTime`s of the store's zone,
@@ -95,7 +96,15 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   no series of the write has. Its `rollingHorizonDays` tells how it books:
   each occurrence as it comes within that many civil days after today on
   the clock of the store writing through it, 0 or more, or null where it
-  books every occurrence when the series is stored. Times pass on named
+  books every occurrence when the series is stored. A
+  `CachingCalendarStore.zoned` over the zoned data source that also
+  implements it asks `readSeries` in the same read as the entries, given
+  the same `CalendarZonedRead`, a failure of any call failing the read, and
+  writes its series writes through `writeSeries`; a read answering each
+  series `==` to the store's copy costs the expansion of its own days,
+  while one answering a series otherwise, as each read does of a source
+  whose payload type or host rule kind has no value equality, rebuilds
+  that series over every read day the store holds. Times pass on named
   clocks only: every series it answers or announces names a zone, its own
   changes' times are `TZDateTime`s taken at their instants, and every time
   a write sends is a `TZDateTime` of the store's zone; a series' civil
@@ -108,7 +117,8 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   (`CalendarAvailabilityDaysChanged`) or of every day
   (`CalendarAvailabilityChanged`), which a store whose source answers no
   availability ignores, or a kind of the host's own, which a store that
-  does not know it takes as every entry changed. A stream of them delivers
+  does not know it takes as every entry changed; a store over no series
+  source ignores the series kinds. A stream of them delivers
   them in the order the source made them, with an every-entry change after
   any stretch in which it may have missed one. Its end means the source
   announces nothing more, so a source whose changes go on keeps it open

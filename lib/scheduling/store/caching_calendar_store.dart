@@ -221,6 +221,73 @@ final class _SeriesAnswer<T> {
   final List<CalendarEntry<T>> contradicted = <CalendarEntry<T>>[];
 }
 
+/// A series write on a store over a series source
+/// ([CachingCalendarStore.createSeries],
+/// [CachingCalendarStore.updateOccurrences] or
+/// [CachingCalendarStore.deleteOccurrences]), from its call to its end.
+final class _SeriesWrite<T> {
+  _SeriesWrite({
+    required this.rules,
+    required this.zoneCommits,
+    this.series,
+    this.edit,
+    this.delete,
+  }) : named = edit?.entry.id ?? delete?.id;
+
+  /// The rules each occurrence the write writes is checked under.
+  final CalendarSeriesRules<T> rules;
+
+  /// The store's zone commits at the call
+  /// ([CachingCalendarStore._zoneCommits]).
+  final int zoneCommits;
+
+  /// The series a create adds; null for an edit or a delete.
+  final CalendarSeries<T>? series;
+
+  /// The edit an update writes; null otherwise.
+  final CalendarOccurrenceEdit<T>? edit;
+
+  /// The delete a delete writes; null otherwise.
+  final CalendarOccurrenceDelete? delete;
+
+  /// The id of the occurrence an edit or a delete names; null for a create.
+  final String? named;
+
+  /// What the write's future completes with.
+  final Completer<CalendarSeriesWrite<T>> done =
+      Completer<CalendarSeriesWrite<T>>();
+
+  /// The write's entry in [CachingCalendarStore._writeEnds], from the call
+  /// once the store takes the write.
+  final Completer<void> end = Completer<void>();
+
+  /// The key of the occurrence [named] names, once the call reads it.
+  CalendarOccurrenceKey? key;
+
+  /// The id of the series the write locks, while it holds the lock.
+  String? locked;
+
+  /// Whether the write holds [named]'s pending mark.
+  bool marked = false;
+
+  /// The occurrence the edit is computed against: as the store showed it
+  /// at the call, or where the series had no record there, once the reads
+  /// around the key's date brought it.
+  CalendarEntry<T>? shown;
+
+  /// The edit last computed, and the record value it was computed from.
+  SeriesEdit<T>? computed;
+  CalendarSeries<T>? computedFrom;
+
+  /// The provisional ids the edit gave the series and entries it adds,
+  /// which the store sends as null.
+  final Set<String> provisional = <String>{};
+
+  /// The days of the runs the check sent or took a read for, once those
+  /// reads answered, which the check reads no more.
+  final Set<int> covered = <int>{};
+}
+
 /// The data source a [CachingCalendarStore] reads and writes through, on
 /// the clock that source keeps: the days a read asks for, the store's form
 /// of an answered entry, and the form a write sends. The store calls its
@@ -586,13 +653,13 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// [CalendarAvailabilitySource] asked for the read's device days or a
 /// [CalendarZonedAvailabilitySource] given the read's [CalendarZonedRead],
 /// each read asks it for the availability of the read's days too, in a
-/// second call made once the entries call has returned and the read is
-/// still in flight: the read finishes once both calls have answered, with
-/// both answers, or at the first failure of either, with its error, and
-/// drops the other call's later answer or failure. Every rule above holds for
-/// availability as the read's own: a day is read once a read carrying both
-/// answers fills it, and a read that fails in either call marks the days a
-/// failed read marks. The store holds a read's availability over the
+/// call made once the entries call has returned and the read is still in
+/// flight: the read finishes once every call of it has answered, with
+/// every answer, or at the first failure of any, with its error, and
+/// drops the other calls' later answers or failures. Every rule above
+/// holds for availability as the read's own: a day is read once a read
+/// carrying every answer fills it, and a read that fails in any call
+/// marks the days a failed read marks. The store holds a read's availability over the
 /// instants of each run of consecutive days it fills, from the run's first
 /// day start to the day start after its last on the store's clock,
 /// replacing what it held there. Nothing else changes what it holds: a
@@ -607,11 +674,64 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// store sends no availability call, and holds and visits no availability,
 /// its [readFailed] days included.
 ///
+/// Over a [CalendarZonedDataSource] that is also a
+/// [CalendarZonedSeriesSource], the store holds series ([allowsSeries]).
+/// Each read asks the source for the series of the read's days too, given
+/// the same [CalendarZonedRead], in a last call made as the availability
+/// call is, and answers each occurrence of a series it holds as an entry,
+/// keyed by the series' id and the occurrence's date, filed on the read
+/// days as a read's entries are. The store keeps a record of each series
+/// as it last learned it, from a read, a [CalendarSeriesPut] or a
+/// [CalendarSeriesRemoved] announced, which it applies without a read, or
+/// a series write's answer, at the clock of what told it, so a read's
+/// answer of a series replaces the record unless what the store learned
+/// since the read was sent told it otherwise. A read whose answer shows a
+/// record out of date, a read sent later having filled a day on which the
+/// record's series makes an occurrence it did not answer, or the read
+/// leaving out a series that makes a live occurrence on a day it opens,
+/// drops the record with every occurrence of its series, the days they lay
+/// on read again as changed days are. A read answering each series `==`
+/// to the store's copy costs the expansion of its own days, while one
+/// answering a series otherwise, as each read does of a source whose
+/// payload type has no value equality, rebuilds that series over every
+/// read day the store holds. A zone change keeps the records and reads
+/// their occurrences again with the days.
+///
+/// The series writes over a series source, [createSeries],
+/// [updateOccurrences] and [deleteOccurrences], lock the series they name,
+/// refusing every other write on its occurrences with a
+/// [CalendarWritePendingException], and mark the occurrence they name
+/// pending, showing it as stored, until they end. Each waits for every
+/// write in flight at its call to end, and where the store holds no record
+/// of the named occurrence's series, for a read of each of the days around
+/// its date that the store has not read there or that a drop emptied since
+/// they were filled; it then checks each occurrence it writes over the
+/// store as the write leaves it, as [CalendarStore.updateOccurrences]
+/// states, reading through the store, before it decides, each day the
+/// check needs on which what it asks is unknown to the store: an unread
+/// day, one a drop emptied since its last fill, and, where the check
+/// visits the store's availability over it and the store reads
+/// availability, one marked [readFailed]. It reads each such day once at
+/// most, with one read per run of consecutive days, taking over a read in
+/// flight that fills them, and checks every other day, a changed one
+/// included, over the store's copy. It then sends one
+/// [CalendarZonedSeriesSource.writeSeries] of what the edit stores, a
+/// series it adds naming no id, and decides the answer per series as a
+/// write's answer is decided per entry: a series a change announced or a
+/// read sent since the send contradicts keeps the store's record, the days
+/// of both values read again, and any other is recorded with its
+/// occurrences stored. The write completes with the source's answer all
+/// the same. A source's [CalendarSeriesRefusedException] fails the write
+/// in the store's form: its times in the store's zone, and an occurrence of
+/// the series the write adds keyed by that series' provisional
+/// `series-<n>` id, as the store's check keys it.
+///
 /// A write takes its entry pending from the call until the data source
 /// answers: a move or a resize shows the requested entry meanwhile, and an
 /// update or a delete the stored one. A create shows nothing until the
-/// source answers. A write on a pending entry sends nothing and fails
-/// with a [CalendarWritePendingException], and so does one
+/// source answers. A write on a pending entry or on an occurrence of a
+/// series a write in flight writes sends nothing and fails with a
+/// [CalendarWritePendingException], and so does one
 /// [hoursRefusalOf] refuses, with a [CalendarHoursException]. The store
 /// refuses no write for sharing time with another entry; a data source
 /// that forbids it fails the write. A write's answer takes the entry's
@@ -672,7 +792,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [CalendarZonedDaysChanged], and a [CalendarAvailabilityChanged] as a
   /// [CalendarAllChanged], so the days' entries and availability are read
   /// again; where it is not, the three are ignored, as the store holds no
-  /// availability. The end of
+  /// availability. A [CalendarSeriesPut] and a [CalendarSeriesRemoved] are
+  /// ignored, as the store, over a source that answers no series, holds
+  /// none. The end of
   /// [changes] ends the announcements, and reads nothing: the store then
   /// hears of no change at the source, as a store given no stream, so a
   /// change made there shows once the store reads its day again, as at an
@@ -683,9 +805,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// range.
   ///
   /// Throws an [ArgumentError], in every build, naming `dataSource` for a
-  /// [dataSource] that is also a [CalendarZonedDataSource] or a
-  /// [CalendarZonedAvailabilitySource], which are on another clock, and
-  /// naming `readAhead` for a negative [readAhead].
+  /// [dataSource] that is also a [CalendarZonedDataSource], a
+  /// [CalendarZonedAvailabilitySource] or a [CalendarZonedSeriesSource],
+  /// which are on another clock, and naming `readAhead` for a negative
+  /// [readAhead].
   CachingCalendarStore({
     required CalendarDataSource<T> dataSource,
     Stream<CalendarSourceChange<T>>? changes,
@@ -724,6 +847,22 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [dataSource] answers availability a
   /// [CalendarZonedAvailabilityDaysChanged], is an [invalidate] of the days
   /// its zone's days touch on the store's clock, widened to hold its dates.
+  ///
+  /// Where [dataSource] is also a [CalendarZonedSeriesSource], the store
+  /// holds series ([CachingCalendarStore]): each read asks it for the series
+  /// of the read's days, given the same [CalendarZonedRead], and the store
+  /// writes series through it. A read answering a series with no id, two
+  /// series of one id, or an entry carrying an occurrence key, which a
+  /// series source answers as its series, fails with a [StateError], and
+  /// one answering a series naming no zone or holding an own time that is
+  /// not a `TZDateTime` fails with an [ArgumentError], as a write answered
+  /// with one fails to its caller. A [CalendarSeriesPut] and a
+  /// [CalendarSeriesRemoved] are applied without a read, a put of a series
+  /// naming no zone, holding a plain own time or whose occurrences cannot
+  /// be worked out storing nothing and taken as every entry changed, as is
+  /// a [CalendarEntryPut] or a [CalendarEntryRemoved] naming an
+  /// occurrence, whose change a series source announces as its series'.
+  /// Over a source that answers no series, the two are ignored.
   ///
   /// Throws an [ArgumentError], in every build, naming `dataSource` for a
   /// [dataSource] that is also a [CalendarDataSource] or a
@@ -845,7 +984,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// series, completed and removed as the write ends, never with an error.
   final Set<Completer<void>> _writeEnds = <Completer<void>>{};
 
-  /// The series checks waiting on writes in flight: each wait, with the
+  /// The series writes waiting on writes in flight: each wait, with the
   /// completers of [_writeEnds] it still waits on. As a write ends, each
   /// wait it leaves holding none completes; a zone change or [dispose]
   /// fails each still held with a [StateError].
@@ -2616,10 +2755,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         if (time != null && time.at > at) {
           continue;
         }
-        final entry = _index.forget(held);
-        if (entry != null) {
+        if (_index.forget(held) != null) {
           _setTime(held, at);
-          _markDaysOf(entry, at, except: read);
           changed = true;
         }
       }
@@ -3543,8 +3680,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [ArgumentError] for an entry with no id or a time the zone cannot
   /// represent, with a [CalendarHoursException] when [hoursRefusalOf]
   /// refuses it, and with a [CalendarWritePendingException] on a pending
-  /// entry. An answer under another id fails with a [StateError], the entry
-  /// showing as stored again, and one holding a time the zone cannot
+  /// entry or on an occurrence of a series a write in flight writes. An
+  /// answer under another id fails with a [StateError], the entry showing
+  /// as stored again, and one holding a time the zone cannot
   /// represent, or a plain time from a [CalendarZonedDataSource], with an
   /// [ArgumentError]. An answer that arrives within the call, as a
   /// [SynchronousFuture]'s does, is stored within it. A
@@ -3592,7 +3730,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [ArgumentError] for an entry with no id or a time the zone cannot
   /// represent, with a [CalendarHoursException] when [hoursRefusalOf]
   /// refuses it, and with a [CalendarWritePendingException] on a pending
-  /// entry; a move onto another entry's time is sent. An answer under
+  /// entry or on an occurrence of a series a write in flight writes; a move
+  /// onto another entry's time is sent. An answer under
   /// another id fails with a [StateError], and one holding a time the zone
   /// cannot represent, or a plain time from a [CalendarZonedDataSource],
   /// with an [ArgumentError]. An answer that arrives within the call, as a
@@ -3639,7 +3778,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// then, or fails with the source's error, the entry showing as stored
   /// again. It sends nothing and fails with a [StateError] after
   /// [dispose], and with a [CalendarWritePendingException] on a pending
-  /// entry. An answer that arrives within the call, as a
+  /// entry or on an occurrence of a series a write in flight writes. An
+  /// answer that arrives within the call, as a
   /// [SynchronousFuture]'s does, is stored within it.
   @override
   Future<void> requestDelete(String id) {
@@ -3659,6 +3799,1096 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     );
   }
 
+  /// Whether the store may hold series: true over a
+  /// [CalendarZonedSeriesSource], whose series it reads with its entries
+  /// and writes through that source, answering their occurrences as
+  /// entries, and false over any other source.
+  @override
+  bool get allowsSeries {
+    return _source.readsSeries;
+  }
+
+  /// The series [id] names as the store last learned it, from a read, an
+  /// announced put or a write's answer; null where it holds no record of
+  /// it, as where a later answer showed the series out of date, and over
+  /// a source that answers no series.
+  @override
+  CalendarSeries<T>? storedSeries(String id) {
+    return _series[id]?.value;
+  }
+
+  /// Over a [CalendarZonedSeriesSource], stores [series] through it, as the
+  /// series writes over a series source do ([CachingCalendarStore]): waits
+  /// for every write in flight at the call to end, checks each occurrence
+  /// it writes under [rules], reading the days the check needs, and sends
+  /// one [CalendarZonedSeriesSource.writeSeries], completing with the
+  /// source's answer, its series with the id the source gave it. It sends
+  /// nothing and fails with a [StateError] after [dispose], and where
+  /// [dispose] or a zone change comes while it waits; with an
+  /// [ArgumentError] naming `rules` where [rules]' current time is on
+  /// another clock than the store's, and naming `series` where a held
+  /// series has [series]' id or a held entry's id names an occurrence of a
+  /// series of that id, at the call or once a wait ends; with a
+  /// [CalendarWritePendingException] where a write in flight writes a
+  /// series of that id; with the error of a read it waits on; and with a
+  /// [CalendarSeriesRefusedException] naming the occurrences the check
+  /// refuses. Sent, it fails with the source's error, its refusal in the
+  /// store's form, and with a [StateError] or an [ArgumentError] for an
+  /// answer the store refuses, storing nothing of the write. Over any
+  /// other source it fails with an [UnsupportedError], as
+  /// [CalendarStore.createSeries] does.
+  @override
+  Future<CalendarSeriesWrite<T>> createSeries(
+    CalendarSeries<T> series,
+    CalendarSeriesRules<T> rules,
+  ) {
+    if (!_source.readsSeries) {
+      return super.createSeries(series, rules);
+    }
+    return _startSeriesWrite(
+      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, series: series),
+    );
+  }
+
+  /// Over a [CalendarZonedSeriesSource], writes [edit] through it, as the
+  /// series writes over a series source do ([CachingCalendarStore]): locks
+  /// the series and marks the edited occurrence pending, waits for every
+  /// write in flight at the call to end, and for the reads of the days
+  /// around the occurrence's date where the store holds no record of its
+  /// series, computes the edit against the series as the store last
+  /// learned it, checks each occurrence it writes under [rules], reading
+  /// the days the check needs, and sends one
+  /// [CalendarZonedSeriesSource.writeSeries], completing with the source's
+  /// answer. It sends nothing and fails with a [StateError] after
+  /// [dispose], and where [dispose] or a zone change comes while it waits;
+  /// with an [ArgumentError] naming `rules` where [rules]' current time is
+  /// on another clock than the store's, and naming `edit` where the edited
+  /// entry's id names no occurrence; with a
+  /// [CalendarOccurrenceMissingException] where the store holds no record
+  /// of the series once those reads have answered, or its record makes no
+  /// live occurrence of that date, at the call or once a wait ends; with a
+  /// [CalendarWritePendingException] where the occurrence is pending or a
+  /// write in flight writes its series; with a
+  /// [CalendarSeriesRefusedException] where a history lock leaves no date
+  /// of the series open to a scope past [CalendarEditScope.thisOccurrence],
+  /// and naming the occurrences the check refuses; with the error of a read
+  /// it waits on; and with what computing the edit throws. Sent, it fails
+  /// with the source's error, its refusal in the store's form, and with a
+  /// [StateError] or an [ArgumentError] for an answer the store refuses,
+  /// storing nothing of the write. Over any other source it fails with an
+  /// [UnsupportedError], as [CalendarStore.updateOccurrences] does.
+  @override
+  Future<CalendarSeriesWrite<T>> updateOccurrences(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) {
+    if (!_source.readsSeries) {
+      return super.updateOccurrences(edit, rules);
+    }
+    return _startSeriesWrite(
+      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, edit: edit),
+    );
+  }
+
+  /// Over a [CalendarZonedSeriesSource], deletes the occurrences [delete]
+  /// reaches through it, as [updateOccurrences] writes an edit, asking
+  /// [rules]' policy whether each occurrence it removes may be deleted
+  /// where [CalendarStore.deleteOccurrences] does, and completes with the
+  /// source's answer, a series it removes whole in its removed. It fails as
+  /// [updateOccurrences] does, its [ArgumentError] for an id that names no
+  /// occurrence naming `delete`. Over any other source it fails with an
+  /// [UnsupportedError], as [CalendarStore.deleteOccurrences] does.
+  @override
+  Future<CalendarSeriesWrite<T>> deleteOccurrences(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<T> rules,
+  ) {
+    if (!_source.readsSeries) {
+      return super.deleteOccurrences(delete, rules);
+    }
+    return _startSeriesWrite(
+      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, delete: delete),
+    );
+  }
+
+  /// Runs the call of [write], a series write over a series source: its
+  /// refusals, then, once they pass, takes the store for it: locks the
+  /// series it names and marks its occurrence pending, waits on the writes
+  /// in flight at the call and on the reads around the key's date where
+  /// the series has no record ([_awaitSeriesWrite]), and checks it
+  /// ([_checkSeriesWrite]), within the call where it waits on nothing.
+  Future<CalendarSeriesWrite<T>> _startSeriesWrite(_SeriesWrite<T> write) {
+    if (_disposed) {
+      return _refuse(_disposedError());
+    }
+    final rules = write.rules;
+    if (zoneOf(rules.now.time) != zone) {
+      return _refuse(
+        ArgumentError.value(
+          rules,
+          "rules",
+          "A series write's current time is on the store's clock",
+        ),
+      );
+    }
+    final List<int>? toRead;
+    try {
+      final refusal = _seriesWriteRefusal(write, atCall: true);
+      final error = refusal.error;
+      if (error != null) {
+        return _refuse(error);
+      }
+      toRead = refusal.toRead;
+      if (toRead == null) {
+        _seriesEditOf(write);
+      }
+    } on Object catch (error) {
+      return _refuse(error);
+    }
+    _batch(() {
+      final writesAtCall = Set<Completer<void>>.of(_writeEnds);
+      _seriesWriting++;
+      _writeEnds.add(write.end);
+      final key = write.key;
+      if (key != null) {
+        write.locked = key.seriesId;
+        _seriesLocks[key.seriesId] = (named: write.named, sentAt: null);
+        if (_index.lock(write.named!, null)) {
+          write.marked = true;
+          _notify();
+        }
+      }
+      final waits = <Future<void>>[];
+      if (writesAtCall.isNotEmpty) {
+        final wait = Completer<void>();
+        _writeWaits[wait] = writesAtCall;
+        waits.add(wait.future);
+      }
+      if (toRead != null) {
+        waits.addAll(_takeReads(toRead));
+      }
+      if (waits.isEmpty) {
+        _checkSeriesWrite(write);
+      } else {
+        _awaitSeriesWrite(write, waits);
+      }
+    });
+    return write.done.future;
+  }
+
+  /// The refusal of [write] by the store as it now is, or the days around
+  /// the key's date it reads first where the series it names has no
+  /// record ([_occurrenceDaysToRead]); at the call ([atCall]) also the
+  /// refusal of a series a write of a series writes. In order: an id that
+  /// names no occurrence's key, with an [ArgumentError] naming `edit` or
+  /// `delete`; an occurrence of a series of no record and no such day to
+  /// read, or whose record makes no live occurrence of it, with a
+  /// [CalendarOccurrenceMissingException]; a create's id a record holds or
+  /// whose occurrences' ids a held entry has, with an [ArgumentError]
+  /// naming `series`; a series under a write, with a
+  /// [CalendarWritePendingException] of the occurrence that write names;
+  /// and a history lock leaving no date of the series open, with a
+  /// [CalendarSeriesRefusedException] naming the occurrence as
+  /// [CalendarScheduleLocked]. Where all pass, an edit's or a delete's
+  /// occurrence is as the store shows it, which [write] keeps where it has
+  /// none yet.
+  ({Object? error, List<int>? toRead}) _seriesWriteRefusal(
+    _SeriesWrite<T> write, {
+    required bool atCall,
+  }) {
+    final series = write.series;
+    if (series != null) {
+      final given = series.id;
+      if (given == null) {
+        return (error: null, toRead: null);
+      }
+      if (_seriesIdTaken(given)) {
+        return (
+          error: ArgumentError.value(
+            given,
+            "series",
+            _series.containsKey(given)
+                ? "A series has this id."
+                : "An entry has the id of an occurrence of this series.",
+          ),
+          toRead: null,
+        );
+      }
+      final lock = atCall ? _seriesLocks[given] : null;
+      if (lock != null) {
+        return (
+          error: CalendarWritePendingException(lock.named ?? given),
+          toRead: null,
+        );
+      }
+      return (error: null, toRead: null);
+    }
+    final id = write.named!;
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return (
+        error: ArgumentError.value(
+          id,
+          write.edit == null ? "delete" : "edit",
+          "No occurrence has this id.",
+        ),
+        toRead: null,
+      );
+    }
+    write.key = key;
+    final record = _series[key.seriesId];
+    List<int>? toRead;
+    CalendarEntry<T>? shown;
+    if (record == null) {
+      toRead = _occurrenceDaysToRead(occurrenceKeyDay(key));
+      if (toRead.isEmpty) {
+        return (error: CalendarOccurrenceMissingException(id), toRead: null);
+      }
+    } else {
+      shown = _shownOccurrence(key, record.value);
+      if (shown == null) {
+        return (error: CalendarOccurrenceMissingException(id), toRead: null);
+      }
+    }
+    if (atCall) {
+      final lock = _seriesLocks[key.seriesId];
+      if (lock != null) {
+        return (
+          error: CalendarWritePendingException(lock.named ?? id),
+          toRead: null,
+        );
+      }
+      if (_index.isPending(id)) {
+        return (error: CalendarWritePendingException(id), toRead: null);
+      }
+    }
+    if (record == null || shown == null) {
+      return (error: null, toRead: toRead);
+    }
+    final scope = write.edit?.scope ?? write.delete!.scope;
+    if (scope != CalendarEditScope.thisOccurrence) {
+      final boundary = lockBoundaryOf<T>(write.rules.editRules, write.rules.now);
+      if (boundary != null && lockStartDayOf(record.value, boundary) == null) {
+        return (
+          error: CalendarSeriesRefusedException(<CalendarOccurrenceCheck>[
+            CalendarOccurrenceCheck(
+              key: key,
+              start: shown.start,
+              end: shown.end,
+              problems: const <CalendarScheduleProblem>[
+                CalendarScheduleLocked(),
+              ],
+            ),
+          ]),
+          toRead: null,
+        );
+      }
+    }
+    write.shown ??= shown;
+    return (error: null, toRead: null);
+  }
+
+  /// Whether a record holds the series id [id], or a held entry's id names
+  /// an occurrence of a series of that id.
+  bool _seriesIdTaken(String id) {
+    return _series.containsKey(id) ||
+        _index.storedEntries.any((entry) {
+          return occurrenceKeyOfId(entry.id!)?.seriesId == id;
+        });
+  }
+
+  /// The occurrence [key] names as the store shows it: the index's, and
+  /// otherwise [series]' occurrence of the key's date on the store's
+  /// clock; null where the series makes no live occurrence of it there.
+  CalendarEntry<T>? _shownOccurrence(
+    CalendarOccurrenceKey key,
+    CalendarSeries<T> series,
+  ) {
+    final stored = _index.stored(key.entryId);
+    if (stored != null) {
+      return stored;
+    }
+    final occurrence = series.occurrenceOn(key.date);
+    if (occurrence == null) {
+      return null;
+    }
+    try {
+      return zonedEntryOf(occurrence, zone);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// The days a write naming an occurrence of a series of no record reads
+  /// before it is refused, of the store days from two before [keyDay], the
+  /// key's date, to two after, one of which holds the occurrence's start
+  /// whatever the series' clock: each read day a drop or a withheld value
+  /// emptied since its last fill ([_Day.droppedAt]), and [keyDay] itself
+  /// where it is unread.
+  List<int> _occurrenceDaysToRead(int keyDay) {
+    final days = <int>[];
+    for (var day = keyDay - 2; day <= keyDay + 2; day++) {
+      final record = _days[day];
+      if (record == null ? day == keyDay : record.droppedAt > record.filledAt) {
+        days.add(day);
+      }
+    }
+    return days;
+  }
+
+  /// For each run of consecutive [days], the future of a wait on a read of
+  /// it: the read in flight covering the run that fills each of its days
+  /// and ends its marks ([_readFilling]), and otherwise a background read
+  /// of the run, sent as a [prefetch] sends one. Each wait completes as
+  /// its read answers and fails with its error as it fails, or with a
+  /// [StateError] at a zone change or [dispose].
+  List<Future<void>> _takeReads(Iterable<int> days) {
+    final waits = <Future<void>>[];
+    for (final (:first, :last) in _runsOf(days)) {
+      final waiter = Completer<void>();
+      waits.add(waiter.future);
+      final read = _readFilling(first, last);
+      if (read == null) {
+        _send(first, last, check: waiter);
+      } else {
+        (read.checks ??= <Completer<void>>[]).add(waiter);
+      }
+    }
+    return waits;
+  }
+
+  /// The earliest-sent read in flight covering [first] to [last] that
+  /// fills each of those days and ends its marks: one sent after the
+  /// [_Day.filledAt] of each read day, since [_applyRead] fills only such
+  /// a day, and no earlier than its [_Day.droppedAt].
+  _Read? _readFilling(int first, int last) {
+    for (final read in _reads) {
+      if (!read.covers(first, last)) {
+        continue;
+      }
+      var fills = true;
+      for (var day = first; day <= last; day++) {
+        final record = _days[day];
+        if (record != null &&
+            (read.sentAt <= record.filledAt ||
+                read.sentAt < record.droppedAt)) {
+          fills = false;
+          break;
+        }
+      }
+      if (fills) {
+        return read;
+      }
+    }
+    return null;
+  }
+
+  /// Resumes [write] once each of [waits] has completed, or at the first
+  /// that fails, with its error; [checked], the days of the runs the check
+  /// read for, then count as read for the rest of the check.
+  void _awaitSeriesWrite(
+    _SeriesWrite<T> write,
+    List<Future<void>> waits, [
+    List<int> checked = const <int>[],
+  ]) {
+    unawaited(
+      Future.wait<void>(waits, eagerError: true).then<void>(
+        (_) {
+          write.covered.addAll(checked);
+          _resumeSeriesWrite(write, null, null);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          _resumeSeriesWrite(write, error, stackTrace);
+        },
+      ),
+    );
+  }
+
+  /// Resumes [write] after a wait, in one call into the store: fails it
+  /// with [error], the wait's, where given; with a [StateError] where the
+  /// store was disposed or its zone set since the call; and where the
+  /// call's refusals then refuse it. Where its series has no record, it
+  /// reads the days around the key's date again and waits on them;
+  /// otherwise it checks the write.
+  void _resumeSeriesWrite(
+    _SeriesWrite<T> write,
+    Object? error,
+    StackTrace? stackTrace,
+  ) {
+    _batch(() {
+      if (error != null) {
+        _failSeriesWrite(write, error, stackTrace);
+        return;
+      }
+      if (_disposed) {
+        _failSeriesWrite(
+          write,
+          StateError("The store was disposed while a write of a series waited."),
+        );
+        return;
+      }
+      if (_zoneCommits != write.zoneCommits) {
+        _failSeriesWrite(
+          write,
+          StateError(
+            "The store's zone changed while a write of a series waited.",
+          ),
+        );
+        return;
+      }
+      final ({Object? error, List<int>? toRead}) refusal;
+      try {
+        refusal = _seriesWriteRefusal(write, atCall: false);
+      } on Object catch (thrown, stack) {
+        _failSeriesWrite(write, thrown, stack);
+        return;
+      }
+      final refused = refusal.error;
+      if (refused != null) {
+        _failSeriesWrite(write, refused);
+        return;
+      }
+      final toRead = refusal.toRead;
+      if (toRead != null) {
+        _awaitSeriesWrite(write, _takeReads(toRead));
+        return;
+      }
+      _checkSeriesWrite(write);
+    });
+  }
+
+  /// Runs [write]'s check over the store ([checkSeriesEdit]) given the
+  /// store's reads: where it records days to read, takes a read for each
+  /// run of them and waits; otherwise fails the write where the check
+  /// refuses an occurrence, and sends it where it does not.
+  void _checkSeriesWrite(_SeriesWrite<T> write) {
+    final SeriesEdit<T> edit;
+    final SeriesCheckReads<T> reads;
+    final ({
+      List<CalendarOccurrenceCheck> refused,
+      List<CalendarOccurrenceCheck> warned,
+    })
+    checks;
+    try {
+      edit = _seriesEditOf(write);
+      reads = SeriesCheckReads<T>(
+        hidden: <String>{
+          for (final part in edit.parts) ?part.before?.id,
+        },
+        needsRead: (day, availability) {
+          return _checkReadsDay(write, day, availability);
+        },
+      );
+      checks = checkSeriesEdit<T>(
+        edit: edit,
+        rules: write.rules,
+        store: this,
+        entries: _index,
+        unchanged: const <Never>[],
+        reads: reads,
+      );
+    } on Object catch (error, stackTrace) {
+      _failSeriesWrite(write, error, stackTrace);
+      return;
+    }
+    if (reads.toRead.isNotEmpty) {
+      final days = reads.toRead.toList();
+      _awaitSeriesWrite(write, _takeReads(days), days);
+      return;
+    }
+    if (checks.refused.isNotEmpty) {
+      _failSeriesWrite(write, CalendarSeriesRefusedException(checks.refused));
+      return;
+    }
+    _sendSeriesWrite(write, edit, checks.warned);
+  }
+
+  /// Whether [write]'s check reads [day] before it decides, [availability]
+  /// true where it visits the store's availability over it: a day of no
+  /// run it read for that is unread, emptied by a drop or a withheld value
+  /// since its last fill, or, where the store reads availability and the
+  /// check visits it, marked [readFailed].
+  bool _checkReadsDay(_SeriesWrite<T> write, int day, bool availability) {
+    if (write.covered.contains(day)) {
+      return false;
+    }
+    final record = _days[day];
+    if (record == null || record.droppedAt > record.filledAt) {
+      return true;
+    }
+    return availability && _readsAvailability && _failedDays.containsKey(day);
+  }
+
+  /// [write]'s edit, computed from the record of the series it names, or
+  /// for a create from its series, and computed again where that record
+  /// changed since; a series added names the next `series-<n>` and a
+  /// detached entry the next `entry-<n>` no record, held entry or tracked
+  /// id has, each provisional ([_SeriesWrite.provisional]).
+  ///
+  /// Throws what [editOfOccurrence], [editOfOccurrences],
+  /// [deleteOfOccurrences] and [zonedEntryOf] throw.
+  SeriesEdit<T> _seriesEditOf(_SeriesWrite<T> write) {
+    final created = write.series;
+    if (created != null) {
+      return write.computed ??= _createEditOf(write, created);
+    }
+    final key = write.key!;
+    final record = _series[key.seriesId]!.value;
+    final computed = write.computed;
+    if (computed != null && identical(write.computedFrom, record)) {
+      return computed;
+    }
+    write.provisional.clear();
+    final shown = write.shown!;
+    final edit = write.edit;
+    final SeriesEdit<T> next;
+    if (edit != null && edit.scope == CalendarEditScope.thisOccurrence) {
+      next = editOfOccurrence<T>(
+        series: record,
+        date: key.date,
+        shown: shown,
+        written: zonedEntryOf(edit.entry, zone),
+      );
+    } else if (edit != null) {
+      next = editOfOccurrences<T>(
+        series: record,
+        shown: shown,
+        edit: edit,
+        boundary: lockBoundaryOf<T>(write.rules.editRules, write.rules.now),
+        nextSeriesId: () {
+          return _provisionalSeriesId(write.provisional);
+        },
+        nextEntryId: () {
+          return _provisionalEntryId(write.provisional);
+        },
+        zone: zone,
+      );
+    } else {
+      final delete = write.delete!;
+      next = deleteOfOccurrences<T>(
+        series: record,
+        date: key.date,
+        scope: delete.scope,
+        boundary: delete.scope == CalendarEditScope.thisOccurrence
+            ? null
+            : lockBoundaryOf<T>(write.rules.editRules, write.rules.now),
+      );
+    }
+    write.computed = next;
+    write.computedFrom = record;
+    return next;
+  }
+
+  /// The edit of a create of [series]: under its id, or a provisional one
+  /// where it has none, and naming the store's zone where it names none.
+  SeriesEdit<T> _createEditOf(_SeriesWrite<T> write, CalendarSeries<T> series) {
+    final id = series.id ?? _provisionalSeriesId(write.provisional);
+    final held = series.id == id && series.zone != null
+        ? series
+        : series.copyWith(id: id, zone: series.zone ?? zone);
+    return SeriesEdit<T>(
+      parts: <SeriesEditPart<T>>[
+        seriesEditPartOf<T>(before: null, after: held, origin: null, delta: 0),
+      ],
+    );
+  }
+
+  /// The next `series-<n>`, counting from 1, that no record has, no
+  /// occurrence the index tracks names, no held entry's id names as an
+  /// occurrence's and [taken] does not hold; added to [taken].
+  String _provisionalSeriesId(Set<String> taken) {
+    for (var number = 1; ; number++) {
+      final id = "series-$number";
+      if (!taken.contains(id) &&
+          !_seriesIdTaken(id) &&
+          _index.occurrenceIdsOf(id).isEmpty) {
+        taken.add(id);
+        return id;
+      }
+    }
+  }
+
+  /// The next `entry-<n>`, counting from 1, that no held entry has and
+  /// [taken] does not hold; added to [taken].
+  String _provisionalEntryId(Set<String> taken) {
+    for (var number = 1; ; number++) {
+      final id = "entry-$number";
+      if (!taken.contains(id) && _index.stored(id) == null) {
+        taken.add(id);
+        return id;
+      }
+    }
+  }
+
+  /// Sends [edit], [write]'s checked edit, as one source write at a new
+  /// tick of the clock, the write's sent clock, which every read its check
+  /// sent is older than: each series it stores, changes or ends, a
+  /// provisional id sent as null, each it removes whole, and each entry it
+  /// detaches, a provisional id sent as null, every time a `TZDateTime` of
+  /// the store's zone. [warned] are the check's warnings.
+  void _sendSeriesWrite(
+    _SeriesWrite<T> write,
+    SeriesEdit<T> edit,
+    List<CalendarOccurrenceCheck> warned,
+  ) {
+    final sentAt = ++_clock;
+    final locked = write.locked;
+    if (locked != null) {
+      _seriesLocks[locked] = (named: write.named, sentAt: sentAt);
+    }
+    final provisional = write.provisional;
+    final CalendarZonedSeriesSourceWrite<T> sent;
+    try {
+      sent = CalendarZonedSeriesSourceWrite<T>(
+        series: <CalendarSeries<T>>[
+          for (final part in edit.parts)
+            if (part.after case final after?) _sentSeries(after, provisional),
+        ],
+        removed: <CalendarSeries<T>>[
+          for (final part in edit.parts)
+            if (part.after == null)
+              if (part.before case final before?)
+                _sentSeries(before, const <String>{}),
+        ],
+        detached: <CalendarEntry<T>>[
+          for (final entry in edit.detached) _sentEntry(entry, provisional),
+        ],
+      );
+    } on Object catch (error, stackTrace) {
+      _failSeriesWrite(write, error, stackTrace);
+      return;
+    }
+    _callSource<CalendarZonedSeriesSourceWrite<T>>(
+      () {
+        return _source.writeSeries(sent);
+      },
+      (answer) {
+        _batch(() {
+          _seriesWriteAnswered(write, edit, sent, answer, sentAt, warned);
+        });
+      },
+      (error, stackTrace) {
+        _batch(() {
+          _failSeriesWrite(
+            write,
+            _storeFormOfRefusal(error, edit, sent, provisional),
+            stackTrace,
+          );
+        });
+      },
+    );
+  }
+
+  /// [series] as the store sends it: a provisional id of [provisional]
+  /// sent as null, and each own change's times as `TZDateTime`s of the
+  /// store's zone, taken at their instants, an all-day change on its
+  /// dates.
+  CalendarSeries<T> _sentSeries(
+    CalendarSeries<T> series,
+    Set<String> provisional,
+  ) {
+    Map<DateTime, CalendarOccurrenceChange<T>>? changes;
+    for (final MapEntry(key: date, value: change) in series.changes.entries) {
+      final times = change.times;
+      if (times == null) {
+        continue;
+      }
+      final start = _timeOnStoreClock(times.start, times.isAllDay);
+      final end = _timeOnStoreClock(times.end, times.isAllDay);
+      if (identical(start, times.start) && identical(end, times.end)) {
+        continue;
+      }
+      (changes ??= Map<DateTime, CalendarOccurrenceChange<T>>.of(
+        series.changes,
+      ))[date] = CalendarOccurrenceChange<T>(
+        times: (start: start, end: end, isAllDay: times.isAllDay),
+        title: change.title,
+        color: change.color,
+        payload: change.payload,
+        resources: change.resources,
+      );
+    }
+    if (!provisional.contains(series.id)) {
+      return changes == null ? series : series.copyWith(changes: changes);
+    }
+    return CalendarSeries<T>.wall(
+      firstDate: series.firstDate,
+      startMinute: series.startMinute,
+      wallLengthMinutes: series.wallLengthMinutes,
+      isAllDay: series.isAllDay,
+      rule: series.rule,
+      ending: series.ending,
+      zone: series.zone,
+      title: series.title,
+      color: series.color,
+      payload: series.payload,
+      resources: series.resources,
+      cancelled: series.cancelled,
+      changes: changes ?? series.changes,
+    );
+  }
+
+  /// [entry] as the store sends it: in `TZDateTime`s of the store's zone,
+  /// a provisional id of [provisional] sent as null.
+  CalendarEntry<T> _sentEntry(CalendarEntry<T> entry, Set<String> provisional) {
+    final zoned = zonedEntryOf(entry, zone);
+    if (!provisional.contains(entry.id)) {
+      return zoned;
+    }
+    return CalendarEntry<T>(
+      start: zoned.start,
+      end: zoned.end,
+      title: zoned.title,
+      color: zoned.color,
+      payload: zoned.payload,
+      isAllDay: zoned.isAllDay,
+      resources: zoned.resources,
+    );
+  }
+
+  /// [time] on the store's clock, a `TZDateTime` of its zone: a timed
+  /// time at its instant, and an all-day one the day start of its date;
+  /// [time] itself where it is one already.
+  DateTime _timeOnStoreClock(DateTime time, bool isAllDay) {
+    // Never null over a series source, a zoned one.
+    final zone = this.zone!;
+    if (time is TZDateTime && time.location == zone) {
+      return time;
+    }
+    if (isAllDay) {
+      return CalendarDates.dateOfDayNumber(
+        CalendarDates.dayNumber(time),
+        zone: zone,
+      );
+    }
+    return TZDateTime.from(time, zone);
+  }
+
+  /// [error], a series source's failure of [sent], in the store's form: a
+  /// [CalendarSeriesRefusedException] of the source's checks, in their
+  /// order, each check's times taken to the store's zone at their instants
+  /// and a key naming no series [sent] sends re-keyed to the provisional id
+  /// of the series [edit] adds, as the store's check keys it; any other
+  /// error as it is. A check with a time that is not a `TZDateTime` gives
+  /// an [ArgumentError] naming `start` or `end`, and one keyed to no sent
+  /// series where [edit] adds none a [StateError].
+  Object _storeFormOfRefusal(
+    Object error,
+    SeriesEdit<T> edit,
+    CalendarZonedSeriesSourceWrite<T> sent,
+    Set<String> provisional,
+  ) {
+    if (error is! CalendarSeriesRefusedException) {
+      return error;
+    }
+    final sentIds = <String>{
+      for (final series in sent.series) ?series.id,
+      for (final series in sent.removed) series.id!,
+    };
+    String? added;
+    for (final part in edit.parts) {
+      final id = part.after?.id;
+      if (provisional.contains(id)) {
+        added = id;
+      }
+    }
+    final zone = this.zone!;
+    final refused = <CalendarOccurrenceCheck>[];
+    for (final check in error.refused) {
+      for (final (time, name) in <(DateTime, String)>[
+        (check.start, "start"),
+        (check.end, "end"),
+      ]) {
+        if (time is! TZDateTime) {
+          return ArgumentError.value(
+            time,
+            name,
+            "A series source refuses with TZDateTimes, not plain times",
+          );
+        }
+      }
+      var key = check.key;
+      if (!sentIds.contains(key.seriesId)) {
+        if (added == null) {
+          return StateError(
+            "The series source refused the occurrence ${key.entryId} of a "
+            "series the write sends no id of, where it adds none.",
+          );
+        }
+        key = CalendarOccurrenceKey(seriesId: added, date: key.date);
+      }
+      refused.add(
+        CalendarOccurrenceCheck(
+          key: key,
+          start: TZDateTime.from(check.start, zone),
+          end: TZDateTime.from(check.end, zone),
+          problems: check.problems,
+          warnings: check.warnings,
+        ),
+      );
+    }
+    return CalendarSeriesRefusedException(refused);
+  }
+
+  /// Takes [answer], the series source's answer of [sent], [write]'s source
+  /// write of [edit] sent at the clock [sentAt]: validates it, failing the
+  /// write with what it finds, storing nothing; then, unless the store is
+  /// disposed, stores it ([_storeSeriesAnswer]); and completes the write
+  /// with the answered series, the removed ones as held, and [warned], the
+  /// check's warnings, keyed by the answered ids.
+  void _seriesWriteAnswered(
+    _SeriesWrite<T> write,
+    SeriesEdit<T> edit,
+    CalendarZonedSeriesSourceWrite<T> sent,
+    CalendarZonedSeriesSourceWrite<T> answer,
+    int sentAt,
+    List<CalendarOccurrenceCheck> warned,
+  ) {
+    final List<CalendarEntry<T>> detached;
+    final List<List<CalendarEntry<T>>> made;
+    try {
+      _checkSeriesWriteAnswer(sent, answer);
+      detached = <CalendarEntry<T>>[
+        for (final entry in answer.detached) _source.held(entry, zone),
+      ];
+      made = <List<CalendarEntry<T>>>[
+        for (final series in answer.series) _occurrencesOverOpenDays(series),
+      ];
+    } on Object catch (error, stackTrace) {
+      _failSeriesWrite(write, error, stackTrace);
+      return;
+    }
+    final answeredIds = <String, String>{};
+    final added = <String?>[
+      for (final part in edit.parts)
+        if (part.after case final after?) after.id,
+    ];
+    for (var index = 0; index < sent.series.length; index++) {
+      final provisional = added[index];
+      if (sent.series[index].id == null && provisional != null) {
+        answeredIds[provisional] = answer.series[index].id!;
+      }
+    }
+    final result = CalendarSeriesWrite<T>(
+      series: answer.series,
+      removed: <CalendarSeries<T>>[
+        for (final part in edit.parts)
+          if (part.after == null) ?part.before,
+      ],
+      warnings: <CalendarOccurrenceCheck>[
+        for (final check in warned)
+          if (answeredIds[check.key.seriesId] case final id?)
+            CalendarOccurrenceCheck(
+              key: CalendarOccurrenceKey(seriesId: id, date: check.key.date),
+              start: check.start,
+              end: check.end,
+              problems: check.problems,
+              warnings: check.warnings,
+            )
+          else
+            check,
+      ],
+    );
+    if (!_disposed) {
+      _storeSeriesAnswer(answer, made, detached, sentAt);
+    }
+    _endSeriesWrite(write);
+    write.done.complete(result);
+  }
+
+  /// Throws a [StateError] where [answer] is not what the series source
+  /// answers for [sent]: its series in the order sent, each with an id, a
+  /// sent id kept and no two of one id; its removed the sent ids, in order;
+  /// and its detached entries as many as sent, each with an id; and the
+  /// [ArgumentError]s of [_checkSeriesClock] for an answered series.
+  void _checkSeriesWriteAnswer(
+    CalendarZonedSeriesSourceWrite<T> sent,
+    CalendarZonedSeriesSourceWrite<T> answer,
+  ) {
+    if (answer.series.length != sent.series.length) {
+      throw StateError(
+        "The series source answered ${answer.series.length} series for "
+        "${sent.series.length} sent.",
+      );
+    }
+    final ids = <String>{};
+    for (var index = 0; index < answer.series.length; index++) {
+      final id = answer.series[index].id;
+      final sentId = sent.series[index].id;
+      if (id == null) {
+        throw StateError("The series source answered a series with no id.");
+      }
+      if (sentId != null && id != sentId) {
+        throw StateError(
+          "The series source answered the series $sentId under $id.",
+        );
+      }
+      if (!ids.add(id)) {
+        throw StateError("The series source answered two series of id $id.");
+      }
+    }
+    if (answer.removed.length != sent.removed.length) {
+      throw StateError(
+        "The series source answered other removed series than sent.",
+      );
+    }
+    for (var index = 0; index < answer.removed.length; index++) {
+      if (answer.removed[index].id != sent.removed[index].id) {
+        throw StateError(
+          "The series source answered other removed series than sent.",
+        );
+      }
+    }
+    if (answer.detached.length != sent.detached.length ||
+        answer.detached.any((entry) {
+          return entry.id == null;
+        })) {
+      throw StateError(
+        "The series source answered other detached entries than sent.",
+      );
+    }
+    for (final series in answer.series) {
+      _checkSeriesClock(series);
+    }
+  }
+
+  /// [series]' occurrences over the open days, read or left open by a
+  /// zone change, on the store's clock.
+  List<CalendarEntry<T>> _occurrencesOverOpenDays(CalendarSeries<T> series) {
+    return <CalendarEntry<T>>[
+      for (final (:first, :last) in _runsOf(_index.openDays))
+        ..._occurrencesOver(series, first, last),
+    ];
+  }
+
+  /// Stores [answer], a series write's answer sent at the clock [sentAt],
+  /// series by series: each answered series' [made] occurrences over the
+  /// open days, and each removed one; then [detached], its detached
+  /// entries in the store's form, as a create's answer is stored; then
+  /// reads the shown range's changed days once.
+  ///
+  /// A series that a change announced or a read sent since [sentAt] set
+  /// otherwise, or whose answered value makes a live occurrence on a read
+  /// day that a read sent since [sentAt], and since its record's clock,
+  /// filled, which so left the series out, is kept as the store holds it,
+  /// at the clock of what set it, with none of the answer's occurrences of
+  /// it, and the read days of both values' occurrences are left changed.
+  /// Every other answered value becomes its series' record, or a removal
+  /// drops it, at a new tick of the clock, applied over the open days as
+  /// an announced put or removal is, each occurrence stamped at that tick
+  /// with [sentAt] as the clock after which a read is checked against it.
+  void _storeSeriesAnswer(
+    CalendarZonedSeriesSourceWrite<T> answer,
+    List<List<CalendarEntry<T>>> made,
+    List<CalendarEntry<T>> detached,
+    int sentAt,
+  ) {
+    final at = ++_clock;
+    var changed = false;
+    for (var index = 0; index < answer.series.length; index++) {
+      final value = answer.series[index];
+      final id = value.id!;
+      final occurrences = made[index];
+      if (_seriesAnswerContradicted(id, value, occurrences, sentAt)) {
+        _markKeptSeries(id, occurrences);
+        continue;
+      }
+      changed = _seriesDiffers(_series[id]?.value, value) || changed;
+      _series[id] = (value: value, at: at);
+      _setSeriesTime(id, value, at, checksReadsAfter: sentAt);
+      changed =
+          _putOccurrences(id, occurrences, at, checksReadsAfter: sentAt) ||
+          changed;
+    }
+    for (final removed in answer.removed) {
+      final id = removed.id!;
+      final later = _laterSeriesTime(id, sentAt);
+      if (later != null && later.value != null) {
+        _markKeptSeries(id, const <Never>[]);
+        continue;
+      }
+      changed = _series.remove(id) != null || changed;
+      _setSeriesTime(id, null, at, checksReadsAfter: sentAt);
+      changed =
+          _putOccurrences(id, const <Never>[], at, checksReadsAfter: sentAt) ||
+          changed;
+    }
+    for (final entry in detached) {
+      final id = entry.id!;
+      if (!_index.isPending(id)) {
+        _storeAnswer(id, entry, sentAt, readsChanged: false);
+        changed = true;
+      }
+    }
+    if (changed) {
+      _notify();
+    }
+    _readChangedShown();
+  }
+
+  /// Whether a change announced or a read sent since the clock [sentAt]
+  /// set the series [id] otherwise than [value], a write's answer, or a
+  /// read sent since [sentAt], and since the series' record's clock, filled
+  /// a read day on which [occurrences], [value]'s, has one.
+  bool _seriesAnswerContradicted(
+    String id,
+    CalendarSeries<T> value,
+    List<CalendarEntry<T>> occurrences,
+    int sentAt,
+  ) {
+    final later = _laterSeriesTime(id, sentAt);
+    if (later != null && _seriesDiffers(later.value, value)) {
+      return true;
+    }
+    final after = math.max(sentAt, _series[id]?.at ?? 0);
+    return _newestFillAt > after &&
+        occurrences.any((occurrence) {
+          return _filledAfter(occurrence, after);
+        });
+  }
+
+  /// Leaves changed, at a new tick of the clock, the read days of the
+  /// occurrences the index holds of the series [id], which the store
+  /// keeps, and of [answered], a write's answer's that contradicts them.
+  void _markKeptSeries(String id, List<CalendarEntry<T>> answered) {
+    final at = ++_clock;
+    for (final occurrence in _heldOccurrences(id)) {
+      _markDaysOf(occurrence, at);
+    }
+    for (final occurrence in answered) {
+      _markDaysOf(occurrence, at);
+    }
+  }
+
+  /// Ends [write], which took the store: releases its series' lock and
+  /// its occurrence's pending mark, notifying, and its entry of
+  /// [_writeEnds], completing each wait that leaves holding none.
+  void _endSeriesWrite(_SeriesWrite<T> write) {
+    final locked = write.locked;
+    if (locked != null) {
+      _seriesLocks.remove(locked);
+      write.locked = null;
+    }
+    if (write.marked) {
+      write.marked = false;
+      _index.release(write.named!);
+      _notify();
+    }
+    _seriesWriting--;
+    _endWriteEnd(write.end);
+    _pruneEntryTimes();
+  }
+
+  /// Ends [write], which took the store, and fails it with [error].
+  void _failSeriesWrite(
+    _SeriesWrite<T> write,
+    Object error, [
+    StackTrace? stackTrace,
+  ]) {
+    _endSeriesWrite(write);
+    write.done.completeError(error, stackTrace ?? StackTrace.current);
+  }
+
   /// Runs a write in one call into the store ([_batch]), and returns a
   /// [Completer]'s future, never the data source's own, whose callbacks
   /// run in a later microtask than the call that ends the write.
@@ -3673,8 +4903,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// throws, its future fails or [store] throws, the write ends and the
   /// future fails with that error, a throw within the call ending the
   /// write within it. A write ends, releasing [lock] and notifying,
-  /// before its future's callbacks run. A write on a pending [lock] sends
-  /// nothing and fails with a [CalendarWritePendingException].
+  /// before its future's callbacks run. A write on a pending [lock], or on
+  /// an occurrence the index holds of a series a write of a series writes,
+  /// sends nothing and fails with a [CalendarWritePendingException]. Over a
+  /// series source, a write the store takes holds an entry of [_writeEnds]
+  /// until it ends.
   Future<R> _write<A, R>({
     String? lock,
     CalendarEntry<T>? shown,
@@ -3684,21 +4917,26 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final done = Completer<R>();
     _batch(() {
       final int sentAt;
+      final writing = lock == null ? null : _seriesWritingOn(lock);
       if (lock == null) {
         sentAt = ++_clock;
         _creating++;
-      } else if (_lock(lock, shown)) {
+      } else if (writing == null && _lock(lock, shown)) {
         sentAt = _writesSentAt[lock]!;
       } else {
         done.completeError(
-          CalendarWritePendingException(lock),
+          CalendarWritePendingException(writing ?? lock),
           StackTrace.current,
         );
         return;
       }
+      final end = _source.readsSeries ? Completer<void>() : null;
+      if (end != null) {
+        _writeEnds.add(end);
+      }
 
       void fail(Object error, StackTrace stackTrace) {
-        _endWrite(lock);
+        _endWrite(lock, end);
         done.completeError(error, stackTrace);
       }
 
@@ -3715,7 +4953,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
               fail(error, stackTrace);
               return;
             }
-            _endWrite(lock);
+            _endWrite(lock, end);
             done.complete(value);
           });
         },
@@ -3731,8 +4969,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Ends the write on [lock], showing the stored entry again and
   /// notifying, or for a null [lock], a create's, ends its count in
-  /// [_creating].
-  void _endWrite(String? lock) {
+  /// [_creating]; and ends [end], its entry of [_writeEnds], if given.
+  void _endWrite(String? lock, Completer<void>? end) {
     if (lock == null) {
       _creating--;
       _pruneEntryTimes();
@@ -3740,6 +4978,48 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       _release(lock);
       _notify();
     }
+    if (end != null) {
+      _endWriteEnd(end);
+    }
+  }
+
+  /// Removes [end] from [_writeEnds] and completes it, then removes it from
+  /// each wait of [_writeWaits], completing and removing each wait it
+  /// leaves holding none.
+  void _endWriteEnd(Completer<void> end) {
+    _writeEnds.remove(end);
+    end.complete();
+    if (_writeWaits.isEmpty) {
+      return;
+    }
+    final ended = <Completer<void>>[];
+    for (final MapEntry(key: wait, value: held) in _writeWaits.entries) {
+      if (held.remove(end) && held.isEmpty) {
+        ended.add(wait);
+      }
+    }
+    for (final wait in ended) {
+      _writeWaits.remove(wait);
+      wait.complete();
+    }
+  }
+
+  /// The id of the occurrence a write of a series names, where [id] is an
+  /// occurrence the index holds of the series that write writes; null
+  /// otherwise.
+  String? _seriesWritingOn(String id) {
+    if (_seriesLocks.isEmpty) {
+      return null;
+    }
+    final key = _index.stored(id)?.occurrenceKey;
+    if (key == null) {
+      return null;
+    }
+    final lock = _seriesLocks[key.seriesId];
+    if (lock == null) {
+      return null;
+    }
+    return lock.named ?? id;
   }
 
   /// A future failing with [error], a refused write's, with the stack
@@ -3810,14 +5090,26 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// or over one that changes nothing because a change announced or a
   /// read sent since set the entry as the answer does, one sent since
   /// what set the entry it keeps, which supersedes a read sent before it.
-  void _storeAnswer(String id, CalendarEntry<T>? answer, int sentAt) {
+  ///
+  /// The shown range's changed days are read again where it keeps what it
+  /// holds, unless [readsChanged] is false, as for an entry a series
+  /// write's answer detaches, whose caller reads them once the whole
+  /// answer is applied.
+  void _storeAnswer(
+    String id,
+    CalendarEntry<T>? answer,
+    int sentAt, {
+    bool readsChanged = true,
+  }) {
     final held = _index.stored(id);
     final differs = _differs(held, answer);
     final time = _entryTimes[id];
     if (differs && _contradicted(id, answer, sentAt)) {
       _markBoth(held, answer);
       _stampKept(id, time, sentAt);
-      _readChangedShown();
+      if (readsChanged) {
+        _readChangedShown();
+      }
       return;
     }
     if (!differs &&

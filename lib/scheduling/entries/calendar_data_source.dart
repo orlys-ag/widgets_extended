@@ -358,10 +358,10 @@ abstract interface class CalendarZonedDataSource<T> {
 ///
 /// [readAvailability] is asked in the same read as the entries, given the
 /// same [CalendarZonedRead] instance as [CalendarZonedDataSource.read]: the
-/// read finishes once both calls have answered, or at the first failure of
-/// either, and its error reaches the store as a failed read's does, so a
-/// day whose availability read failed is marked `readFailed` where a failed
-/// entries read would mark it. A source that changes its availability
+/// read finishes once every call of it has answered, or at the first
+/// failure of any, and its error reaches the store as a failed read's does,
+/// so a day whose availability read failed is marked `readFailed` where a
+/// failed entries read would mark it. A source that changes its availability
 /// announces it as a [CalendarZonedAvailabilityDaysChanged] or a
 /// [CalendarAvailabilityChanged] on the store's stream of changes.
 abstract interface class CalendarZonedAvailabilitySource {
@@ -402,6 +402,18 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// [rollingHorizonDays] tells how the source books: each occurrence as its
 /// day comes within that many days, or every occurrence when the series is
 /// stored.
+///
+/// A `CachingCalendarStore.zoned` over the [CalendarZonedDataSource] that
+/// also implements this interface asks [readSeries] in the same read as
+/// the entries, given the same [CalendarZonedRead] instance: the read
+/// finishes once every call of it has answered, or at the first failure of
+/// any, and its error reaches the store as a failed read's does, as
+/// [CalendarZonedAvailabilitySource] states. The store writes its series
+/// writes through [writeSeries]. A read answering each series `==` to the
+/// store's copy costs the store the expansion of the read's own days, while
+/// one answering a series otherwise, as each read does of a source whose
+/// payload type or host rule kind has no value equality, rebuilds that
+/// series over every read day the store holds.
 ///
 /// A source that changes its series announces each as a [CalendarSeriesPut]
 /// of the whole series as it now holds it, or a [CalendarSeriesRemoved] of
@@ -495,8 +507,9 @@ final class CalendarZonedSeriesSourceWrite<T> {
 /// and [last], the starts of the first and the last date there, and [end],
 /// the start of the date after the last, each a `TZDateTime` of [zone]. A
 /// `CachingCalendarStore.zoned` builds one per read, of its own zone and
-/// days, and gives the same instance to both calls; a host builds one to
-/// test its source.
+/// days, and gives the same instance to every call of the read, a
+/// [CalendarZonedSeriesSource]'s included; a host builds one to test its
+/// source.
 ///
 /// Compared by [zone], [first] and [last].
 @immutable

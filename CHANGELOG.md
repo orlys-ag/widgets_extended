@@ -157,8 +157,8 @@ bookings on the clock of a named zone. `CalendarZonedDataSource` and, beside
 it, `CalendarZonedAvailabilitySource`, interfaces extending neither
 device-clock one, are asked for the days of the store's zone, stated in one
 `CalendarZonedRead` of the zone, the day starts of the first and last dates
-and the day start after the last, which both calls are given. A write sends
-its entry in `TZDateTime`s of the store's zone, and every time a source
+and the day start after the last, which every call of a read is given. A
+write sends its entry in `TZDateTime`s of the store's zone, and every time a source
 answers is a `TZDateTime` of any zone, taken at its instant, an all-day entry
 on its dates; a plain `DateTime` fails the call it answers with an
 `ArgumentError`. A source announces a change of days on a zone it names as a

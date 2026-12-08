@@ -699,9 +699,9 @@ beside it where it keeps hours too, and give it to
 `CachingCalendarStore.zoned` with the site's zone. The store asks it for the
 days of the store's zone, each read stated in one `CalendarZonedRead`: the
 zone, the day starts of the first and last dates on its clock, and `end`, the
-day start after the last, the same instance given to both calls. A read
-answers the timed entries with a part in the instants from `first` to `end`,
-and the all-day entries by their dates, which an all-day entry keeps on every
+day start after the last, the same instance given to every call of a read.
+A read answers the timed entries with a part in the instants from `first` to
+`end`, and the all-day entries by their dates, which an all-day entry keeps on every
 clock. No day or time passes between the store and the source on the
 device's clock: a write sends its entry in `TZDateTime`s of the store's zone,
 and every time the source answers is a `TZDateTime`, of any zone, taken at its
@@ -915,11 +915,14 @@ it writes under the policy and booking rules of its `CalendarSeriesRules`,
 through `horizonDays` from the later of today and the first it writes, 365 by
 default. A write the rules refuse fails with a
 `CalendarSeriesRefusedException` naming each refused occurrence's
-`CalendarOccurrenceCheck`, changing nothing; one they admit completes with a
-`CalendarSeriesWrite` of the series it stored, changed or ended, those it
-removed whole, and the occurrences they warned of. A `CachingCalendarStore`
-may hold no series: its `allowsSeries` is false, and its series writes fail
-with an `UnsupportedError`. A weekly trim, one of its
+`CalendarOccurrenceCheck`, storing nothing of the write; one they admit
+completes with a `CalendarSeriesWrite` of the series it stored, changed or
+ended, those it removed whole, and the occurrences they warned of. A
+`CachingCalendarStore.zoned` over a source that is also a
+`CalendarZonedSeriesSource` holds its series, reading them with its entries
+and writing them through that source, while any other `CachingCalendarStore`
+may hold none: its `allowsSeries` is false, and its series writes fail with an
+`UnsupportedError`. A weekly trim, one of its
 occurrences moved alone, and the trims from January moved to 10:00:
 
 ```dart
