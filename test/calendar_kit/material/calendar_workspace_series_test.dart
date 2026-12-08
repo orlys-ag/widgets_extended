@@ -4,8 +4,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:widgets_extended/calendar/views/timed_grid.dart'
-    show blockKey;
+import 'package:widgets_extended/calendar/views/timed_grid.dart' show blockKey;
 import 'package:widgets_extended/widgets_extended.dart';
 
 import 'series_harness.dart';

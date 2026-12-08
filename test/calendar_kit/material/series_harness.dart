@@ -125,10 +125,7 @@ DateTime wednesdayNoonTime() {
 
 /// The time at 12:00 on Wednesday 2026-12-02, its today that day.
 CalendarNow wednesdayNoon() {
-  return CalendarNow(
-    time: wednesdayNoonTime(),
-    today: DateTime(2026, 12, 2),
-  );
+  return CalendarNow(time: wednesdayNoonTime(), today: DateTime(2026, 12, 2));
 }
 
 /// Pumps a workspace over [store] in a `MaterialApp`'s `Scaffold`, as

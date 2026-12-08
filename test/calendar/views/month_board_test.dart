@@ -889,9 +889,7 @@ void main() {
     await tester.pumpAndSettle();
     // Setup sanity: the occurrence of December 14 is a chip of the board.
     expect(
-      find.byKey(
-        monthChipKey(monthSegmentKey("standup@2026-12-14", day)),
-      ),
+      find.byKey(monthChipKey(monthSegmentKey("standup@2026-12-14", day))),
       findsOneWidget,
     );
 
