@@ -73,6 +73,7 @@ void main() {
       CalendarKitLocalizations,
       DefaultCalendarKitLocalizations,
       CalendarSettings,
+      CalendarRepeat,
       CalendarSettingsSheet,
       CalendarSettingsZoneSection,
       CalendarZoneManagingController,
@@ -117,6 +118,7 @@ void main() {
       "showCalendarEntryDetails": showCalendarEntryDetails<String>,
       "showCalendarEntryDeleteConfirmation":
           showCalendarEntryDeleteConfirmation,
+      "calendarRecurrenceSummaryOf": calendarRecurrenceSummaryOf,
     };
 
     expect(<String>{

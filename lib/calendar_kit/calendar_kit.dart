@@ -51,6 +51,8 @@ export 'foundation/calendar_kit_entry_style.dart'
 export 'foundation/calendar_kit_localizations.dart'
     show CalendarKitLocalizations, DefaultCalendarKitLocalizations;
 export 'foundation/calendar_kit_theme_data.dart' show CalendarKitThemeData;
+export 'foundation/calendar_repeat.dart'
+    show CalendarRepeat, calendarRecurrenceSummaryOf;
 export 'foundation/calendar_settings.dart' show CalendarSettings;
 export 'foundation/calendar_zone_managing_controller.dart'
     show CalendarZoneManagingController;
