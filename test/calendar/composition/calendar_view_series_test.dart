@@ -3,6 +3,8 @@
 /// its key, and a drag in Week moves that occurrence alone.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,7 @@ import 'package:widgets_extended/calendar/views/timed_grid_layout.dart';
 import 'package:widgets_extended/calendar/views/view_details.dart';
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
+import '../../scheduling/class_source.dart';
 import '../../scheduling/zones.dart';
 
 const Color blue = Color(0xFF2050A0);
@@ -197,5 +200,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await pumpCalendar(tester, store, CalendarViewKind.agenda, taps);
     expect(find.text("card standup@2026-12-14"), findsOneWidget);
+  });
+
+  test("SW2 the move request's and onMoveRequest's docs state that an "
+      "occurrence's request carries its key and that the calendar's own "
+      "write moves that occurrence alone, and the presentation rule states "
+      "the default builders' repeat mark", () {
+    final request = docOf(
+      File("lib/calendar/views/move_request.dart").readAsStringSync(),
+      "final class CalendarMoveRequest<T> {",
+    );
+    expect(request, contains("occurrenceKey"));
+    expect(request, contains("moves that occurrence alone"));
+    final onMoveRequest = docOf(
+      File("lib/calendar/composition/calendar_view.dart").readAsStringSync(),
+      "final Future<void> Function(CalendarMoveRequest<T> request)? "
+      "onMoveRequest;",
+    );
+    expect(onMoveRequest, contains("occurrenceKey"));
+    expect(onMoveRequest, contains("moves that occurrence alone"));
+    final rule = File(
+      ".claude/rules/calendar-presentation.md",
+    ).readAsStringSync().replaceAll(RegExp(r"\s+"), " ");
+    expect(rule, contains("`repeatIcon`"));
+    expect(rule, contains("`CalendarLocalizations.repeatingEntryLabel`"));
+  });
+
+  testWidgets("SW3 in Week, the node a screen reader hears an occurrence's "
+      "name on as repeating carries its block's move actions", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpCalendar(
+      tester,
+      suchAStore(),
+      CalendarViewKind.week,
+      <CalendarEntryTapDetails<String>>[],
+    );
+    // Setup sanity: the occurrence of 2026-12-14 shows as a block.
+    expect(
+      blockFinder("standup@2026-12-14", DateTime(2026, 12, 14)),
+      findsOneWidget,
+    );
+    final heard = find.bySemanticsLabel(RegExp(r"^Standup, repeats"));
+    expect(heard, findsOneWidget);
+    expect(
+      tester.getSemantics(heard).getSemanticsData().customSemanticsActionIds,
+      isNotEmpty,
+    );
+    semantics.dispose();
   });
 }

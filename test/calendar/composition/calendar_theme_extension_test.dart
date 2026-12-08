@@ -228,7 +228,7 @@ void main() {
       "lib/calendar/presentation/calendar_theme.dart",
       "CalendarThemeData copyWith({",
     );
-    expect(dataParameters, hasLength(63));
+    expect(dataParameters, hasLength(64));
     expect(extensionParameters, dataParameters);
 
     final other = CalendarThemeExtension(

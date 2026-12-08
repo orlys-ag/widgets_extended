@@ -1064,4 +1064,123 @@ void main() {
       unorderedEquals(<String>["Standup", "9 AM-10 AM"]),
     );
   });
+
+  testWidgets("BD13 each default block, chip and card draws the theme's "
+      "repeat icon for an occurrence, and none for an entry that is no "
+      "occurrence", (tester) async {
+    final occurrence = CalendarShownEntry<String>(
+      CalendarEntry<String>(
+        id: "standup@2026-04-21",
+        start: DateTime(2026, 4, 21, 9),
+        end: DateTime(2026, 4, 21, 10),
+        title: "Standup",
+        color: colour,
+        payload: "note",
+        occurrenceKey: CalendarOccurrenceKey(
+          seriesId: "standup",
+          date: DateTime(2026, 4, 21),
+        ),
+      ),
+      pending: false,
+    );
+    final single = shown();
+    final builds =
+        <String, Widget Function(BuildContext, CalendarShownEntry<String>)>{
+          "compact block": (context, entry) {
+            return defaultCalendarBlockBuilder(
+              context,
+              entry,
+              const CalendarBlockDetails(
+                detailed: false,
+                tall: false,
+                cutAtStart: false,
+                cutAtEnd: false,
+              ),
+            );
+          },
+          "detailed block": (context, entry) {
+            return defaultCalendarBlockBuilder(
+              context,
+              entry,
+              const CalendarBlockDetails(
+                detailed: true,
+                tall: true,
+                cutAtStart: false,
+                cutAtEnd: false,
+              ),
+            );
+          },
+          "bar": (context, entry) {
+            return defaultCalendarChipBuilder(
+              context,
+              entry,
+              const CalendarChipDetails(
+                card: false,
+                continuesBefore: false,
+                continuesAfter: false,
+              ),
+            );
+          },
+          "chip card": (context, entry) {
+            return defaultCalendarChipBuilder(
+              context,
+              entry,
+              const CalendarChipDetails(
+                card: true,
+                continuesBefore: false,
+                continuesAfter: false,
+              ),
+            );
+          },
+          "card": (context, entry) {
+            return defaultCalendarCardBuilder(
+              context,
+              entry,
+              const CalendarCardDetails(),
+            );
+          },
+        };
+    const other = IconData(0xe103, fontFamily: "MaterialIcons");
+    for (final MapEntry(key: name, value: build) in builds.entries) {
+      await tester.pumpWidget(
+        host((context) {
+          return build(context, occurrence);
+        }),
+      );
+      expect(
+        widgetsUnder<Icon>(tester).map((icon) {
+          return icon.icon;
+        }),
+        <IconData>[CalendarThemeData().repeatIcon],
+        reason: name,
+      );
+
+      await tester.pumpWidget(
+        host((context) {
+          return build(context, single);
+        }),
+      );
+      expect(widgetsUnder<Icon>(tester), isEmpty, reason: name);
+
+      await tester.pumpWidget(
+        host((context) {
+          return CalendarTheme(
+            data: distinct.copyWith(repeatIcon: other),
+            child: Builder(
+              builder: (context) {
+                return build(context, occurrence);
+              },
+            ),
+          );
+        }),
+      );
+      expect(
+        widgetsUnder<Icon>(tester).map((icon) {
+          return icon.icon;
+        }),
+        <IconData>[other],
+        reason: name,
+      );
+    }
+  });
 }

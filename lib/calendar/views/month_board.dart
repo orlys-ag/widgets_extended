@@ -2886,18 +2886,24 @@ class _MonthChipBox<T> extends StatelessWidget {
       onOpen(entry.id);
     }
 
+    final strings = CalendarLocalizations.of(context);
+    final label = strings.entryLabel(
+      title: entry.entry.title,
+      kind: kindOf?.call(entry.entry),
+      start: entry.entry.start,
+      end: entry.entry.end,
+      format: format,
+      pending: pending,
+      isAllDay: entry.entry.isAllDay,
+    );
     return Semantics(
       container: true,
       button: !pending,
-      label: CalendarLocalizations.of(context).entryLabel(
-        title: entry.entry.title,
-        kind: kindOf?.call(entry.entry),
-        start: entry.entry.start,
-        end: entry.entry.end,
-        format: format,
-        pending: pending,
-        isAllDay: entry.entry.isAllDay,
-      ),
+      // The chip's own label names an occurrence as repeating, since it
+      // excludes the semantics of the builder's mark.
+      label: entry.entry.occurrenceKey == null
+          ? label
+          : strings.repeatingEntryLabel(label),
       onTap: pending ? null : open,
       excludeSemantics: true,
       child: SizedBox(

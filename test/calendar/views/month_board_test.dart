@@ -905,7 +905,7 @@ void main() {
     );
     expect(find.bySemanticsLabel(RegExp(r"^Cut.*repeats")), findsNothing);
     semantics.dispose();
-  }, skip: true);
+  });
 
   testWidgets("MB3 a month board taken out of the tree while two fingers "
       "pinch it takes no more of their events: their lift and their cancel "

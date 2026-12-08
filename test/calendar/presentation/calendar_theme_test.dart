@@ -31,13 +31,14 @@ const List<String> colourNames = <String>[
   "todayRing",
 ];
 
-/// The five icon fields.
+/// The six icon fields.
 const List<String> iconNames = <String>[
   "beforeHoursIcon",
   "afterHoursIcon",
   "durationIcon",
   "entryMenuIcon",
   "addEntryIcon",
+  "repeatIcon",
 ];
 
 /// The thirty-four text style fields, in the order the theme declares them.
@@ -163,6 +164,8 @@ Object valueOf(CalendarThemeData theme, String name) {
       return theme.entryMenuIcon;
     case "addEntryIcon":
       return theme.addEntryIcon;
+    case "repeatIcon":
+      return theme.repeatIcon;
     case "hourLabelStyle":
       return theme.hourLabelStyle;
     case "dayHeaderWeekdayStyle":
@@ -301,6 +304,8 @@ CalendarThemeData withValue(
       return theme.copyWith(entryMenuIcon: value as IconData);
     case "addEntryIcon":
       return theme.copyWith(addEntryIcon: value as IconData);
+    case "repeatIcon":
+      return theme.copyWith(repeatIcon: value as IconData);
     case "hourLabelStyle":
       return theme.copyWith(hourLabelStyle: value as TextStyle);
     case "dayHeaderWeekdayStyle":
@@ -487,6 +492,7 @@ Object fullValueOf(String name, int index) {
       IconData(0xe102, fontFamily: "MaterialIcons"),
       IconData(0xe103, fontFamily: "MaterialIcons"),
       IconData(0xe104, fontFamily: "MaterialIcons"),
+      IconData(0xe105, fontFamily: "MaterialIcons"),
     ][icon];
   }
   switch (name) {
@@ -582,6 +588,7 @@ CalendarThemeData fullTheme() {
     durationIcon: full("durationIcon"),
     entryMenuIcon: full("entryMenuIcon"),
     addEntryIcon: full("addEntryIcon"),
+    repeatIcon: full("repeatIcon"),
     hourLabelStyle: full("hourLabelStyle"),
     dayHeaderWeekdayStyle: full("dayHeaderWeekdayStyle"),
     dayHeaderNumberStyle: full("dayHeaderNumberStyle"),
@@ -669,8 +676,8 @@ Widget themed(CalendarThemeData? data, Widget child) {
 void main() {
   final builtIn = CalendarThemeData();
 
-  test("the field lists name 63 distinct fields, 34 of them text styles", () {
-    expect(fieldNames.toSet(), hasLength(63));
+  test("the field lists name 64 distinct fields, 34 of them text styles", () {
+    expect(fieldNames.toSet(), hasLength(64));
     expect(colourNames, hasLength(14));
     expect(styleNames, hasLength(34));
     final full = fullTheme();
@@ -974,6 +981,7 @@ void main() {
       "durationIcon": 0xe325,
       "entryMenuIcon": 0xe402,
       "addEntryIcon": 0xe047,
+      "repeatIcon": 0xe51f,
     };
     for (final entry in expected.entries) {
       final icon = valueOf(builtIn, entry.key) as IconData;
