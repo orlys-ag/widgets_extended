@@ -297,6 +297,9 @@ Future<void> pumpWorkspace(
   CalendarSlotSearch? slotSearch,
   ValueChanged<CalendarMoveRequest<String>>? onMoveWarnings,
   List<CalendarEntryKind<String>> Function(CalendarCreateRange range)? kindsOf,
+  bool offersRepeat = false,
+  int seriesHorizonDays = CalendarSeriesRules.defaultHorizonDays,
+  CalendarThemeData? calendarTheme,
 }) async {
   Widget body = shown
       ? CalendarWorkspace<String>(
@@ -321,6 +324,8 @@ Future<void> pumpWorkspace(
           createResources: createResources,
           slotSearch: slotSearch,
           onMoveWarnings: onMoveWarnings,
+          offersRepeat: offersRepeat,
+          seriesHorizonDays: seriesHorizonDays,
         )
       : const SizedBox.shrink();
   if (kitTheme != null) {
@@ -329,6 +334,10 @@ Future<void> pumpWorkspace(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(
+        extensions: <ThemeExtension<Object?>>[
+          if (calendarTheme != null)
+            CalendarThemeExtension(data: calendarTheme),
+        ],
         splashFactory: NoSplash.splashFactory,
         bottomSheetTheme: BottomSheetThemeData(
           modalBarrierColor: modalBarrierColor,

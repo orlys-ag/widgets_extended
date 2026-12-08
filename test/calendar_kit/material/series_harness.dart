@@ -134,7 +134,9 @@ CalendarNow wednesdayNoon() {
 /// `pumpWorkspace` does, on a tall surface, showing [view] on Monday
 /// 2026-12-14 in [workspaceSettings] or [settings], its clock pinned at
 /// [wednesdayNoonTime], under the controller [controllerOf] gives with
-/// [editPolicyOf], which it answers.
+/// [editPolicyOf], which it answers, offering a repeat where
+/// [offersRepeat], its series writes checked over [seriesHorizonDays],
+/// under [calendarTheme] and [kitTheme] where given.
 Future<CalendarWorkspaceController<String>> pumpSeriesWorkspace(
   WidgetTester tester,
   CalendarStore<String> store, {
@@ -142,6 +144,10 @@ Future<CalendarWorkspaceController<String>> pumpSeriesWorkspace(
   CalendarSettings? settings,
   CalendarEditPolicy<String> Function(CalendarSettings settings)? editPolicyOf,
   ValueChanged<CalendarMoveRequest<String>>? onMoveWarnings,
+  bool offersRepeat = false,
+  int seriesHorizonDays = CalendarSeriesRules.defaultHorizonDays,
+  CalendarThemeData? calendarTheme,
+  CalendarKitThemeData? kitTheme,
 }) async {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = const Size(800.0, 2000.0);
@@ -159,6 +165,10 @@ Future<CalendarWorkspaceController<String>> pumpSeriesWorkspace(
     clock: wednesdayNoonTime,
     today: DateTime(2026, 12, 2),
     onMoveWarnings: onMoveWarnings,
+    offersRepeat: offersRepeat,
+    seriesHorizonDays: seriesHorizonDays,
+    calendarTheme: calendarTheme,
+    kitTheme: kitTheme,
   );
   return controller;
 }

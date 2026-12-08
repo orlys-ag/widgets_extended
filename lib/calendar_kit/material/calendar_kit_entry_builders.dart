@@ -119,15 +119,16 @@ Color _tintOf(CalendarKitEntryStyle style, CalendarThemeData theme) {
 
 /// [title], the title of [entry] in [style], as the styled entries draw
 /// it: for an occurrence, an entry with a `CalendarEntry.occurrenceKey`,
-/// in one row after [theme]'s [CalendarThemeData.repeatIcon], as tall as
-/// [style]'s font size, or 12 where it gives none, and 2 apart, which a
-/// screen reader hears as [CalendarLocalizations.repeatingEntryLabel] of
-/// the title in [strings]. The label is no semantics boundary, so it
-/// merges into the node around the entry, as the title's own text does;
-/// [title] alone for any other entry.
+/// one paragraph of [title]'s text, style, lines and overflow after
+/// [theme]'s [CalendarThemeData.repeatIcon] as tall as [style]'s font size, or 12
+/// where it gives none, and 2 apart, so a box too narrow for the mark
+/// clips the paragraph as it clips any title; a screen reader hears it as
+/// [CalendarLocalizations.repeatingEntryLabel] of the title. The label is
+/// no semantics boundary, so it merges into the node around the entry, as
+/// the title's own text does; [title] alone for any other entry.
 Widget _titleOf(
   CalendarEntry<Object?> entry,
-  Widget title,
+  Text title,
   TextStyle style,
   CalendarThemeData theme,
   CalendarLocalizations strings,
@@ -138,18 +139,27 @@ Widget _titleOf(
   return Semantics(
     label: strings.repeatingEntryLabel(entry.title),
     excludeSemantics: true,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        Icon(
-          theme.repeatIcon,
-          size: style.fontSize ?? 12.0,
-          color: theme.textSecondary,
-        ),
-        const SizedBox(width: 2.0),
-        Flexible(child: title),
-      ],
+    child: Text.rich(
+      TextSpan(
+        children: <InlineSpan>[
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 2.0),
+              child: Icon(
+                theme.repeatIcon,
+                size: style.fontSize ?? 12.0,
+                color: theme.textSecondary,
+              ),
+            ),
+          ),
+          TextSpan(text: title.data),
+        ],
+      ),
+      maxLines: title.maxLines,
+      overflow: title.overflow,
+      softWrap: title.softWrap,
+      style: title.style,
     ),
   );
 }

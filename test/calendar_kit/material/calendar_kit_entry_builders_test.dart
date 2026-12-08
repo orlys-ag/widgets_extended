@@ -1311,14 +1311,14 @@ void main() {
         return CalendarKitEntryCard<String>(entry: entry, style: noteStyle);
       },
     };
-    Future<void> pump(Widget part) {
+    Future<void> pump(Widget part, {double width = 200.0}) {
       return tester.pumpWidget(
         MaterialApp(
           home: CalendarTheme(
             data: CalendarThemeData.builtIn.copyWith(repeatIcon: repeat),
             child: Center(
               child: SizedBox(
-                width: 200.0,
+                width: width,
                 height: 80.0,
                 child: Semantics(
                   key: containerKey,
@@ -1347,6 +1347,13 @@ void main() {
     }
 
     for (final MapEntry(key: name, value: part) in parts.entries) {
+      // A box narrower than the mark clips it, as it clips any title; the
+      // card's row of its icon column and menu is wider than such a box
+      // whatever its title.
+      if (name != "card") {
+        await pump(part(standup(occurrence: true)), width: 20.0);
+        expect(tester.takeException(), isNull, reason: name);
+      }
       await pump(part(standup(occurrence: true)));
       expect(iconsUnder(), <IconData>[repeat], reason: name);
       expect(

@@ -29,7 +29,12 @@
 /// [CalendarWorkspace] is the body of an app's calendar screen, a
 /// `CalendarView` with the settings sheet, the entry forms and the delete
 /// confirmation, whose state that outlives a build, its store, calendar
-/// controller, zones and settings, is a [CalendarWorkspaceController].
+/// controller, zones and settings, is a [CalendarWorkspaceController]. A
+/// [CalendarRepeatField] edits how a series repeats, a [CalendarRepeat],
+/// whether a new series or one an occurrence's form changes from that
+/// occurrence on, which [calendarRecurrenceSummaryOf] words, and
+/// [showCalendarEditScopeChoice] asks which occurrences of a series a
+/// change reaches.
 ///
 /// The kit builds on the calendar module,
 /// `package:widgets_extended/calendar/calendar.dart`, and the scheduling

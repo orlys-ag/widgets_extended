@@ -34,15 +34,15 @@ CalendarShownEntry<String> standup({required bool occurrence}) {
   );
 }
 
-/// [build] in a box 160 wide and 60 tall inside a semantics container
+/// [build] in a box [width] wide and 60 tall inside a semantics container
 /// keyed [containerKey], under the built-in theme.
-Widget host(WidgetBuilder build) {
+Widget host(WidgetBuilder build, {double width = 160.0}) {
   return Directionality(
     textDirection: TextDirection.ltr,
     child: Align(
       alignment: Alignment.topLeft,
       child: SizedBox(
-        width: 160.0,
+        width: width,
         height: 60.0,
         child: Semantics(
           key: containerKey,
@@ -105,6 +105,13 @@ void main() {
           },
         };
     for (final MapEntry(key: name, value: build) in builds.entries) {
+      // A box narrower than the mark clips it, as it clips any title.
+      await tester.pumpWidget(
+        host((context) {
+          return build(context, standup(occurrence: true));
+        }, width: 20.0),
+      );
+      expect(tester.takeException(), isNull, reason: name);
       await tester.pumpWidget(
         host((context) {
           return build(context, standup(occurrence: true));
