@@ -345,6 +345,10 @@ sealed class _StoreSource<T> {
   /// does, which the store then reads, holds and writes.
   bool get readsSeries;
 
+  /// The series source's [CalendarZonedSeriesSource.rollingHorizonDays];
+  /// null over a source that answers no series.
+  int? get rollingHorizonDays;
+
   /// Sends [write] to the source's series write. Throws an
   /// [UnsupportedError] over a source that answers no series.
   Future<CalendarZonedSeriesSourceWrite<T>> writeSeries(
@@ -464,6 +468,11 @@ final class _DeviceSource<T> extends _StoreSource<T> {
 
   /// [zonedEntryOf] of [entry], whose plain times are the device's.
   @override
+  int? get rollingHorizonDays {
+    return null;
+  }
+
+  @override
   CalendarEntry<T> held(CalendarEntry<T> entry, Location? zone) {
     return zonedEntryOf(entry, zone);
   }
@@ -540,6 +549,11 @@ final class _ZonedSource<T> extends _StoreSource<T> {
   @override
   bool get readsSeries {
     return _series != null;
+  }
+
+  @override
+  int? get rollingHorizonDays {
+    return _series?.rollingHorizonDays;
   }
 
   @override
@@ -754,7 +768,10 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// availability, one marked [readFailed]. It reads each such day once at
 /// most, with one read per run of consecutive days, taking over a read in
 /// flight that fills them, and checks every other day, a changed one
-/// included, over the store's copy. It then sends one
+/// included, over the store's copy. Where the source declares a rolling
+/// booking horizon ([CalendarZonedSeriesSource.rollingHorizonDays]), the
+/// check asks no booking window of an occurrence starting past it. It then
+/// sends one
 /// [CalendarZonedSeriesSource.writeSeries] of what the edit stores, a
 /// series it adds naming no id, and decides the answer per series as a
 /// write's answer is decided per entry: a series a change announced or a
@@ -920,10 +937,18 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// occurrence, whose change a series source announces as its series'.
   /// Over a source that answers no series, the two are ignored.
   ///
+  /// Where [dataSource] declares a rolling booking horizon
+  /// ([CalendarZonedSeriesSource.rollingHorizonDays]), which the store
+  /// reads once, here, its series writes' check asks no
+  /// `CalendarBookingWindowRule` of an occurrence starting on the store's
+  /// clock after that many days past the check's today, and every other
+  /// rule as of any occurrence.
+  ///
   /// Throws an [ArgumentError], in every build, naming `dataSource` for a
   /// [dataSource] that is also a [CalendarDataSource] or a
-  /// [CalendarAvailabilitySource], which are on the device's clock, and
-  /// naming `readAhead` for a negative [readAhead].
+  /// [CalendarAvailabilitySource], which are on the device's clock, and for
+  /// a series source whose rolling booking horizon is negative, and naming
+  /// `readAhead` for a negative [readAhead].
   CachingCalendarStore.zoned({
     required CalendarZonedDataSource<T> dataSource,
     required Location zone,
@@ -946,7 +971,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     required super.hours,
     required super.zone,
     required this.readAhead,
-  }) : _readsAvailability = _source.answersAvailability {
+  }) : _readsAvailability = _source.answersAvailability,
+       _rollingHorizonDays = _source.rollingHorizonDays {
+    final rolling = _rollingHorizonDays;
+    if (rolling != null && rolling < 0) {
+      throw ArgumentError.value(
+        rolling,
+        "dataSource",
+        "A series source's rolling booking horizon is 0 days or more.",
+      );
+    }
     if (readAhead < 0) {
       throw ArgumentError.value(
         readAhead,
@@ -975,6 +1009,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Whether [_source] answers availability; false leaves the store
   /// reading, holding and visiting no availability.
   final bool _readsAvailability;
+
+  /// The series source's rolling booking horizon, read once at
+  /// construction: past that many days after today the series writes'
+  /// check asks no booking window. Null over a source that books every
+  /// occurrence when a series is stored, and over one that answers no
+  /// series.
+  final int? _rollingHorizonDays;
 
   /// The subscription to the changes the source announces, if any.
   StreamSubscription<CalendarSourceChange<T>>? _changes;
@@ -4687,6 +4728,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         entries: _index,
         unchanged: const <Never>[],
         reads: reads,
+        rollingDays: _rollingHorizonDays,
       );
     } on Object catch (error, stackTrace) {
       _failSeriesWrite(write, error, stackTrace);

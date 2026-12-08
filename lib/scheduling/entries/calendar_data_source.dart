@@ -409,11 +409,13 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// finishes once every call of it has answered, or at the first failure of
 /// any, and its error reaches the store as a failed read's does, as
 /// [CalendarZonedAvailabilitySource] states. The store writes its series
-/// writes through [writeSeries]. A read answering each series `==` to the
-/// store's copy costs the store the expansion of the read's own days, while
-/// one answering a series otherwise, as each read does of a source whose
-/// payload type or host rule kind has no value equality, rebuilds that
-/// series over every read day the store holds.
+/// writes through [writeSeries], and where [rollingHorizonDays] is given,
+/// its check of a series write asks no booking window of an occurrence
+/// starting after that many days past today. A read answering each series
+/// `==` to the store's copy costs the store the expansion of the read's
+/// own days, while one answering a series otherwise, as each read does of
+/// a source whose payload type or host rule kind has no value equality,
+/// rebuilds that series over every read day the store holds.
 ///
 /// A source that changes its series announces each as a [CalendarSeriesPut]
 /// of the whole series as it now holds it, or a [CalendarSeriesRemoved] of
@@ -448,7 +450,8 @@ abstract interface class CalendarZonedSeriesSource<T> {
   /// The civil days after today, on the clock of the store writing
   /// through the source, within which the source books each occurrence as
   /// it comes, 0 or more; null where it books every occurrence when the
-  /// series is stored.
+  /// series is stored. Today is the `today` of the current time a write
+  /// is checked at, which a store takes only on its own clock.
   int? get rollingHorizonDays;
 }
 

@@ -87,7 +87,13 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   range, and which slot a create booking a set of resources takes. They
   read the policy's `bookingRules` once too, and ask them through
   `admitsBooking` and `bookingAnswerOf`, and in `firstSlot` only where told
-  the time.
+  the time. `rulesWithoutBookingWindows`, internal to the module, makes
+  of rules the same rules less the `CalendarBookingWindowRule`s of their
+  booking rules, every other booking rule kept in order, which a caching
+  store's series check asks of an occurrence past its series source's
+  rolling booking horizon; a window refuses only through its range hook,
+  so they ask the policy every other question as the rules they are made
+  of do, and they equal no rules the constructor makes.
 - **The schedule check** (`CalendarScheduleCheck`) decides nothing
   itself: it reports a policy's refusals of a stored entry's change as
   given, and for every other rule names which answer of the edit rules or

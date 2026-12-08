@@ -14,6 +14,7 @@ import '../entries/calendar_schedule.dart';
 import '../entries/calendar_series.dart';
 import '../policy/availability_rules.dart';
 import '../policy/booking.dart';
+import '../policy/edit_rules.dart';
 import '../policy/schedule_check.dart';
 import '../policy/schedule_problem.dart';
 import 'calendar_series_write.dart';
@@ -306,6 +307,14 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
 /// checked as a change of it. Without [reads] the check is as described
 /// above.
 ///
+/// Given [rollingDays], as a store over a series source that books each
+/// occurrence as it comes within that many civil days after today asks,
+/// an occurrence starting on the store's clock after the day today plus
+/// [rollingDays] is asked under [rules] less their booking windows
+/// ([rulesWithoutBookingWindows]), and the occurrence after a last start
+/// is asked only where it starts on a day up to today plus [rollingDays].
+/// Without it every occurrence is asked under [rules].
+///
 /// Answers the checks with problems in [refused] and the others with
 /// warnings in [warned], each in the order of the occurrences' starts.
 /// Throws what a rule's hook or the payload's `==` throws.
@@ -317,6 +326,7 @@ checkSeriesEdit<T>({
   required CalendarEntryIndex<T> entries,
   required Iterable<CalendarSeries<T>> unchanged,
   SeriesCheckReads<T>? reads,
+  int? rollingDays,
 }) {
   final editRules = rules.editRules.updated(
     policy: rules.editRules.policy,
@@ -324,6 +334,11 @@ checkSeriesEdit<T>({
     slotMinutes: rules.editRules.slotMinutes,
   );
   final now = rules.now;
+  final today = CalendarDates.dayNumber(now.today);
+  final rollingLast = rollingDays == null ? null : today + rollingDays;
+  final rollingRules = rollingDays == null
+      ? editRules
+      : rulesWithoutBookingWindows<T>(editRules);
   final zone = store.zone;
   final writings = <SeriesPartWriting<T>>[
     for (final part in edit.parts) SeriesPartWriting<T>(part),
@@ -370,13 +385,14 @@ checkSeriesEdit<T>({
       },
       ownDays: writing.ownDays,
       seriesZone: after.zone,
-      today: CalendarDates.dayNumber(now.today),
+      today: today,
       horizonDays: rules.horizonDays,
       lastStart: bookingWindowBoundsOf(
         editRules.bookingRules,
         after.resources,
         now,
       ).lastStart,
+      lastPastDay: rollingLast,
     );
     for (final day in checked.days) {
       final occurrence = onStoreClock(writing.occurrenceOn(day));
@@ -397,7 +413,11 @@ checkSeriesEdit<T>({
           occurrence.end,
           isAllDay: occurrence.isAllDay,
         ),
-        rules: editRules,
+        rules:
+            rollingLast != null &&
+                CalendarDates.dayNumber(occurrence.start) > rollingLast
+            ? rollingRules
+            : editRules,
         now: now,
         others:
             booked?.entriesOver(occurrence.start, occurrence.end) ??
@@ -462,13 +482,14 @@ checkSeriesEdit<T>({
         entryOf: removedOn,
         ownDays: ownDays,
         seriesZone: origin.zone,
-        today: CalendarDates.dayNumber(now.today),
+        today: today,
         horizonDays: rules.horizonDays,
         lastStart: bookingWindowBoundsOf(
           editRules.bookingRules,
           origin.resources,
           now,
         ).lastStart,
+        lastPastDay: rollingLast,
       );
       for (final day in checked.days) {
         final removed = removedOn(day);
@@ -506,7 +527,8 @@ checkSeriesEdit<T>({
 /// reading [_margin] days past them and each of [ownDays] [isChecked]
 /// answers true for; and, where [lastStart] is given, the one starting
 /// first after it, the walk from its date less [_margin] and [ownDays]
-/// alike. [outside] holds those of [days] whose entry starts on no day of
+/// alike, where [lastPastDay] is null or that one starts on a day up to
+/// it. [outside] holds those of [days] whose entry starts on no day of
 /// the horizon: at most [first] and the one after [lastStart].
 ({List<int> days, Set<int> outside}) _checkedDays<T>({
   required int first,
@@ -518,6 +540,7 @@ checkSeriesEdit<T>({
   required int today,
   required int horizonDays,
   required DateTime? lastStart,
+  int? lastPastDay,
 }) {
   final days = <int>{first};
   final firstEntry = entryOf(first);
@@ -583,7 +606,12 @@ checkSeriesEdit<T>({
       }
     }
     final found = past;
-    if (found != null && days.add(found) && !inHorizon(found)) {
+    final foundStart = pastStart;
+    if (found != null &&
+        (lastPastDay == null ||
+            CalendarDates.dayNumber(foundStart!) <= lastPastDay) &&
+        days.add(found) &&
+        !inHorizon(found)) {
       outside.add(found);
     }
   }

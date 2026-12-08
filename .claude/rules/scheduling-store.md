@@ -257,7 +257,13 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   taking over the earliest read in flight that covers the run and fills
   each of its days, a run counting as read once the read for it answers,
   and no other day that read covers. Every other day, a changed one
-  included, is checked over the store's copy. The write then sends one
+  included, is checked over the store's copy. Where the series source
+  declares a `rollingHorizonDays`, which the store reads once at
+  construction, refusing a negative one with an `ArgumentError` naming
+  `dataSource`, the check asks an occurrence starting on the store's
+  clock after that many days past its today under the rules less their
+  booking windows, and the first occurrence past a booking window's last
+  start only where it starts by then. The write then sends one
   `writeSeries` at its own clock, a series it adds with no id and its
   detached entries with none, every time a `TZDateTime` of the store's
   zone, and decides the answer per series: one a change announced or a
