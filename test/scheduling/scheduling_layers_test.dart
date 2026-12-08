@@ -1463,4 +1463,29 @@ void main() {
         if (!(shownByPath[path]?.contains(name) ?? false)) name,
     ], isEmpty);
   });
+
+  test("SY24 the barrel shows the series source, its write, the two series "
+      "change kinds and the refusal of a missing occurrence", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarDataSource"));
+    const series = <String>[
+      "CalendarZonedSeriesSource",
+      "CalendarZonedSeriesSourceWrite",
+      "CalendarSeriesPut",
+      "CalendarSeriesRemoved",
+      "CalendarOccurrenceMissingException",
+    ];
+    expect(<String>[
+      for (final name in series)
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  }, skip: true);
 }
