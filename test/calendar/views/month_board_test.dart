@@ -19,11 +19,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/board/board.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
+    show CalendarSeries;
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
 import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
+import 'package:widgets_extended/calendar/presentation/calendar_defaults.dart'
+    show defaultCalendarChipBuilder;
 import 'package:widgets_extended/calendar/presentation/calendar_theme.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
@@ -829,6 +834,80 @@ void main() {
     );
     semantics.dispose();
   });
+
+  testWidgets("MB11 a month board's default chip of an occurrence is heard "
+      "as its entry's label marked as repeating, and a plain entry's as at "
+      "its entry's label", (tester) async {
+    final semantics = tester.ensureSemantics();
+    final day = DateTime(2026, 12, 14);
+    final store = MemoryCalendarStore<String>(
+      series: <CalendarSeries<String>>[
+        CalendarSeries<String>(
+          id: "standup",
+          start: DateTime(2026, 12, 7, 9),
+          end: DateTime(2026, 12, 7, 10),
+          rule: CalendarWeeklyRecurrence(
+            weekdays: CalendarWeekdaySet.of(const <int>[0]),
+          ),
+          title: "Standup",
+          color: const Color(0xFF336699),
+          payload: "standup",
+        ),
+      ],
+      entries: <CalendarEntry<String>>[
+        CalendarEntry<String>(
+          id: "cut",
+          start: DateTime(2026, 12, 14, 11),
+          end: DateTime(2026, 12, 14, 12),
+          title: "Cut",
+          color: const Color(0xFF993366),
+          payload: "cut",
+        ),
+      ],
+    );
+    addTearDown(store.dispose);
+    final now = ValueNotifier<CalendarNow>(CalendarNow(time: day, today: day));
+    addTearDown(now.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MonthBoard<String>(
+          store: store,
+          grid: CalendarMonthGrid.of(day),
+          layout: CalendarMonthLayout.showAll,
+          selectedDay: day,
+          now: now,
+          onSelectDay: (day) {},
+          onOpenDay: (day) {},
+          onCreateRange: (details) async {},
+          onEntryTap: (details) {},
+          hourLabelFormat: CalendarHourLabelFormat.twelveHour,
+          chipBuilder: defaultCalendarChipBuilder<String>,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Setup sanity: the occurrence of December 14 is a chip of the board.
+    expect(
+      find.byKey(
+        monthChipKey(monthSegmentKey("standup@2026-12-14", day)),
+      ),
+      findsOneWidget,
+    );
+
+    expect(
+      find.bySemanticsLabel(
+        "Standup, Monday, December 14, 9 AM to 10 AM, repeats",
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel("Cut, Monday, December 14, 11 AM to 12 PM"),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp(r"^Cut.*repeats")), findsNothing);
+    semantics.dispose();
+  }, skip: true);
 
   testWidgets("MB3 a month board taken out of the tree while two fingers "
       "pinch it takes no more of their events: their lift and their cancel "
