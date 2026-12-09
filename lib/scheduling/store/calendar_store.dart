@@ -17,6 +17,20 @@ import '../policy/edit_policy.dart';
 import '../policy/schedule_problem.dart';
 import 'calendar_series_write.dart';
 
+/// The days the walks of a [CalendarEntryIndex] over a span of days have
+/// looked at, in a debug build: each day of the span, where a walk steps
+/// through it, and each day a walk tests against the span, where it reads
+/// the keys of a map instead. Tests read differences.
+int debugEntryIndexDayLookupCount = 0;
+
+/// Adds one to [debugEntryIndexDayLookupCount] in a debug build.
+void noteEntryIndexDayLookup() {
+  assert(() {
+    debugEntryIndexDayLookupCount++;
+    return true;
+  }());
+}
+
 /// Whether every day of the range a store shows is read and none is marked
 /// [CalendarStore.readFailed] (ready), or a day of it is marked, a read of
 /// it having failed before the store read it as its source holds it,
@@ -972,7 +986,17 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
 /// requested entry of a move or else the stored one, in one more list in
 /// that order. A read takes each open day's list less its pending ids as
 /// one sorted run and the pending list as another, and merges them, so it
-/// costs the entries it answers and a log of the runs, with no sort.
+/// costs the entries it answers and a log of the runs, with no sort of
+/// entries.
+///
+/// A walk over a span of days reads the days of one set that lie in it:
+/// the open days, for a read of a range or a write of an entry; a
+/// resource's filed days, for [visitBooked]; and the days [open] opens. It
+/// steps through the span, looking each day up in the set, where the span
+/// holds no more days than the set, and otherwise sorts the set's days in
+/// the span. So a write of an entry covering millions of days costs the
+/// open days, not the entry's. With [opensEveryDay], a write walks every
+/// day its entry covers instead, filing it under each.
 ///
 /// Each resource keeps its own filings beside them: the entries booked on
 /// it per open day, as the open days' lists file them, and the pending
@@ -1157,7 +1181,7 @@ class CalendarEntryIndex<T> {
         final from = math.max(entryFirst, first);
         final to = math.min(entryLast, last);
         _Filed<T>? filed;
-        for (var day = from; day <= to; day++) {
+        for (final day in _daysIn(opened, from, to)) {
           final list = opened[day];
           if (list == null) {
             continue;
@@ -1188,7 +1212,7 @@ class CalendarEntryIndex<T> {
     final first = _firstDayOf(entry);
     final last = _lastDayOf(entry);
     _Filed<T>? filed;
-    for (var day = first; day <= last; day++) {
+    for (final day in _filedDaysIn(first, last)) {
       var list = _byDay[day];
       if (list == null) {
         if (!opensEveryDay) {
@@ -1218,8 +1242,7 @@ class CalendarEntryIndex<T> {
       final old = _stored[id];
       if (old != null) {
         _untrackSeries(old);
-        final last = _lastDayOf(old);
-        for (var day = _firstDayOf(old); day <= last; day++) {
+        for (final day in _filedDaysIn(_firstDayOf(old), _lastDayOf(old))) {
           if (_byDay.containsKey(day)) {
             (removed[day] ??= <String>{}).add(id);
             _unfileBooked(old, day);
@@ -1232,7 +1255,7 @@ class CalendarEntryIndex<T> {
       final first = _firstDayOf(entry);
       final last = _lastDayOf(entry);
       _Filed<T>? filed;
-      for (var day = first; day <= last; day++) {
+      for (final day in _filedDaysIn(first, last)) {
         if (opensEveryDay || _byDay.containsKey(day)) {
           (added[day] ??= <CalendarEntry<T>>[]).add(entry);
           if (entry.resources.isNotEmpty) {
@@ -1264,8 +1287,7 @@ class CalendarEntryIndex<T> {
     }
     _untrackSeries(old);
     _showStored(id, null);
-    final last = _lastDayOf(old);
-    for (var day = _firstDayOf(old); day <= last; day++) {
+    for (final day in _filedDaysIn(_firstDayOf(old), _lastDayOf(old))) {
       final list = _byDay[day];
       if (list == null) {
         continue;
@@ -1423,7 +1445,7 @@ class CalendarEntryIndex<T> {
   List<CalendarShownEntry<T>> entriesBetween(int first, int last) {
     final anyPending = _pending.isNotEmpty;
     var runs = <CalendarShownEntry<T>>[];
-    for (var day = first; day <= last; day++) {
+    for (final day in _daysIn(_byDay, first, last)) {
       final list = _byDay[day];
       if (list == null) {
         continue;
@@ -1465,11 +1487,13 @@ class CalendarEntryIndex<T> {
   /// whether one did.
   ///
   /// It reads only the filings of [resources], counting each it examines
-  /// (`noteBookedEntryVisit`), and builds no collection. An entry filed
-  /// under several of the days is visited on the first of them, which
-  /// need not be its first day or [first], as a day stays unopened until
-  /// [open] opens it where [opensEveryDay] is false; and one booked on
-  /// several of [resources] for the one [_Filed.isVisitedFor] picks.
+  /// (`noteBookedEntryVisit`), and builds no collection but, where the
+  /// range holds more days than a resource has filings on, the list of
+  /// those days in the range ([_keysWithin]). An entry filed under several
+  /// of the days is visited on the first of them, which need not be its
+  /// first day or [first], as a day stays unopened until [open] opens it
+  /// where [opensEveryDay] is false; and one booked on several of
+  /// [resources] for the one [_Filed.isVisitedFor] picks.
   bool visitBooked(
     Set<CalendarResource> resources,
     int first,
@@ -1490,7 +1514,18 @@ class CalendarEntryIndex<T> {
       // on [resource] under every open day it covers, so an entry whose
       // first day is not after that day was filed and examined there.
       var previous = first - 1;
-      for (var day = first; day <= last; day++) {
+      // Walks by index rather than through [_daysIn]'s iterator, so a read
+      // whose range is the shorter allocates nothing.
+      final within = _keysWithin(days, first, last);
+      final count = within == null ? last - first + 1 : within.length;
+      for (var at = 0; at < count; at++) {
+        final int day;
+        if (within == null) {
+          day = first + at;
+          noteEntryIndexDayLookup();
+        } else {
+          day = within[at];
+        }
         final list = days[day];
         if (list == null) {
           continue;
@@ -1633,6 +1668,54 @@ class CalendarEntryIndex<T> {
   /// ([CalendarDates.lastDayNumberOf]), never a day its end is the start of.
   static int _lastDayOf<T>(CalendarEntry<T> entry) {
     return CalendarDates.lastDayNumberOf(entry.start, entry.end);
+  }
+
+  /// The days a write walks to file or unfile an entry from [first] to
+  /// [last], in ascending order: every one of them with [opensEveryDay],
+  /// and otherwise those [_daysIn] walks of the open days.
+  Iterable<int> _filedDaysIn(int first, int last) sync* {
+    if (opensEveryDay) {
+      for (var day = first; day <= last; day++) {
+        noteEntryIndexDayLookup();
+        yield day;
+      }
+    } else {
+      yield* _daysIn(_byDay, first, last);
+    }
+  }
+
+  /// The days a walk from [first] to [last] over [days] looks at, in
+  /// ascending order: every day of the span, which [days] need not hold,
+  /// where the span holds no more days than [days], and otherwise the keys
+  /// of [days] in the span ([_keysWithin]). Notes each day of the span it
+  /// steps through (`noteEntryIndexDayLookup`).
+  static Iterable<int> _daysIn<V>(Map<int, V> days, int first, int last) sync* {
+    final within = _keysWithin(days, first, last);
+    if (within == null) {
+      for (var day = first; day <= last; day++) {
+        noteEntryIndexDayLookup();
+        yield day;
+      }
+    } else {
+      yield* within;
+    }
+  }
+
+  /// The keys of [days] from [first] to [last], sorted, where [days] holds
+  /// fewer days than the span; null otherwise, as stepping through the span
+  /// costs no more. Notes each key it tests (`noteEntryIndexDayLookup`).
+  static List<int>? _keysWithin<V>(Map<int, V> days, int first, int last) {
+    if (last - first < days.length) {
+      return null;
+    }
+    final within = <int>[];
+    for (final day in days.keys) {
+      noteEntryIndexDayLookup();
+      if (day >= first && day <= last) {
+        within.add(day);
+      }
+    }
+    return within..sort();
   }
 
   /// The end of the strictly ascending run of [shown] that starts at

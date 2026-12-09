@@ -1,6 +1,7 @@
 /// The entry index under both stores: filing a batch of entries under the
-/// days it holds open, and answering the entries booked on a set of
-/// resources from each resource's filings.
+/// days it holds open, an entry covering millions of days at a cost of
+/// those days, and answering the entries booked on a set of resources from
+/// each resource's filings.
 library;
 
 import 'dart:io';
@@ -114,6 +115,71 @@ List<String> idsOn(CalendarEntryIndex<String> index, int dayOffset) {
   return <String>[
     for (final entry in index.storedOn(day(dayOffset))) entry.id!,
   ];
+}
+
+/// The [CalendarDates.dayNumber] of the date [year]-[month]-[dayOfMonth].
+int dateDay(int year, int month, int dayOfMonth) {
+  return CalendarDates.dayNumber(DateTime(year, month, dayOfMonth));
+}
+
+/// An entry from [start] to [end] booked on [resources].
+CalendarEntry<String> spanning(
+  String id,
+  DateTime start,
+  DateTime end,
+  Set<CalendarResource> resources,
+) {
+  return CalendarEntry<String>(
+    id: id,
+    start: start,
+    end: end,
+    title: "Task",
+    color: const Color(0xFF3060C0),
+    payload: "task",
+    resources: resources,
+  );
+}
+
+/// The entry "far", booked on [stylistA] from 09:00 on [first]'s date to
+/// 17:00 on [last]'s, 31 December 9999 when none is given.
+CalendarEntry<String> far(DateTime first, [DateTime? last]) {
+  final to = last ?? DateTime(9999, 12, 31);
+  return spanning(
+    "far",
+    DateTime(first.year, first.month, first.day, 9),
+    DateTime(to.year, to.month, to.day, 17),
+    <CalendarResource>{stylistA},
+  );
+}
+
+/// Those of [days] from [first] to [last], in order.
+List<int> daysWithin(List<int> days, int first, int last) {
+  return <int>[
+    for (final day in days)
+      if (day >= first && day <= last) day,
+  ];
+}
+
+/// Those of [days] under which [index] files the entry [id], in order.
+List<int> daysFiling(
+  CalendarEntryIndex<String> index,
+  String id,
+  List<int> days,
+) {
+  return <int>[
+    for (final day in days)
+      if (index.storedOn(day).any((entry) {
+        return entry.id == id;
+      }))
+        day,
+  ];
+}
+
+/// What [call] answers and how far it moves `debugEntryIndexDayLookupCount`.
+(T, int) counted<T>(T Function() call) {
+  final before = debugEntryIndexDayLookupCount;
+  final answer = call();
+  return (answer, debugEntryIndexDayLookupCount - before);
 }
 
 void main() {
@@ -511,5 +577,193 @@ void main() {
       }).occurrenceIdsOf("standup"),
       isEmpty,
     );
+  });
+
+  group("IX8 without opensEveryDay, an entry running to 31 December 9999 "
+      "is filed under the open days it covers and no other, at a cost of "
+      "the days the index holds open rather than of the entry's days", () {
+    // Five open days in a row, and seven far apart, from 1 January of year
+    // 1 to 1 January 10000.
+    final layouts = <String, List<int>>{
+      "a few open days": <int>[
+        for (var date = 20; date <= 24; date++) dateDay(2026, 4, date),
+      ],
+      "open days far apart": <int>[
+        dateDay(1, 1, 1),
+        dateDay(2026, 4, 20),
+        dateDay(2026, 4, 21),
+        dateDay(2026, 4, 22),
+        dateDay(5000, 6, 15),
+        dateDay(9999, 12, 31),
+        dateDay(10000, 1, 1),
+      ],
+    };
+    final farApart = layouts["open days far apart"]!;
+    // The offsets from 21 April 2026 of the first and the last day of the
+    // layouts, between which each booked read runs, and of 15 June 5000.
+    final firstOffset = dateDay(1, 1, 1) - day(0);
+    final lastOffset = dateDay(10000, 1, 1) - day(0);
+    final midOffset = dateDay(5000, 6, 15) - day(0);
+    // "before" is filed after "late", so the filings of stylistA hold their
+    // days out of order.
+    final others = <CalendarEntry<String>>[
+      spanning(
+        "early",
+        DateTime(2026, 4, 22, 8),
+        DateTime(2026, 4, 22, 8, 30),
+        <CalendarResource>{stylistB},
+      ),
+      spanning(
+        "late",
+        DateTime(2026, 4, 22, 10),
+        DateTime(2026, 4, 22, 10, 30),
+        <CalendarResource>{stylistA},
+      ),
+      spanning(
+        "before",
+        DateTime(2026, 4, 20, 8),
+        DateTime(2026, 4, 20, 9),
+        <CalendarResource>{stylistA},
+      ),
+      spanning(
+        "mid",
+        DateTime(5000, 6, 15, 8),
+        DateTime(5000, 6, 15, 9),
+        <CalendarResource>{stylistA},
+      ),
+    ];
+
+    test("put, putAll and forget file, move and unfile it under exactly "
+        "those days, in order among the entries there and with booked "
+        "filings to match, each walk looking up no more days than the "
+        "index holds open", () {
+      for (final MapEntry(key: layout, value: open) in layouts.entries) {
+        final index = CalendarEntryIndex<String>(opensEveryDay: false);
+        index.open(open);
+        index.putAll(others);
+
+        var step = "put, $layout";
+        var lookups = counted(() {
+          index.put(far(DateTime(2026, 4, 22)));
+        }).$2;
+        expect(
+          daysFiling(index, "far", open),
+          daysWithin(open, dateDay(2026, 4, 22), dateDay(9999, 12, 31)),
+          reason: step,
+        );
+        expect(idsOn(index, 1), <String>["early", "far", "late"], reason: step);
+        // A put, or a putAll of one entry, walks the open days once to
+        // unfile the entry and once to file it.
+        expect(lookups, lessThanOrEqualTo(2 * open.length), reason: step);
+        expectBookedVisits(index, firstOffset, lastOffset, step);
+
+        step = "put moving it, $layout";
+        lookups = counted(() {
+          index.put(far(DateTime(2026, 4, 23)));
+        }).$2;
+        expect(
+          daysFiling(index, "far", open),
+          daysWithin(open, dateDay(2026, 4, 23), dateDay(9999, 12, 31)),
+          reason: step,
+        );
+        expect(idsOn(index, 1), <String>["early", "late"], reason: step);
+        expect(lookups, lessThanOrEqualTo(2 * open.length), reason: step);
+        expectBookedVisits(index, firstOffset, lastOffset, step);
+
+        step = "putAll moving it, $layout";
+        lookups = counted(() {
+          index.putAll(<CalendarEntry<String>>[
+            far(DateTime(2026, 4, 21), DateTime(5000, 6, 15)),
+          ]);
+        }).$2;
+        expect(
+          daysFiling(index, "far", open),
+          daysWithin(open, dateDay(2026, 4, 21), dateDay(5000, 6, 15)),
+          reason: step,
+        );
+        expect(idsOn(index, 1), <String>["far", "early", "late"], reason: step);
+        if (open.contains(dateDay(5000, 6, 15))) {
+          expect(idsOn(index, midOffset), <String>["far", "mid"], reason: step);
+        }
+        expect(lookups, lessThanOrEqualTo(2 * open.length), reason: step);
+        expectBookedVisits(index, firstOffset, lastOffset, step);
+
+        step = "forget, $layout";
+        lookups = counted(() {
+          index.forget("far");
+        }).$2;
+        expect(daysFiling(index, "far", open), isEmpty, reason: step);
+        expect(lookups, lessThanOrEqualTo(open.length), reason: step);
+        expectBookedVisits(index, firstOffset, lastOffset, step);
+      }
+    });
+
+    test("a refile opening days far apart files it under those it covers, "
+        "looking up no more days per stored entry than it opens", () {
+      final index = CalendarEntryIndex<String>(opensEveryDay: false);
+      index.putAll(<CalendarEntry<String>>[
+        ...others,
+        far(DateTime(2026, 4, 22)),
+      ]);
+
+      final (next, lookups) = counted(() {
+        return index.refiled((entry) {
+          return entry;
+        }, days: farApart);
+      });
+      expect(
+        daysFiling(next, "far", farApart),
+        daysWithin(farApart, dateDay(2026, 4, 22), dateDay(9999, 12, 31)),
+      );
+      expect(idsOn(next, 1), <String>["early", "far", "late"]);
+      expect(idsOn(next, midOffset), <String>["far", "mid"]);
+      // Each stored entry walks the days the refile opens once.
+      expect(lookups, lessThanOrEqualTo((others.length + 1) * farApart.length));
+      expectBookedVisits(next, firstOffset, lastOffset, "refiled");
+    });
+
+    test("entriesBetween and visitBooked from year 1 to 10000 look up no "
+        "more days than the index holds open, nor than each resource read "
+        "has filings on", () {
+      final index = CalendarEntryIndex<String>(opensEveryDay: false);
+      index.open(farApart);
+      index.putAll(<CalendarEntry<String>>[
+        ...others,
+        far(DateTime(2026, 4, 22)),
+      ]);
+      final first = dateDay(1, 1, 1);
+      final last = dateDay(10000, 1, 1);
+
+      final (shown, shownLookups) = counted(() {
+        return index.entriesBetween(first, last);
+      });
+      expect(
+        <String>[for (final shown in shown) shown.entry.id!],
+        <String>["before", "early", "far", "late", "mid"],
+      );
+      expect(shownLookups, lessThanOrEqualTo(farApart.length));
+
+      final visited = <String>[];
+      final (_, visitLookups) = counted(() {
+        return index.visitBooked(
+          <CalendarResource>{stylistA, stylistB},
+          first,
+          last,
+          (entry) {
+            visited.add(entry.id!);
+            return false;
+          },
+        );
+      });
+      expect(visited..sort(), <String>[
+        "before",
+        "early",
+        "far",
+        "late",
+        "mid",
+      ]);
+      // Each resource read walks the days it has filings on once.
+      expect(visitLookups, lessThanOrEqualTo(2 * farApart.length));
+    });
   });
 }
