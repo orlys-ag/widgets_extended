@@ -1323,6 +1323,14 @@ again. Such an answer is now superseded as it was before the entry was
 forgotten, one that contradicts a write's answer has its days read again,
 and a write's answer arriving after the entry was forgotten is checked
 against those changes too.
+- Perf: `CachingCalendarStore` stepped through every day of an entry to file
+it under the few days it had read, so storing, moving or forgetting an entry
+that runs for millions of days, such as one ending on 31 December 9999, cost
+millions of lookups on the UI isolate each time; so did a read of the
+entries, or of those booked on a set of resources, over a range that long,
+and a zone change over read days far apart. Each such walk now steps
+through the days only where they are no more than the days it reads, and
+otherwise reads those days, so it costs at most them.
 - Fix: `CalendarEditRules.firstSlot` searched from a `from` before the
 hours' start and up to an `until` after their end, so
 `CalendarScheduleCheck.nextFree` of a stored entry kept before the hours
