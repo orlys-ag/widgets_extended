@@ -111,6 +111,7 @@ Future<SheetReports> pumpSheet(
   CalendarKitThemeData? theme,
   List<LocalizationsDelegate<Object?>> delegates =
       const <LocalizationsDelegate<Object?>>[],
+  bool offersOverlapSection = true,
 }) async {
   final reports = SheetReports();
   final held = zones ?? zoneController();
@@ -123,6 +124,7 @@ Future<SheetReports> pumpSheet(
         clock: noonClock,
         onChanged: reports.settings.add,
         onZoneChanged: reports.zones.add,
+        offersOverlapSection: offersOverlapSection,
       ),
       theme: theme,
       delegates: delegates,
@@ -512,6 +514,74 @@ void main() {
           .settings,
       settings,
     );
+  });
+
+  testWidgets("SH18 a sheet that offers no overlap section shows the other "
+      "five in order, the hours section last in the settings mode, and "
+      "showCalendarSettings passes the choice on", (tester) async {
+    await pumpSheet(tester, offersOverlapSection: false);
+    final order = <Type>[
+      CalendarSettingsZoneSection,
+      CalendarSettingsDaysSection,
+      CalendarSettingsSlotSection,
+      CalendarSettingsStepSection,
+      CalendarSettingsHoursSection,
+    ];
+    final tops = <double>[];
+    for (final type in order) {
+      expect(find.byType(type), findsOneWidget, reason: "$type");
+      tops.add(tester.getTopLeft(find.byType(type)).dy);
+    }
+    for (var index = 1; index < tops.length; index++) {
+      expect(
+        tops[index],
+        greaterThan(tops[index - 1]),
+        reason: "${order[index]}",
+      );
+    }
+    expect(find.byType(CalendarSettingsOverlapSection), findsNothing);
+    expect(find.byKey(allowsOverlapsKey), findsNothing);
+    final column = tester.widget<Column>(find.byKey(settingsColumnKey));
+    expect(column.children.last, isA<CalendarSettingsHoursSection>());
+
+    final zones = zoneController();
+    Future<void> open({required bool offersOverlapSection}) async {
+      await tester.pumpWidget(
+        app(
+          Builder(
+            builder: (context) {
+              return TextButton(
+                onPressed: () {
+                  showCalendarSettings(
+                    context,
+                    settings: const CalendarSettings(),
+                    zone: null,
+                    zones: zones,
+                    clock: noonClock,
+                    onChanged: (settings) {},
+                    onZoneChanged: (zone) {},
+                    offersOverlapSection: offersOverlapSection,
+                  );
+                },
+                child: const Text("Open"),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text("Open"));
+      await tester.pumpAndSettle();
+    }
+
+    await open(offersOverlapSection: false);
+    expect(find.byType(CalendarSettingsSheet), findsOneWidget);
+    expect(
+      tester
+          .widget<CalendarSettingsSheet>(find.byType(CalendarSettingsSheet))
+          .offersOverlapSection,
+      isFalse,
+    );
+    expect(find.byType(CalendarSettingsOverlapSection), findsNothing);
   });
 
   testWidgets("SH3 showCalendarSettings's route takes the kit theme's "

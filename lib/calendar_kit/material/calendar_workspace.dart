@@ -328,16 +328,18 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
 /// and, 4 logical pixels after it at the row's end, a settings button drawn
 /// as the header's view button, its tooltip
 /// [CalendarKitLocalizations.settingsTooltip], which opens the kit's
-/// [CalendarSettingsSheet] over a barrier of [settingsBarrierColor]. The
+/// [CalendarSettingsSheet] over a barrier of [settingsBarrierColor], with
+/// its overlap section only where [settingsOffersOverlapSection]. The
 /// sheet shows the controller's settings and the store's zone, following
 /// them while it is open, and each change it reports sets the controller's
 /// settings or the store's zone, where the workspace is mounted and still
 /// shows the controller the sheet was opened for.
 ///
-/// A tap on an entry the calendar reports editable opens the kit's edit
-/// form, and on any other the read-only form; a create the calendar's
-/// gestures or [CalendarWorkspaceController.createOnSelectedDay] pick opens
-/// the create form on a draft of [draftPayloadOf]'s payload and
+/// Where [onEntryTap] is null, a tap on an entry the calendar reports
+/// editable opens the kit's edit form, and on any other the read-only
+/// form; with one, a tap reports to it and opens no form. A create the
+/// calendar's gestures or [CalendarWorkspaceController.createOnSelectedDay]
+/// pick opens the create form on a draft of [draftPayloadOf]'s payload and
 /// [draftColor], booked on the create's [CalendarCreateDetails.resources],
 /// which are [createResources], or where [draftKindsOf] gives kinds for the
 /// create's range, opens the sheet on a picker of them, whose pick opens
@@ -408,6 +410,8 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.today,
     this.bottomPadding = 0.0,
     this.settingsBarrierColor,
+    this.settingsOffersOverlapSection = true,
+    this.onEntryTap,
     this.createResources = const <CalendarResource>{},
     this.slotSearch,
     this.onMoveWarnings,
@@ -489,6 +493,19 @@ class CalendarWorkspace<T> extends StatefulWidget {
   /// The colour of the settings sheet's barrier; null for the Material
   /// theme's `BottomSheetThemeData.modalBarrierColor`.
   final Color? settingsBarrierColor;
+
+  /// Whether the settings sheet shows its overlap section
+  /// ([CalendarSettingsSheet.offersOverlapSection]), true unless given:
+  /// false for an app whose edit policy fixes whether entries may overlap.
+  /// Read as the sheet opens.
+  final bool settingsOffersOverlapSection;
+
+  /// Called with each tap on an entry that the calendar reports
+  /// ([CalendarView.onEntryTap]), in place of the form a tap opens, as for
+  /// an app that shows its entries on screens of its own; null opens the
+  /// kit's forms. The callback called is the one the workspace holds when
+  /// the tap comes.
+  final ValueChanged<CalendarEntryTapDetails<T>>? onEntryTap;
 
   /// The resources each create the calendar reports books
   /// ([CalendarView.createResources]): the calendar tests a create's slot
@@ -612,9 +629,15 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
     return CalendarNow(time: time, today: widget.today ?? time);
   }
 
-  /// The form of the tapped entry: editable where the calendar reports it
-  /// so, and read-only otherwise.
+  /// Reports the tap to [CalendarWorkspace.onEntryTap] where it is given,
+  /// and otherwise opens the form of the tapped entry: editable where the
+  /// calendar reports it so, and read-only otherwise.
   void _openEntry(CalendarEntryTapDetails<T> details) {
+    final onEntryTap = widget.onEntryTap;
+    if (onEntryTap != null) {
+      onEntryTap(details);
+      return;
+    }
     final id = details.entry.id!;
     if (details.editable) {
       _openEditFormOf(id);
@@ -887,6 +910,7 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
         return _WorkspaceSettingsSheet<T>(
           controller: controller,
           clock: clock,
+          offersOverlapSection: widget.settingsOffersOverlapSection,
           onChanged: (settings) {
             if (_shows(controller)) {
               controller.settings = settings;
@@ -970,12 +994,14 @@ class _WorkspaceSettingsSheet<T> extends StatefulWidget {
   const _WorkspaceSettingsSheet({
     required this.controller,
     required this.clock,
+    required this.offersOverlapSection,
     required this.onChanged,
     required this.onZoneChanged,
   });
 
   final CalendarWorkspaceController<T> controller;
   final DateTime Function() clock;
+  final bool offersOverlapSection;
   final ValueChanged<CalendarSettings> onChanged;
   final ValueChanged<Location?> onZoneChanged;
 
@@ -1081,6 +1107,7 @@ class _WorkspaceSettingsSheetState<T>
       onChanged: _settingsChanged,
       onZoneChanged: _zoneChanged,
       offersDeviceZone: widget.controller.store.allowsDeviceZone,
+      offersOverlapSection: widget.offersOverlapSection,
     );
   }
 }

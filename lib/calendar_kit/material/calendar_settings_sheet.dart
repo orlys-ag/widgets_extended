@@ -120,6 +120,9 @@ double _roomOf(BuildContext context) {
 /// is false, as over a store that refuses the device's zone
 /// ([CalendarStore.allowsDeviceZone]), the sheet offers no device zone and
 /// reports no null zone ([CalendarSettingsZoneSection.offersDeviceZone]).
+/// Where [offersOverlapSection] is false, as for a calendar whose app fixes
+/// whether entries may overlap, the sheet shows no overlap section
+/// ([CalendarSettingsSheet.offersOverlapSection]).
 ///
 /// The sheet's route comes in and leaves on the kit theme's
 /// [CalendarKitThemeData.surfaceMotion], read from [context] as the route
@@ -135,6 +138,7 @@ Future<void> showCalendarSettings(
   required ValueChanged<Location?> onZoneChanged,
   Color? barrierColor,
   bool offersDeviceZone = true,
+  bool offersOverlapSection = true,
 }) {
   return showCalendarKitSettingsRoute(
     context,
@@ -149,6 +153,7 @@ Future<void> showCalendarSettings(
         onChanged: onChanged,
         onZoneChanged: onZoneChanged,
         offersDeviceZone: offersDeviceZone,
+        offersOverlapSection: offersOverlapSection,
       );
     },
   );
@@ -179,7 +184,8 @@ Future<void> showCalendarKitSettingsRoute(
 
 /// The sheet [showCalendarSettings] opens: its title over its time zone
 /// section, whose settings mode shows, in this order, the days, slot, step,
-/// hours and overlap sections, each 8 px under the one before.
+/// hours and, where [offersOverlapSection], overlap sections, each 8 px
+/// under the one before.
 ///
 /// The title reads [CalendarKitLocalizations.settingsTitle], and while the
 /// time zone section manages its zones
@@ -204,6 +210,7 @@ class CalendarSettingsSheet extends StatefulWidget {
     required this.onChanged,
     required this.onZoneChanged,
     this.offersDeviceZone = true,
+    this.offersOverlapSection = true,
   });
 
   /// The settings the sheet opens on. A rebuild that gives settings other
@@ -236,6 +243,11 @@ class CalendarSettingsSheet extends StatefulWidget {
   /// Whether the time zone section offers the device's zone, which its
   /// [CalendarSettingsZoneSection.offersDeviceZone] takes.
   final bool offersDeviceZone;
+
+  /// Whether the sheet shows the overlap section
+  /// ([CalendarSettingsOverlapSection]), true unless given. Without it the
+  /// sheet reports no change of [CalendarSettings.allowsOverlaps].
+  final bool offersOverlapSection;
 
   @override
   State<CalendarSettingsSheet> createState() {
@@ -355,11 +367,13 @@ class _CalendarSettingsSheetState extends State<CalendarSettingsSheet> {
                         settings: _settings,
                         onChanged: _set,
                       ),
-                      const SizedBox(height: 8.0),
-                      CalendarSettingsOverlapSection(
-                        settings: _settings,
-                        onChanged: _set,
-                      ),
+                      if (widget.offersOverlapSection) ...<Widget>[
+                        const SizedBox(height: 8.0),
+                        CalendarSettingsOverlapSection(
+                          settings: _settings,
+                          onChanged: _set,
+                        ),
+                      ],
                     ],
                   ),
                 ),
