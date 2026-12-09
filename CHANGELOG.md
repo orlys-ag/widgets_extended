@@ -1774,6 +1774,13 @@ reports to it and opens no form. Added `offersOverlapSection` to
 `CalendarWorkspace.settingsOffersOverlapSection`, true by default: false
 leaves the overlap section out of the settings sheet, for an app whose edit
 policy fixes whether entries may overlap.
+- Added `CalendarView.dayCreatesAllDay` and
+`CalendarWorkspace.dayCreatesAllDay`, false by default: true makes a create
+on a whole day, Month's long press and `CalendarController.createOn` (so
+`CalendarWorkspaceController.createOnSelectedDay`), report an all-day range
+over the day instead of its first free step, as a create across Week's strip
+does, or a refusal where the edit policy lets no entry start at the day's
+start. For calendars of dates, such as due dates.
 - Added recurrence to the calendar kit and the calendar: `CalendarRepeat`,
 how a series repeats, and `calendarRecurrenceSummaryOf`, which words it;
 `CalendarRepeatField`, the repeat field the entry form shows; and

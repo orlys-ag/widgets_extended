@@ -1421,4 +1421,25 @@ void main() {
     expect(find.byType(CalendarSettingsHoursSection), findsOneWidget);
     expect(find.byType(CalendarSettingsOverlapSection), findsNothing);
   });
+
+  testWidgets("WK16 a workspace that creates all-day on a day hands the "
+      "calendar dayCreatesAllDay, and createOnSelectedDay opens the create "
+      "form on an all-day draft over the selected day", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", thursdayAt(9), thursdayAt(10)),
+    ]);
+    addTearDown(store.dispose);
+    final controller = controllerOf(store, selectedDay: thursday);
+    await pumpWorkspace(tester, controller);
+    expect(calendarOf(tester).dayCreatesAllDay, isFalse);
+    await pumpWorkspace(tester, controller, dayCreatesAllDay: true);
+    expect(calendarOf(tester).dayCreatesAllDay, isTrue);
+
+    controller.createOnSelectedDay();
+    await tester.pumpAndSettle();
+    final draft = openForm(tester).entry;
+    expect(draft.isAllDay, isTrue);
+    expect(draft.start, thursday);
+    expect(draft.end, DateTime(2026, 4, 24));
+  });
 }

@@ -263,7 +263,8 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
   /// [CalendarController.createOn] of [CalendarController.selectedDay], with
   /// a rect of [Rect.zero], whose future it returns; otherwise it does
   /// nothing and returns null. The workspace opens the create form on the
-  /// step the calendar reports, or says that no new entry can start on the
+  /// step the calendar reports, or on the day's all-day range where its
+  /// [CalendarWorkspace.dayCreatesAllDay], or says that no new entry can start on the
   /// day, or that the day's entries could not be read. Not called during a
   /// build.
   Future<void>? createOnSelectedDay() {
@@ -413,6 +414,7 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.settingsOffersOverlapSection = true,
     this.onEntryTap,
     this.createResources = const <CalendarResource>{},
+    this.dayCreatesAllDay = false,
     this.slotSearch,
     this.onMoveWarnings,
     this.offersRepeat = false,
@@ -512,6 +514,12 @@ class CalendarWorkspace<T> extends StatefulWidget {
   /// as booking them, and the create form opens on a draft booked on them.
   /// Read as given, so an app replaces the set rather than changing it.
   final Set<CalendarResource> createResources;
+
+  /// Whether a create on a whole day, Month's long press and
+  /// [CalendarWorkspaceController.createOnSelectedDay], opens the create
+  /// form on an all-day draft over the day rather than on a step
+  /// ([CalendarView.dayCreatesAllDay]); false by default.
+  final bool dayCreatesAllDay;
 
   /// The calendar's [CalendarView.slotSearch], which its
   /// [CalendarController.searchSlots] asks, such as an app's own asking a
@@ -982,6 +990,7 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       headerBuilder: _buildHeader,
       bottomPadding: widget.bottomPadding,
       createResources: widget.createResources,
+      dayCreatesAllDay: widget.dayCreatesAllDay,
       slotSearch: widget.slotSearch,
     );
   }

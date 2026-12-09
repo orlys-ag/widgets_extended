@@ -94,6 +94,38 @@ final class CalendarCreateDetails {
   }
 }
 
+/// The all-day create over [day], a day's start, at [now], as a create
+/// across Week's strip picks one: from [day]'s start to the next day's
+/// start on [day]'s clock, at [globalRect], booking [resources], with no
+/// length chosen and no warnings. Null where the policy of [rules] lets no
+/// new entry start at [day]'s start ([CalendarEarliestStart.admitsDayStart]).
+/// It asks the policy once, and asks neither the entries on [day], the
+/// overlap rules nor the booking rules, as a create across the strip asks
+/// none of them.
+CalendarCreateDetails? allDayCreateOn<T>(
+  CalendarEditRules<T> rules,
+  DateTime day,
+  CalendarNow now, {
+  required Rect globalRect,
+  Set<CalendarResource> resources = const <CalendarResource>{},
+}) {
+  final earliest = rules.earliestStartOn(day, now);
+  if (!earliest.admitsDayStart) {
+    return null;
+  }
+  final start = earliest.day;
+  return CalendarCreateDetails(
+    range: CalendarCreateRange(
+      start: start,
+      end: CalendarDates.addDays(start, 1),
+      isAllDay: true,
+    ),
+    globalRect: globalRect,
+    userChoseLength: false,
+    resources: resources,
+  );
+}
+
 /// [local], a rect in [box]'s coordinates, in global logical pixels: the
 /// rect between its top-left and bottom-right corners, each mapped through
 /// [RenderBox.localToGlobal].
