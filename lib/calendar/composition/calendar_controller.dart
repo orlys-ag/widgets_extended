@@ -354,7 +354,8 @@ base class CalendarController extends ChangeNotifier {
   /// does not know ([CalendarScheduleUnreadDays]); where they leave no
   /// step, as where that range holds such a day for every step,
   /// the report takes the first step of the hours from the earliest
-  /// start.
+  /// start. Where [CalendarView.dayCreatesAllDay], the report is an
+  /// all-day create over [day] instead, as that says, at [globalRect].
   ///
   /// Where the store has not read [day] ([CalendarStore.isRead]), it asks
   /// the store to read it: through [CalendarStore.retry] of [day] where

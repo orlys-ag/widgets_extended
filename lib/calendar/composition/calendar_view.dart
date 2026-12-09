@@ -129,7 +129,8 @@ CalendarViewKind calendarOpeningView(
 ///   does not know ([CalendarScheduleUnreadDays]); where they leave no
 ///   step, as where that range holds such a day for every step,
 ///   the report takes the first step of the hours from the earliest
-///   start.
+///   start. Where [dayCreatesAllDay], the long press reports an all-day
+///   create over the day instead, as [dayCreatesAllDay] says.
 ///
 /// The calendar card opens on its month, in every view. A change of view,
 /// whether a menu pick, the view shown picked again, a set of
@@ -241,8 +242,8 @@ CalendarViewKind calendarOpeningView(
 /// each row of those grids holds, the step their gestures snap to, the
 /// length of the range a create gesture there picks when let go where it
 /// began, which is that step and not the slot holding it, the length of
-/// the range Agenda's add button and Month's long press create, and the
-/// grid those round the earliest start [editPolicy] gives a day up to
+/// the range Agenda's add button creates, and Month's long press where
+/// [dayCreatesAllDay] is false, and the grid those round the earliest start [editPolicy] gives a day up to
 /// ([CalendarEditPolicy.earliestStartOn]). So at 30-minute slots and
 /// 15-minute steps the grids draw a line every half hour and every gesture
 /// lands on a quarter hour. The views show and schedule in the store's
@@ -268,6 +269,7 @@ class CalendarView<T> extends StatefulWidget {
     this.showsAgendaGapRows = false,
     this.editPolicy,
     this.createResources = const <CalendarResource>{},
+    this.dayCreatesAllDay = false,
     this.slotSearch,
     this.weekdays = CalendarWeekdaySet.all,
     this.slotMinutes = CalendarDates.defaultSlotMinutes,
@@ -388,6 +390,17 @@ class CalendarView<T> extends StatefulWidget {
   /// one of them hold a create's step. Read as given, so a host replaces
   /// the set rather than changing it; none by default.
   final Set<CalendarResource> createResources;
+
+  /// Whether a create on a whole day, Month's long press and
+  /// [CalendarController.createOn], reports an all-day create over the day
+  /// rather than a step: from the day's start to the next day's start, as
+  /// a create across Week's strip picks one, booking [createResources].
+  /// Where the earliest start [editPolicy] gives the day
+  /// ([CalendarEditPolicy.earliestStartOn]) is after the day's start, it
+  /// reports [onCreateRefused] instead. Such a create asks neither the
+  /// entries on the day, the overlap rules nor the booking rules, as a
+  /// create across the strip asks none of them. False by default.
+  final bool dayCreatesAllDay;
 
   /// The search [CalendarController.searchSlots] asks, read at each call,
   /// such as a host's own asking a server; null, the default, asks a
@@ -1599,9 +1612,11 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
   /// [_createRange]'s future for the create, whose details carry those
   /// resources and the warnings the booking rules answer for the step
   /// ([CalendarEditRules.bookingAnswerOf]); the step is the search's
-  /// fallback where the booking rules admit none. Where the rules give no
-  /// step, it reports [CalendarView.onCreateRefused] instead and returns
-  /// null. A throw of the rules' answer goes through.
+  /// fallback where the booking rules admit none. Where
+  /// [CalendarView.dayCreatesAllDay], it reports the day's all-day create
+  /// ([allDayCreateOn]) instead. Where the rules give no step, or no
+  /// all-day create, it reports [CalendarView.onCreateRefused] instead and
+  /// returns null. A throw of the rules' answer goes through.
   Future<void>? _openCreateFlow(
     DateTime day,
     Rect globalRect, {
@@ -1610,6 +1625,20 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     final rules = _takeRules();
     final now = _now.value;
     final resources = widget.createResources;
+    if (widget.dayCreatesAllDay) {
+      final details = allDayCreateOn(
+        rules,
+        day,
+        now,
+        globalRect: globalRect,
+        resources: resources,
+      );
+      if (details == null) {
+        widget.onCreateRefused?.call(day);
+        return null;
+      }
+      return _createRange(details);
+    }
     final slot = rules.createSlotOn(
       day,
       now,
@@ -1915,6 +1944,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
                     editPolicy: _policy,
                     takeRules: widget.editable ? _takeRules : null,
                     createResources: widget.createResources,
+                    createsAllDay: widget.dayCreatesAllDay,
                     onCreateRange: _createRange,
                     onCreateRefused: widget.onCreateRefused,
                     onEntryTap: widget.onEntryTap,

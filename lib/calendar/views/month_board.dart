@@ -787,6 +787,7 @@ class MonthBoard<T> extends StatefulWidget {
     this.editPolicy,
     this.takeRules,
     this.createResources = const <CalendarResource>{},
+    this.createsAllDay = false,
     required this.onCreateRange,
     this.onCreateRefused,
     this.onEntryTap,
@@ -869,6 +870,11 @@ class MonthBoard<T> extends StatefulWidget {
   /// and its report gives them as [CalendarCreateDetails.resources]. Read
   /// as given at each press.
   final Set<CalendarResource> createResources;
+
+  /// Whether a long press's create is all-day over its day
+  /// ([allDayCreateOn]) rather than the slot the rules give it. Read at
+  /// each press.
+  final bool createsAllDay;
 
   /// Opens the create flow for a long press in edit mode on a day outside
   /// its chips, and completes when it closes. The details give as their
@@ -1678,11 +1684,12 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
   /// ([MonthBoard.takeRules]) and asks them for the slot a create on the
   /// day takes on the store's clock ([CalendarEditRules.createSlotOn]),
   /// over the entries the store shows on it, booking
-  /// [MonthBoard.createResources] and reading the store as `booked`. Where
-  /// they give none it reports [MonthBoard.onCreateRefused] and marks
-  /// nothing; otherwise it reports the slot through
-  /// [MonthBoard.onCreateRange], with those resources and the warnings
-  /// the rules' booking rules answer for it
+  /// [MonthBoard.createResources] and reading the store as `booked`, or
+  /// where [MonthBoard.createsAllDay] for the day's all-day range
+  /// ([allDayCreateOn]). Where they give none it reports
+  /// [MonthBoard.onCreateRefused] and marks nothing; otherwise it reports
+  /// the create through [MonthBoard.onCreateRange], with those resources
+  /// and, for a slot, the warnings the rules' booking rules answer for it
   /// ([CalendarEditRules.bookingAnswerOf]), and marks [day] while that
   /// create runs. The slot reported is the search's fallback where the
   /// booking rules admit no slot, which the report carries as it is. A
@@ -1705,18 +1712,60 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
     final rules = takeRules();
     final now = widget.now.value;
     final resources = widget.createResources;
+    final details = widget.createsAllDay
+        ? allDayCreateOn(
+            rules,
+            zoned,
+            now,
+            globalRect: globalRect,
+            resources: resources,
+          )
+        : _slotCreateOn(rules, zoned, now, globalRect, resources);
+    if (details == null) {
+      widget.onCreateRefused?.call(zoned);
+      return;
+    }
+    final done = Future<void>.sync(() {
+      return widget.onCreateRange(details);
+    });
+    final count = ++_createCount;
+    _createMark.value = day;
+    _createAt = details.range.start;
+    done.whenComplete(() {
+      // After dispose the notifier takes no write.
+      if (mounted && count == _createCount) {
+        _createMark.value = null;
+        _createAt = null;
+      }
+    });
+  }
+
+  /// The create of the slot [rules] give a create on [day], a day's start
+  /// on the store's clock, at [now] ([CalendarEditRules.createSlotOn]),
+  /// over the entries the store shows on it, booking [resources] and
+  /// reading the store as `booked`, at [globalRect], with the warnings the
+  /// rules' booking rules answer for it
+  /// ([CalendarEditRules.bookingAnswerOf]); null where the rules give no
+  /// slot.
+  CalendarCreateDetails? _slotCreateOn(
+    CalendarEditRules<T> rules,
+    DateTime day,
+    CalendarNow now,
+    Rect globalRect,
+    Set<CalendarResource> resources,
+  ) {
+    final store = widget.store;
     final slot = rules.createSlotOn(
-      zoned,
+      day,
       now,
-      entries: store.entriesOn(zoned).map((shown) {
+      entries: store.entriesOn(day).map((shown) {
         return shown.entry;
       }),
       resources: resources,
       booked: store,
     );
     if (slot == null) {
-      widget.onCreateRefused?.call(zoned);
-      return;
+      return null;
     }
     final warnings = rules.bookingRules.isEmpty
         ? const <CalendarScheduleWarning>[]
@@ -1731,26 +1780,13 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
                 now,
               )
               .warnings;
-    final details = CalendarCreateDetails(
+    return CalendarCreateDetails(
       range: CalendarCreateRange(start: slot.start, end: slot.end),
       globalRect: globalRect,
       userChoseLength: false,
       resources: resources,
       warnings: warnings,
     );
-    final done = Future<void>.sync(() {
-      return widget.onCreateRange(details);
-    });
-    final count = ++_createCount;
-    _createMark.value = day;
-    _createAt = slot.start;
-    done.whenComplete(() {
-      // After dispose the notifier takes no write.
-      if (mounted && count == _createCount) {
-        _createMark.value = null;
-        _createAt = null;
-      }
-    });
   }
 
   /// A tap on the chip of [id]: reports through [MonthBoard.onEntryTap]

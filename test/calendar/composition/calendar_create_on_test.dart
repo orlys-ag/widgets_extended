@@ -2,7 +2,9 @@
 /// slot it reports, the start after the current time on today, a refusal,
 /// what it leaves alone: edit mode, the selection and an unbound
 /// controller, and a create on a day the store has not read, which waits
-/// for the day's read, and what ends the wait.
+/// for the day's read, and what ends the wait; and, where the calendar
+/// creates all-day on a day, the all-day range it and Month's long press
+/// report.
 library;
 
 import 'dart:async';
@@ -14,6 +16,8 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar/composition/calendar_header.dart';
 import 'package:widgets_extended/calendar/composition/calendar_view.dart';
 import 'package:widgets_extended/calendar/views/create_details.dart';
+import 'package:widgets_extended/calendar/views/month_board.dart'
+    show monthStripKey;
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
@@ -163,6 +167,7 @@ void main() {
     Future<void> Function(CalendarCreateDetails details)? onCreateRange,
     int slotMinutes = CalendarDates.defaultSlotMinutes,
     int? snapMinutes,
+    bool dayCreatesAllDay = false,
   }) async {
     final shown =
         controller ?? CalendarController(view: view, selectedDay: thursday);
@@ -180,6 +185,7 @@ void main() {
           editPolicy: policy,
           slotMinutes: slotMinutes,
           snapMinutes: snapMinutes,
+          dayCreatesAllDay: dayCreatesAllDay,
           onCreateRange: !reportsCreates
               ? null
               : onCreateRange ??
@@ -602,5 +608,132 @@ void main() {
     source.answerAll();
     await tester.pump();
     expect(creates, isEmpty);
+  });
+
+  /// The all-day range over [day] at [fabRect], with no length chosen.
+  CalendarCreateDetails allDayOn(DateTime day) {
+    return CalendarCreateDetails(
+      range: CalendarCreateRange(
+        start: day,
+        end: DateTime(day.year, day.month, day.day + 1),
+        isAllDay: true,
+      ),
+      globalRect: fabRect,
+      userChoseLength: false,
+    );
+  }
+
+  testWidgets("CR19 where the calendar creates all-day on a day, a create "
+      "reports the day's all-day range at the rect given, over the day's "
+      "entries, on today from its start, and in every view", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      entryOf("early", friday, 0, 30),
+      CalendarEntry<String>(
+        id: "day",
+        start: friday,
+        end: DateTime(2026, 4, 25),
+        isAllDay: true,
+        title: "day",
+        color: const Color(0xFF336699),
+        payload: "day",
+      ),
+    ]);
+    for (final view in CalendarViewKind.values) {
+      creates.clear();
+      final controller = await pumpCalendar(
+        tester,
+        store: store,
+        view: view,
+        dayCreatesAllDay: true,
+      );
+      expect(controller.createOn(friday, globalRect: fabRect), isNotNull);
+      await tester.pumpAndSettle();
+      controller.createOn(tuesday, globalRect: fabRect);
+      await tester.pumpAndSettle();
+      expect(creates, <CalendarCreateDetails>[
+        allDayOn(friday),
+        allDayOn(tuesday),
+      ], reason: "$view");
+      expect(controller.selectedDay, thursday);
+    }
+    expect(refused, isEmpty);
+  });
+
+  testWidgets("CR20 where the calendar creates all-day on a day, a create "
+      "on a day the policy lets no entry start at its start reports a "
+      "refusal and returns null", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[]);
+    final afternoon = await pumpCalendar(
+      tester,
+      store: store,
+      policy: const AfternoonPolicy(),
+      dayCreatesAllDay: true,
+    );
+    expect(afternoon.createOn(friday, globalRect: fabRect), isNull);
+    final locked = await pumpCalendar(
+      tester,
+      store: store,
+      policy: const HistoryLockPolicy<String>(),
+      dayCreatesAllDay: true,
+    );
+    expect(locked.createOn(monday, globalRect: fabRect), isNull);
+    await tester.pumpAndSettle();
+    expect(refused, <DateTime>[friday, monday]);
+    expect(creates, isEmpty);
+  });
+
+  testWidgets("CR21 where the calendar creates all-day on a day, a create "
+      "on a store of a zone reports the range from the day's start to the "
+      "next day's start on the zone's clock", (tester) async {
+    ensureZones();
+    final zone = tz.getLocation("Etc/GMT-3");
+    final source = HeldReads();
+    final store = cachingOf(source);
+    store.zone = zone;
+    final controller = await pumpCalendar(
+      tester,
+      store: store,
+      view: CalendarViewKind.month,
+      dayCreatesAllDay: true,
+    );
+    source.answerAll();
+    await tester.pumpAndSettle();
+    controller.createOn(friday, globalRect: fabRect);
+    await tester.pumpAndSettle();
+    final range = creates.single.range;
+    expect(range.isAllDay, isTrue);
+    expect(range.start, tz.TZDateTime(zone, 2026, 4, 24));
+    expect(range.end, tz.TZDateTime(zone, 2026, 4, 25));
+  });
+
+  testWidgets("CR22 where the calendar creates all-day on a day, a long "
+      "press on a Month day reports the day's all-day range, and on a day "
+      "the policy lets no entry start at its start a refusal", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      entryOf("early", friday, 0, 30),
+    ]);
+    await pumpCalendar(
+      tester,
+      store: store,
+      view: CalendarViewKind.month,
+      dayCreatesAllDay: true,
+    );
+    await tester.longPress(find.byKey(monthStripKey(friday)));
+    await tester.pumpAndSettle();
+    expect(creates.single.range, allDayOn(friday).range);
+    expect(creates.single.userChoseLength, isFalse);
+
+    creates.clear();
+    await pumpCalendar(
+      tester,
+      store: store,
+      view: CalendarViewKind.month,
+      policy: const AfternoonPolicy(),
+      dayCreatesAllDay: true,
+    );
+    await tester.longPress(find.byKey(monthStripKey(friday)));
+    await tester.pumpAndSettle();
+    expect(creates, isEmpty);
+    expect(refused, <DateTime>[friday]);
   });
 }
