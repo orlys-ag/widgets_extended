@@ -1781,6 +1781,13 @@ series writes. The default and styled entries mark an occurrence with
 `CalendarLocalizations.repeatingEntryLabel` words it, and the form and the
 workspace word a refused series write by its first refused occurrence's
 date and problem.
+- Added `CalendarWorkspace.onEntryTap`, for an app that shows its entries on
+screens of its own: where given, a tap on an entry in Week, Day or Month
+reports to it and opens no form. Added `offersOverlapSection` to
+`CalendarSettingsSheet` and `showCalendarSettings`, and
+`CalendarWorkspace.settingsOffersOverlapSection`, true by default: false
+leaves the overlap section out of the settings sheet, for an app whose edit
+policy fixes whether entries may overlap.
 
 ## 0.0.35
 

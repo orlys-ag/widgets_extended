@@ -1394,4 +1394,31 @@ void main() {
     expect(openForm(tester).entry.payload, "Draft");
     expect(openForm(tester).entry.color, draftColor);
   });
+
+  testWidgets("WK15 a workspace given onEntryTap reports each tap on an "
+      "entry to it and opens no form, and one that offers no overlap "
+      "section opens a settings sheet without it", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", thursdayAt(9), thursdayAt(10)),
+    ]);
+    addTearDown(store.dispose);
+    final controller = controllerOf(store);
+    final taps = <CalendarEntryTapDetails<String>>[];
+    await pumpWorkspace(
+      tester,
+      controller,
+      onEntryTap: taps.add,
+      settingsOffersOverlapSection: false,
+    );
+    await tester.tap(blockOf("a"));
+    await tester.pumpAndSettle();
+    expect(taps, hasLength(1));
+    expect(taps.single.entry.id, "a");
+    expect(find.byType(CalendarEntryForm<String>), findsNothing);
+
+    await openSettings(tester);
+    expect(find.byType(CalendarSettingsSheet), findsOneWidget);
+    expect(find.byType(CalendarSettingsHoursSection), findsOneWidget);
+    expect(find.byType(CalendarSettingsOverlapSection), findsNothing);
+  });
 }
