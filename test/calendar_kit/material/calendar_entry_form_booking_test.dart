@@ -755,6 +755,27 @@ void main() {
     );
   });
 
+  testWidgets("KS10 Save of a stored entry keeps what the store took of it "
+      "while the form was open and the form did not change: its resources "
+      "and its colour, beside the title the form changed", (tester) async {
+    const recoloured = Color(0xFF884422);
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("s1", "Shift", at(9), at(10), onA),
+    ]);
+    addTearDown(store.dispose);
+    await pumpOpener(tester, editOf(store, "s1"));
+    // Another writer books the entry on B and recolours it.
+    await store.update(
+      store.storedEntry("s1")!.copyWith(resources: onB, color: recoloured),
+    );
+    await tester.pump();
+    await saveTitled(tester, "Late shift");
+    final stored = store.storedEntry("s1")!;
+    expect(stored.title, "Late shift");
+    expect(stored.resources, onB);
+    expect(stored.color, recoloured);
+  });
+
   testWidgets("KV1 the create form names an availability rule's refusal "
       "under Start and refuses Save: a resource unavailable, and the "
       "calendar closed", (tester) async {
