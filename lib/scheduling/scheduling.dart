@@ -4,8 +4,10 @@
 /// [CalendarDayHours], [CalendarMonthGrid]); recurrence rules, the
 /// patterns of civil dates a series repeats on, and their endings
 /// ([CalendarRecurrenceRule], [CalendarRecurrenceEnd]); availability, the
-/// weekly hours and dated exceptions a resource or a calendar may be booked in,
-/// on the clock of the zone it names ([CalendarAvailability]);
+/// weekly hours, repeating hours on a recurrence rule
+/// ([CalendarRepeatingHours]) and dated exceptions a resource or a calendar
+/// may be booked in, on the clock of the zone it names
+/// ([CalendarAvailability]);
 /// [CalendarEntry], with the host's payload and the [CalendarResource]s it
 /// is booked on; the [CalendarSeries] repeating an entry on a rule, its
 /// occurrences' keys and their own changes ([CalendarOccurrenceKey],
@@ -38,6 +40,7 @@ export 'dates/calendar_availability.dart'
         CalendarDatedHours,
         CalendarExtraHours,
         CalendarHoliday,
+        CalendarRepeatingHours,
         CalendarTimeOff,
         CalendarWeeklyHours;
 export 'dates/calendar_dates.dart'

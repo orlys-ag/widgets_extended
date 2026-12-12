@@ -273,6 +273,7 @@ void main() {
           "CalendarDatedHours",
           "CalendarExtraHours",
           "CalendarHoliday",
+          "CalendarRepeatingHours",
           "CalendarTimeOff",
           "CalendarWeeklyHours",
         },
@@ -1518,7 +1519,7 @@ void main() {
     // Setup sanity: the scan reads the availability file's show clause.
     expect(availability, contains("CalendarAvailability"));
     expect(availability, contains("CalendarRepeatingHours"));
-  }, skip: true);
+  });
 
   test("SY26 the repeating hours check their values with a throw of an "
       "ArgumentError and no assert, and the doc of each member that throws "
@@ -1543,5 +1544,5 @@ void main() {
       expect(lower, isNot(contains("assert")), reason: declaration);
       expect(lower, isNot(contains("debug build")), reason: declaration);
     }
-  }, skip: true);
+  });
 }

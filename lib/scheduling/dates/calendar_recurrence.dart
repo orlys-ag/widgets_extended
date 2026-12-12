@@ -196,7 +196,9 @@ int _monthlyCountBefore(
 
 /// A pattern of civil dates a series repeats on: the dates it makes for a
 /// series whose first occurrence is on a given date. A rule is a pattern
-/// alone; the series holds its ending ([CalendarRecurrenceEnd]).
+/// alone: the series holding it, or the repeating hours of an
+/// availability (`CalendarRepeatingHours`), holds its ending
+/// ([CalendarRecurrenceEnd]) beside it.
 ///
 /// A host extends it with a kind of its own, implementing [firstDayFrom];
 /// where its kind can move each date by a number of days exactly,

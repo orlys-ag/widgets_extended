@@ -8,6 +8,8 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart'
+    show debugRecurrencePeriodCount;
 import 'package:widgets_extended/scheduling/policy/booking.dart'
     show debugBookedEntryVisitCount;
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
@@ -1781,6 +1783,136 @@ void main() {
     expect(found, greaterThan(compared ~/ 8));
     expect(limited, greaterThan(compared ~/ 8));
   });
+
+  test("AR11 a moved booking, asked as the drop gate asks it, asks each "
+      "repeating entry's rule one firstDayFrom of a date from its first to "
+      "its last, nothing of a date past them, and no count", () {
+    final monthly = CountedRule(CalendarMonthlyRecurrence(day: 7, interval: 7));
+    final host = CountedRule(const EveryOtherMondayRule());
+    final first = DateTime(2026, 12, 7);
+    final availability = CalendarAvailability(
+      weekly: CalendarWeeklyHours(),
+      repeating: <CalendarRepeatingHours>[
+        CalendarRepeatingHours(
+          rule: monthly,
+          firstDate: first,
+          ending: CalendarRecurrenceEnd.afterCount(50),
+          hours: <CalendarDayHours>[stretch(9, 17)],
+        ),
+        CalendarRepeatingHours(
+          rule: host,
+          firstDate: first,
+          ending: CalendarRecurrenceEnd.afterCount(2),
+          hours: <CalendarDayHours>[stretch(9, 17)],
+        ),
+      ],
+    );
+    // Setup sanity: each build found its count's last date by counting.
+    expect(monthly.counts, greaterThan(0));
+    expect(host.counts, greaterThan(0));
+    final rules = rulesOf(
+      CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{
+          stylistA: availability,
+        },
+      ),
+    );
+    final stored = booking(
+      "a",
+      DateTime(2026, 12, 9, 10),
+      DateTime(2026, 12, 9, 11),
+      <CalendarResource>{stylistA},
+    );
+    final store = storeOf(<CalendarEntry<String>>[stored]);
+    final now = CalendarNow(
+      time: DateTime(2026, 12, 1, 8),
+      today: DateTime(2026, 12, 1),
+    );
+    final firstDay = CalendarDates.dayNumber(first);
+    final asked = <String, Object>{};
+    for (final day in const <int>[7, 8, 28]) {
+      monthly.reset();
+      host.reset();
+      final periods = debugRecurrencePeriodCount;
+      // The drop gate asks the change of the dragged stored entry to the
+      // times it would take.
+      final admits = rules.admitsBooking(
+        CalendarOverlapCandidate<String>(
+          start: DateTime(2026, 12, day, 10),
+          end: DateTime(2026, 12, day, 11),
+          entry: stored,
+        ),
+        store,
+        now,
+      );
+      final moved = debugRecurrencePeriodCount - periods;
+      final once = debugRecurrencePeriodCount;
+      CalendarMonthlyRecurrence(day: 7, interval: 7).firstDayFrom(
+        firstDay,
+        CalendarDates.dayNumber(DateTime(2026, 12, day)),
+      );
+      final oneAsk = debugRecurrencePeriodCount - once;
+      // Setup sanity: the monthly kind examines a period when asked.
+      expect(oneAsk, greaterThan(0));
+      asked["$day"] = (
+        admits: admits,
+        monthly: (monthly.firstDayFromCalls, monthly.counts),
+        host: (host.firstDayFromCalls, host.counts),
+        periods: moved == oneAsk,
+      );
+    }
+    expect(asked, <String, Object>{
+      "7": (admits: true, monthly: (1, 0), host: (1, 0), periods: true),
+      "8": (admits: false, monthly: (1, 0), host: (1, 0), periods: true),
+      // Past the host entry's last date, 2026-12-21, and before the monthly
+      // entry's, 2055-07-07.
+      "28": (admits: false, monthly: (1, 0), host: (0, 0), periods: true),
+    });
+  });
+}
+
+/// A rule kind delegating both members to [rule], counting its
+/// `firstDayFrom` calls and its `countBefore` calls.
+final class CountedRule extends CalendarRecurrenceRule {
+  CountedRule(this.rule);
+
+  final CalendarRecurrenceRule rule;
+
+  int firstDayFromCalls = 0;
+
+  int counts = 0;
+
+  /// Sets both counts to 0.
+  void reset() {
+    firstDayFromCalls = 0;
+    counts = 0;
+  }
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    firstDayFromCalls++;
+    return rule.firstDayFrom(first, day);
+  }
+
+  @override
+  int countBefore(int first, int day) {
+    counts++;
+    return rule.countBefore(first, day);
+  }
+}
+
+/// The host kind: the Mondays of every other week, the weeks counted from
+/// the one holding the series' first date, overriding `firstDayFrom` alone.
+final class EveryOtherMondayRule extends CalendarRecurrenceRule {
+  const EveryOtherMondayRule();
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    final from = day > first ? day : first;
+    final firstMonday = first - CalendarDates.weekdayColumnOfDay(first);
+    final fortnights = (from - firstMonday + 13) ~/ 14;
+    return firstMonday + fortnights * 14;
+  }
 }
 
 /// A host's rule that asks [inner] each question and answers as it does, so

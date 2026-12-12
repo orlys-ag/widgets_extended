@@ -65,6 +65,7 @@ export '../scheduling/scheduling.dart'
         CalendarOverlapCandidate,
         CalendarRecurrenceEnd,
         CalendarRecurrenceRule,
+        CalendarRepeatingHours,
         CalendarResizeEdges,
         CalendarResource,
         CalendarSchedule,

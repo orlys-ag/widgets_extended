@@ -1,8 +1,10 @@
 /// Availability: the stretches of each civil date a resource, or a whole
-/// calendar, may be booked in, as weekly hours ([CalendarWeeklyHours]) and
-/// the dated exceptions folded over them ([CalendarDatedHours]), read on
-/// the clock of the zone an availability names, or where it names none on
-/// the clock of the times it is read with ([CalendarAvailability]).
+/// calendar, may be booked in, as weekly hours ([CalendarWeeklyHours]),
+/// repeating hours on a recurrence rule joined with them on the dates the
+/// rule makes ([CalendarRepeatingHours]), and the dated exceptions folded
+/// over that union ([CalendarDatedHours]), read on the clock of the zone an
+/// availability names, or where it names none on the clock of the times it
+/// is read with ([CalendarAvailability]).
 library;
 
 import 'dart:math' as math;
@@ -10,9 +12,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'calendar_dates.dart';
+import 'calendar_recurrence.dart';
 
 const int _microsPerMinute = Duration.microsecondsPerMinute;
 const int _microsPerDay = Duration.microsecondsPerDay;
+
+/// The day number of 275760-09-13, the last date a `DateTime` holds.
+const int _lastDateDay = 100000000;
 
 /// The weekdays' names in [CalendarWeeklyHours.toString], which is for
 /// developers and so is not localized.
@@ -171,8 +177,194 @@ final class CalendarWeeklyHours {
   }
 }
 
-/// A dated exception to an availability's weekly hours: a change of the
-/// stretches of one civil date, [date], that [applyTo] makes.
+/// Hours that repeat on a recurrence rule: the stretches [hours] on each
+/// date [rule] makes for a series first on [firstDate], within [ending].
+///
+/// An availability given them through [CalendarAvailability.repeating]
+/// joins their stretches with its weekday's weekly hours on each of those
+/// dates, read on its clock, and folds its dated exceptions over that
+/// union. They only add hours, so time off on a pattern is written by
+/// shaping the hours themselves.
+///
+/// Two are equal where their rules are `==`, their first dates' day numbers
+/// equal, their endings `==` and their stretches equal. A
+/// [CalendarRecurrenceRule] declares no `==`, so a host's own rule kind
+/// compares by identity unless it overrides `==`: give it value equality,
+/// so two availabilities built apart from the same hours compare equal and
+/// a caching store holds a source's unchanged answer as no change.
+@immutable
+final class CalendarRepeatingHours {
+  /// The stretches [hours], given in any order, on each date [rule] makes
+  /// for a series first on [firstDate]'s year, month and day, within
+  /// [ending]: never ending, through an inclusive date, or after a count of
+  /// the dates the rule makes from the first.
+  ///
+  /// Throws an [ArgumentError], in every build, naming the first of these
+  /// its values break, in this order: `rule`, where it does not make the
+  /// first date; and `ending`, an ending on a date before the first. A
+  /// throw of the rule's `firstDayFrom` goes through.
+  ///
+  /// For an ending after a count it finds the count's last date here, once,
+  /// by one search over the rule's [CalendarRecurrenceRule.countBefore],
+  /// whose throw goes through, so no read of a date asks a count. Where the
+  /// rule makes fewer dates than the count before the last date a
+  /// `DateTime` holds, its own last date ends the hours.
+  factory CalendarRepeatingHours({
+    required CalendarRecurrenceRule rule,
+    required DateTime firstDate,
+    CalendarRecurrenceEnd ending = const CalendarRecurrenceEnd.never(),
+    required Iterable<CalendarDayHours> hours,
+  }) {
+    final firstDay = CalendarDates.dayNumber(firstDate);
+    if (rule.firstDayFrom(firstDay, firstDay) != firstDay) {
+      throw ArgumentError.value(
+        rule,
+        "rule",
+        "The rule does not make the first date, "
+            "${CalendarDates.isoDate(CalendarDates.dateOfDayNumber(firstDay))}",
+      );
+    }
+    final endDate = ending.date;
+    if (endDate != null && CalendarDates.dayNumber(endDate) < firstDay) {
+      throw ArgumentError.value(
+        ending,
+        "ending",
+        "Repeating hours end on their first date or later",
+      );
+    }
+    final count = ending.count;
+    return CalendarRepeatingHours._(
+      rule: rule,
+      firstDay: firstDay,
+      ending: ending,
+      lastDay: endDate != null
+          ? CalendarDates.dayNumber(endDate)
+          : count != null
+          ? _countLastDayOf(rule, firstDay, count)
+          : null,
+      hours: _normalized(hours),
+    );
+  }
+
+  const CalendarRepeatingHours._({
+    required this.rule,
+    required int firstDay,
+    required this.ending,
+    required int? lastDay,
+    required this.hours,
+  }) : _firstDay = firstDay,
+       _lastDay = lastDay;
+
+  /// The pattern of civil dates the hours repeat on.
+  final CalendarRecurrenceRule rule;
+
+  /// How the hours end.
+  final CalendarRecurrenceEnd ending;
+
+  /// The stretches of each date the rule makes, sorted by their starts, two
+  /// that overlap or touch joined into one, and unmodifiable; empty where
+  /// none were given, which adds no hours.
+  final List<CalendarDayHours> hours;
+
+  final int _firstDay;
+
+  /// The day number of the last date the hours repeat on: the ending's
+  /// date, or the date its count reaches; null where they never end, or
+  /// where the rule makes fewer dates than the count before
+  /// [_lastDateDay].
+  final int? _lastDay;
+
+  /// The first date, a plain local date.
+  DateTime get firstDate {
+    return CalendarDates.dateOfDayNumber(_firstDay);
+  }
+
+  /// Whether the hours hold on the day numbered [day]: a day from the first
+  /// date to the last that the rule makes. It asks the rule's
+  /// `firstDayFrom` once for a day in that range, and nothing for one
+  /// outside it.
+  bool _makesDay(int day) {
+    if (day < _firstDay) {
+      return false;
+    }
+    final last = _lastDay;
+    if (last != null && day > last) {
+      return false;
+    }
+    return rule.firstDayFrom(_firstDay, day) == day;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarRepeatingHours &&
+        other.rule == rule &&
+        other._firstDay == _firstDay &&
+        other.ending == ending &&
+        listEquals(other.hours, hours);
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(rule, _firstDay, ending, Object.hashAll(hours));
+  }
+
+  @override
+  String toString() {
+    final first = CalendarDates.isoDate(firstDate);
+    return "CalendarRepeatingHours($rule, from $first, $ending, "
+        "${_stretchesText(hours)})";
+  }
+}
+
+/// The day number of the [count]th date [rule] makes for a series first on
+/// [first], a date the rule makes, found by one search over the rule's
+/// [CalendarRecurrenceRule.countBefore]; null where the rule makes fewer
+/// than [count] dates before [_lastDateDay].
+///
+/// A rule makes at most one date a day, so no day before `first + count`
+/// has [count] dates before it. The search asks the count at `first` plus
+/// steps of [count], twice that and on, asking at [_lastDateDay] in place
+/// of a step past it, so no sum it forms passes that day whatever [count]
+/// is, and stops at the first probe the count reaches. It then halves
+/// between the last probe under the count, or `first + count - 1`, and
+/// that probe, to the least day before which [count] dates lie: the day
+/// after the [count]th.
+int? _countLastDayOf(CalendarRecurrenceRule rule, int first, int count) {
+  if (count == 1) {
+    return first;
+  }
+  final span = _lastDateDay - first;
+  int? below;
+  int reached;
+  var step = count;
+  while (true) {
+    final probe = step > span ? _lastDateDay : first + step;
+    if (rule.countBefore(first, probe) >= count) {
+      reached = probe;
+      break;
+    }
+    if (probe == _lastDateDay) {
+      return null;
+    }
+    below = probe;
+    // The step is at most the span here, so doubling it cannot overflow.
+    step *= 2;
+  }
+  var low = below ?? first + count - 1;
+  var high = reached;
+  while (high - low > 1) {
+    final middle = low + (high - low) ~/ 2;
+    if (rule.countBefore(first, middle) >= count) {
+      high = middle;
+    } else {
+      low = middle;
+    }
+  }
+  return high - 1;
+}
+
+/// A dated exception to an availability's weekly and repeating hours: a
+/// change of the stretches of one civil date, [date], that [applyTo] makes.
 ///
 /// The module ships [CalendarTimeOff], [CalendarHoliday] and
 /// [CalendarExtraHours]. A host declares an exception kind of its own by
@@ -310,7 +502,8 @@ final class CalendarExtraHours extends CalendarDatedHours {
 }
 
 /// When a resource, or a whole calendar, may be booked: its [weekly] hours,
-/// with the exceptions [dated] folded over the hours of their dates, on the
+/// joined on each date with the [repeating] hours whose rules make it, and
+/// the exceptions [dated] folded over the hours of their dates, on the
 /// clock of [zone], or where that is null on the clock of the times it is
 /// read with.
 ///
@@ -320,24 +513,51 @@ final class CalendarExtraHours extends CalendarDatedHours {
 /// no instant, and a wall time the clock reads twice is available in both
 /// passes where its stretch holds it. A stretch ending at 24:00 meets the
 /// next date's stretch from 00:00.
+///
+/// Each read of a date's hours that no exception names asks each
+/// repeating entry that holds stretches whether its rule makes the date,
+/// one `firstDayFrom` of the rule for a date from the entry's first to its
+/// last, and nothing for a date outside them; it asks no count, and lets
+/// a throw of the rule through. A date at most one entry makes answers a
+/// list the availability holds from its build.
 @immutable
 final class CalendarAvailability {
-  /// The availability of [weekly] hours with the exceptions [dated], each
-  /// date's folded in the order given, on [zone]'s clock, or the clock of
-  /// the times it is read with where [zone] is null.
+  /// The availability of [weekly] hours, with the [repeating] hours joined
+  /// with them on each date their rules make, and the exceptions [dated],
+  /// each date's folded over that union in the order given, on [zone]'s
+  /// clock, or the clock of the times it is read with where [zone] is null.
+  ///
+  /// The fold reads the hours of each date [dated] names before its first
+  /// exception there, as [hoursOn] does, so it asks each repeating entry's
+  /// rule `firstDayFrom` of that date and lets a throw through.
   CalendarAvailability({
-    required this.weekly,
+    required CalendarWeeklyHours weekly,
+    Iterable<CalendarRepeatingHours> repeating =
+        const <CalendarRepeatingHours>[],
     Iterable<CalendarDatedHours> dated = const <CalendarDatedHours>[],
-    this.zone,
-  }) : dated = List<CalendarDatedHours>.unmodifiable(dated) {
-    for (final exception in this.dated) {
+    Location? zone,
+  }) : this._(
+         weekly,
+         _repeatingSetOf(repeating),
+         List<CalendarDatedHours>.unmodifiable(dated),
+         zone,
+       );
+
+  CalendarAvailability._(this.weekly, this.repeating, this.dated, this.zone)
+    : _held = _heldOf(weekly, repeating) {
+    for (final exception in dated) {
       final day = CalendarDates.dayNumber(exception.date);
       _datedHours[day] = _normalized(exception.applyTo(_hoursOnDay(day)));
     }
   }
 
-  /// The hours of each weekday, before the exceptions.
+  /// The hours of each weekday, before the repeating hours and the
+  /// exceptions.
   final CalendarWeeklyHours weekly;
+
+  /// The repeating hours, each joined with [weekly]'s hours on the dates
+  /// its rule makes; an unmodifiable set, so their order plays no part.
+  final Set<CalendarRepeatingHours> repeating;
 
   /// The dated exceptions, an unmodifiable copy in the order given.
   final List<CalendarDatedHours> dated;
@@ -351,14 +571,52 @@ final class CalendarAvailability {
   final Map<int, List<CalendarDayHours>> _datedHours =
       <int, List<CalendarDayHours>>{};
 
+  /// The entries of [repeating] that hold stretches, read by index, each
+  /// with its stretches joined with each weekday's [weekly] hours.
+  final List<_HeldRepeating> _held;
+
   List<CalendarDayHours> _hoursOnDay(int day) {
-    return _datedHours[day] ??
-        weekly._days[CalendarDates.weekdayColumnOfDay(day)];
+    final folded = _datedHours[day];
+    if (folded != null) {
+      return folded;
+    }
+    final column = CalendarDates.weekdayColumnOfDay(day);
+    final held = _held;
+    if (held.isEmpty) {
+      return weekly._days[column];
+    }
+    // The first entry making the day answers its held union; a second
+    // joins their stretches anew.
+    var making = -1;
+    List<CalendarDayHours>? joined;
+    for (var index = 0; index < held.length; index++) {
+      final entry = held[index].entry;
+      if (!entry._makesDay(day)) {
+        continue;
+      }
+      if (making < 0) {
+        making = index;
+        continue;
+      }
+      joined ??= <CalendarDayHours>[
+        ...weekly._days[column],
+        ...held[making].entry.hours,
+      ];
+      joined.addAll(entry.hours);
+    }
+    if (joined != null) {
+      return _normalized(joined);
+    }
+    return making < 0 ? weekly._days[column] : held[making].unions[column];
   }
 
   /// The stretches of [date], read by its year, month and day: its
-  /// weekday's [weekly] hours with the date's exceptions folded over them,
-  /// sorted by their starts, disjoint and apart, and unmodifiable.
+  /// weekday's [weekly] hours joined with those of each [repeating] entry
+  /// whose rule makes the date, with the date's exceptions folded over
+  /// them, sorted by their starts, disjoint and apart, and unmodifiable.
+  ///
+  /// It asks each repeating entry's rule `firstDayFrom` at most once, and
+  /// no count, letting a throw of the rule through.
   List<CalendarDayHours> hoursOn(DateTime date) {
     return _hoursOnDay(CalendarDates.dayNumber(date));
   }
@@ -368,6 +626,12 @@ final class CalendarAvailability {
   /// the next one: in order, disjoint, each joined with its neighbours
   /// where they meet, and each time on [day]'s clock, a `TZDateTime` of its
   /// zone where [day] is one.
+  ///
+  /// It reads the hours of each date the availability's clock reads in
+  /// each span of one offset of that clock, as [hoursOn] does, so a day
+  /// whose offset changes reads its date once per span, and each read asks
+  /// each repeating entry's rule `firstDayFrom` at most once, letting a
+  /// throw of the rule through.
   List<({DateTime start, DateTime end})> rangesOn(DateTime day) {
     final dayZone = zoneOf(day);
     final clock = zone ?? dayZone;
@@ -421,6 +685,11 @@ final class CalendarAvailability {
   /// Whether every instant from [start] to [end], end exclusive, is
   /// available, read on [zone]'s clock or, where it is null, on [start]'s.
   ///
+  /// It reads the hours of the date each span of one offset of that clock
+  /// starts on, and of each next date a stretch ending at 24:00 meets, as
+  /// [hoursOn] does, so each read asks each repeating entry's rule
+  /// `firstDayFrom` at most once, letting a throw of the rule through.
+  ///
   /// Throws an [ArgumentError], in every build, naming `end` for an [end]
   /// not after [start].
   bool holds(DateTime start, DateTime end) {
@@ -472,20 +741,67 @@ final class CalendarAvailability {
   bool operator ==(Object other) {
     return other is CalendarAvailability &&
         other.weekly == weekly &&
+        setEquals(other.repeating, repeating) &&
         listEquals(other.dated, dated) &&
         other.zone == zone;
   }
 
   @override
   int get hashCode {
-    return Object.hash(weekly, Object.hashAll(dated), zone);
+    return Object.hash(
+      weekly,
+      Object.hashAllUnordered(repeating),
+      Object.hashAll(dated),
+      zone,
+    );
   }
 
   @override
   String toString() {
-    return "CalendarAvailability($weekly, dated: $dated, "
+    final repeatingText = repeating.isEmpty ? "" : ", repeating: $repeating";
+    return "CalendarAvailability($weekly$repeatingText, dated: $dated, "
         "zone: ${zone?.name ?? "the times' clock"})";
   }
+}
+
+/// A repeating entry an availability holds, with its stretches joined with
+/// each weekday's weekly hours, Monday's first.
+typedef _HeldRepeating = ({
+  CalendarRepeatingHours entry,
+  List<List<CalendarDayHours>> unions,
+});
+
+/// [repeating] as an unmodifiable set, the empty constant where it holds
+/// none.
+Set<CalendarRepeatingHours> _repeatingSetOf(
+  Iterable<CalendarRepeatingHours> repeating,
+) {
+  final set = Set<CalendarRepeatingHours>.unmodifiable(repeating);
+  return set.isEmpty ? const <CalendarRepeatingHours>{} : set;
+}
+
+/// The entries of [repeating] that hold stretches, each with its stretches
+/// joined with each weekday's [weekly] hours, a weekday of none taking the
+/// entry's own.
+List<_HeldRepeating> _heldOf(
+  CalendarWeeklyHours weekly,
+  Set<CalendarRepeatingHours> repeating,
+) {
+  return List<_HeldRepeating>.unmodifiable(<_HeldRepeating>[
+    for (final entry in repeating)
+      if (entry.hours.isNotEmpty)
+        (
+          entry: entry,
+          unions: List<List<CalendarDayHours>>.unmodifiable(
+            <List<CalendarDayHours>>[
+              for (final day in weekly._days)
+                day.isEmpty
+                    ? entry.hours
+                    : _normalized(<CalendarDayHours>[...day, ...entry.hours]),
+            ],
+          ),
+        ),
+  ]);
 }
 
 /// The span of one offset of [zone]'s clock, the device's where it is null,

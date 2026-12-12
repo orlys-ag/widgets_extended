@@ -178,6 +178,93 @@ void main() {
     expect(answer, slots);
   });
 
+  test("AB3 a resource's repeating hours, named through the package barrel, "
+      "limit the slot search and the schedule check to the dates their "
+      "rule makes", () async {
+    const ana = HostStylist("ana");
+    final hours = CalendarAvailability(
+      weekly: CalendarWeeklyHours(),
+      repeating: <CalendarRepeatingHours>[
+        CalendarRepeatingHours(
+          rule: CalendarWeeklyRecurrence(
+            weekdays: CalendarWeekdaySet.of(const <int>[0]),
+            interval: 2,
+          ),
+          firstDate: DateTime(2026, 12, 7),
+          hours: <CalendarDayHours>[CalendarDayHours(9 * 60, 13 * 60)],
+        ),
+      ],
+    );
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    final rules = CalendarEditRules<String>(
+      policy: CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{ana: hours},
+      ),
+      hours: store.hours,
+      slotMinutes: 60,
+    );
+    final now = CalendarNow(
+      time: DateTime(2026, 12, 1, 8),
+      today: DateTime(2026, 12, 1),
+    );
+    final search = CalendarStoreSlotSearch<String>(
+      reader: store,
+      rules: rules,
+      now: () {
+        return now;
+      },
+    );
+    final slots = await search.searchSlots(
+      CalendarSlotQuery(
+        length: const Duration(minutes: 60),
+        resources: const <CalendarResource>[ana],
+        from: DateTime(2026, 12, 7),
+        days: 21,
+        count: 20,
+        slotMinutes: 60,
+      ),
+    );
+    expect(slots, <CalendarSlot>[
+      for (final day in const <int>[7, 21])
+        for (final hour in const <int>[9, 10, 11, 12])
+          CalendarSlot(
+            start: DateTime(2026, 12, day, hour),
+            end: DateTime(2026, 12, day, hour + 1),
+            resource: ana,
+          ),
+    ]);
+
+    List<CalendarScheduleProblem> unavailableAt(
+      int day,
+      (int, int) from,
+      (int, int) to,
+    ) {
+      return CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(
+          DateTime(2026, 12, day, from.$1, from.$2),
+          DateTime(2026, 12, day, to.$1, to.$2),
+          isAllDay: false,
+        ),
+        rules: rules,
+        now: now,
+        resources: <CalendarResource>{ana},
+        booked: store,
+      ).problems.whereType<CalendarScheduleUnavailable>().toList();
+    }
+
+    expect(unavailableAt(14, (9, 0), (10, 0)), const <CalendarScheduleProblem>[
+      CalendarScheduleUnavailable(ana, atEnd: false),
+    ]);
+    expect(
+      unavailableAt(7, (12, 30), (13, 30)),
+      const <CalendarScheduleProblem>[
+        CalendarScheduleUnavailable(ana, atEnd: true),
+      ],
+    );
+    expect(unavailableAt(21, (9, 0), (13, 0)), isEmpty);
+  });
+
   test("RS5 the README's availability sample runs and is verbatim: Ana's "
       "hours on Los Angeles's clock, with time off and extra hours, under "
       "the availability and booking window rules, refuse a time before "

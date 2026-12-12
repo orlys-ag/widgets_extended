@@ -20,8 +20,16 @@ The contract of the dates layer. The layer's imports are in `scheduling.md`'s ta
   `CalendarHourLabelFormat` names the clock a time of day is written on.
 - **Availability.** `CalendarAvailability` is weekly hours
   (`CalendarWeeklyHours`, the stretches of each weekday, sorted and
-  joined) with dated exceptions (`CalendarDatedHours`) folded over a
-  date's hours in the order given. Its wall minutes and civil dates are on
+  joined), joined on each date with the stretches of its repeating hours
+  (`CalendarRepeatingHours`, a recurrence rule, a first date it makes, an
+  ending and stretches) whose rule makes the date within its ending, a set
+  whose order plays no part, with dated exceptions (`CalendarDatedHours`)
+  folded over that union in the order given. A read of a date's hours
+  asks each repeating entry's rule at most one `firstDayFrom` and never a
+  count: an ending after a count is resolved to its last date when the
+  entry is built, by a search over the rule's `countBefore`; and a date at
+  most one entry makes answers a list held since the availability's build,
+  so such a read builds none. Its wall minutes and civil dates are on
   the clock of the zone it names, the store's where it names none, and it
   is read instant by instant: an instant is available where its wall time
   on that clock lies in a stretch of the date the clock reads there, so a

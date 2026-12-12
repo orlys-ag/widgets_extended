@@ -208,6 +208,7 @@ void main() {
       CalendarMonthlyWeekdayRecurrence,
       CalendarYearlyRecurrence,
       CalendarRecurrenceEnd,
+      CalendarRepeatingHours,
       CalendarOccurrenceKey,
       CalendarOccurrenceChange,
       CalendarSeries,
@@ -344,7 +345,10 @@ void main() {
     };
     expect(scheduling.keys, <String>[schedulingBarrelPath]);
     // Setup sanity: the scheduling barrel's names were read.
-    expect(schedulingNames(), containsAll(<String>{"CalendarEntry"}));
+    expect(
+      schedulingNames(),
+      containsAll(<String>{"CalendarEntry", "CalendarRepeatingHours"}),
+    );
     expect(scheduling[schedulingBarrelPath], schedulingNames());
     final views = <String, Set<String>>{
       for (final export in exports)

@@ -14,6 +14,8 @@ import 'package:widgets_extended/scheduling/scheduling.dart' as scheduling;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 import 'package:widgets_extended/widgets_extended.dart' as widgets_extended;
 
+import 'class_source.dart' show classBody;
+
 void main() {
   test("SB1 the calendar barrel and the package barrel show each name the "
       "scheduling barrel shows as the same declaration", () {
@@ -109,6 +111,11 @@ void main() {
         scheduling.CalendarOverlapCandidate,
         calendar.CalendarOverlapCandidate,
         widgets_extended.CalendarOverlapCandidate,
+      ],
+      "CalendarRepeatingHours": <Object>[
+        scheduling.CalendarRepeatingHours,
+        calendar.CalendarRepeatingHours,
+        widgets_extended.CalendarRepeatingHours,
       ],
       "CalendarResizeEdges": <Object>[
         scheduling.CalendarResizeEdges,
@@ -301,7 +308,7 @@ void main() {
         widgets_extended.CalendarScheduleTooManyDays,
       ],
     };
-    expect(names, hasLength(56));
+    expect(names, hasLength(57));
     for (final MapEntry(key: name, value: values) in names.entries) {
       expect(values[1], values[0], reason: "calendar: $name");
       expect(values[2], values[0], reason: "package: $name");
@@ -354,6 +361,99 @@ void main() {
       scheduling.CalendarMonthGrid.of,
     ];
   });
+  test("SB4 the scheduling barrel shows the repeating hours with their "
+      "parameters, the availability's repeating hours, and the counts of a "
+      "rule and of a series, each declared with exactly its parameters", () {
+    // Compile-time: a name the barrel stops showing, a parameter renamed or
+    // dropped, a required parameter's type or a return type other than
+    // these stops this file compiling.
+    final hours = scheduling.CalendarRepeatingHours(
+      rule: scheduling.CalendarWeeklyRecurrence(
+        weekdays: scheduling.CalendarWeekdaySet.of(const <int>[0]),
+        interval: 2,
+      ),
+      firstDate: DateTime(2026, 12, 7),
+      ending: const scheduling.CalendarRecurrenceEnd.never(),
+      hours: <scheduling.CalendarDayHours>[
+        scheduling.CalendarDayHours(9 * 60, 13 * 60),
+      ],
+    );
+    final availability = scheduling.CalendarAvailability(
+      weekly: scheduling.CalendarWeeklyHours(),
+      repeating: <scheduling.CalendarRepeatingHours>[hours],
+    );
+    final scheduling.CalendarRecurrenceRule rule = hours.rule;
+    final series = scheduling.CalendarSeries<Object?>.wall(
+      id: "standup",
+      firstDate: DateTime(2026, 12, 7),
+      startMinute: 9 * 60,
+      wallLengthMinutes: 60,
+      rule: rule,
+      title: "Standup",
+      color: const Color(0xFF3366CC),
+      payload: null,
+    );
+    final int Function(int, int) ruleCount = rule.countBefore;
+    final int Function(DateTime) seriesCount = series.countBefore;
+    expect(<Object>[ruleCount, seriesCount], hasLength(2));
+    final Set<scheduling.CalendarRepeatingHours> repeating =
+        availability.repeating;
+    expect(repeating, <scheduling.CalendarRepeatingHours>{hours});
+
+    // A tear-off's type takes a member of more optional parameters or
+    // wider parameter types, so the declarations' parameter lists are read
+    // from their source.
+    String bodyOf(String path, String name) {
+      return classBody(
+        File(path).readAsStringSync(),
+        name,
+      ).replaceAll(RegExp(r"\s+"), " ");
+    }
+
+    const availabilityPath = "lib/scheduling/dates/calendar_availability.dart";
+    final declared = <String, String>{
+      "CalendarRecurrenceRule": bodyOf(
+        "lib/scheduling/dates/calendar_recurrence.dart",
+        "CalendarRecurrenceRule",
+      ),
+      "CalendarSeries": bodyOf(
+        "lib/scheduling/entries/calendar_series.dart",
+        "CalendarSeries",
+      ),
+      "CalendarRepeatingHours": bodyOf(
+        availabilityPath,
+        "CalendarRepeatingHours",
+      ),
+      "CalendarAvailability": bodyOf(availabilityPath, "CalendarAvailability"),
+    };
+    const declarations = <String, List<String>>{
+      "CalendarRecurrenceRule": <String>[
+        " int countBefore(int first, int day) {",
+      ],
+      "CalendarSeries": <String>[" int countBefore(DateTime date) {"],
+      "CalendarRepeatingHours": <String>[
+        " factory CalendarRepeatingHours({ "
+            "required CalendarRecurrenceRule rule, "
+            "required DateTime firstDate, "
+            "CalendarRecurrenceEnd ending = const CalendarRecurrenceEnd.never(), "
+            "required Iterable<CalendarDayHours> hours, }) {",
+      ],
+      "CalendarAvailability": <String>[
+        " CalendarAvailability({ required CalendarWeeklyHours weekly, "
+            "Iterable<CalendarRepeatingHours> repeating = "
+            "const <CalendarRepeatingHours>[], "
+            "Iterable<CalendarDatedHours> dated = const <CalendarDatedHours>[], "
+            "Location? zone, })",
+        " final Set<CalendarRepeatingHours> repeating;",
+      ],
+    };
+    expect(<String>[
+      for (final MapEntry(key: name, value: wanted) in declarations.entries)
+        for (final declaration in wanted)
+          if (!declared[name]!.contains(declaration)) "$name:$declaration",
+    ], isEmpty);
+  });
+
   test("RS1 the README's zone sample runs and is verbatim", () async {
     // A checkout may hold either file with CRLF line ends.
     final readme = File(
