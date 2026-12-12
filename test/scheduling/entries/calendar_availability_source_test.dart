@@ -179,5 +179,5 @@ void main() {
       expect(text, contains("first date"), reason: "$declaration");
       expect(text, contains("ending"), reason: "$declaration");
     }
-  }, skip: true);
+  });
 }

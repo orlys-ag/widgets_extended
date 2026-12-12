@@ -2,9 +2,9 @@
 /// alone: a host that imports nothing of the package but
 /// `package:widgets_extended/widgets_extended.dart` declares a dated
 /// exception kind and a slot search of its own, and names each
-/// availability, rule, refusal and search type the scheduling barrel shows;
-/// and the README's availability and slot search samples, which run here
-/// as they read there.
+/// availability, rule, refusal and search type the scheduling barrel shows,
+/// repeating hours among them; and the README's availability, repeating
+/// hours and slot search samples, which run here as they read there.
 library;
 
 import 'dart:io';
@@ -462,6 +462,56 @@ void main() {
           end: DateTime(2026, 4, 21, 10, minute + 45),
           resource: ana,
         ),
+    ]);
+  });
+
+  test("RS13 the README's repeating hours sample runs and is verbatim: every "
+      "Friday's morning, and every other Friday's afternoon too", () {
+    const sampleStart = "// README repeating hours sample:";
+    const sampleEnd = "// End of the README repeating hours sample.";
+    final statements = sampleOf(
+      sampleStart,
+      sampleEnd,
+      first: false,
+      indent: 4,
+    );
+    // Setup sanity: the sample is the code its marks hold.
+    expect(statements, startsWith("final fridays"));
+    expect(statements, endsWith("also from 13:00 to 17:00."));
+    expect(
+      readmeText(),
+      contains(statements),
+      reason: "The README holds the repeating hours sample.",
+    );
+
+    // README repeating hours sample:
+    final fridays = CalendarAvailability(
+      weekly: CalendarWeeklyHours(
+        friday: <CalendarDayHours>[CalendarDayHours(9 * 60, 12 * 60)],
+      ),
+      repeating: <CalendarRepeatingHours>[
+        CalendarRepeatingHours(
+          rule: CalendarWeeklyRecurrence(
+            weekdays: CalendarWeekdaySet.of(const <int>[4]),
+            interval: 2,
+          ),
+          firstDate: DateTime(2026, 12, 11),
+          hours: <CalendarDayHours>[CalendarDayHours(13 * 60, 17 * 60)],
+        ),
+      ],
+    );
+    // Every Friday from 09:00 to 12:00, and every other Friday from
+    // 2026-12-11 also from 13:00 to 17:00.
+    // End of the README repeating hours sample.
+
+    for (final day in const <int>[11, 25]) {
+      expect(fridays.hoursOn(DateTime(2026, 12, day)), <CalendarDayHours>[
+        CalendarDayHours(9 * 60, 12 * 60),
+        CalendarDayHours(13 * 60, 17 * 60),
+      ], reason: "2026-12-$day");
+    }
+    expect(fridays.hoursOn(DateTime(2026, 12, 18)), <CalendarDayHours>[
+      CalendarDayHours(9 * 60, 12 * 60),
     ]);
   });
 }

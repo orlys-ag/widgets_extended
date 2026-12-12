@@ -574,6 +574,40 @@ final check = CalendarScheduleCheck<String>(
 // is 07:00 in Los Angeles, before Ana's hours.
 ```
 
+**Repeating hours.** Hours that keep a pattern of their own, such as every
+other Friday afternoon, are `CalendarRepeatingHours`, given through
+`repeating:`: a recurrence rule, as a series takes, a first date the rule
+makes, a `CalendarRecurrenceEnd`, never, on a date or after a count, and the
+stretches they add. On each date the rule makes within its ending, their
+stretches join that weekday's weekly hours, and the dated exceptions fold
+over the union; the entries may be given in any order. A first date the
+rule does not make, or an ending before it, throws an `ArgumentError`. A
+store tells a changed availability from an unchanged one by `==`, so a rule
+kind of your own needs value equality, an `==` and a `hashCode` of its
+fields, for an availability holding it to read as unchanged. Repeating hours
+only add, so time off on a pattern is written by shaping the hours: weekly
+hours without the afternoon, say, and repeating hours that add it back:
+
+```dart
+final fridays = CalendarAvailability(
+  weekly: CalendarWeeklyHours(
+    friday: <CalendarDayHours>[CalendarDayHours(9 * 60, 12 * 60)],
+  ),
+  repeating: <CalendarRepeatingHours>[
+    CalendarRepeatingHours(
+      rule: CalendarWeeklyRecurrence(
+        weekdays: CalendarWeekdaySet.of(const <int>[4]),
+        interval: 2,
+      ),
+      firstDate: DateTime(2026, 12, 11),
+      hours: <CalendarDayHours>[CalendarDayHours(13 * 60, 17 * 60)],
+    ),
+  ],
+);
+// Every Friday from 09:00 to 12:00, and every other Friday from
+// 2026-12-11 also from 13:00 to 17:00.
+```
+
 **Availability from a data source.** Where your hours live with your
 bookings, as on a booking server, your data source can answer them too: a
 `CalendarDataSource` that also implements `CalendarAvailabilitySource`

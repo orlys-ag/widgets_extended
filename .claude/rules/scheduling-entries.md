@@ -62,7 +62,9 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   at every instant of the device days it is asked for, each keeping the
   zone it names, or naming none and read on the store's clock; one naming
   none holds the dated exceptions of the asked dates by year, month and
-  day.
+  day; and each `CalendarRepeatingHours` an availability holds is
+  answered whole, with its first date and its ending, wherever those lie
+  against the asked days.
 - **The zoned data-source contract**: `CalendarZonedDataSource`, and
   beside it `CalendarZonedAvailabilitySource`, the counterparts of the
   device-clock interfaces on the clock of a named zone, extending neither.

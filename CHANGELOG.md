@@ -259,6 +259,23 @@ the unnamed one for a source that is also a `CalendarZonedSeriesSource`.
 range that share a resource's time with a timed entry booked on it where the
 policy refuses that, each a `CalendarOccurrenceCheck`; a store that may hold no
 series reports none.
+- Added repeating hours to `scheduling`'s availability. A
+`CalendarRepeatingHours` holds a recurrence rule, a first date the rule makes,
+a `CalendarRecurrenceEnd` and the stretches it adds, and
+`CalendarAvailability.repeating` takes a set of them: on each date a rule makes
+within its ending, its stretches join the weekday's weekly hours, and the dated
+exceptions fold over that union. Its constructor throws an `ArgumentError`
+naming `rule` for a first date the rule does not make and `ending` for an
+ending before it, in every build, and resolves an ending after a count to its
+last date once, so a read of a date asks each rule at most one `firstDayFrom`
+and no count. `CalendarRecurrenceRule.countBefore` answers how many dates a
+rule makes from a series' first date before a day: a walk of `firstDayFrom` by
+default, arithmetic for the daily and weekly kinds, and at most one 400-year
+cycle of candidate months or years for the monthly, monthly weekday and yearly
+kinds. `CalendarSeries.countBefore` counts a series' dates before a date
+through it, within its ending, and a store's this-and-following edit of a
+series ending after a count, and the kit's repeat from an occurrence, count
+through it.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with
