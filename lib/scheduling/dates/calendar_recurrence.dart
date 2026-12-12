@@ -25,6 +25,9 @@ const int _cycleMonths = 4800;
 /// The years of one Gregorian cycle.
 const int _cycleYears = 400;
 
+/// The days of one Gregorian cycle.
+const int _cycleDays = 146097;
+
 /// The weekdays' names in a weekly rule's [Object.toString], which is for
 /// developers and so is not localized.
 const List<String> _weekdayNames = <String>[
@@ -92,16 +95,16 @@ int _yearOfMonthIndex(int monthIndex) {
 
 /// The first day number from the day numbered `from` on, `from` being the
 /// later of [first] and [day], that a monthly kind makes for a series
-/// first on [first]: [dayIn] answers the kind's day of a month, 1 to 31,
-/// null where the month has none. It tries one cycle of [interval]'s
-/// candidate months past the first, after which their days repeat, and
-/// answers null where none holds the day or the candidates pass the dates
-/// `DateTime` holds.
+/// first on [first]: [dateIn] answers the day number of the kind's date in
+/// a month, null where the month has none. It tries one cycle of
+/// [interval]'s candidate months past the first, after which their days of
+/// the month repeat, and answers null where none holds the date or the
+/// candidates pass the dates `DateTime` holds.
 int? _firstMonthlyDay(
   int first,
   int day,
   int interval,
-  int? Function(int year, int month) dayIn,
+  int? Function(int year, int month) dateIn,
 ) {
   final from = day > first ? day : first;
   final firstDate = _dateOf(first);
@@ -117,12 +120,8 @@ int? _firstMonthlyDay(
       return null;
     }
     noteRecurrencePeriod();
-    final dayOfMonth = dayIn(year, month % 12 + 1);
-    if (dayOfMonth == null) {
-      continue;
-    }
-    final candidate = _dayOf(year, month % 12 + 1, dayOfMonth);
-    if (candidate >= from) {
+    final candidate = dateIn(year, month % 12 + 1);
+    if (candidate != null && candidate >= from) {
       return candidate;
     }
   }
@@ -130,22 +129,24 @@ int? _firstMonthlyDay(
 }
 
 /// The dates a monthly kind makes for a series first on [first] before the
-/// day numbered [day], [dayIn] answering its day of a month as for
+/// day numbered [day], [dateIn] answering its date in a month as for
 /// [_firstMonthlyDay].
 ///
 /// The candidate months are period `k`, the month `k * interval` after
 /// [first]'s, from period 0 to the period of the month before [day]. Their
-/// days repeat every `cycle` periods, since `cycle * interval` months are
-/// whole Gregorian cycles, in which month lengths and the weekdays of
-/// month starts repeat; so it examines at most one cycle of them, counts
-/// the whole cycles and the rest from it, and then drops period 0's day
-/// where it lies before [first], and the last period's where it lies in
-/// the month of the day before [day], after that day.
+/// dates repeat every `cycle` periods, `interval ~/ gcd(interval, 4800)`
+/// Gregorian cycles of [_cycleDays] days later, since `cycle * interval`
+/// months are whole Gregorian cycles, in which month lengths and the
+/// weekdays of month starts repeat; so it examines at most one cycle of
+/// them, counts the whole cycles and the rest from it, and then drops
+/// period 0's date where it lies before [first], and the last period's,
+/// the date of the period that repeats it moved on by its whole cycles,
+/// where it lies on or after [day].
 int _monthlyCountBefore(
   int first,
   int day,
   int interval,
-  int? Function(int year, int month) dayIn,
+  int? Function(int year, int month) dateIn,
 ) {
   final before = day < _pastLastYear ? day : _pastLastYear;
   if (before <= first) {
@@ -162,19 +163,19 @@ int _monthlyCountBefore(
   final lastPeriod = (periods - 1) % cycle;
   var made = 0;
   var madeInRest = 0;
-  int? firstPeriodDay;
-  int? lastPeriodDay;
+  int? firstPeriodDate;
+  int? lastPeriodDate;
   for (var period = 0; period < examined; period++) {
     final month = firstMonth + period * interval;
     noteRecurrencePeriod();
-    final dayOfMonth = dayIn(_yearOfMonthIndex(month), month % 12 + 1);
+    final date = dateIn(_yearOfMonthIndex(month), month % 12 + 1);
     if (period == 0) {
-      firstPeriodDay = dayOfMonth;
+      firstPeriodDate = date;
     }
     if (period == lastPeriod) {
-      lastPeriodDay = dayOfMonth;
+      lastPeriodDate = date;
     }
-    if (dayOfMonth != null) {
+    if (date != null) {
       made++;
       if (period < rest) {
         madeInRest++;
@@ -182,14 +183,14 @@ int _monthlyCountBefore(
     }
   }
   var count = periods ~/ cycle * made + madeInRest;
-  if (firstPeriodDay != null && firstPeriodDay < firstDate.day) {
+  if (firstPeriodDate != null && firstPeriodDate < first) {
     count--;
   }
-  final endsInLastMonth = firstMonth + (periods - 1) * interval == lastMonth;
-  if (endsInLastMonth &&
-      lastPeriodDay != null &&
-      lastPeriodDay > lastDate.day) {
-    count--;
+  if (lastPeriodDate != null) {
+    final cycleDays = interval ~/ interval.gcd(_cycleMonths) * _cycleDays;
+    if (lastPeriodDate + (periods - 1) ~/ cycle * cycleDays >= before) {
+      count--;
+    }
   }
   return count;
 }
@@ -488,19 +489,20 @@ final class CalendarMonthlyRecurrence extends CalendarRecurrenceRule {
 
   @override
   int? firstDayFrom(int first, int day) {
-    return _firstMonthlyDay(first, day, interval, _dayInMonth);
+    return _firstMonthlyDay(first, day, interval, _dateInMonth);
   }
 
   /// Counts over the candidate months, at most one Gregorian cycle of
-  /// them, whose days `firstDayFrom` reads too.
+  /// them, whose dates `firstDayFrom` reads too.
   @override
   int countBefore(int first, int day) {
-    return _monthlyCountBefore(first, day, interval, _dayInMonth);
+    return _monthlyCountBefore(first, day, interval, _dateInMonth);
   }
 
-  /// [day] where [month] of [year] has it, null where it does not.
-  int? _dayInMonth(int year, int month) {
-    return day <= _daysIn(year, month) ? day : null;
+  /// The day number of [day] of [month] of [year], null where the month
+  /// does not have it.
+  int? _dateInMonth(int year, int month) {
+    return day <= _daysIn(year, month) ? _dayOf(year, month, day) : null;
   }
 
   /// The rule of the day [days] later, where this day and that one both
@@ -586,19 +588,19 @@ final class CalendarMonthlyWeekdayRecurrence extends CalendarRecurrenceRule {
 
   @override
   int? firstDayFrom(int first, int day) {
-    return _firstMonthlyDay(first, day, interval, _dayInMonth);
+    return _firstMonthlyDay(first, day, interval, _dateInMonth);
   }
 
   /// Counts over the candidate months, at most one Gregorian cycle of
-  /// them, whose days `firstDayFrom` reads too.
+  /// them, whose dates `firstDayFrom` reads too.
   @override
   int countBefore(int first, int day) {
-    return _monthlyCountBefore(first, day, interval, _dayInMonth);
+    return _monthlyCountBefore(first, day, interval, _dateInMonth);
   }
 
-  /// The day of [month] of [year] that is its [ordinal]th [weekday], null
-  /// where the month has no such weekday.
-  int? _dayInMonth(int year, int month) {
+  /// The day number of the [ordinal]th [weekday] of [month] of [year],
+  /// null where the month has no such weekday.
+  int? _dateInMonth(int year, int month) {
     final start = _dayOf(year, month, 1);
     final length = _daysIn(year, month);
     if (ordinal > 0) {
@@ -607,7 +609,7 @@ final class CalendarMonthlyWeekdayRecurrence extends CalendarRecurrenceRule {
           (weekday - CalendarDates.weekdayColumnOfDay(start)) %
               DateTime.daysPerWeek;
       final at = firstOfWeekday + (ordinal - 1) * DateTime.daysPerWeek;
-      return at < start + length ? at - start + 1 : null;
+      return at < start + length ? at : null;
     }
     final last = start + length - 1;
     final lastOfWeekday =
@@ -615,7 +617,7 @@ final class CalendarMonthlyWeekdayRecurrence extends CalendarRecurrenceRule {
         (CalendarDates.weekdayColumnOfDay(last) - weekday) %
             DateTime.daysPerWeek;
     final at = lastOfWeekday - (-ordinal - 1) * DateTime.daysPerWeek;
-    return at >= start ? at - start + 1 : null;
+    return at >= start ? at : null;
   }
 
   /// The rule of the ordinal `ordinal + days / 7`, where [days] is a whole

@@ -273,9 +273,10 @@ rule makes from a series' first date before a day: a walk of `firstDayFrom` by
 default, arithmetic for the daily and weekly kinds, and at most one 400-year
 cycle of candidate months or years for the monthly, monthly weekday and yearly
 kinds. `CalendarSeries.countBefore` counts a series' dates before a date
-through it, within its ending, and a store's this-and-following edit of a
-series ending after a count, and the kit's repeat from an occurrence, count
-through it.
+through it, within its ending, and a store's edit of a series ending after a
+count that starts after the series' first date, an edit of an occurrence and
+the following ones or of all whose start the history lock moves later, and the
+kit's repeat from an occurrence, count through it.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

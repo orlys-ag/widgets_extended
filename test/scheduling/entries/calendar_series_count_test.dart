@@ -121,6 +121,84 @@ CalendarSeries<String> seriesOf(
   );
 }
 
+/// The rules SQ1 and SQ3 build series of, each with a date it cancels, a
+/// date it moves, an ending date and an ending count.
+final List<
+  ({
+    CalendarRecurrenceRule rule,
+    DateTime cancelled,
+    DateTime moved,
+    DateTime endDate,
+    int count,
+  })
+>
+kinds = [
+  (
+    rule: CalendarDailyRecurrence(interval: 2),
+    cancelled: DateTime(2026, 12, 9),
+    moved: DateTime(2026, 12, 11),
+    endDate: DateTime(2027, 1, 15),
+    count: 10,
+  ),
+  (
+    rule: CalendarWeeklyRecurrence(
+      weekdays: CalendarWeekdaySet.of(const <int>[0, 2]),
+      interval: 2,
+    ),
+    cancelled: DateTime(2026, 12, 9),
+    moved: DateTime(2026, 12, 21),
+    endDate: DateTime(2027, 3, 1),
+    count: 7,
+  ),
+  (
+    rule: CalendarMonthlyRecurrence(day: 7),
+    cancelled: DateTime(2027, 1, 7),
+    moved: DateTime(2027, 2, 7),
+    endDate: DateTime(2027, 8, 1),
+    count: 6,
+  ),
+  (
+    rule: CalendarMonthlyWeekdayRecurrence(weekday: 0, ordinal: 1),
+    cancelled: DateTime(2027, 1, 4),
+    moved: DateTime(2027, 2, 1),
+    endDate: DateTime(2027, 7, 1),
+    count: 5,
+  ),
+  (
+    rule: CalendarYearlyRecurrence(month: 12, day: 7),
+    cancelled: DateTime(2027, 12, 7),
+    moved: DateTime(2028, 12, 7),
+    endDate: DateTime(2030, 1, 1),
+    count: 4,
+  ),
+  (
+    rule: const EveryOtherMonday(),
+    cancelled: DateTime(2026, 12, 21),
+    moved: DateTime(2027, 1, 4),
+    endDate: DateTime(2027, 4, 1),
+    count: 8,
+  ),
+];
+
+/// The endings SQ1 and SQ3 give each kind, in order: never, on [endDate]
+/// and after [count].
+List<CalendarRecurrenceEnd> endingsOf(DateTime endDate, int count) {
+  return <CalendarRecurrenceEnd>[
+    const CalendarRecurrenceEnd.never(),
+    CalendarRecurrenceEnd.onDate(endDate),
+    CalendarRecurrenceEnd.afterCount(count),
+  ];
+}
+
+/// The dates SQ3 counts before.
+final List<DateTime> countedDates = <DateTime>[
+  DateTime(2026, 12, 7),
+  DateTime(2026, 12, 8),
+  DateTime(2027, 2, 5),
+  DateTime(2028, 1, 10),
+  DateTime(2031, 6, 1),
+];
+
 /// The difference of `debugRecurrencePeriodCount` around [series]'
 /// `countBefore` of [date].
 int periodsOf(CalendarSeries<Object?> series, DateTime date) {
@@ -133,70 +211,10 @@ void main() {
   test("SQ1 a series of each kind and of a host's kind, never ending, ending "
       "on a date and after a count, counts the dates the walk of its dates "
       "counts, its cancelled and moved dates among them", () {
-    final kinds =
-        <
-          ({
-            CalendarRecurrenceRule rule,
-            DateTime cancelled,
-            DateTime moved,
-            DateTime endDate,
-            int count,
-          })
-        >[
-          (
-            rule: CalendarDailyRecurrence(interval: 2),
-            cancelled: DateTime(2026, 12, 9),
-            moved: DateTime(2026, 12, 11),
-            endDate: DateTime(2027, 1, 15),
-            count: 10,
-          ),
-          (
-            rule: CalendarWeeklyRecurrence(
-              weekdays: CalendarWeekdaySet.of(const <int>[0, 2]),
-              interval: 2,
-            ),
-            cancelled: DateTime(2026, 12, 9),
-            moved: DateTime(2026, 12, 21),
-            endDate: DateTime(2027, 3, 1),
-            count: 7,
-          ),
-          (
-            rule: CalendarMonthlyRecurrence(day: 7),
-            cancelled: DateTime(2027, 1, 7),
-            moved: DateTime(2027, 2, 7),
-            endDate: DateTime(2027, 8, 1),
-            count: 6,
-          ),
-          (
-            rule: CalendarMonthlyWeekdayRecurrence(weekday: 0, ordinal: 1),
-            cancelled: DateTime(2027, 1, 4),
-            moved: DateTime(2027, 2, 1),
-            endDate: DateTime(2027, 7, 1),
-            count: 5,
-          ),
-          (
-            rule: CalendarYearlyRecurrence(month: 12, day: 7),
-            cancelled: DateTime(2027, 12, 7),
-            moved: DateTime(2028, 12, 7),
-            endDate: DateTime(2030, 1, 1),
-            count: 4,
-          ),
-          (
-            rule: const EveryOtherMonday(),
-            cancelled: DateTime(2026, 12, 21),
-            moved: DateTime(2027, 1, 4),
-            endDate: DateTime(2027, 4, 1),
-            count: 8,
-          ),
-        ];
     final first = dayOf(2026, 12, 7);
     final mismatches = <String>[];
     for (final (:rule, :cancelled, :moved, :endDate, :count) in kinds) {
-      for (final ending in <CalendarRecurrenceEnd>[
-        const CalendarRecurrenceEnd.never(),
-        CalendarRecurrenceEnd.onDate(endDate),
-        CalendarRecurrenceEnd.afterCount(count),
-      ]) {
+      for (final ending in endingsOf(endDate, count)) {
         final series = seriesOf(rule, ending, cancelled, moved);
         final last = baseLastDayOf(series);
         final through = last == null ? first + 800 : last + 30;
@@ -208,6 +226,42 @@ void main() {
       }
     }
     expect(mismatches, isEmpty);
+  });
+
+  test("SQ3 a series of each kind and of a host's kind, never ending, ending "
+      "on a date and after a count, counts before each of five dates the "
+      "dates recorded for it, its cancelled and moved dates among them", () {
+    // One row per kind of `kinds` and ending of `endingsOf`, in order: the
+    // count before each of `countedDates`.
+    const expected = <List<int>>[
+      <int>[0, 1, 30, 200, 819],
+      <int>[0, 1, 20, 20, 20],
+      <int>[0, 1, 10, 10, 10],
+      <int>[0, 1, 10, 58, 234],
+      <int>[0, 1, 10, 13, 13],
+      <int>[0, 1, 7, 7, 7],
+      <int>[0, 1, 2, 14, 54],
+      <int>[0, 1, 2, 8, 8],
+      <int>[0, 1, 2, 6, 6],
+      <int>[0, 1, 3, 14, 54],
+      <int>[0, 1, 3, 7, 7],
+      <int>[0, 1, 3, 5, 5],
+      <int>[0, 1, 1, 2, 5],
+      <int>[0, 1, 1, 2, 4],
+      <int>[0, 1, 1, 2, 4],
+      <int>[0, 1, 5, 29, 117],
+      <int>[0, 1, 5, 9, 9],
+      <int>[0, 1, 5, 8, 8],
+    ];
+    final answers = <List<int>>[
+      for (final (:rule, :cancelled, :moved, :endDate, :count) in kinds)
+        for (final ending in endingsOf(endDate, count))
+          <int>[
+            for (final date in countedDates)
+              seriesOf(rule, ending, cancelled, moved).countBefore(date),
+          ],
+    ];
+    expect(answers, expected);
   });
 
   test("SQ2 a weekly series' count examines the first week and the week "
