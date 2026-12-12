@@ -347,13 +347,18 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `fromReader` rule within the availability the reader holds, and its
   booking windows bound, and answers the slots in the order of their
   starts, ties in the query's resource order. It reads in rounds through the reader's
-  own members: it prefetches the unread days it searches and those the
-  booking rules' ranges hold and waits on them, runs again after each
-  wait or a zone change, answers a stale day over the entries the reader
-  holds while its `prefetch` reads it again, and fails at once, sending no
-  read, where a day it needs is `readFailed`, read or unread, with the
-  error of the earliest such day's mark, until a `retry`, a `show` or a
-  `refresh` reads it again; it changes no mark.
+  own members, and only the days its answer needs: each round searches the
+  read days from its first day up to the first it cannot, and where they
+  hold fewer slots than the query's count, prefetches from that day over a
+  run of days that doubles at each such read, a week at first, and waits
+  on it; it prefetches the unread days the booking rules' ranges hold and
+  waits on them too, runs again after each wait or a zone change, answers
+  a stale day it searches over the entries the reader holds while its
+  `prefetch` reads it again, and fails at once, sending no read, where a
+  day it needs is `readFailed`, read or unread, with the error of the
+  earliest such day's mark, until a `retry`, a `show` or a `refresh` reads
+  it again; a failed day after the last its answer needs fails nothing.
+  It changes no mark.
 - **The in-memory store** holds the entries the host gives it, and is
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do

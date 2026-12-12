@@ -1489,4 +1489,46 @@ void main() {
       expect(debugOverlapCandidateCount - candidates, 2);
     },
   );
+  test("SR15 a search reads on only while it lacks slots: a failed day past "
+      "the days its answer needs fails nothing and is not read, and each "
+      "read on spans twice the days of the one before", () async {
+    final source = FakeDataSource();
+    final store = heldStore(source);
+    final rules = rulesOf(<CalendarEditPolicy<String>>[availabilityOfA]);
+    // Day 60, a Friday in June, read and failed.
+    store.prefetch(dayOf(60), dayOf(60));
+    readsOf(source).single.fail("far");
+    await settle();
+    expect(store.readFailed(dayOf(60)), isTrue);
+
+    final one = follow(searchOf(store, rules).searchSlots(queryOfA(days: 200)));
+    await settle();
+    expect(readsOf(source).skip(1).map(spanOf), <(String, String)>[
+      ("2026-04-21", "2026-04-27"),
+    ]);
+    readsOf(source).last.succeed(<CalendarEntry<String>>[]);
+    await settle();
+    expect(one.error, isNull);
+    expect(one.slots, <CalendarSlot>[slotOf(on(1, 9), on(1, 9, 45), stylistA)]);
+
+    // A week from Tuesday holds five workdays of 30 starts each, every 15
+    // minutes from 09:00 to 16:15, so a 151st slot lies past it.
+    final emptySource = FakeDataSource();
+    final empty = heldStore(emptySource);
+    final many = follow(
+      searchOf(empty, rules).searchSlots(queryOfA(days: 200, count: 151)),
+    );
+    await settle();
+    readsOf(emptySource).single.succeed(<CalendarEntry<String>>[]);
+    await settle();
+    expect(readsOf(emptySource).map(spanOf), <(String, String)>[
+      ("2026-04-21", "2026-04-27"),
+      ("2026-04-28", "2026-05-11"),
+    ]);
+    readsOf(emptySource).last.succeed(<CalendarEntry<String>>[]);
+    await settle();
+    expect(many.error, isNull);
+    expect(many.slots, hasLength(151));
+    expect(many.slots!.last, slotOf(on(8, 9), on(8, 9, 45), stylistA));
+  });
 }

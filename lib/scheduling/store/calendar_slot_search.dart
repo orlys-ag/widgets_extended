@@ -229,17 +229,22 @@ final class CalendarSlot {
 /// shows on the day, whatever it is booked on, so one resource's booking
 /// leaves no other resource free at its time.
 ///
-/// It reads what it needs through [reader]: the unread days it searches,
-/// and those the booking rules' ranges hold, it reads with
-/// `CalendarEntryReader.prefetch` and waits on, failing with the error of
-/// a read that fails; the stale ones it reads again and answers over the
+/// It reads what it needs through [reader], and no day past those: it
+/// searches the read days from the first it searches up to the first it
+/// cannot, and only where they hold fewer than the query's count of slots
+/// does it read on, with `CalendarEntryReader.prefetch`, from that day
+/// over a run of days that doubles at each such read, a week at first,
+/// and waits on that day; the unread days the booking rules' ranges hold
+/// it reads and waits on too, failing with the error of a read that
+/// fails; the stale days it searches it reads again and answers over the
 /// entries [reader] holds meanwhile. A day it needs whose read failed
 /// (`CalendarEntryReader.readFailed`), whether [reader] read it before or
 /// not, fails the search at once with that read's error
 /// (`CalendarEntryReader.loadErrorOf`, or a [StateError] where it holds
 /// none), and sends no read, until `CalendarEntryReader.retry` reads it
-/// again. A search changes no mark, so a caller may search from a build or
-/// at each notify of [reader].
+/// again; a failed day after the last day the answer needs fails nothing.
+/// A search changes no mark, so a caller may search from a build or at
+/// each notify of [reader].
 ///
 /// Each call holds nothing past its future. [reader] stays undisposed until
 /// the future completes: a reader disposed while the search waits on a
@@ -295,10 +300,16 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
         );
   }
 
-  /// The search in rounds: each reads the reader's zone and the time, and
-  /// tests the days it searches; reads and waits on the unread ones, reads
-  /// the stale ones again, and otherwise runs a pass, which records the
-  /// days the rules' ranges hold that are unread or failed; a round after
+  /// The days a search first reads on from a day it cannot search, which
+  /// doubles at each read on.
+  static const int _firstReadDays = 7;
+
+  /// The search in rounds: each reads the reader's zone and the time,
+  /// reads again the stale days of the read run from the first day it
+  /// searches, and runs a pass over that run, which records the days the
+  /// rules' ranges hold that are unread or failed; then reads and waits on
+  /// those, or where the pass found fewer slots than the query's count,
+  /// reads on from the day after the run and waits on it; a round after
   /// each wait.
   Future<List<CalendarSlot>> _search(CalendarSlotQuery query) async {
     final step = query.slotMinutes;
@@ -312,6 +323,7 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
     final recorder = _SearchReader<T>(reader);
     final firstAsked = CalendarDates.dayNumber(query.from);
     final lastAsked = firstAsked + query.days - 1;
+    var readDays = _firstReadDays;
     while (true) {
       final zone = reader.zone;
       final now = _nowOn(zone);
@@ -323,47 +335,36 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
       if (first > lastAsked) {
         return const <CalendarSlot>[];
       }
-      int? firstUnread;
-      int? lastUnread;
-      int? firstToRead;
-      int? lastToRead;
-      for (var number = first; number <= lastAsked; number++) {
-        final day = dayOf(number);
-        if (reader.readFailed(day)) {
-          throw _failureOf(day);
+      // The last day of the run of days from [first] that the reader has
+      // read and holds unfailed.
+      int lastOfRun() {
+        var last = first - 1;
+        while (last < lastAsked) {
+          final day = dayOf(last + 1);
+          if (!reader.isRead(day) || reader.readFailed(day)) {
+            break;
+          }
+          last++;
         }
-        final unread = !reader.isRead(day);
-        if (unread) {
-          firstUnread ??= number;
-          lastUnread = number;
-        }
-        if (unread || reader.isStale(day)) {
-          firstToRead ??= number;
-          lastToRead = number;
+        return last;
+      }
+
+      var last = lastOfRun();
+      int? firstStale;
+      int? lastStale;
+      for (var number = first; number <= last; number++) {
+        if (reader.isStale(dayOf(number))) {
+          firstStale ??= number;
+          lastStale = number;
         }
       }
-      if (firstToRead != null) {
-        final readFirst = dayOf(firstToRead);
-        final readLast = dayOf(lastToRead!);
-        void ask() {
-          reader.prefetch(readFirst, readLast);
-        }
-
-        if (firstUnread != null) {
-          await _wait(firstUnread, lastUnread!, zone, ask);
-          continue;
-        }
-        ask();
+      if (firstStale != null) {
+        reader.prefetch(dayOf(firstStale), dayOf(lastStale!));
         // A read the source fails within the call marks the days it reads.
-        for (var number = first; number <= lastAsked; number++) {
-          final day = dayOf(number);
-          if (reader.readFailed(day)) {
-            throw _failureOf(day);
-          }
-        }
+        last = lastOfRun();
       }
       recorder.clear();
-      final slots = _pass(query, rules, now, zone, first, lastAsked, recorder);
+      final slots = _pass(query, rules, now, zone, first, last, recorder);
       if (recorder.failed.isNotEmpty) {
         throw _failureOf(dayOf(recorder.failed.reduce(math.min)));
       }
@@ -375,7 +376,20 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
         });
         continue;
       }
-      return slots;
+      if (slots.length >= query.count || last >= lastAsked) {
+        return slots;
+      }
+      // The answer needs the day after the run, which is unread or failed.
+      final next = last + 1;
+      final nextDay = dayOf(next);
+      if (reader.readFailed(nextDay)) {
+        throw _failureOf(nextDay);
+      }
+      final readLast = dayOf(math.min(lastAsked, next + readDays - 1));
+      readDays *= 2;
+      await _wait(next, next, zone, () {
+        reader.prefetch(nextDay, readLast);
+      });
     }
   }
 
