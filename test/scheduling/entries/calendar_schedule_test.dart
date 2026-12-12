@@ -754,31 +754,49 @@ void main() {
       );
     });
 
-    test("CS24 a plain UTC schedule is measured on UTC's clock and holds no "
-        "pass, and an end at a UTC midnight reads as minute 0 of its "
-        "day", () {
-      final plain = CalendarSchedule.of(
-        DateTime.utc(2026, 11, 1, 1, 30),
-        DateTime.utc(2026, 11, 1, 3),
-        isAllDay: false,
-      );
-      // The same instants on package timezone's UTC, whose pass reads by
-      // its own clock.
+    test("CS24 a plain UTC start or end names no clock and is refused, "
+        "naming it; times on package timezone's UTC are read on its "
+        "clock", () {
       final zoned = CalendarSchedule.of(
         tz.TZDateTime(tz.UTC, 2026, 11, 1, 1, 30),
         tz.TZDateTime(tz.UTC, 2026, 11, 1, 3),
         isAllDay: false,
       );
-      expect((plain.lengthMinutes, plain), (90, zoned));
-      final toMidnight = CalendarSchedule.of(
-        DateTime.utc(2026, 4, 22, 22),
-        DateTime.utc(2026, 4, 23),
-        isAllDay: false,
-      );
-      expect(
-        (toMidnight.endDay, toMidnight.endMinute),
-        (DateTime(2026, 4, 23), 0),
-      );
+      expect(zoned.lengthMinutes, 90);
+      Matcher refusing(String name) {
+        return throwsA(
+          isArgumentError.having(
+            (error) {
+              return error.name;
+            },
+            "name",
+            name,
+          ),
+        );
+      }
+
+      expect(() {
+        CalendarSchedule.of(
+          DateTime.utc(2026, 11, 1, 1, 30),
+          DateTime(2026, 11, 1, 3),
+          isAllDay: false,
+        );
+      }, refusing("start"));
+      expect(() {
+        // A day after the start on every clock, so the end is after it.
+        CalendarSchedule.of(
+          DateTime(2026, 11, 1, 1, 30),
+          DateTime.utc(2026, 11, 2, 12),
+          isAllDay: false,
+        );
+      }, refusing("end"));
+      expect(() {
+        CalendarSchedule.of(
+          DateTime.utc(2026, 4, 22),
+          DateTime.utc(2026, 4, 23),
+          isAllDay: true,
+        );
+      }, refusing("start"));
     });
 
     test("CS25 a new start minute the clock skips keeps the length in wall "

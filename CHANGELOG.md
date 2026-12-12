@@ -1294,8 +1294,16 @@ first time, so under 00:00-00:30 an entry on America/Havana's clock from
 the minute the day's clock starts at.
 - Fix: `CalendarDates.isLaterOccurrence` answered true for a plain UTC
 `DateTime` wherever the device's offset is not zero, reading its UTC fields
-as a wall time on the device's clock; it now answers false, as a UTC clock
-reads every time once. On the device's clock, `CalendarDates.timeAtWallMinute`,
+as a wall time on the device's clock. A plain UTC `DateTime` names no clock
+the calendar reads, the device's or a zone's, so each helper that reads the
+clock a time chooses now throws an `ArgumentError` naming it:
+`CalendarDates.isLaterOccurrence`, `isDayStart`, `clockGoesBackOn`,
+`firstWallMinuteNotBefore`, `lastWallMinuteNotAfter` and
+`rangeEndAtWallMinute`'s start, `CalendarSchedule.of`,
+`CalendarDayHours.holdsTimes` of a timed range, and `CalendarAvailability`'s
+`rangesOn` and, where it names no zone, `holds`; an availability naming a
+zone reads any time's instant on that zone's clock. `CalendarNow` still
+takes a UTC time as its local time. On the device's clock, `CalendarDates.timeAtWallMinute`,
 `endAtWallMinute`, `rangeEndAtWallMinute`, `firstWallMinuteNotBefore` and
 `lastWallMinuteNotAfter` read a plain UTC `from` by its UTC fields, so in a
 stretch the clock repeats they could pick the other occurrence; they now

@@ -29,11 +29,13 @@ final class CalendarEarliestStart {
   ///
   /// Throws an [ArgumentError], in every build, naming `day` for a [day]
   /// that is not the start of its day on its clock
-  /// ([CalendarDates.isDayStart]), a plain UTC one included.
+  /// ([CalendarDates.isDayStart]), and for a plain UTC one, which names no
+  /// clock.
   CalendarEarliestStart(this.day, DateTime? earliest)
     : earliest = earliest == null
           ? null
-          : CalendarDates.inZone(earliest, zone: zoneOf(day)) {
+          : CalendarDates.inZone(earliest, zone: zoneOf(day, "day")) {
+    refusePlainUtc(day, "day");
     if (!CalendarDates.isDayStart(day)) {
       throw ArgumentError.value(
         day,

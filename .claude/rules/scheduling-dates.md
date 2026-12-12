@@ -65,3 +65,10 @@ The contract of the dates layer. The layer's imports are in `scheduling.md`'s ta
   that hold their bodies. A helper the barrel does not offer is internal: a
   top-level declaration the barrel does not show, or a private static of
   `CalendarDates`.
+- **Clocks.** A time is read on the clock it chooses, a `TZDateTime`'s
+  zone's or, for a plain local time, the device's, or on the clock of a
+  zone a helper is given, which reads any time's instant. A plain UTC
+  `DateTime` names no clock: each helper that reads the offsets of the
+  clock a time chooses throws an `ArgumentError` naming it, in every build.
+  A helper that reads only a date's year, month and day, such as
+  `dayNumber`, reads no clock.

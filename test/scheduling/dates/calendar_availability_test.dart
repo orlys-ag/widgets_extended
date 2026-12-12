@@ -661,6 +661,51 @@ void main() {
       extra.hours.add(stretch(13, 14));
     }, throwsUnsupportedError);
   });
+
+  test("AV9 a plain UTC time names no clock: an availability naming no zone "
+      "refuses it as a start or a day, naming it, and one naming a zone "
+      "reads its instants on that zone's clock", () {
+    final newYork = tz.getLocation("America/New_York");
+    final weekly = CalendarWeeklyHours(
+      monday: <CalendarDayHours>[stretch(9, 17)],
+    );
+    final zoneless = CalendarAvailability(weekly: weekly);
+    final zoned = CalendarAvailability(weekly: weekly, zone: newYork);
+    Matcher refusing(String name) {
+      return throwsA(
+        isArgumentError.having(
+          (error) {
+            return error.name;
+          },
+          "name",
+          name,
+        ),
+      );
+    }
+
+    // Monday 2026-04-20 at 14:00 and 15:00 UTC, 10:00 and 11:00 in New
+    // York; 09:00 and 10:00 UTC are 05:00 and 06:00 there.
+    expect(() {
+      zoneless.holds(
+        DateTime.utc(2026, 4, 20, 14),
+        DateTime.utc(2026, 4, 20, 15),
+      );
+    }, refusing("start"));
+    expect(() {
+      zoneless.rangesOn(DateTime.utc(2026, 4, 20));
+    }, refusing("day"));
+    expect(() {
+      zoned.rangesOn(DateTime.utc(2026, 4, 20));
+    }, refusing("day"));
+    expect(
+      zoned.holds(DateTime.utc(2026, 4, 20, 14), DateTime.utc(2026, 4, 20, 15)),
+      isTrue,
+    );
+    expect(
+      zoned.holds(DateTime.utc(2026, 4, 20, 9), DateTime.utc(2026, 4, 20, 10)),
+      isFalse,
+    );
+  });
 }
 
 /// A host's exception kind: the date's stretches cut at 13:00, recording
