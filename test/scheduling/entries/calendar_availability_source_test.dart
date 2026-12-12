@@ -143,4 +143,41 @@ void main() {
       isTrue,
     );
   });
+
+  test("SA3 the doc of each readAvailability says each repeating entry is "
+      "answered whole, with its first date and its ending", () {
+    final lines = File(
+      sourcePath,
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final declarations = <int>[
+      for (var index = 0; index < lines.length; index++)
+        if (lines[index].trimLeft().startsWith(
+          "Future<CalendarSourceAvailability> readAvailability(",
+        ))
+          index,
+    ];
+    // Setup sanity: the scan finds the device and the zoned source's reads.
+    expect(declarations, hasLength(2));
+    for (final declaration in declarations) {
+      final doc = <String>[];
+      var at = declaration - 1;
+      while (lines[at].trimLeft().startsWith("///")) {
+        doc.insert(0, lines[at].trimLeft().substring(3).trim());
+        at--;
+      }
+      final text = doc
+          .where((line) {
+            return line.isNotEmpty;
+          })
+          .join(" ");
+      expect(
+        text,
+        contains("[CalendarRepeatingHours]"),
+        reason: "$declaration",
+      );
+      expect(text, contains("whole"), reason: "$declaration");
+      expect(text, contains("first date"), reason: "$declaration");
+      expect(text, contains("ending"), reason: "$declaration");
+    }
+  }, skip: true);
 }
