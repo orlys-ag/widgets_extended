@@ -592,7 +592,11 @@ final class CalendarEditRules<T> {
   /// is not free for a create booking a resource, as a booking rule's range
   /// over that day is refused as unread. The
   /// entry [excludedId] names, a stored entry the create's times change,
-  /// is never tested, by the overlap test or by a rule's reads.
+  /// is never tested, by the overlap test or by a rule's reads. Where
+  /// [changing] is given, the search is for a slot of that stored entry's
+  /// change: each candidate carries it, so [policy] and [bookingRules]
+  /// answer each slot as they answer that change, and it is never tested,
+  /// as [excludedId] would name it.
   ///
   /// Where [now] is given and [bookingRules] is not empty, a slot
   /// [admitsBooking] refuses is passed over, asked after the overlap test
@@ -603,7 +607,8 @@ final class CalendarEditRules<T> {
   /// With no [now] no rule is asked. Each slot tested builds at most one
   /// candidate, shared by its overlap and rule asks.
   ///
-  /// Where it asks the rules, a slot whose start the
+  /// Where it asks the rules for a create, with no [changing], a slot whose
+  /// start the
   /// [CalendarAvailabilityRule]s and [CalendarBookingWindowRule]s among
   /// [bookingRules] refuse is passed over before anything is asked of it,
   /// [admits] included, as those rules refuse it whatever its end: one
@@ -634,6 +639,7 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T>? booked,
     CalendarNow? now,
     String? excludedId,
+    CalendarEntry<T>? changing,
   }) {
     return _firstSlot(
       start,
@@ -649,6 +655,7 @@ final class CalendarEditRules<T> {
       booked: booked,
       now: now,
       excludedId: excludedId,
+      changing: changing,
     );
   }
 
@@ -670,6 +677,7 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T>? booked,
     CalendarNow? now,
     String? excludedId,
+    CalendarEntry<T>? changing,
     DateTime? lastStart,
     bool takesShared = true,
   }) {
@@ -693,6 +701,7 @@ final class CalendarEditRules<T> {
       }
     }
     final created = resources ?? const <CalendarResource>{};
+    final excluded = changing?.id ?? excludedId;
     final ruled = now != null && bookingRules.isNotEmpty;
     final ruleReader = !ruled
         ? null
@@ -702,12 +711,15 @@ final class CalendarEditRules<T> {
                 first: start.day,
                 last: start.day,
               );
-    // The starts the module's availability and window rules leave the
+    // The starts the module's availability and window rules leave a
     // create, the availability rules reading [ruleReader]'s availability
-    // where they read a reader: they refuse each slot from any other start,
-    // whatever its end, so the walk passes over such a slot unasked, and a
-    // day they leave no start on holds no slot.
-    final windows = ruled
+    // where they read a reader: they refuse each slot of a create from any
+    // other start, whatever its end, so the walk passes over such a slot
+    // unasked, and a day they leave no start on holds no slot. A change
+    // keeping its start or its times asks them less, so a change's walk
+    // asks them at each slot.
+    final prefilters = ruled && changing == null;
+    final windows = prefilters
         ? availabilityWindowsOf(
             bookingRules,
             created,
@@ -715,7 +727,7 @@ final class CalendarEditRules<T> {
             reader: ruleReader,
           )
         : null;
-    final bounds = ruled
+    final bounds = prefilters
         ? bookingWindowBoundsOf(bookingRules, created, now)
         : null;
     final noticeFloor = bounds?.noticeFloor;
@@ -750,13 +762,14 @@ final class CalendarEditRules<T> {
       return candidate ??= CalendarOverlapCandidate<T>(
         start: slotStart,
         end: slotEnd,
+        entry: changing,
         resources: created,
       );
     }
 
     // Whether [other] blocks the slot: true ends the test there.
     bool blocks(CalendarEntry<T> other) {
-      if (excludedId != null && other.id == excludedId) {
+      if (excluded != null && other.id == excluded) {
         return false;
       }
       if (!NoOverlapsPolicy.rangeSharesTime(slotStart, slotEnd, other)) {
@@ -811,7 +824,7 @@ final class CalendarEditRules<T> {
           return false;
         }
         if (ruleReader != null &&
-            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excludedId)) {
+            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excluded)) {
           return false;
         }
         if (sharesAllowed) {

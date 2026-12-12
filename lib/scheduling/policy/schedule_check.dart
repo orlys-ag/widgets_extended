@@ -338,7 +338,7 @@ final class CalendarScheduleCheck<T> {
       resources: resources,
       booked: booked,
       now: now,
-      excludedId: id,
+      changing: stored,
       from: from,
       occurrence: occurrence,
       elapsedMinutes: schedule.lengthMinutes,

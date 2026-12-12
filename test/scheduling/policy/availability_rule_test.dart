@@ -761,6 +761,41 @@ void main() {
     );
   });
 
+  test("WN4 the next free range of a change that moved its start inside "
+      "the notice is the first the check admits: one at the stored start, "
+      "which asks the window nothing, before the notice's floor", () {
+    final window = CalendarBookingWindowRule<String>(
+      resources: <CalendarResource, CalendarBookingWindow>{
+        stylistA: CalendarBookingWindow(notice: const Duration(hours: 1)),
+      },
+    );
+    final rules = rulesOf(window);
+    final stored = booking("a", on(0, 10), on(0, 11), <CalendarResource>{
+      stylistA,
+    });
+    final store = storeOf(<CalendarEntry<String>>[stored]);
+    final nineThirty = CalendarNow(time: on(0, 9, 30), today: on(0, 0));
+    CalendarScheduleCheck<String> checkFrom(DateTime start) {
+      return CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(start, on(0, 11), isAllDay: false),
+        rules: rules,
+        now: nineThirty,
+        entry: stored,
+        resources: <CalendarResource>{stylistA},
+        booked: store,
+      );
+    }
+
+    final moved = checkFrom(on(0, 9, 45));
+    // Setup sanity: the moved start lies inside the notice.
+    expect(moved.problems, const <CalendarScheduleProblem>[
+      CalendarScheduleTooSoon(stylistA, Duration(hours: 1)),
+    ]);
+    final free = CalendarSchedule.of(on(0, 10), on(0, 11, 15), isAllDay: false);
+    expect(moved.nextFree, free);
+    expect(moved.withSchedule(free).admitted, isTrue);
+  });
+
   test("AR7 firstSlot, told the time, builds no candidate for a slot whose "
       "start the availability or the window rule refuses: none on a day "
       "they close, one from A's first available slot, one from B's notice, "
