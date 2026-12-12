@@ -416,23 +416,11 @@ final class CalendarEditRules<T> {
     if (range == null) {
       return null;
     }
-    final last = CalendarDates.lastDayNumberOf(range.start, range.end);
-    DateTime? firstUnread;
-    DateTime? lastUnread;
-    for (
-      var day = CalendarDates.dateOnly(range.start);
-      CalendarDates.dayNumber(day) <= last;
-      day = CalendarDates.addDays(day, 1)
-    ) {
-      if (!booked.isRead(day)) {
-        firstUnread ??= day;
-        lastUnread = day;
-      }
-    }
-    if (firstUnread != null) {
+    final unread = unreadDaysOf(booked, range.start, range.end);
+    if (unread != null) {
       return CalendarBookingAnswer(
         refusals: <CalendarScheduleProblem>[
-          CalendarScheduleUnreadDays(firstUnread, lastUnread!),
+          CalendarScheduleUnreadDays(unread.first, unread.last),
         ],
       );
     }
@@ -599,7 +587,10 @@ final class CalendarEditRules<T> {
   /// only those booked on [resources]: those [booked] visits over the slot
   /// (`CalendarBookingReader.visitBooked`), or with no [booked] those of
   /// [clearOf] booked on one of them; every other entry is absent to the
-  /// search, so a create booked on no resource takes the first slot. The
+  /// search, so a create booked on no resource takes the first slot. A
+  /// slot on a day [booked] has not read ([CalendarBookingReader.isRead])
+  /// is not free for a create booking a resource, as a booking rule's range
+  /// over that day is refused as unread. The
   /// entry [excludedId] names, a stored entry the create's times change,
   /// is never tested, by the overlap test or by a rule's reads.
   ///
@@ -809,7 +800,9 @@ final class CalendarEditRules<T> {
         final blocked = !byResource
             ? clearOf.any(blocks)
             : booked != null
-            ? booked.visitBooked(created, start, end, blocks)
+            ? created.isNotEmpty &&
+                  (unreadDaysOf(booked, start, end) != null ||
+                      booked.visitBooked(created, start, end, blocks))
             : clearOf.any(blocksBooked);
         if (blocked) {
           return false;

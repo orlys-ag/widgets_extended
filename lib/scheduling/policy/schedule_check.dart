@@ -158,7 +158,12 @@ final class CalendarScheduleCheck<T> {
   /// skipped, end skipped, outside the hours; for a new entry past day or
   /// before the earliest start, and for a stored one the policy's refusals
   /// of the change in the order it gives them
-  /// ([CalendarEditPolicy.refusalsOf]); then each refused overlap; then,
+  /// ([CalendarEditPolicy.refusalsOf]); then, for a timed schedule booking
+  /// a resource whose overlap questions read through [booked], where it
+  /// has not read a day of the schedule's times, a
+  /// [CalendarScheduleUnreadDays] of the first and the last such day, as a
+  /// booking rule's range over them is refused; then each refused overlap,
+  /// of the entries it has read; then,
   /// for a timed schedule where [timesChecked], the refusals of the rules'
   /// booking rules ([CalendarEditRules.bookingAnswerOf]) in their order,
   /// read through [booked], or with none through a
@@ -297,7 +302,8 @@ final class CalendarScheduleCheck<T> {
   /// The search books [resources], so where the rules'
   /// [CalendarEditRules.refusesOverlapsByResource] the other entries it
   /// tests, as [overlaps] reads them, are only those booked on them, never
-  /// the stored entry at its stored times.
+  /// the stored entry at its stored times, and a range on a day [booked]
+  /// has not read is not free where it books a resource.
   late final CalendarSchedule? nextFree = _findNextFree();
 
   CalendarSchedule? _findNextFree() {
@@ -549,6 +555,17 @@ final class CalendarScheduleCheck<T> {
       );
     }
 
+    final bookedReader = booked;
+    if (!isAllDay &&
+        !rules.allowsOverlaps &&
+        rules.refusesOverlapsByResource &&
+        bookedReader != null &&
+        resources.isNotEmpty) {
+      final unread = unreadDaysOf(bookedReader, times.start, times.end);
+      if (unread != null) {
+        found.add(CalendarScheduleUnreadDays(unread.first, unread.last));
+      }
+    }
     if (!rules.allowsOverlaps && overlaps.isNotEmpty) {
       for (final other in overlaps) {
         if (!policy.mayOverlap(candidateOfTimes(), other)) {
