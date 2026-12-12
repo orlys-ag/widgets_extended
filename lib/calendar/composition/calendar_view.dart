@@ -24,7 +24,6 @@ import 'calendar_card.dart';
 import 'calendar_card_controller.dart';
 import 'calendar_header.dart';
 import 'calendar_theme_extension.dart';
-import 'material_app_localizations_fallback.dart';
 
 part 'calendar_controller.dart';
 
@@ -2011,7 +2010,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     if (_themes.hasTheme && !_themes.hasMaterial) {
       content = Material(type: MaterialType.transparency, child: content);
     }
-    return MaterialAppLocalizationsFallback(child: content);
+    return content;
   }
 }
 

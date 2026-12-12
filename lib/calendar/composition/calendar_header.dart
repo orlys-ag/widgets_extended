@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 
 import '../presentation/calendar_localizations.dart';
 import '../presentation/calendar_theme.dart';
+import 'material_app_localizations_fallback.dart';
 
 /// A view of a `CalendarView`: Agenda's month over a list of its days,
 /// Day's timed grid of one day under the week strip, Week's timed grid of
@@ -403,38 +404,40 @@ class CalendarHeader extends StatelessWidget {
           MergeSemantics(
             child: Semantics(
               value: _viewLabel(strings, details.view),
-              child: PopupMenuButton<CalendarViewKind>(
-                key: calendarViewButtonKey,
-                tooltip: strings.viewMenuTooltip,
-                initialValue: details.view,
-                color: theme.surface,
-                icon: Icon(_viewIcon(details.view)),
-                iconColor: theme.text,
-                style: _roundButton,
-                onSelected: details.onSelectView,
-                itemBuilder: (context) {
-                  return <PopupMenuEntry<CalendarViewKind>>[
-                    for (final value in details.views)
-                      PopupMenuItem<CalendarViewKind>(
-                        value: value,
-                        child: Row(
-                          children: <Widget>[
-                            Icon(_viewIcon(value), color: theme.text),
-                            const SizedBox(width: 12.0),
-                            Flexible(
-                              child: Text(
-                                _viewLabel(strings, value),
-                                // The menu's own label style sets the
-                                // size; the colour is the calendar's, on
-                                // the calendar's surface.
-                                style: TextStyle(color: theme.text),
+              child: MaterialAppLocalizationsFallback(
+                child: PopupMenuButton<CalendarViewKind>(
+                  key: calendarViewButtonKey,
+                  tooltip: strings.viewMenuTooltip,
+                  initialValue: details.view,
+                  color: theme.surface,
+                  icon: Icon(_viewIcon(details.view)),
+                  iconColor: theme.text,
+                  style: _roundButton,
+                  onSelected: details.onSelectView,
+                  itemBuilder: (context) {
+                    return <PopupMenuEntry<CalendarViewKind>>[
+                      for (final value in details.views)
+                        PopupMenuItem<CalendarViewKind>(
+                          value: value,
+                          child: Row(
+                            children: <Widget>[
+                              Icon(_viewIcon(value), color: theme.text),
+                              const SizedBox(width: 12.0),
+                              Flexible(
+                                child: Text(
+                                  _viewLabel(strings, value),
+                                  // The menu's own label style sets the
+                                  // size; the colour is the calendar's, on
+                                  // the calendar's surface.
+                                  style: TextStyle(color: theme.text),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ];
-                },
+                    ];
+                  },
+                ),
               ),
             ),
           ),
