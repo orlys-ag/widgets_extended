@@ -14,6 +14,10 @@ const int _msPerDay = Duration.millisecondsPerDay;
 /// later year is past every date a series can be read on.
 const int _lastYear = 275759;
 
+/// The day number of the first day of the year after [_lastYear], before
+/// which every date a monthly or yearly kind makes lies.
+final int _pastLastYear = _dayOf(_lastYear + 1, 1, 1);
+
 /// The months of one Gregorian cycle, after which the calendar's dates and
 /// weekdays repeat: 400 years of 146097 days, 20871 whole weeks.
 const int _cycleMonths = 4800;
@@ -32,6 +36,21 @@ const List<String> _weekdayNames = <String>[
   "Sa",
   "Su",
 ];
+
+/// The periods the five kinds' `firstDayFrom` and `countBefore` have
+/// examined, in a debug build: a [CalendarDailyRecurrence] one per call
+/// that answers or counts, a [CalendarWeeklyRecurrence] each week whose
+/// days it scans, and the monthly and yearly kinds each candidate month or
+/// year whose date they compute. Tests read differences.
+int debugRecurrencePeriodCount = 0;
+
+/// Adds one to [debugRecurrencePeriodCount] in a debug build.
+void noteRecurrencePeriod() {
+  assert(() {
+    debugRecurrencePeriodCount++;
+    return true;
+  }());
+}
 
 /// The UTC midnight of the day numbered [day], read by its year, month and
 /// day.
@@ -65,17 +84,24 @@ int _firstPeriodFrom(int index, int interval) {
   return (index + interval - 1) ~/ interval;
 }
 
+/// The year of the month [monthIndex], floored, so a month before year 0
+/// keeps its year.
+int _yearOfMonthIndex(int monthIndex) {
+  return (monthIndex - monthIndex % 12) ~/ 12;
+}
+
 /// The first day number from the day numbered `from` on, `from` being the
-/// later of `first` and `day`, that a monthly kind makes in the month of
-/// [monthIndex]: [dateIn] answers the kind's day of that month, null where
-/// the month has none. It tries one cycle of [interval]'s candidate months
-/// past the first, after which their dates repeat, and answers null where
-/// none holds the date or the candidates pass the dates `DateTime` holds.
+/// later of [first] and [day], that a monthly kind makes for a series
+/// first on [first]: [dayIn] answers the kind's day of a month, 1 to 31,
+/// null where the month has none. It tries one cycle of [interval]'s
+/// candidate months past the first, after which their days repeat, and
+/// answers null where none holds the day or the candidates pass the dates
+/// `DateTime` holds.
 int? _firstMonthlyDay(
   int first,
   int day,
   int interval,
-  int? Function(int year, int month) dateIn,
+  int? Function(int year, int month) dayIn,
 ) {
   final from = day > first ? day : first;
   final firstDate = _dateOf(first);
@@ -86,28 +112,98 @@ int? _firstMonthlyDay(
   final start = _firstPeriodFrom(fromMonth - firstMonth, interval);
   for (var period = start; period <= start + cycle; period++) {
     final month = firstMonth + period * interval;
-    // Floored, so a month before year 0 keeps its year.
-    final year = (month - month % 12) ~/ 12;
+    final year = _yearOfMonthIndex(month);
     if (year > _lastYear) {
       return null;
     }
-    final candidate = dateIn(year, month % 12 + 1);
-    if (candidate != null && candidate >= from) {
+    noteRecurrencePeriod();
+    final dayOfMonth = dayIn(year, month % 12 + 1);
+    if (dayOfMonth == null) {
+      continue;
+    }
+    final candidate = _dayOf(year, month % 12 + 1, dayOfMonth);
+    if (candidate >= from) {
       return candidate;
     }
   }
   return null;
 }
 
+/// The dates a monthly kind makes for a series first on [first] before the
+/// day numbered [day], [dayIn] answering its day of a month as for
+/// [_firstMonthlyDay].
+///
+/// The candidate months are period `k`, the month `k * interval` after
+/// [first]'s, from period 0 to the period of the month before [day]. Their
+/// days repeat every `cycle` periods, since `cycle * interval` months are
+/// whole Gregorian cycles, in which month lengths and the weekdays of
+/// month starts repeat; so it examines at most one cycle of them, counts
+/// the whole cycles and the rest from it, and then drops period 0's day
+/// where it lies before [first], and the last period's where it lies in
+/// the month of the day before [day], after that day.
+int _monthlyCountBefore(
+  int first,
+  int day,
+  int interval,
+  int? Function(int year, int month) dayIn,
+) {
+  final before = day < _pastLastYear ? day : _pastLastYear;
+  if (before <= first) {
+    return 0;
+  }
+  final firstDate = _dateOf(first);
+  final lastDate = _dateOf(before - 1);
+  final firstMonth = _monthIndexOf(firstDate.year, firstDate.month);
+  final lastMonth = _monthIndexOf(lastDate.year, lastDate.month);
+  final periods = (lastMonth - firstMonth) ~/ interval + 1;
+  final cycle = _cycleMonths ~/ interval.gcd(_cycleMonths);
+  final examined = periods < cycle ? periods : cycle;
+  final rest = periods % cycle;
+  final lastPeriod = (periods - 1) % cycle;
+  var made = 0;
+  var madeInRest = 0;
+  int? firstPeriodDay;
+  int? lastPeriodDay;
+  for (var period = 0; period < examined; period++) {
+    final month = firstMonth + period * interval;
+    noteRecurrencePeriod();
+    final dayOfMonth = dayIn(_yearOfMonthIndex(month), month % 12 + 1);
+    if (period == 0) {
+      firstPeriodDay = dayOfMonth;
+    }
+    if (period == lastPeriod) {
+      lastPeriodDay = dayOfMonth;
+    }
+    if (dayOfMonth != null) {
+      made++;
+      if (period < rest) {
+        madeInRest++;
+      }
+    }
+  }
+  var count = periods ~/ cycle * made + madeInRest;
+  if (firstPeriodDay != null && firstPeriodDay < firstDate.day) {
+    count--;
+  }
+  final endsInLastMonth = firstMonth + (periods - 1) * interval == lastMonth;
+  if (endsInLastMonth &&
+      lastPeriodDay != null &&
+      lastPeriodDay > lastDate.day) {
+    count--;
+  }
+  return count;
+}
+
 /// A pattern of civil dates a series repeats on: the dates it makes for a
 /// series whose first occurrence is on a given date. A rule is a pattern
 /// alone; the series holds its ending ([CalendarRecurrenceEnd]).
 ///
-/// A host extends it with a kind of its own, implementing [firstDayFrom],
-/// and where its kind can move each date by a number of days exactly,
-/// [shiftedBy]. A rule works on day numbers (`CalendarDates.dayNumber`),
-/// which name civil dates with no clock, so it yields the same dates on
-/// every clock.
+/// A host extends it with a kind of its own, implementing [firstDayFrom];
+/// where its kind can move each date by a number of days exactly,
+/// [shiftedBy]; and where it can count its dates faster than a walk of
+/// [firstDayFrom], [countBefore]. A rule works on day numbers
+/// (`CalendarDates.dayNumber`), which name civil dates with no clock, so it
+/// yields the same dates on every clock.
 abstract base class CalendarRecurrenceRule {
   /// Const, so a host's rule may be const.
   const CalendarRecurrenceRule();
@@ -120,6 +216,43 @@ abstract base class CalendarRecurrenceRule {
   /// An answer is a day on or after [day]: a series expanding a rule that
   /// answers an earlier day throws a [StateError] naming the rule.
   int? firstDayFrom(int first, int day);
+
+  /// How many dates the pattern makes for a series first on the day
+  /// numbered [first], from [first] up to the day numbered [day], [day]
+  /// excluded: 0 for a [day] on or before [first].
+  ///
+  /// By default it walks [firstDayFrom] from [first], asking it nothing
+  /// where [day] is on or before [first], and otherwise asking it at
+  /// [first] and then the day after each date it counts, until an answer
+  /// is null or not before [day]. An answer before the day asked throws a
+  /// [StateError] naming the rule, which ends the walk. Each of the five
+  /// kinds overrides it with the same answers, counting without a walk; a
+  /// host's kind that can count faster overrides it with the same answers
+  /// as the walk.
+  int countBefore(int first, int day) {
+    if (day <= first) {
+      return 0;
+    }
+    var count = 0;
+    var asked = first;
+    while (true) {
+      final answer = firstDayFrom(first, asked);
+      if (answer == null) {
+        return count;
+      }
+      if (answer < asked) {
+        throw StateError(
+          "$this answered the day numbered $answer to the day numbered "
+          "$asked, a day before the one asked",
+        );
+      }
+      if (answer >= day) {
+        return count;
+      }
+      count++;
+      asked = answer + 1;
+    }
+  }
 
   /// The rule that, for a series first on the day `first + days`, makes
   /// exactly each date this rule makes for a series first on `first`,
@@ -152,8 +285,20 @@ final class CalendarDailyRecurrence extends CalendarRecurrenceRule {
 
   @override
   int? firstDayFrom(int first, int day) {
+    noteRecurrencePeriod();
     final from = day > first ? day : first;
     return first + _firstPeriodFrom(from - first, interval) * interval;
+  }
+
+  /// The days from [first] before [day] that lie a whole number of
+  /// [interval]s from [first].
+  @override
+  int countBefore(int first, int day) {
+    if (day <= first) {
+      return 0;
+    }
+    noteRecurrencePeriod();
+    return (day - first + interval - 1) ~/ interval;
   }
 
   /// This rule: each date moved by [days] lies [interval] days from the
@@ -212,6 +357,7 @@ final class CalendarWeeklyRecurrence extends CalendarRecurrenceRule {
     final week = weekdays.weekStartOfDay(from);
     final index = (week - firstWeek) ~/ DateTime.daysPerWeek;
     if (index % interval == 0) {
+      noteRecurrencePeriod();
       for (var at = from; at < week + DateTime.daysPerWeek; at++) {
         if (weekdays.containsDay(at)) {
           return at;
@@ -219,12 +365,58 @@ final class CalendarWeeklyRecurrence extends CalendarRecurrenceRule {
       }
     }
     final next = (index ~/ interval + 1) * interval;
+    noteRecurrencePeriod();
     // The set holds a weekday, so its first in the week is found.
     for (var at = firstWeek + next * DateTime.daysPerWeek; ; at++) {
       if (weekdays.containsDay(at)) {
         return at;
       }
     }
+  }
+
+  /// The days of [weekdays] in the week of [first] from [first] on, in
+  /// each [interval]th week between, and in the week of the day before
+  /// [day] up to that day where that week is an [interval]th: it scans at
+  /// most those two weeks.
+  @override
+  int countBefore(int first, int day) {
+    if (day <= first) {
+      return 0;
+    }
+    final last = day - 1;
+    final firstWeek = weekdays.weekStartOfDay(first);
+    final lastWeek = weekdays.weekStartOfDay(last);
+    final weeks = (lastWeek - firstWeek) ~/ DateTime.daysPerWeek;
+    noteRecurrencePeriod();
+    if (weeks == 0) {
+      return _madeBetween(first, last);
+    }
+    var perWeek = 0;
+    for (var column = 0; column < DateTime.daysPerWeek; column++) {
+      if (weekdays.containsColumn(column)) {
+        perWeek++;
+      }
+    }
+    var count =
+        _madeBetween(first, firstWeek + DateTime.daysPerWeek - 1) +
+        (weeks - 1) ~/ interval * perWeek;
+    if (weeks % interval == 0) {
+      noteRecurrencePeriod();
+      count += _madeBetween(lastWeek, last);
+    }
+    return count;
+  }
+
+  /// The days from the day numbered [from] to the one numbered [to], both
+  /// included, whose weekdays [weekdays] holds.
+  int _madeBetween(int from, int to) {
+    var made = 0;
+    for (var at = from; at <= to; at++) {
+      if (weekdays.containsDay(at)) {
+        made++;
+      }
+    }
+    return made;
   }
 
   /// The rule of each weekday and the week start moved by [days], built
@@ -294,11 +486,19 @@ final class CalendarMonthlyRecurrence extends CalendarRecurrenceRule {
 
   @override
   int? firstDayFrom(int first, int day) {
-    return _firstMonthlyDay(first, day, interval, (year, month) {
-      return this.day <= _daysIn(year, month)
-          ? _dayOf(year, month, this.day)
-          : null;
-    });
+    return _firstMonthlyDay(first, day, interval, _dayInMonth);
+  }
+
+  /// Counts over the candidate months, at most one Gregorian cycle of
+  /// them, whose days `firstDayFrom` reads too.
+  @override
+  int countBefore(int first, int day) {
+    return _monthlyCountBefore(first, day, interval, _dayInMonth);
+  }
+
+  /// [day] where [month] of [year] has it, null where it does not.
+  int? _dayInMonth(int year, int month) {
+    return day <= _daysIn(year, month) ? day : null;
   }
 
   /// The rule of the day [days] later, where this day and that one both
@@ -384,25 +584,36 @@ final class CalendarMonthlyWeekdayRecurrence extends CalendarRecurrenceRule {
 
   @override
   int? firstDayFrom(int first, int day) {
-    return _firstMonthlyDay(first, day, interval, (year, month) {
-      final start = _dayOf(year, month, 1);
-      final length = _daysIn(year, month);
-      if (ordinal > 0) {
-        final firstOfWeekday =
-            start +
-            (weekday - CalendarDates.weekdayColumnOfDay(start)) %
-                DateTime.daysPerWeek;
-        final at = firstOfWeekday + (ordinal - 1) * DateTime.daysPerWeek;
-        return at < start + length ? at : null;
-      }
-      final last = start + length - 1;
-      final lastOfWeekday =
-          last -
-          (CalendarDates.weekdayColumnOfDay(last) - weekday) %
+    return _firstMonthlyDay(first, day, interval, _dayInMonth);
+  }
+
+  /// Counts over the candidate months, at most one Gregorian cycle of
+  /// them, whose days `firstDayFrom` reads too.
+  @override
+  int countBefore(int first, int day) {
+    return _monthlyCountBefore(first, day, interval, _dayInMonth);
+  }
+
+  /// The day of [month] of [year] that is its [ordinal]th [weekday], null
+  /// where the month has no such weekday.
+  int? _dayInMonth(int year, int month) {
+    final start = _dayOf(year, month, 1);
+    final length = _daysIn(year, month);
+    if (ordinal > 0) {
+      final firstOfWeekday =
+          start +
+          (weekday - CalendarDates.weekdayColumnOfDay(start)) %
               DateTime.daysPerWeek;
-      final at = lastOfWeekday - (-ordinal - 1) * DateTime.daysPerWeek;
-      return at >= start ? at : null;
-    });
+      final at = firstOfWeekday + (ordinal - 1) * DateTime.daysPerWeek;
+      return at < start + length ? at - start + 1 : null;
+    }
+    final last = start + length - 1;
+    final lastOfWeekday =
+        last -
+        (CalendarDates.weekdayColumnOfDay(last) - weekday) %
+            DateTime.daysPerWeek;
+    final at = lastOfWeekday - (-ordinal - 1) * DateTime.daysPerWeek;
+    return at >= start ? at - start + 1 : null;
   }
 
   /// The rule of the ordinal `ordinal + days / 7`, where [days] is a whole
@@ -510,7 +721,8 @@ final class CalendarYearlyRecurrence extends CalendarRecurrenceRule {
       if (year > _lastYear) {
         return null;
       }
-      if (this.day <= _daysIn(year, month)) {
+      noteRecurrencePeriod();
+      if (_isIn(year)) {
         final candidate = _dayOf(year, month, this.day);
         if (candidate >= from) {
           return candidate;
@@ -518,6 +730,69 @@ final class CalendarYearlyRecurrence extends CalendarRecurrenceRule {
       }
     }
     return null;
+  }
+
+  /// Counts over the candidate years, period `k` being the year
+  /// `k * interval` after [first]'s, examining at most one Gregorian cycle
+  /// of them, `cycle` periods, since their leap years repeat every
+  /// `cycle`: it counts the whole cycles and the rest from it, and then
+  /// drops the first period's date where it lies before [first] and the
+  /// last period's where it lies in the year of the day before [day] after
+  /// that day.
+  @override
+  int countBefore(int first, int day) {
+    final before = day < _pastLastYear ? day : _pastLastYear;
+    if (before <= first) {
+      return 0;
+    }
+    final firstDate = _dateOf(first);
+    final lastDate = _dateOf(before - 1);
+    final periods = (lastDate.year - firstDate.year) ~/ interval + 1;
+    final cycle = _cycleYears ~/ interval.gcd(_cycleYears);
+    final examined = periods < cycle ? periods : cycle;
+    final rest = periods % cycle;
+    final lastPeriod = (periods - 1) % cycle;
+    var made = 0;
+    var madeInRest = 0;
+    var firstPeriodMade = false;
+    var lastPeriodMade = false;
+    for (var period = 0; period < examined; period++) {
+      noteRecurrencePeriod();
+      final isIn = _isIn(firstDate.year + period * interval);
+      if (period == 0) {
+        firstPeriodMade = isIn;
+      }
+      if (period == lastPeriod) {
+        lastPeriodMade = isIn;
+      }
+      if (isIn) {
+        made++;
+        if (period < rest) {
+          madeInRest++;
+        }
+      }
+    }
+    var count = periods ~/ cycle * made + madeInRest;
+    final beforeFirst =
+        month < firstDate.month ||
+        (month == firstDate.month && this.day < firstDate.day);
+    if (firstPeriodMade && beforeFirst) {
+      count--;
+    }
+    final endsInLastYear =
+        firstDate.year + (periods - 1) * interval == lastDate.year;
+    final afterLast =
+        month > lastDate.month ||
+        (month == lastDate.month && this.day > lastDate.day);
+    if (endsInLastYear && lastPeriodMade && afterLast) {
+      count--;
+    }
+    return count;
+  }
+
+  /// Whether [year] has [month]'s [day].
+  bool _isIn(int year) {
+    return day <= _daysIn(year, month);
   }
 
   /// The rule of the date [days] later, where this date and that one lie

@@ -33,6 +33,12 @@ The contract of the dates layer. The layer's imports are in `scheduling.md`'s ta
   a day that the rule makes for a series first on a given day, null where
   it makes none, and `shiftedBy` the rule making each of its dates moved
   by a number of days, null by default and where no rule of the kind does.
+  `countBefore` answers how many dates it makes from the first date up to
+  a day, that day excluded: by default a walk of `firstDayFrom`, which
+  throws a `StateError` naming the rule where it answers a day before the
+  one asked; the daily and weekly kinds count by arithmetic, and the
+  monthly, monthly weekday and yearly kinds over their candidate months or
+  years, examining at most one repeat of them, a Gregorian cycle's.
   The five kinds make every n days (`CalendarDailyRecurrence`), chosen
   weekdays every n weeks counted from the week start of their weekday set
   (`CalendarWeeklyRecurrence`), a day of the month every n months
