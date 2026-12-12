@@ -14,19 +14,17 @@ const int _firstSeed = int.fromEnvironment("FUZZ_SEED", defaultValue: 1);
 
 /// The store over [source]: on its zone's clock over a zoned source
 /// ([FuzzOptions.zonedSource]), and otherwise on the device's, reading its
-/// availability where it answers one ([FuzzOptions.availability]).
+/// availability where it answers one ([FuzzOptions.availability]) and its
+/// series where it holds them ([FuzzOptions.series]).
 CalendarStore<String> _cachingStore(
   FuzzSource source,
   Stream<CalendarSourceChange<String>> changes,
   Location? zone,
   int readAhead,
 ) {
-  final options = source.run.options;
-  if (options.zonedSource) {
+  if (source.run.options.zonedSource) {
     return CachingCalendarStore<String>.zoned(
-      dataSource: options.availability
-          ? ZonedAvailabilityFuzzSource(source)
-          : ZonedFuzzSource(source),
+      dataSource: zonedSourceOf(source),
       zone: zone!,
       changes: changes,
       readAhead: readAhead,
@@ -167,6 +165,53 @@ void main() {
       "path:availability-changed",
       "path:availability-answered-within",
       "path:read-awaits-its-other-call",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a series source, whose series other clients put, change and "
+      "remove and the store writes by scope and by occurrence, with every "
+      "change announced, mostly as puts and removals, the store agrees with "
+      "the source on every seed", () {
+    final summary = _fuzz(
+      const FuzzOptions(zonedSource: true, series: true, streamMode: 0),
+    );
+    for (final path in <String>[
+      "path:series-put-new",
+      "path:series-changed",
+      "path:series-removed",
+      "path:series-read-answers-another",
+      "path:series-answer-differs",
+      "path:series-write-answered",
+      "path:series-lock-refused",
+      "path:occurrence-write",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a series source answering availability, with answers within "
+      "the call, reads served late, writes racing reads and zone changes, "
+      "the store agrees with the source on every seed", () {
+    final summary = _fuzz(
+      const FuzzOptions(
+        zonedSource: true,
+        series: true,
+        availability: true,
+        lateServe: true,
+        announceWithin: true,
+        zoneFocus: true,
+        syncAnswers: true,
+        focus: true,
+      ),
+    );
+    for (final path in <String>[
+      "path:series-answered-within",
+      "path:series-write-answered",
+      "path:write-answered-within",
     ]) {
       expect(summary.counts[path], greaterThan(0), reason: path);
     }
