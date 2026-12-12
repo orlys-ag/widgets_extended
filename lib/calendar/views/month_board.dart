@@ -1717,10 +1717,13 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
       allDay: widget.createsAllDay,
       resources: widget.createResources,
     );
-    final details = asked.create;
-    if (details == null) {
-      widget.onCreateRefused?.call(asked.refusal!);
-      return;
+    final CalendarCreateDetails details;
+    switch (asked) {
+      case DayCreateRefused(:final refusal):
+        widget.onCreateRefused?.call(refusal);
+        return;
+      case DayCreateAdmitted(details: final admitted):
+        details = admitted;
     }
     final done = Future<void>.sync(() {
       return widget.onCreateRange(details);

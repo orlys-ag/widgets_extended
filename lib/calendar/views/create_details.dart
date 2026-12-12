@@ -182,6 +182,30 @@ CalendarCreateRefusal createRefusalOf<T>(
   );
 }
 
+/// The answer [dayCreateOf] gives: the create a day takes
+/// ([DayCreateAdmitted]) or its refusal ([DayCreateRefused]).
+sealed class DayCreate {
+  const DayCreate();
+}
+
+/// A create on a day that the rules admit, reported as [details].
+final class DayCreateAdmitted extends DayCreate {
+  /// The admitted create of [details].
+  const DayCreateAdmitted(this.details);
+
+  /// The create to report.
+  final CalendarCreateDetails details;
+}
+
+/// A create on a day that the rules refuse, reported as [refusal].
+final class DayCreateRefused extends DayCreate {
+  /// The refused create of [refusal].
+  const DayCreateRefused(this.refusal);
+
+  /// The refusal to report.
+  final CalendarCreateRefusal refusal;
+}
+
 /// The create a long press on [day], a day's start on the store's clock,
 /// asks [rules] for at [now], as Month's long press and
 /// `CalendarController.createOn` ask, marked at [globalRect] and booking
@@ -196,8 +220,7 @@ CalendarCreateRefusal createRefusalOf<T>(
 /// otherwise of the first slot of the hours from where the create could
 /// start ([CalendarEditRules.createStartOn]), asking no rule, or of no
 /// range where the hours leave none. A throw of the rules goes through.
-({CalendarCreateDetails? create, CalendarCreateRefusal? refusal})
-dayCreateOf<T>(
+DayCreate dayCreateOf<T>(
   CalendarEditRules<T> rules,
   DateTime day,
   CalendarNow now, {
@@ -219,7 +242,7 @@ dayCreateOf<T>(
       resources: resources,
     );
     if (details != null) {
-      return (create: details, refusal: null);
+      return DayCreateAdmitted(details);
     }
     final refusal = createRefusalOf(
       rules,
@@ -234,7 +257,7 @@ dayCreateOf<T>(
       booked: store,
       others: entries,
     );
-    return (create: null, refusal: refusal);
+    return DayCreateRefused(refusal);
   }
   final slot = rules.createSlotOn(
     day,
@@ -260,7 +283,7 @@ dayCreateOf<T>(
       booked: store,
       others: entries,
     );
-    return (create: null, refusal: refusal);
+    return DayCreateRefused(refusal);
   }
   final warnings = rules.bookingRules.isEmpty
       ? const <CalendarScheduleWarning>[]
@@ -282,7 +305,7 @@ dayCreateOf<T>(
     resources: resources,
     warnings: warnings,
   );
-  return (create: details, refusal: null);
+  return DayCreateAdmitted(details);
 }
 
 /// The all-day create over [day], a day's start, at [now], as a create

@@ -1632,12 +1632,13 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       notBeforeNow: afterNow,
       resources: widget.createResources,
     );
-    final details = asked.create;
-    if (details == null) {
-      widget.onCreateRefused?.call(asked.refusal!);
-      return null;
+    switch (asked) {
+      case DayCreateRefused(:final refusal):
+        widget.onCreateRefused?.call(refusal);
+        return null;
+      case DayCreateAdmitted(:final details):
+        return _createRange(details);
     }
-    return _createRange(details);
   }
 
   CalendarHeaderDetails _headerDetails() {
