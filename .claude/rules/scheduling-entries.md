@@ -41,6 +41,9 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   occurrence spans, not every date since its first, and a count's last
   date is walked once, when a series of a new rule, first date or ending
   is built, counting every date the rule makes, cancelled ones included.
+  Its `countBefore` answers the dates it makes before a date through the
+  rule's `countBefore`, within its ending, asking the rule nothing past a
+  count's last date.
   `CalendarOccurrenceKey` is an occurrence's series id and original date,
   whose `entryId`, `"<seriesId>@<yyyy-mm-dd>"`, written and read back from
   the date's day number with no clock, is its entry's id, and

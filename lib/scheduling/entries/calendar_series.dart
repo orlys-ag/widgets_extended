@@ -712,6 +712,27 @@ final class CalendarSeries<T> {
     return _placed(id, day, change);
   }
 
+  /// How many dates the series makes before [date]'s year, month and day,
+  /// from its first date and within its ending: each date its rule makes,
+  /// cancelled and moved occurrences counting at their original dates.
+  ///
+  /// It answers through the rule's [CalendarRecurrenceRule.countBefore], so
+  /// it costs what that count costs, and past the last date of an ending
+  /// after a count it asks the rule nothing past that date. A throw of the
+  /// rule's count goes through.
+  int countBefore(DateTime date) {
+    final day = CalendarDates.dayNumber(date);
+    final last = _lastDay;
+    if (last == null || day <= last) {
+      return rule.countBefore(_firstDay, day);
+    }
+    if (ending.count != null) {
+      // The count's last date is one the rule makes.
+      return rule.countBefore(_firstDay, last) + 1;
+    }
+    return rule.countBefore(_firstDay, last + 1);
+  }
+
   /// This series with each field given replaced; a null argument keeps the
   /// field, so [zone] and a nullable [T] payload cannot be cleared through
   /// it. It keeps the walked last day where it keeps [rule], [firstDate]
