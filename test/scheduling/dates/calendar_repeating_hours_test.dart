@@ -731,23 +731,18 @@ void main() {
     }
   });
 
-  test("RQ10 an entry of no stretches adds no hours and no read asks its "
-      "rule anything", () {
+  test("RQ10 an entry of no stretches adds no hours, and neither a read "
+      "nor the fold of a dated exception asks its rule anything", () {
     final counted = Counted(everyOtherMonday());
-    final availability = CalendarAvailability(
-      weekly: mondayAfternoons(),
-      repeating: <CalendarRepeatingHours>[
-        theEntry(rule: counted, hours: const <CalendarDayHours>[]),
-      ],
-      dated: <CalendarDatedHours>[CalendarTimeOff(DateTime(2026, 12, 21))],
-    );
-    final plain = CalendarAvailability(
-      weekly: mondayAfternoons(),
-      dated: <CalendarDatedHours>[CalendarTimeOff(DateTime(2026, 12, 21))],
-    );
+    final entry = theEntry(rule: counted, hours: const <CalendarDayHours>[]);
     // Setup sanity: the entry's build asked its first date.
     expect(counted.firstDayFromCalls, 1);
     counted.firstDayFromCalls = 0;
+    final availability = CalendarAvailability(
+      weekly: mondayAfternoons(),
+      repeating: <CalendarRepeatingHours>[entry],
+    );
+    final plain = CalendarAvailability(weekly: mondayAfternoons());
     for (var day = dayOf(2026, 12, 1); day <= dayOf(2027, 1, 31); day++) {
       final date = dateOf(day);
       expect(
@@ -761,6 +756,21 @@ void main() {
         DateTime(date.year, date.month, date.day, 15),
       );
     }
+    expect(counted.firstDayFromCalls, 0);
+
+    final folded = CalendarAvailability(
+      weekly: mondayAfternoons(),
+      repeating: <CalendarRepeatingHours>[entry],
+      dated: <CalendarDatedHours>[
+        CalendarTimeOff(
+          DateTime(2026, 12, 21),
+          hours: <CalendarDayHours>[stretch(14, 15)],
+        ),
+      ],
+    );
+    expect(folded.hoursOn(DateTime(2026, 12, 21)), <CalendarDayHours>[
+      stretch(15, 17),
+    ]);
     expect(counted.firstDayFromCalls, 0);
     expect(counted.countAsks, isEmpty);
   });
