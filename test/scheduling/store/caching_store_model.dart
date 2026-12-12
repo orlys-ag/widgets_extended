@@ -2,6 +2,9 @@
 /// differential fuzz of a [CalendarStore] over it: announcements, reads and
 /// writes in flight answered in random orders, failures, retries, zone
 /// changes and disposal, each run checked against what the source holds.
+/// The source serves on the device's clock, or as a
+/// [CalendarZonedDataSource] ([ZonedFuzzSource]) on the store's zone's,
+/// holding and answering its entries in `TZDateTime`s of several zones.
 /// Every microtask runs in a zone [FuzzRun] drains by hand, so a run is
 /// deterministic for its seed.
 library;
@@ -14,14 +17,14 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart'
-    show zonedEntryOf;
+    show deviceEntryOf, zonedEntryOf;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
 import '../zones.dart';
 
 typedef StoreFactory =
     CalendarStore<String> Function(
-      CalendarDataSource<String> source,
+      FuzzSource source,
       Stream<CalendarSourceChange<String>> changes,
       Location? zone,
       int readAhead,
@@ -39,10 +42,13 @@ class SourceFailure implements Exception {
 }
 
 class PendingRead {
-  PendingRead(this.first, this.last, this.snapshot, this.epoch);
+  PendingRead(this.first, this.last, this.snapshot, this.epoch, {this.zone});
 
+  /// The read's first and last days, on [zone]'s clock, or the device's
+  /// where it is null.
   final int first;
   final int last;
+  final Location? zone;
   List<CalendarEntry<String>> snapshot;
   final int epoch;
   final Completer<List<CalendarEntry<String>>> completer =
@@ -135,33 +141,44 @@ class FuzzSource implements CalendarDataSource<String> {
   /// Whether no read answers within its call, as while the quiesce probes.
   bool noSync = false;
 
-  /// The entries the source holds on [a] to [b] now.
-  List<CalendarEntry<String>> snapshotOf(int a, int b) {
+  /// The entries the source holds on [a] to [b] now, those days on
+  /// [zone]'s clock, or the device's where it is null: on a zone's clock,
+  /// a timed entry by its instants and an all-day one by its dates
+  /// ([zonedEntryOf]).
+  List<CalendarEntry<String>> snapshotOf(int a, int b, Location? zone) {
     return <CalendarEntry<String>>[
       for (final entry in stored.values)
-        if (coversDays(entry, a, b)) entry,
+        if (coversDays(zone == null ? entry : zonedEntryOf(entry, zone), a, b))
+          entry,
     ];
   }
 
   @override
   Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
-    final a = CalendarDates.dayNumber(first);
-    final b = CalendarDates.dayNumber(last);
-    final snapshot = <CalendarEntry<String>>[
-      for (final entry in stored.values)
-        if (coversDays(entry, a, b)) entry,
-    ];
+    return readDays(
+      CalendarDates.dayNumber(first),
+      CalendarDates.dayNumber(last),
+      null,
+    );
+  }
+
+  /// A read of the days [a] to [b] on [zone]'s clock, or the device's where
+  /// it is null: answered within the call now and then where
+  /// [FuzzOptions.syncAnswers], and otherwise held in [reads].
+  Future<List<CalendarEntry<String>>> readDays(int a, int b, Location? zone) {
+    final snapshot = snapshotOf(a, b, zone);
+    final on = zone == null ? "" : " on ${zone.name}";
     readCalls++;
     if (run.options.syncAnswers && run.rng.nextDouble() < 0.25 && !noSync) {
-      run.log("  source.read($a..$b) answers within the call");
+      run.log("  source.read($a..$b$on) answers within the call");
       run.count("path:read-answered-within");
       readLog.add(null);
       return SynchronousFuture<List<CalendarEntry<String>>>(snapshot);
     }
-    final read = PendingRead(a, b, snapshot, run.epoch);
+    final read = PendingRead(a, b, snapshot, run.epoch, zone: zone);
     reads.add(read);
     readLog.add(read);
-    run.log("  source.read($a..$b) epoch ${run.epoch}");
+    run.log("  source.read($a..$b$on) epoch ${run.epoch}");
     return read.completer.future;
   }
 
@@ -237,11 +254,19 @@ class FuzzSource implements CalendarDataSource<String> {
     }
   }
 
+  /// [entry] as the source stores it: now and then retitled, and over a
+  /// zoned source now and then in another zone, at the same instants and
+  /// dates.
   CalendarEntry<String> _normalized(CalendarEntry<String> entry) {
+    var stored = entry;
     if (run.rng.nextDouble() < 0.2) {
-      return entry.copyWith(title: entry.title == "A" ? "B" : "A");
+      stored = stored.copyWith(title: entry.title == "A" ? "B" : "A");
     }
-    return entry;
+    if (run.options.zonedSource && run.rng.nextDouble() < 0.3) {
+      run.count("path:answered-in-another-zone");
+      stored = zonedEntryOf(stored, run.randomSourceZone());
+    }
+    return stored;
   }
 
   void apply(PendingWrite write) {
@@ -311,20 +336,37 @@ class FuzzSource implements CalendarDataSource<String> {
         ),
       );
     } else if (r < 0.86) {
+      // A zoned source names its days on a zone's clock; a change of device
+      // days, which a store over one takes as every day changed, is rare.
+      final zone = run.options.zonedSource && run.rng.nextDouble() < 0.9
+          ? run.randomSourceZone()
+          : null;
       var first = 1 << 30;
       var last = -(1 << 30);
       for (final e in <CalendarEntry<String>?>[old, entry]) {
         if (e != null) {
-          first = min(first, CalendarDates.dayNumber(e.start));
-          last = max(last, CalendarDates.lastDayNumberOf(e.start, e.end));
+          final onClock = zone == null
+              ? deviceEntryOf(e)
+              : zonedEntryOf(e, zone);
+          first = min(first, CalendarDates.dayNumber(onClock.start));
+          last = max(
+            last,
+            CalendarDates.lastDayNumberOf(onClock.start, onClock.end),
+          );
         }
       }
       announcements.add(
         Queued.change(
-          CalendarDaysChanged<String>(
-            CalendarDates.dateOfDayNumber(first),
-            CalendarDates.dateOfDayNumber(last),
-          ),
+          zone == null
+              ? CalendarDaysChanged<String>(
+                  CalendarDates.dateOfDayNumber(first),
+                  CalendarDates.dateOfDayNumber(last),
+                )
+              : CalendarZonedDaysChanged<String>(
+                  CalendarDates.dateOfDayNumber(first),
+                  CalendarDates.dateOfDayNumber(last),
+                  zone: zone,
+                ),
         ),
       );
     } else if (r < 0.94) {
@@ -342,6 +384,38 @@ class FuzzSource implements CalendarDataSource<String> {
         run.changes.add(queued.change!);
       }
     }
+  }
+}
+
+/// [source] as a [CalendarZonedDataSource]: each read of the store's days
+/// on its zone's clock, its writes as [source]'s.
+class ZonedFuzzSource implements CalendarZonedDataSource<String> {
+  ZonedFuzzSource(this.source);
+
+  final FuzzSource source;
+
+  @override
+  Future<List<CalendarEntry<String>>> read(CalendarZonedRead read) {
+    return source.readDays(
+      CalendarDates.dayNumber(read.first),
+      CalendarDates.dayNumber(read.last),
+      read.zone,
+    );
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    return source.create(draft);
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    return source.replace(entry);
+  }
+
+  @override
+  Future<void> delete(String id) {
+    return source.delete(id);
   }
 }
 
@@ -403,7 +477,14 @@ class FuzzOptions {
     this.lateServe = false,
     this.announceWithin = false,
     this.zoneFocus = false,
+    this.zonedSource = false,
   });
+
+  /// Whether the store is a [CachingCalendarStore.zoned] over the source as
+  /// a [ZonedFuzzSource], its zone never null, the source holding its
+  /// entries in `TZDateTime`s of the non-null [fuzzZones] and answering
+  /// some in another zone than it was given them in.
+  final bool zonedSource;
 
   /// Whether a read may be served, its snapshot taken, at any moment
   /// between its send and its answer, not only at its send.
@@ -556,10 +637,31 @@ class FuzzRun {
     }
   }
 
+  /// A zone a zoned source holds and answers times in.
+  Location randomSourceZone() {
+    final named = <Location>[for (final zone in fuzzZones()) ?zone];
+    return named[rng.nextInt(named.length)];
+  }
+
+  /// [randomEntry] as the source holds it: over a zoned source, in
+  /// `TZDateTime`s of a zone it holds times in.
+  CalendarEntry<String> sourceEntry(String id) {
+    final entry = randomEntry(id);
+    return options.zonedSource
+        ? zonedEntryOf(entry, randomSourceZone())
+        : entry;
+  }
+
   void _body() {
-    zones = fuzzZones();
+    zones = <Location?>[
+      for (final zone in fuzzZones())
+        if (zone != null || !options.zonedSource) zone,
+    ];
     final mode = rng.nextDouble();
-    if (options.zoneFocus) {
+    if (options.zonedSource) {
+      zone = zones[rng.nextInt(zones.length)];
+      zoneChanges = options.zoneFocus || mode > 0.6;
+    } else if (options.zoneFocus) {
       zone = zones[rng.nextInt(zones.length)];
       zoneChanges = true;
     } else if (!options.allowZones || mode < 0.4) {
@@ -581,7 +683,7 @@ class FuzzRun {
     final initial = tight ? 1 + rng.nextInt(3) : 2 + rng.nextInt(6);
     for (var i = 0; i < initial; i++) {
       final id = "s${source.nextId++}";
-      source.stored[id] = randomEntry(id);
+      source.stored[id] = sourceEntry(id);
     }
     store = factory(source, changes.stream, zone, readAhead);
     store.addListener(() {
@@ -589,7 +691,8 @@ class FuzzRun {
     });
     log(
       "seed $seed zone ${zone?.name} readAhead $readAhead u0 $u0 "
-      "zoneChanges $zoneChanges streamMode $streamMode",
+      "zoneChanges $zoneChanges streamMode $streamMode"
+      "${options.zonedSource ? " zoned source" : ""}",
     );
     for (step = 0; step < options.steps; step++) {
       _randomStep();
@@ -1109,7 +1212,7 @@ class FuzzRun {
     final r = rng.nextDouble();
     if (r < 0.35 || source.stored.isEmpty) {
       final id = "s${source.nextId++}";
-      final entry = randomEntry(id);
+      final entry = sourceEntry(id);
       log("[$step] other client puts new $entry");
       source.stored[id] = entry;
       source.announce(null, entry);
@@ -1123,7 +1226,7 @@ class FuzzRun {
           : source.stored.keys.elementAt(rng.nextInt(source.stored.length));
       final old = source.stored[id]!;
       final entry = rng.nextBool()
-          ? randomEntry(id)
+          ? sourceEntry(id)
           : old.copyWith(title: old.title == "A" ? "B" : "A");
       log("[$step] other client puts $entry");
       source.stored[id] = entry;
@@ -1166,7 +1269,7 @@ class FuzzRun {
   /// on its days at this moment.
   void _serveRead() {
     final read = source.reads[rng.nextInt(source.reads.length)];
-    final served = source.snapshotOf(read.first, read.last);
+    final served = source.snapshotOf(read.first, read.last, read.zone);
     if (!listEquals(served, read.snapshot)) {
       count("path:late-serve-changed");
     }
@@ -1178,7 +1281,7 @@ class FuzzRun {
     final index = rng.nextInt(source.reads.length);
     final read = source.reads.removeAt(index);
     if (options.lateServe && rng.nextBool()) {
-      final served = source.snapshotOf(read.first, read.last);
+      final served = source.snapshotOf(read.first, read.last, read.zone);
       if (!listEquals(served, read.snapshot)) {
         count("path:late-serve-changed");
       }
@@ -1204,7 +1307,7 @@ class FuzzRun {
           refreshFailedDays.removeAll(days);
         }
       }
-      if (!disposed && !stale && zone == null && !othersInFlight) {
+      if (!disposed && !stale && _readsStoreDays && !othersInFlight) {
         for (var d = read.first; d <= read.last; d++) {
           if (!store.isRead(date(d)) && !store.readFailed(date(d))) {
             problem("failure-unmarked", "day $d of a failed read not marked");
@@ -1224,7 +1327,7 @@ class FuzzRun {
       if (!stale) {
         refreshFailedDays.clear();
       }
-      if (!disposed && !stale && zone == null) {
+      if (!disposed && !stale && _readsStoreDays) {
         for (var d = read.first; d <= read.last; d++) {
           // A read day this read does not fill, as one a later read filled,
           // keeps its mark; an unread one it fills ends it.
@@ -1235,6 +1338,13 @@ class FuzzRun {
         }
       }
     }
+  }
+
+  /// Whether a read's days are the store's days: those of a read on the
+  /// device's clock where the store has no zone, and those of every read
+  /// of a zoned source, which asks the store's days on its zone's clock.
+  bool get _readsStoreDays {
+    return zone == null || options.zonedSource;
   }
 
   void _applyWrite() {
@@ -1314,6 +1424,10 @@ class FuzzRun {
   }
 
   void _changeZone() {
+    if (options.zonedSource && !disposed && rng.nextDouble() < 0.1) {
+      _refuseDeviceZone();
+      return;
+    }
     final next = zones[rng.nextInt(zones.length)];
     if (next == zone) {
       return;
@@ -1339,6 +1453,29 @@ class FuzzRun {
       if (read != null) {
         refreshReads.add(read);
       }
+    }
+  }
+
+  /// Sets a zoned store's zone to null, the device's clock, which it refuses
+  /// with an [ArgumentError], changing and notifying nothing.
+  void _refuseDeviceZone() {
+    Object? error;
+    _call("zone ${zone?.name} -> null, refused", () {
+      try {
+        store.zone = null;
+      } on ArgumentError catch (thrown) {
+        error = thrown;
+      }
+    });
+    count("path:device-zone-refused");
+    if (error == null) {
+      problem("device-zone-taken", "a zoned store took a null zone");
+    }
+    if (notifications != 0) {
+      problem("device-zone-notified", "the refused zone notified");
+    }
+    if (store.zone != zone) {
+      problem("device-zone-changed", "zone ${store.zone?.name}");
     }
   }
 

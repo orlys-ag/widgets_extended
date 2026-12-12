@@ -12,12 +12,22 @@ import 'caching_store_model.dart';
 const int _runs = int.fromEnvironment("FUZZ_RUNS", defaultValue: 100);
 const int _firstSeed = int.fromEnvironment("FUZZ_SEED", defaultValue: 1);
 
+/// The store over [source]: on its zone's clock over a zoned source
+/// ([FuzzOptions.zonedSource]), and otherwise on the device's.
 CalendarStore<String> _cachingStore(
-  CalendarDataSource<String> source,
+  FuzzSource source,
   Stream<CalendarSourceChange<String>> changes,
   Location? zone,
   int readAhead,
 ) {
+  if (source.run.options.zonedSource) {
+    return CachingCalendarStore<String>.zoned(
+      dataSource: ZonedFuzzSource(source),
+      zone: zone!,
+      changes: changes,
+      readAhead: readAhead,
+    );
+  }
   return CachingCalendarStore<String>(
     dataSource: source,
     changes: changes,
@@ -76,6 +86,43 @@ void main() {
       "path:read-answered-within",
       "path:write-answered-within",
       "path:announced-within",
+      "path:late-serve-changed",
+      "path:zone-change-with-writes",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a zoned source holding and answering its entries in several "
+      "zones, with every kind of announcement, the store agrees with the "
+      "source on every seed", () {
+    final summary = _fuzz(const FuzzOptions(zonedSource: true));
+    for (final path in <String>[
+      "path:answered-in-another-zone",
+      "path:device-zone-refused",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a zoned source, with answers and announcements within the "
+      "call, reads served late, writes racing reads and zone changes, the "
+      "store agrees with the source on every seed", () {
+    final summary = _fuzz(
+      const FuzzOptions(
+        zonedSource: true,
+        lateServe: true,
+        announceWithin: true,
+        zoneFocus: true,
+        syncAnswers: true,
+        focus: true,
+      ),
+    );
+    for (final path in <String>[
+      "path:read-answered-within",
+      "path:write-answered-within",
       "path:late-serve-changed",
       "path:zone-change-with-writes",
     ]) {
