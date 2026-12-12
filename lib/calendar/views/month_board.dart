@@ -890,10 +890,10 @@ class MonthBoard<T> extends StatefulWidget {
   /// in the zone the long press ran in.
   final Future<void> Function(CalendarCreateDetails details) onCreateRange;
 
-  /// Reports a long press in edit mode on a day for which the rules give
-  /// no slot, with the day on the store's clock; the board then marks
-  /// nothing.
-  final ValueChanged<DateTime>? onCreateRefused;
+  /// Reports a long press in edit mode on a day for which the rules admit
+  /// no create, with their refusal ([CalendarCreateRefusal]) of the day on
+  /// the store's clock; the board then marks nothing.
+  final ValueChanged<CalendarCreateRefusal>? onCreateRefused;
 
   /// Reports a tap on a chip whose item is not pending: the entry as
   /// [store] stores it ([CalendarEntryReader.storedEntry]), and whether it
@@ -1686,14 +1686,13 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
   /// over the entries the store shows on it, booking
   /// [MonthBoard.createResources] and reading the store as `booked`, or
   /// where [MonthBoard.createsAllDay] for the day's all-day range
-  /// ([allDayCreateOn]). Where they give none it reports
-  /// [MonthBoard.onCreateRefused] and marks nothing; otherwise it reports
-  /// the create through [MonthBoard.onCreateRange], with those resources
-  /// and, for a slot, the warnings the rules' booking rules answer for it
+  /// ([allDayCreateOn]), as `dayCreateOf` states. Where they admit none it
+  /// reports their refusal through [MonthBoard.onCreateRefused] and marks
+  /// nothing; otherwise it reports the create through
+  /// [MonthBoard.onCreateRange], with those resources and, for a slot, the
+  /// warnings the rules' booking rules answer for it
   /// ([CalendarEditRules.bookingAnswerOf]), and marks [day] while that
-  /// create runs. The slot reported is the search's fallback where the
-  /// booking rules admit no slot, which the report carries as it is. A
-  /// throw of the rules' answer ends the press uncaught.
+  /// create runs. A throw of the rules' answer ends the press uncaught.
   void _createOnDay(DateTime day, Rect globalRect) {
     final takeRules = widget.takeRules;
     if (!widget.editable || takeRules == null || _pinch.pinched.value) {
@@ -1709,20 +1708,18 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
       CalendarDates.dayNumber(day),
       zone: store.zone,
     );
-    final rules = takeRules();
-    final now = widget.now.value;
-    final resources = widget.createResources;
-    final details = widget.createsAllDay
-        ? allDayCreateOn(
-            rules,
-            zoned,
-            now,
-            globalRect: globalRect,
-            resources: resources,
-          )
-        : _slotCreateOn(rules, zoned, now, globalRect, resources);
+    final asked = dayCreateOf(
+      takeRules(),
+      zoned,
+      widget.now.value,
+      store: store,
+      globalRect: globalRect,
+      allDay: widget.createsAllDay,
+      resources: widget.createResources,
+    );
+    final details = asked.create;
     if (details == null) {
-      widget.onCreateRefused?.call(zoned);
+      widget.onCreateRefused?.call(asked.refusal!);
       return;
     }
     final done = Future<void>.sync(() {
@@ -1738,55 +1735,6 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
         _createAt = null;
       }
     });
-  }
-
-  /// The create of the slot [rules] give a create on [day], a day's start
-  /// on the store's clock, at [now] ([CalendarEditRules.createSlotOn]),
-  /// over the entries the store shows on it, booking [resources] and
-  /// reading the store as `booked`, at [globalRect], with the warnings the
-  /// rules' booking rules answer for it
-  /// ([CalendarEditRules.bookingAnswerOf]); null where the rules give no
-  /// slot.
-  CalendarCreateDetails? _slotCreateOn(
-    CalendarEditRules<T> rules,
-    DateTime day,
-    CalendarNow now,
-    Rect globalRect,
-    Set<CalendarResource> resources,
-  ) {
-    final store = widget.store;
-    final slot = rules.createSlotOn(
-      day,
-      now,
-      entries: store.entriesOn(day).map((shown) {
-        return shown.entry;
-      }),
-      resources: resources,
-      booked: store,
-    );
-    if (slot == null) {
-      return null;
-    }
-    final warnings = rules.bookingRules.isEmpty
-        ? const <CalendarScheduleWarning>[]
-        : rules
-              .bookingAnswerOf(
-                CalendarOverlapCandidate<T>(
-                  start: slot.start,
-                  end: slot.end,
-                  resources: resources,
-                ),
-                store,
-                now,
-              )
-              .warnings;
-    return CalendarCreateDetails(
-      range: CalendarCreateRange(start: slot.start, end: slot.end),
-      globalRect: globalRect,
-      userChoseLength: false,
-      resources: resources,
-      warnings: warnings,
-    );
   }
 
   /// A tap on the chip of [id]: reports through [MonthBoard.onEntryTap]

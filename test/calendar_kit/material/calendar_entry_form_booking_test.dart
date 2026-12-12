@@ -614,11 +614,9 @@ void main() {
 
   testWidgets("KS8 under a weekly cap and the per-resource policy, over a "
       "caching store whose week holds a day it has not read, "
-      "createOnSelectedDay opens the create form on the hours' first step "
-      "over an A entry, booked on A; the form shows the unread-days "
-      "message and refuses Save; and no read of the unread day is sent", (
-    tester,
-  ) async {
+      "createOnSelectedDay opens no form and says the unread-days message, "
+      "though the hours' first step lies over an A entry; and no read of "
+      "the unread day is sent", (tester) async {
     final nextSunday = DateTime(2026, 4, 26);
     final entries = <CalendarEntry<String>>[
       booked("a1", "Trim", dayAt(thursday, 8), dayAt(thursday, 8, 30), onA),
@@ -664,20 +662,13 @@ void main() {
     controller.createOnSelectedDay();
     await tester.pumpAndSettle();
     await answerReads(tester, source, entries, answered);
-    final draft = openForm(tester).entry;
-    expect(draft.start, dayAt(thursday, 8));
+    expect(formFinder(), findsNothing);
     expect(
-      draft.end,
-      dayAt(thursday, 8).add(Duration(minutes: settings.snapMinutes)),
+      snackBarText(
+        const DefaultCalendarKitLocalizations().scheduleUnreadDaysMessage,
+      ),
+      findsOneWidget,
     );
-    expect(draft.resources, onA);
-    expect(
-      startMessage(tester),
-      const DefaultCalendarKitLocalizations().scheduleUnreadDaysMessage,
-    );
-
-    await saveTitled(tester, "Cut");
-    expect(formFinder(), findsOneWidget);
     expect(source.created, isEmpty);
     expect(readsDay(source, nextSunday), isFalse);
   });

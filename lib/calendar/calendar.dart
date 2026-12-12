@@ -176,7 +176,8 @@ export 'presentation/calendar_defaults.dart'
 export 'presentation/calendar_localizations.dart'
     show CalendarLocalizations, DefaultCalendarLocalizations;
 export 'presentation/calendar_theme.dart' show CalendarTheme, CalendarThemeData;
-export 'views/create_details.dart' show CalendarCreateDetails;
+export 'views/create_details.dart'
+    show CalendarCreateDetails, CalendarCreateRefusal;
 export 'views/month_board.dart' show CalendarMonthLayout;
 export 'views/move_request.dart' show CalendarMoveKind, CalendarMoveRequest;
 export 'views/time_picker.dart' show CalendarTimePicker;

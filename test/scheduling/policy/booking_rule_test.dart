@@ -550,7 +550,8 @@ void main() {
   });
 
   test("BR6 firstSlot passes over a slot a rule refuses only where it is "
-      "told the time, and createSlotOn's fallback asks no rule", () {
+      "told the time, and createSlotOn takes none where the rule refuses "
+      "every slot, asking it of each slot once", () {
     // A's entry to 09:45 keeps a 15-minute buffer to 10:00.
     final store = storeOf(<CalendarEntry<String>>[
       booking("early", on(1, 8), on(1, 9, 45), <CalendarResource>{stylistA}),
@@ -603,8 +604,50 @@ void main() {
     expect(searched, 10);
     counting.rangeAsks.value = 0;
     final slot = refusing.createSlotOn(on(1, 0), earlier, booked: store);
-    expect(slot?.start, on(1, 8));
+    expect(slot, isNull);
     expect(counting.rangeAsks.value, searched);
+  });
+
+  test("BR13 a create on a day takes only a slot the rules admit: none "
+      "where the policy refuses overlaps and entries fill the day, and where "
+      "it allows them the first slot over an entry the booking rules "
+      "admit", () {
+    final hours = CalendarDayHours(8 * 60, 18 * 60);
+    final busy = <CalendarEntry<String>>[
+      booking("busy", on(1, 8), on(1, 18), const <CalendarResource>{}),
+    ];
+    final refusing = rulesOf(
+      const NoOverlapsPolicy<String>(),
+      slotMinutes: 60,
+      hours: hours,
+    );
+    // Setup sanity: the hours leave a slot where no entry is.
+    expect(refusing.createSlotOn(on(1, 0), earlier)?.start, on(1, 8));
+    expect(refusing.createSlotOn(on(1, 0), earlier, entries: busy), isNull);
+
+    // A's entry to 09:45 keeps a 15-minute buffer to 10:00, and the busy
+    // entry, booked on no one, fills the hours.
+    final store = storeOf(<CalendarEntry<String>>[
+      booking("early", on(1, 8), on(1, 9, 45), <CalendarResource>{stylistA}),
+      ...busy,
+    ]);
+    final buffered = rulesOf(
+      CalendarBufferRule<String, Stylist>(buffer: const Duration(minutes: 15)),
+      slotMinutes: 60,
+      hours: hours,
+    );
+    expect(
+      buffered
+          .createSlotOn(
+            on(1, 0),
+            earlier,
+            entries: busy,
+            resources: <CalendarResource>{stylistA},
+            booked: store,
+          )
+          ?.start,
+      on(1, 10),
+    );
   });
 
   test("BR7 a booking range, a buffer rule and a capacity rule throw an "

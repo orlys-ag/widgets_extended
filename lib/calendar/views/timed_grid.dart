@@ -798,6 +798,7 @@ class TimedGrid<T> extends StatefulWidget {
     required this.onSelectDay,
     this.onEntryTap,
     required this.onCreateRange,
+    this.onCreateRefused,
     required this.onMoveRequest,
     this.editable = false,
     this.editPolicy,
@@ -881,6 +882,14 @@ class TimedGrid<T> extends StatefulWidget {
   /// or its future fails, is not caught: a host that handles one passes a
   /// function that does.
   final Future<void> Function(CalendarCreateDetails details) onCreateRange;
+
+  /// Reports a create gesture let go on a range the edit rules refuse, in
+  /// place of the create: the policy, as the range's mark shows while it
+  /// runs, or the booking rules, asked again when it is let go. The
+  /// refusal ([CalendarCreateRefusal]) gives the day of the range's start,
+  /// the range and the problems the rules answer for it; null reports
+  /// nothing.
+  final ValueChanged<CalendarCreateRefusal>? onCreateRefused;
 
   /// Takes each move or resize a gesture lands, and completes once the
   /// owner has written it or let it go. Until then the grid shows the
@@ -1626,8 +1635,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
 
   /// [_visitOther], torn off once, so [_visitOthers] builds no visitor per
   /// read.
-  late final bool Function(CalendarEntry<T> other) _otherVisitor =
-      _visitOther;
+  late final bool Function(CalendarEntry<T> other) _otherVisitor = _visitOther;
 
   /// The visit [_visitBooked] hands the store's entries that [_held] does
   /// not hold, while it reads the store with a request held, which
@@ -6418,28 +6426,28 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// focus never left it, and otherwise the range to its focus, each in
   /// the occurrence of the earliest start of the day it starts on
   /// ([_Ranging.occurrences]); nothing where that range has an end the
-  /// clock skips, or while [range] is refused. A range across the strip
-  /// reports the days of its columns ([_stripRangeOver]). Where the policy
-  /// holds booking rules, a range over the slots asks them again
-  /// ([CalendarEditRules.bookingAnswerOf]) once the range is cleared:
-  /// nothing where they refuse it, and otherwise a report carrying their
-  /// warnings. A throw of their answer goes through, as a press's does.
+  /// clock skips. A range across the strip reports the days of its columns
+  /// ([_stripRangeOver]). Where [range] is refused, or the policy holds
+  /// booking rules that refuse a range over the slots when asked again
+  /// ([CalendarEditRules.bookingAnswerOf]) once the range is cleared, it
+  /// reports the refusal ([_refuseRange]) in place of the create;
+  /// otherwise a create carrying the rules' warnings. A throw of their
+  /// answer goes through, as a press's does.
   void _endRange(_Ranging range) {
     if (!mounted || !identical(_range, range)) {
       return;
     }
     final anchor = range.anchor;
     final focus = range.focus;
-    final CalendarCreateRange? created;
-    if (range.refused) {
-      created = null;
-    } else if (range.strip) {
-      created = _stripRangeOver(anchor.col, focus.col);
-    } else {
-      created = _reportedRangeOf(range, focus);
-    }
+    final created = range.strip
+        ? _stripRangeOver(anchor.col, focus.col)
+        : _reportedRangeOf(range, focus);
     _clearRange(range);
     if (created == null) {
+      return;
+    }
+    if (range.refused) {
+      _refuseRange(created);
       return;
     }
     var warnings = const <CalendarScheduleWarning>[];
@@ -6450,6 +6458,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         _calendarNow,
       );
       if (answer.refuses) {
+        _refuseRange(created);
         return;
       }
       warnings = answer.warnings;
@@ -6461,6 +6470,40 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       point: range.point,
       strip: range.strip,
       warnings: warnings,
+    );
+  }
+
+  /// Reports the rules' refusal of [created] through
+  /// [TimedGrid.onCreateRefused] ([createRefusalOf]): on the day it starts
+  /// on, booking [TimedGrid.createResources], testing the entries the
+  /// store shows over its days and reading the grid's booking reader at
+  /// [_calendarNow]. Nothing where no function takes it.
+  void _refuseRange(CalendarCreateRange created) {
+    final report = widget.onCreateRefused;
+    if (report == null) {
+      return;
+    }
+    final store = widget.store;
+    final day = CalendarDates.dateOfDayNumber(
+      CalendarDates.dayNumber(created.start),
+      zone: store.zone,
+    );
+    final last = CalendarDates.dateOfDayNumber(
+      CalendarDates.lastDayNumberOf(created.start, created.end),
+      zone: store.zone,
+    );
+    report(
+      createRefusalOf(
+        _rules,
+        day,
+        created,
+        _calendarNow,
+        resources: widget.createResources,
+        booked: _booked,
+        others: store.entriesBetween(day, last).map((shown) {
+          return shown.entry;
+        }),
+      ),
     );
   }
 

@@ -30,7 +30,8 @@ The contract of the four views and their parts. The conventions every layer foll
   through a callback.
 - **No UI of its own.** A view opens no route, dialog or form: it reports a
   tap on an entry, a create range, a move or resize request, and edit and
-  delete requests through callbacks.
+  delete requests through callbacks. A create the edit rules refuse is
+  reported as a refusal (`CalendarCreateRefusal`), never as a create.
 - **Standalone.** A view takes what it reads through its constructor and the
   inherited theme and localizations, never from the composition layer's
   state, so each view can be exposed on its own.

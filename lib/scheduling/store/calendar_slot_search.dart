@@ -472,7 +472,7 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
       number++
     ) {
       final day = CalendarDates.dateOfDayNumber(number, zone: zone);
-      final create = earliestCreateStartOn(rules, day, now);
+      final create = rules.createStartOn(day, now, notBeforeNow: true);
       // A day the policy closes holds no slot, whatever the lanes' other
       // starts.
       if (create.closesDay) {

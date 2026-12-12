@@ -869,6 +869,7 @@ class DayList<T> extends StatefulWidget {
     required this.now,
     required this.onTopDay,
     required this.onCreateRange,
+    this.onCreateRefused,
     required this.onEditRequest,
     required this.onDeleteRequest,
     this.cardBuilder,
@@ -953,6 +954,12 @@ class DayList<T> extends StatefulWidget {
   /// throws within the call, while no later add has moved the mark to its
   /// own row; a failure is left uncaught in the zone the press ran in.
   final Future<void> Function(CalendarCreateDetails details) onCreateRange;
+
+  /// Reports a press of a gap's add button whose slot the policy's booking
+  /// rules refuse when asked again, in place of the create: the refusal
+  /// ([CalendarCreateRefusal]) gives the gap's day, the slot and the
+  /// problems the rules answer for it; null reports nothing.
+  final ValueChanged<CalendarCreateRefusal>? onCreateRefused;
 
   /// A card's Edit was pressed ([CalendarCardDetails.onEdit]): the
   /// details give its entry as [store] stores it
@@ -2182,9 +2189,11 @@ class _DayListState<T> extends State<DayList<T>> {
   /// The dashed row of [gap], whose add takes [add]. Where the policy
   /// holds booking rules, a press asks them about [add] again
   /// ([CalendarEditRules.bookingAnswerOf]), booking
-  /// [DayList.createResources] and reading the store: it reports nothing
-  /// where they refuse it, and otherwise reports their warnings. A throw
-  /// of their answer goes through, as a build's does.
+  /// [DayList.createResources] and reading the store: where they refuse it
+  /// it reports their refusal through [DayList.onCreateRefused]
+  /// ([createRefusalOf]), testing the entries the store shows on the day,
+  /// and otherwise reports the create with their warnings. A throw of
+  /// their answer goes through, as a build's does.
   Widget _buildGap(DayListGap gap, ({DateTime start, DateTime end})? add) {
     final day = gap.day;
     final start = gap.start;
@@ -2219,6 +2228,19 @@ class _DayListState<T> extends State<DayList<T>> {
                   _calendarNow.value,
                 );
                 if (answer.refuses) {
+                  widget.onCreateRefused?.call(
+                    createRefusalOf(
+                      rules,
+                      day,
+                      CalendarCreateRange(start: add.start, end: add.end),
+                      _calendarNow.value,
+                      resources: resources,
+                      booked: widget.store,
+                      others: widget.store.entriesOn(day).map((shown) {
+                        return shown.entry;
+                      }),
+                    ),
+                  );
                   return;
                 }
                 warnings = answer.warnings;

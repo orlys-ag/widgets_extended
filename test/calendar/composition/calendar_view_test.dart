@@ -1558,7 +1558,9 @@ void main() {
           onCreateRange: (details) async {
             creates.add(details.range);
           },
-          onCreateRefused: refused.add,
+          onCreateRefused: (refusal) {
+            refused.add(refusal.day);
+          },
         ),
       ),
     );
@@ -4081,7 +4083,9 @@ void main() {
             onCreateRange: (details) {
               return a.future;
             },
-            onCreateRefused: refused.add,
+            onCreateRefused: (refusal) {
+              refused.add(refusal.day);
+            },
           ),
         ),
       );

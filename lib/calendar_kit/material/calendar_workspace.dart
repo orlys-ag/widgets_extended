@@ -17,6 +17,7 @@ import '../foundation/calendar_settings.dart';
 import 'calendar_edit_scope_choice.dart' show showCalendarKitEditScopeChoice;
 import 'calendar_entry_form.dart'
     show
+        CalendarEntryForm,
         showCalendarEntryCreateForm,
         showCalendarEntryDeleteConfirmation,
         showCalendarEntryDetails,
@@ -264,9 +265,10 @@ final class CalendarWorkspaceController<T> extends ChangeNotifier {
   /// a rect of [Rect.zero], whose future it returns; otherwise it does
   /// nothing and returns null. The workspace opens the create form on the
   /// step the calendar reports, or on the day's all-day range where its
-  /// [CalendarWorkspace.dayCreatesAllDay], or says that no new entry can start on the
-  /// day, or that the day's entries could not be read. Not called during a
-  /// build.
+  /// [CalendarWorkspace.dayCreatesAllDay]; where the calendar reports the
+  /// create refused, it says why, as a problem the rules answered or that
+  /// no new entry can start on the day; and it says where the day's
+  /// entries could not be read. Not called during a build.
   Future<void>? createOnSelectedDay() {
     if (_workspace == null) {
       return null;
@@ -888,8 +890,34 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
     }
   }
 
-  void _createRefused(DateTime day) {
-    _showMessage(_strings.createRefusedMessage);
+  /// Shows why the calendar refused a create, worded as the entry form
+  /// words a schedule's problems ([CalendarEntryForm.scheduleProblemMessage]):
+  /// the first problem the rules answered for its range other than a
+  /// refused overlap, which the form's overlap notice states, else that
+  /// overlap; and [CalendarKitLocalizations.createRefusedMessage] where they
+  /// answered none, as for a day whose hours leave no slot.
+  void _createRefused(CalendarCreateRefusal refusal) {
+    final problems = refusal.problems;
+    if (problems.isEmpty) {
+      _showMessage(_strings.createRefusedMessage);
+      return;
+    }
+    final problem = problems.firstWhere(
+      (problem) {
+        return problem is! CalendarScheduleOverlapRefused;
+      },
+      orElse: () {
+        return problems.first;
+      },
+    );
+    _showMessage(
+      CalendarEntryForm.scheduleProblemMessage(
+        problem,
+        strings: _strings,
+        calendarStrings: _calendarStrings,
+        dayLimit: widget.controller.editPolicy.dayLimit,
+      ),
+    );
   }
 
   void _createReadFailed(DateTime day) {
