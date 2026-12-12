@@ -4,7 +4,9 @@
 /// changes and disposal, each run checked against what the source holds.
 /// The source serves on the device's clock, or as a
 /// [CalendarZonedDataSource] ([ZonedFuzzSource]) on the store's zone's,
-/// holding and answering its entries in `TZDateTime`s of several zones.
+/// holding and answering its entries in `TZDateTime`s of several zones;
+/// and it may answer a room's and the calendar's availability with each
+/// read, which other clients change by the day or whole.
 /// Every microtask runs in a zone [FuzzRun] drains by hand, so a run is
 /// deterministic for its seed.
 library;
@@ -41,19 +43,70 @@ class SourceFailure implements Exception {
   }
 }
 
+/// One read of the store's: its entries call and, over a source of
+/// availability, its availability call, which the store sends one after
+/// the other for the same days. It is in flight while a call of it is
+/// open, and the store takes it to have finished at the first failure of
+/// a call, or once every call it sent has answered.
 class PendingRead {
-  PendingRead(this.first, this.last, this.snapshot, this.epoch, {this.zone});
+  PendingRead(this.first, this.last, this.epoch, {this.zone});
 
   /// The read's first and last days, on [zone]'s clock, or the device's
   /// where it is null.
   final int first;
   final int last;
   final Location? zone;
-  List<CalendarEntry<String>> snapshot;
   final int epoch;
+
+  /// Whether the store has sent the read's entries call, and its
+  /// availability call.
+  bool hasEntries = false;
+  bool hasAvailability = false;
+
+  /// Whether each call is open: sent, not answered within the call, and
+  /// neither answered nor failed since.
+  bool entriesOpen = false;
+  bool availabilityOpen = false;
+
+  /// Whether a call of the read has failed, which finished it.
+  bool failed = false;
+
+  /// What each open call answers: the entries and the availability the
+  /// source held when the read was sent, or when it was served since.
+  List<CalendarEntry<String>> snapshot = const <CalendarEntry<String>>[];
+  CalendarSourceAvailability? availability;
+
   final Completer<List<CalendarEntry<String>>> completer =
       Completer<List<CalendarEntry<String>>>();
+  final Completer<CalendarSourceAvailability> availabilityCompleter =
+      Completer<CalendarSourceAvailability>();
+
+  bool get isOpen {
+    return entriesOpen || availabilityOpen;
+  }
 }
+
+/// A room an availability gives hours, the one the source holds.
+final class FuzzRoom extends CalendarResource {
+  const FuzzRoom(super.id);
+}
+
+/// The weekly hours the source's room keeps, one at a time.
+final List<CalendarWeeklyHours> fuzzWeeklies = <CalendarWeeklyHours>[
+  CalendarWeeklyHours.on(CalendarWeekdaySet.all, <CalendarDayHours>[
+    CalendarDayHours(9 * 60, 17 * 60),
+  ]),
+  CalendarWeeklyHours.on(CalendarWeekdaySet.workweek, <CalendarDayHours>[
+    CalendarDayHours(8 * 60, 12 * 60),
+    CalendarDayHours(13 * 60, 18 * 60),
+  ]),
+];
+
+/// The calendar's weekly hours, where the source limits the calendar.
+final CalendarWeeklyHours fuzzCalendarWeekly = CalendarWeeklyHours.on(
+  CalendarWeekdaySet.all,
+  <CalendarDayHours>[CalendarDayHours(6 * 60, 22 * 60)],
+);
 
 enum WriteKind { create, replace, delete }
 
@@ -130,9 +183,72 @@ class FuzzSource implements CalendarDataSource<String> {
   int readCalls = 0;
   int writeCalls = 0;
 
-  /// Each read call in order: its read in flight, or null where it answered
-  /// within the call.
-  final List<PendingRead?> readLog = <PendingRead?>[];
+  /// Each read of the store's in order, whether or not its calls answered
+  /// within them.
+  final List<PendingRead> readLog = <PendingRead>[];
+
+  /// The read the last call began or joined, which the next call joins
+  /// where it is of the same days, zone and epoch and of the kind the read
+  /// lacks, as the store sends a read's calls one after the other.
+  PendingRead? _lastRead;
+
+  /// The room whose hours the source holds, over a source of availability.
+  static const FuzzRoom room = FuzzRoom("1");
+
+  /// The room's weekly hours, its exceptions by day number, each read on
+  /// the store's clock, and whether the source limits the calendar to
+  /// [fuzzCalendarWeekly].
+  CalendarWeeklyHours weekly = fuzzWeeklies[0];
+  final Map<int, CalendarDatedHours> exceptions = <int, CalendarDatedHours>{};
+  bool calendarLimited = false;
+
+  /// The availability the source holds, as it answers a read of the days
+  /// [a] to [b]: the room's weekly hours with the exceptions of the dates
+  /// from two before [a] to two after [b], every date the read's instants
+  /// reach on any clock the fuzz runs, or with every exception where [a]
+  /// is null; and the calendar's hours where [calendarLimited]. Each names
+  /// no zone, so the store reads it on its own clock.
+  CalendarSourceAvailability availabilityOf([int? a, int? b]) {
+    return CalendarSourceAvailability(
+      resources: <CalendarResource, CalendarAvailability>{
+        room: CalendarAvailability(
+          weekly: weekly,
+          dated: <CalendarDatedHours>[
+            for (final MapEntry(key: day, value: hours) in exceptions.entries)
+              if (a == null || (day >= a - 2 && day <= b! + 2)) hours,
+          ],
+        ),
+      },
+      calendar: calendarLimited
+          ? CalendarAvailability(weekly: fuzzCalendarWeekly)
+          : null,
+    );
+  }
+
+  /// The read a call of the days [a] to [b] on [zone]'s clock belongs to:
+  /// the last one, where the call joins it, or a new one.
+  PendingRead _readFor(int a, int b, Location? zone, {required bool entries}) {
+    final last = _lastRead;
+    if (last != null &&
+        last.first == a &&
+        last.last == b &&
+        last.zone == zone &&
+        last.epoch == run.epoch &&
+        !(entries ? last.hasEntries : last.hasAvailability)) {
+      return last;
+    }
+    final read = PendingRead(a, b, run.epoch, zone: zone);
+    _lastRead = read;
+    readLog.add(read);
+    return read;
+  }
+
+  /// Holds [read] in flight, where it is not.
+  void _open(PendingRead read) {
+    if (!reads.contains(read)) {
+      reads.add(read);
+    }
+  }
 
   /// Whether a write call of the store is under way, within which an own
   /// write's announcement may be delivered ([FuzzOptions.announceWithin]).
@@ -166,20 +282,77 @@ class FuzzSource implements CalendarDataSource<String> {
   /// it is null: answered within the call now and then where
   /// [FuzzOptions.syncAnswers], and otherwise held in [reads].
   Future<List<CalendarEntry<String>>> readDays(int a, int b, Location? zone) {
+    final read = _readFor(a, b, zone, entries: true)..hasEntries = true;
     final snapshot = snapshotOf(a, b, zone);
     final on = zone == null ? "" : " on ${zone.name}";
     readCalls++;
     if (run.options.syncAnswers && run.rng.nextDouble() < 0.25 && !noSync) {
       run.log("  source.read($a..$b$on) answers within the call");
       run.count("path:read-answered-within");
-      readLog.add(null);
       return SynchronousFuture<List<CalendarEntry<String>>>(snapshot);
     }
-    final read = PendingRead(a, b, snapshot, run.epoch, zone: zone);
-    reads.add(read);
-    readLog.add(read);
+    read
+      ..snapshot = snapshot
+      ..entriesOpen = true;
+    _open(read);
     run.log("  source.read($a..$b$on) epoch ${run.epoch}");
     return read.completer.future;
+  }
+
+  /// The availability call of a read of the days [a] to [b] on [zone]'s
+  /// clock, or the device's where it is null, answered as [readDays]
+  /// answers the entries call: what [availabilityOf] the days gives when
+  /// it is sent, or when the read is served.
+  Future<CalendarSourceAvailability> readAvailabilityDays(
+    int a,
+    int b,
+    Location? zone,
+  ) {
+    final read = _readFor(a, b, zone, entries: false)..hasAvailability = true;
+    final answer = availabilityOf(a, b);
+    final on = zone == null ? "" : " on ${zone.name}";
+    if (run.options.syncAnswers && run.rng.nextDouble() < 0.25 && !noSync) {
+      run.log("  source.readAvailability($a..$b$on) answers within the call");
+      run.count("path:availability-answered-within");
+      return SynchronousFuture<CalendarSourceAvailability>(answer);
+    }
+    read
+      ..availability = answer
+      ..availabilityOpen = true;
+    _open(read);
+    run.log("  source.readAvailability($a..$b$on) epoch ${run.epoch}");
+    return read.availabilityCompleter.future;
+  }
+
+  /// Announces a change of the availability of the days [first] to [last]
+  /// on a zone's clock or the device's, each day a store's date may reach
+  /// on another clock included, or of every day where they are null.
+  void announceAvailability(int? first, int? last) {
+    if (run.dropAnnouncements || run.streamMode == 2) {
+      return;
+    }
+    if (first == null || last == null) {
+      announcements.add(
+        Queued.change(const CalendarAvailabilityChanged<String>()),
+      );
+      return;
+    }
+    final zone = run.options.zonedSource && run.rng.nextDouble() < 0.9
+        ? run.randomSourceZone()
+        : null;
+    final from = CalendarDates.dateOfDayNumber(first);
+    final to = CalendarDates.dateOfDayNumber(last);
+    announcements.add(
+      Queued.change(
+        zone == null
+            ? CalendarAvailabilityDaysChanged<String>(from, to)
+            : CalendarZonedAvailabilityDaysChanged<String>(
+                from,
+                to,
+                zone: zone,
+              ),
+      ),
+    );
   }
 
   /// Whether the last write answered within its call.
@@ -387,6 +560,25 @@ class FuzzSource implements CalendarDataSource<String> {
   }
 }
 
+/// A [FuzzSource] that answers its availability with each read, on the
+/// device's clock.
+class AvailabilityFuzzSource extends FuzzSource
+    implements CalendarAvailabilitySource {
+  AvailabilityFuzzSource(super.run);
+
+  @override
+  Future<CalendarSourceAvailability> readAvailability(
+    DateTime first,
+    DateTime last,
+  ) {
+    return readAvailabilityDays(
+      CalendarDates.dayNumber(first),
+      CalendarDates.dayNumber(last),
+      null,
+    );
+  }
+}
+
 /// [source] as a [CalendarZonedDataSource]: each read of the store's days
 /// on its zone's clock, its writes as [source]'s.
 class ZonedFuzzSource implements CalendarZonedDataSource<String> {
@@ -416,6 +608,21 @@ class ZonedFuzzSource implements CalendarZonedDataSource<String> {
   @override
   Future<void> delete(String id) {
     return source.delete(id);
+  }
+}
+
+/// A [ZonedFuzzSource] that answers its availability with each read.
+class ZonedAvailabilityFuzzSource extends ZonedFuzzSource
+    implements CalendarZonedAvailabilitySource {
+  ZonedAvailabilityFuzzSource(super.source);
+
+  @override
+  Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read) {
+    return source.readAvailabilityDays(
+      CalendarDates.dayNumber(read.first),
+      CalendarDates.dayNumber(read.last),
+      read.zone,
+    );
   }
 }
 
@@ -478,7 +685,13 @@ class FuzzOptions {
     this.announceWithin = false,
     this.zoneFocus = false,
     this.zonedSource = false,
+    this.availability = false,
   });
+
+  /// Whether the source answers a room's and the calendar's availability
+  /// with each read ([AvailabilityFuzzSource], [ZonedAvailabilityFuzzSource]),
+  /// which other clients change by the day or whole.
+  final bool availability;
 
   /// Whether the store is a [CachingCalendarStore.zoned] over the source as
   /// a [ZonedFuzzSource], its zone never null, the source holding its
@@ -552,7 +765,9 @@ class FuzzRun {
   final List<Problem> problems = <Problem>[];
   final Map<String, int> counts = <String, int>{};
 
-  late final FuzzSource source = FuzzSource(this);
+  late final FuzzSource source = options.availability
+      ? AvailabilityFuzzSource(this)
+      : FuzzSource(this);
   late final CalendarStore<String> store;
   final StreamController<CalendarSourceChange<String>> changes =
       StreamController<CalendarSourceChange<String>>.broadcast(sync: true);
@@ -1026,10 +1241,7 @@ class FuzzRun {
     });
     refreshes.add((future, done));
     if (source.readLog.length > logged) {
-      final read = source.readLog[logged];
-      if (read != null) {
-        refreshReads.add(read);
-      }
+      refreshReads.add(source.readLog[logged]);
     }
     final sf = shownFirst;
     final sl = shownLast;
@@ -1208,7 +1420,57 @@ class FuzzRun {
     _afterLockCall(record, calls, refused, id);
   }
 
+  /// A change of the source's availability by another client: an
+  /// exception of a day set or cleared, announced as a change of the days
+  /// around it, or the room's weekly hours or the calendar's limit
+  /// changed, announced as a change of every day.
+  void _changeAvailability() {
+    count("path:availability-changed");
+    if (rng.nextDouble() < 0.75) {
+      final day = u0 + rng.nextInt(uCount);
+      if (source.exceptions.containsKey(day) && rng.nextBool()) {
+        source.exceptions.remove(day);
+        log("[$step] other client clears the exception of day $day");
+      } else {
+        final exception = _randomException(day);
+        source.exceptions[day] = exception;
+        log("[$step] other client sets ${exception.runtimeType} on day $day");
+      }
+      source.announceAvailability(day - 1, day + 1);
+      return;
+    }
+    if (rng.nextBool()) {
+      source.weekly = fuzzWeeklies[rng.nextInt(fuzzWeeklies.length)];
+      log("[$step] other client sets the room's weekly hours");
+    } else {
+      source.calendarLimited = !source.calendarLimited;
+      log("[$step] other client limits the calendar ${source.calendarLimited}");
+    }
+    source.announceAvailability(null, null);
+  }
+
+  CalendarDatedHours _randomException(int day) {
+    final date = CalendarDates.dateOfDayNumber(day);
+    switch (rng.nextInt(3)) {
+      case 0:
+        return CalendarHoliday(date);
+      case 1:
+        return CalendarExtraHours(date, <CalendarDayHours>[
+          CalendarDayHours(18 * 60, 21 * 60),
+        ]);
+      default:
+        return CalendarTimeOff(
+          date,
+          hours: <CalendarDayHours>[CalendarDayHours(10 * 60, 12 * 60)],
+        );
+    }
+  }
+
   void _otherClient() {
+    if (options.availability && rng.nextDouble() < 0.3) {
+      _changeAvailability();
+      return;
+    }
     final r = rng.nextDouble();
     if (r < 0.35 || source.stored.isEmpty) {
       final id = "s${source.nextId++}";
@@ -1269,36 +1531,65 @@ class FuzzRun {
   /// on its days at this moment.
   void _serveRead() {
     final read = source.reads[rng.nextInt(source.reads.length)];
-    final served = source.snapshotOf(read.first, read.last, read.zone);
-    if (!listEquals(served, read.snapshot)) {
-      count("path:late-serve-changed");
-    }
-    read.snapshot = served;
+    _serve(read);
     log("[$step] source serves read ${read.first}..${read.last} now");
   }
 
-  void _answerRead({required bool mayFail}) {
-    final index = rng.nextInt(source.reads.length);
-    final read = source.reads.removeAt(index);
-    if (options.lateServe && rng.nextBool()) {
+  /// Makes what [read]'s open calls answer what the source holds on its
+  /// days now.
+  void _serve(PendingRead read) {
+    if (read.entriesOpen) {
       final served = source.snapshotOf(read.first, read.last, read.zone);
       if (!listEquals(served, read.snapshot)) {
         count("path:late-serve-changed");
       }
       read.snapshot = served;
+    }
+    if (read.availabilityOpen) {
+      read.availability = source.availabilityOf(read.first, read.last);
+    }
+  }
+
+  /// Answers or fails one open call of a read in flight: the store takes
+  /// the read to have finished at the first failure of a call, or once
+  /// every call it sent has answered, when the read's days are checked.
+  void _answerRead({required bool mayFail}) {
+    final read = source.reads[rng.nextInt(source.reads.length)];
+    final entries =
+        read.entriesOpen && (!read.availabilityOpen || rng.nextBool());
+    if (options.lateServe && rng.nextBool()) {
+      _serve(read);
       log("[$step] source serves read ${read.first}..${read.last} at answer");
     }
+    if (entries) {
+      read.entriesOpen = false;
+    } else {
+      read.availabilityOpen = false;
+    }
+    if (!read.isOpen) {
+      source.reads.remove(read);
+    }
+    final call = entries ? "read" : "availability read";
     final fail = mayFail && options.readFailures && rng.nextDouble() < 0.2;
     final stale = read.epoch != epoch;
     final othersInFlight = source.reads.any((other) {
-      return other.epoch == epoch;
+      return other != read && other.epoch == epoch;
     });
     if (fail) {
-      anyReadFailed = anyReadFailed || !stale;
       final failure = SourceFailure(step);
-      _call("read ${read.first}..${read.last} fails", () {
-        read.completer.completeError(failure);
+      final finished = read.failed;
+      read.failed = true;
+      _call("$call ${read.first}..${read.last} fails", () {
+        if (entries) {
+          read.completer.completeError(failure);
+        } else {
+          read.availabilityCompleter.completeError(failure);
+        }
       });
+      if (finished) {
+        return;
+      }
+      anyReadFailed = anyReadFailed || !stale;
       if (!stale) {
         final days = <int>[for (var d = read.first; d <= read.last; d++) d];
         if (refreshReads.contains(read)) {
@@ -1320,10 +1611,23 @@ class FuzzRun {
           for (var d = read.first; d <= read.last; d++)
             if (!store.isRead(date(d))) d,
       };
-      _call("read ${read.first}..${read.last} answers "
-          "${read.snapshot.length}", () {
-        read.completer.complete(List<CalendarEntry<String>>.of(read.snapshot));
+      final answer = entries ? "${read.snapshot.length}" : "availability";
+      _call("$call ${read.first}..${read.last} answers $answer", () {
+        if (entries) {
+          read.completer.complete(
+            List<CalendarEntry<String>>.of(read.snapshot),
+          );
+        } else {
+          read.availabilityCompleter.complete(read.availability);
+        }
       });
+      if (read.failed) {
+        return;
+      }
+      if (read.isOpen) {
+        count("path:read-awaits-its-other-call");
+        return;
+      }
       if (!stale) {
         refreshFailedDays.clear();
       }
@@ -1449,10 +1753,7 @@ class FuzzRun {
     });
     refreshFailedDays.clear();
     if (waiting && !disposed && source.readLog.length > logged) {
-      final read = source.readLog[logged];
-      if (read != null) {
-        refreshReads.add(read);
-      }
+      refreshReads.add(source.readLog[logged]);
     }
   }
 
@@ -1521,6 +1822,104 @@ class FuzzRun {
     return expected;
   }
 
+  /// The instants, in milliseconds since the epoch, that [availability]
+  /// leaves open from [from] to [to], both on the store's clock, merged:
+  /// all of them where it is null, as it limits nothing.
+  List<(int, int)> _openOf(
+    CalendarAvailability? availability,
+    DateTime from,
+    DateTime to,
+  ) {
+    final start = from.millisecondsSinceEpoch;
+    final end = to.millisecondsSinceEpoch;
+    if (availability == null) {
+      return <(int, int)>[(start, end)];
+    }
+    final open = <(int, int)>[];
+    final first = CalendarDates.dayNumber(from) - 1;
+    final last = CalendarDates.dayNumber(to) + 1;
+    for (var d = first; d <= last; d++) {
+      final day = CalendarDates.dateOfDayNumber(d, zone: zone);
+      for (final range in availability.rangesOn(day)) {
+        final a = max(start, range.start.millisecondsSinceEpoch);
+        final b = min(end, range.end.millisecondsSinceEpoch);
+        if (a < b) {
+          open.add((a, b));
+        }
+      }
+    }
+    return _merged(open);
+  }
+
+  /// [open] sorted, each two that overlap or touch joined.
+  static List<(int, int)> _merged(List<(int, int)> open) {
+    final sorted = List<(int, int)>.of(open)
+      ..sort((a, b) {
+        return a.$1.compareTo(b.$1);
+      });
+    final merged = <(int, int)>[];
+    for (final (a, b) in sorted) {
+      if (merged.isNotEmpty && merged.last.$2 >= a) {
+        final (first, end) = merged.removeLast();
+        merged.add((first, max(end, b)));
+      } else {
+        merged.add((a, b));
+      }
+    }
+    return merged;
+  }
+
+  /// How the availability the store holds over the read day [day] differs
+  /// from what the source holds now, or null where it does not:
+  /// "unknown" where a stretch over it is of unknown availability, and
+  /// otherwise where a stretch leaves the day uncovered or the room's or
+  /// the calendar's open instants differ.
+  String? availabilityDiffOn(int day) {
+    final from = CalendarDates.dateOfDayNumber(day, zone: zone);
+    final to = CalendarDates.dateOfDayNumber(day + 1, zone: zone);
+    final room = <(int, int)>[];
+    final calendar = <(int, int)>[];
+    var unknown = false;
+    var covered = from.millisecondsSinceEpoch;
+    var gap = false;
+    store.visitAvailability(from, to, (availability, stretchFrom, stretchTo) {
+      if (stretchFrom.millisecondsSinceEpoch != covered) {
+        gap = true;
+      }
+      covered = stretchTo.millisecondsSinceEpoch;
+      if (availability == null) {
+        unknown = true;
+        return false;
+      }
+      room.addAll(
+        _openOf(
+          availability.resources[FuzzSource.room],
+          stretchFrom,
+          stretchTo,
+        ),
+      );
+      calendar.addAll(_openOf(availability.calendar, stretchFrom, stretchTo));
+      return false;
+    });
+    if (unknown) {
+      return "unknown";
+    }
+    if (gap || covered != to.millisecondsSinceEpoch) {
+      return "a stretch leaves day $day uncovered";
+    }
+    final now = source.availabilityOf();
+    final expectedRoom = _openOf(now.resources[FuzzSource.room], from, to);
+    final expectedCalendar = _openOf(now.calendar, from, to);
+    final heldRoom = _merged(room);
+    final heldCalendar = _merged(calendar);
+    if (listEquals(heldRoom, expectedRoom) &&
+        listEquals(heldCalendar, expectedCalendar)) {
+      return null;
+    }
+    return "room $heldRoom, source $expectedRoom; calendar $heldCalendar, "
+        "source $expectedCalendar";
+  }
+
   List<CalendarEntry<String>> heldOn(int day) {
     return <CalendarEntry<String>>[
       for (final entry in store.entriesOn(date(day))) entry.entry,
@@ -1548,15 +1947,28 @@ class FuzzRun {
       if (!store.isRead(date(d))) {
         continue;
       }
-      final stale = !listEquals(heldOn(d), expectedOn(d));
       final marked = store.readFailed(date(d));
+      // Over a source of availability, the availability of a day is
+      // unknown exactly where the day is marked.
+      final availability = options.availability ? availabilityDiffOn(d) : null;
+      if (marked && options.availability && availability != "unknown") {
+        problem("availability-known-on-marked-day", "day $d: $availability");
+      }
+      if (!marked && availability == "unknown") {
+        problem("availability-unknown-on-unmarked-day", "day $d");
+      }
+      final stale =
+          !listEquals(heldOn(d), expectedOn(d)) ||
+          (!marked && availability != null);
       if (stale || marked) {
         probed.add((day: d, stale: stale, marked: marked));
       }
     }
     for (final (:day, :stale, :marked) in probed) {
       final d = day;
-      final detail = "day $d holds ${heldOn(d)}, source ${expectedOn(d)}";
+      final detail =
+          "day $d holds ${heldOn(d)}, source ${expectedOn(d)}"
+          "${options.availability ? "; ${availabilityDiffOn(d)}" : ""}";
       final before = source.readCalls;
       // No probe's read answers within its call, so no answer applies and
       // sets off a read of a later probed day.
@@ -1611,6 +2023,12 @@ class FuzzRun {
           "stale-after-reread",
           "day $d holds ${heldOn(d)}, source ${expectedOn(d)}",
         );
+      }
+      if (options.availability && !store.readFailed(date(d))) {
+        final diff = availabilityDiffOn(d);
+        if (diff != null) {
+          problem("availability-after-reread", "day $d: $diff");
+        }
       }
     }
   }

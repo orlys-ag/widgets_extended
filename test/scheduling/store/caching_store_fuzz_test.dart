@@ -13,16 +13,20 @@ const int _runs = int.fromEnvironment("FUZZ_RUNS", defaultValue: 100);
 const int _firstSeed = int.fromEnvironment("FUZZ_SEED", defaultValue: 1);
 
 /// The store over [source]: on its zone's clock over a zoned source
-/// ([FuzzOptions.zonedSource]), and otherwise on the device's.
+/// ([FuzzOptions.zonedSource]), and otherwise on the device's, reading its
+/// availability where it answers one ([FuzzOptions.availability]).
 CalendarStore<String> _cachingStore(
   FuzzSource source,
   Stream<CalendarSourceChange<String>> changes,
   Location? zone,
   int readAhead,
 ) {
-  if (source.run.options.zonedSource) {
+  final options = source.run.options;
+  if (options.zonedSource) {
     return CachingCalendarStore<String>.zoned(
-      dataSource: ZonedFuzzSource(source),
+      dataSource: options.availability
+          ? ZonedAvailabilityFuzzSource(source)
+          : ZonedFuzzSource(source),
       zone: zone!,
       changes: changes,
       readAhead: readAhead,
@@ -125,6 +129,44 @@ void main() {
       "path:write-answered-within",
       "path:late-serve-changed",
       "path:zone-change-with-writes",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a source of availability on the device's clock, with every "
+      "kind of announcement, the store agrees with the source on its entries "
+      "and its availability on every seed", () {
+    final summary = _fuzz(const FuzzOptions(availability: true));
+    for (final path in <String>[
+      "path:availability-changed",
+      "path:read-awaits-its-other-call",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a zoned source of availability, with answers within the call, "
+      "reads served late, writes racing reads and zone changes, the store "
+      "agrees with the source on its entries and its availability on every "
+      "seed", () {
+    final summary = _fuzz(
+      const FuzzOptions(
+        availability: true,
+        zonedSource: true,
+        lateServe: true,
+        announceWithin: true,
+        zoneFocus: true,
+        syncAnswers: true,
+        focus: true,
+      ),
+    );
+    for (final path in <String>[
+      "path:availability-changed",
+      "path:availability-answered-within",
+      "path:read-awaits-its-other-call",
     ]) {
       expect(summary.counts[path], greaterThan(0), reason: path);
     }
