@@ -168,8 +168,9 @@ final class CalendarScheduleCheck<T> {
   /// booking rules ([CalendarEditRules.bookingAnswerOf]) in their order,
   /// read through [booked], or with none through a
   /// [CalendarBookingReader.of] of the others holding the days from the
-  /// schedule's start day to its last. Empty where it is admitted.
-  /// Unmodifiable.
+  /// schedule's start day to its last, less a [CalendarScheduleUnreadDays]
+  /// equal to one before it, which names the same unread days. Empty where
+  /// it is admitted. Unmodifiable.
   late final List<CalendarScheduleProblem> problems;
 
   /// The warnings the rules' booking rules answer for a timed schedule
@@ -584,7 +585,13 @@ final class CalendarScheduleCheck<T> {
             ),
           );
       final answer = rules.bookingAnswerOf(candidateOfTimes(), reader, now);
-      found.addAll(answer.refusals);
+      for (final refusal in answer.refusals) {
+        // The days the reader has not read are one fact, whichever asks.
+        if (refusal is CalendarScheduleUnreadDays && found.contains(refusal)) {
+          continue;
+        }
+        found.add(refusal);
+      }
       if (answer.warnings.isNotEmpty) {
         _foundWarnings = List<CalendarScheduleWarning>.unmodifiable(
           answer.warnings,
