@@ -869,18 +869,6 @@ int? seriesDayFrom(CalendarSeries<Object?> series, int day) {
   return series._dayFrom(day);
 }
 
-/// How many dates [series] makes before the day numbered [day], cancelled
-/// ones included, walked from its first date.
-int seriesDaysBefore(CalendarSeries<Object?> series, int day) {
-  var count = 0;
-  var at = series._dayFrom(series._firstDay);
-  while (at != null && at < day) {
-    count++;
-    at = series._dayFrom(at + 1);
-  }
-  return count;
-}
-
 /// The day numbers of [series]' cancelled dates; unmodifiable.
 Set<int> seriesCancelledDays(CalendarSeries<Object?> series) {
   return series._cancelledDays;

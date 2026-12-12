@@ -8,8 +8,6 @@ import 'dart:ui' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart'
     show debugRecurrencePeriodCount;
-import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
-    show seriesDaysBefore;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
 const Color blue = Color(0xFF2050A0);
@@ -60,13 +58,8 @@ int? baseLastDayOf(CalendarSeries<Object?> series) {
 /// The mismatches of [series]' `countBefore` with the base walk at each of
 /// [days], ascending: the walk steps once through the dates the series'
 /// rule makes from its first date up to its base last day, keeping a
-/// running count of those before each day checked. Where [withHelper],
-/// `seriesDaysBefore` is checked against the walk too.
-List<String> mismatchesOf(
-  CalendarSeries<Object?> series,
-  Iterable<int> days, {
-  required bool withHelper,
-}) {
+/// running count of those before each day checked.
+List<String> mismatchesOf(CalendarSeries<Object?> series, Iterable<int> days) {
   final first = CalendarDates.dayNumber(series.firstDate);
   final last = baseLastDayOf(series);
   int? dayFrom(int day) {
@@ -92,15 +85,6 @@ List<String> mismatchesOf(
         "$series before ${CalendarDates.isoDate(date)}: $count, "
         "the walk $made",
       );
-    }
-    if (withHelper) {
-      final helper = seriesDaysBefore(series, day);
-      if (helper != made && mismatches.length < 10) {
-        mismatches.add(
-          "seriesDaysBefore of $series before ${CalendarDates.isoDate(date)}: "
-          "$helper, the walk $made",
-        );
-      }
     }
   }
   return mismatches;
@@ -219,7 +203,7 @@ void main() {
         mismatches.addAll(
           mismatchesOf(series, <int>[
             for (var day = first - 10; day <= through; day++) day,
-          ], withHelper: true),
+          ]),
         );
       }
     }

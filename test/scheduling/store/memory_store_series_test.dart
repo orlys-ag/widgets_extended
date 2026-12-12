@@ -9,6 +9,8 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart'
+    show debugRecurrencePeriodCount;
 import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/policy/booking.dart'
@@ -86,6 +88,28 @@ final class FlakyWeekly extends CalendarRecurrenceRule {
       throw const RuleFailure();
     }
     return first + (day - first + 6) ~/ 7 * 7;
+  }
+}
+
+/// A host's rule making [mondays]' dates through its members, recording
+/// each `countBefore` call: the day asked, and the difference of
+/// `debugRecurrencePeriodCount` around the delegated count.
+final class CountingMondays extends CalendarRecurrenceRule {
+  CountingMondays();
+
+  final List<({int day, int periods})> counts = <({int day, int periods})>[];
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    return mondays.firstDayFrom(first, day);
+  }
+
+  @override
+  int countBefore(int first, int day) {
+    final before = debugRecurrencePeriodCount;
+    final count = mondays.countBefore(first, day);
+    counts.add((day: day, periods: debugRecurrencePeriodCount - before));
+    return count;
   }
 }
 
@@ -1546,6 +1570,50 @@ void main() {
       ).toString(),
       "CalendarOccurrenceDelete(standup@2026-12-21, thisAndFollowing)",
     );
+  });
+
+  test("MSS21 a this-and-following edit of a counted series counts the dates "
+      "before the edited one through its rule's count, once, examining as "
+      "many periods at its 500th occurrence as at its 4th", () async {
+    final periods = <int>[];
+    for (final (:occurrence, :left) in const <({int occurrence, int left})>[
+      (occurrence: 4, left: 997),
+      (occurrence: 500, left: 501),
+    ]) {
+      final rule = CountingMondays();
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[
+          standup().copyWith(
+            rule: rule,
+            ending: CalendarRecurrenceEnd.afterCount(1000),
+          ),
+        ],
+      );
+      final date = DateTime(2026, 12, 7 + 7 * (occurrence - 1));
+      final shown = store.storedEntry(
+        CalendarOccurrenceKey(seriesId: "standup", date: date).entryId,
+      )!;
+      await store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: shown.copyWith(title: "Retro"),
+          scope: CalendarEditScope.thisAndFollowing,
+        ),
+        free(),
+      );
+      expect(rule.counts, hasLength(1), reason: "$occurrence");
+      expect(
+        rule.counts.single.day,
+        CalendarDates.dayNumber(date),
+        reason: "$occurrence",
+      );
+      periods.add(rule.counts.single.periods);
+      expect(
+        store.storedSeries("series-1")!.ending,
+        CalendarRecurrenceEnd.afterCount(left),
+      );
+    }
+    expect(periods, <int>[2, 2]);
   });
 }
 

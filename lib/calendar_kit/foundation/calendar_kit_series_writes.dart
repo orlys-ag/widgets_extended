@@ -164,8 +164,8 @@ bool calendarKitRepeatMayChange<T>(
 /// them. Null where those dates reach the count, the series making no date
 /// from [date] on, since an ending after a count of under 1 is refused.
 ///
-/// It walks the rule's [CalendarRecurrenceRule.firstDayFrom] at most the
-/// count's steps, and only for an ending after a count.
+/// It asks the series' [CalendarSeries.countBefore] once, and only for an
+/// ending after a count.
 CalendarRepeat? calendarKitRepeatFrom<T>(
   CalendarSeries<T> series,
   DateTime date,
@@ -175,14 +175,7 @@ CalendarRepeat? calendarKitRepeatFrom<T>(
   if (count == null) {
     return CalendarRepeat(rule: series.rule, ending: ending);
   }
-  final first = CalendarDates.dayNumber(series.firstDate);
-  final target = CalendarDates.dayNumber(date);
-  var made = 0;
-  int? at = first;
-  while (made < count && at != null && at < target) {
-    made++;
-    at = series.rule.firstDayFrom(first, at + 1);
-  }
+  final made = series.countBefore(date);
   if (made >= count) {
     return null;
   }
