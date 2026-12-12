@@ -926,7 +926,7 @@ void main() {
 
   testWidgets("RV3 a create drag and a slot press over an A block start a "
       "create where createResources is {B}, booking B, and not where it is "
-      "{A}", (tester) async {
+      "{A}, where the press reports the policy's refusal", (tester) async {
     final store = storeOf(<CalendarEntry<String>>[
       booked("T", at(thursday, 10, 10), at(thursday, 11), onA),
     ]);
@@ -949,6 +949,7 @@ void main() {
     for (final details in host.creates) {
       expect(details.resources, onB);
     }
+    expect(host.refusals, isEmpty);
     host.creates.clear();
     host.resources.value = onA;
     await tester.pumpAndSettle();
@@ -959,6 +960,18 @@ void main() {
       rangeOf(at(thursday, 9), at(thursday, 10)),
     ]);
     expect(host.creates.single.resources, onA);
+    final refusal = host.refusals.single;
+    expect(refusal.day, thursday);
+    expect(refusal.range, rangeOf(at(thursday, 10), at(thursday, 10, 15)));
+    expect(refusal.problems, <Matcher>[
+      isA<CalendarScheduleOverlapRefused>().having(
+        (problem) {
+          return problem.other.id;
+        },
+        "other",
+        "T",
+      ),
+    ]);
   });
 
   testWidgets("RV4 under WeeklyHoursCap a move bringing A's week past 40 "

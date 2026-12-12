@@ -1665,8 +1665,12 @@ could take, and the problems the rules answer for that range
 (`CalendarScheduleCheck.problems`). Month's long press and
 `CalendarController.createOn` report it for a day whose slots the rules all
 refuse, a create range in Week or Day for a range the policy refuses when
-let go or the booking rules refuse when asked again, and Agenda's add
-button for a slot the booking rules refuse when asked again.
+let go or the booking rules refuse when asked again, a press in Week or Day
+held, or a mouse's moved, as a create's would be, on an empty step or strip
+cell the rules refuse, for that step or the day's all-day range, and
+Agenda's add button for a slot the booking rules refuse when asked again.
+Where the host takes no refusals, such a press claims nothing, as before,
+and a touch held there and dragged scrolls the grid.
 `CalendarWorkspace` shows the first problem's message as the entry form
 words it (`CalendarEntryForm.scheduleProblemMessage`), and
 `createRefusedMessage` where there is none.

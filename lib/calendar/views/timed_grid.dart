@@ -883,12 +883,17 @@ class TimedGrid<T> extends StatefulWidget {
   /// function that does.
   final Future<void> Function(CalendarCreateDetails details) onCreateRange;
 
-  /// Reports a create gesture let go on a range the edit rules refuse, in
-  /// place of the create: the policy, as the range's mark shows while it
-  /// runs, or the booking rules, asked again when it is let go. The
-  /// refusal ([CalendarCreateRefusal]) gives the day of the range's start,
-  /// the range and the problems the rules answer for it; null reports
-  /// nothing.
+  /// Reports a create the edit rules refuse, in place of the create: a
+  /// create gesture let go on a range the policy refuses, as the range's
+  /// mark shows while it runs, or the booking rules do, asked again when
+  /// it is let go; and a press held, or a precise pointer's moved past
+  /// [createPressSlop], on an empty step or strip cell the rules refuse,
+  /// at the moment a create range would begin there. The refusal
+  /// ([CalendarCreateRefusal]) gives the day of the range's start, the
+  /// range, a step or a strip cell's all-day range for a press, and the
+  /// problems the rules answer for it. Null reports nothing, and a press
+  /// on a refused step or strip cell then claims nothing, its drag left to
+  /// the scrollable.
   final ValueChanged<CalendarCreateRefusal>? onCreateRefused;
 
   /// Takes each move or resize a gesture lands, and completes once the
@@ -1675,9 +1680,10 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// pointer: where each went down, the entry selected then, and whether it
   /// went down on another block or bar. One let go within its slop of
   /// there, with that entry still selected, is a tap elsewhere, which
-  /// clears the selection. Off every block, a pointer [_pressRange] takes
-  /// has [createPressSlop] as its slop, the move past which its press
-  /// starts a create range instead.
+  /// clears the selection. Off every block, a pointer a
+  /// [_CreatePress.press] takes has [createPressSlop] as its slop, the
+  /// move past which its press starts a create range, or reports one
+  /// refused, instead.
   final Map<int, ({Offset at, String id, bool onBlock})> _pressesOff =
       <int, ({Offset at, String id, bool onBlock})>{};
 
@@ -1820,14 +1826,19 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   final GlobalKey _boardKey = GlobalKey();
 
   /// The create gestures. They live here rather than in the board, and are
-  /// armed only for a press on an empty body cell, so a press on a block
-  /// leaves the arena to the block's own move and resize gestures. Made
-  /// anew on leaving edit mode ([_resetCreateGestures]).
-  late CreatePressGestureRecognizer _pressRange;
-  late DelayedMultiDragGestureRecognizer _delayedRange;
+  /// armed only for a press on an empty step or strip cell ([_pressOf]),
+  /// so a press on a block leaves the arena to the block's own move and
+  /// resize gestures: [_createPress] for one the rules admit, which begins
+  /// a create range ([_beginRange]), and [_refusedPress] for one they
+  /// refuse, armed only where [TimedGrid.onCreateRefused] takes the
+  /// refusal ([_startRefusedPress]). Made anew on leaving edit mode
+  /// ([_resetCreateGestures]).
+  late _CreatePress _createPress;
+  late _CreatePress _refusedPress;
 
-  /// The pointer kinds whose presses [_pressRange] takes; [_delayedRange]
-  /// takes the others.
+  /// The pointer kinds whose presses a [_CreatePress]'s
+  /// [_CreatePress.press] takes; its [_CreatePress.held] takes the
+  /// others.
   static const Set<PointerDeviceKind> _pressKinds = <PointerDeviceKind>{
     PointerDeviceKind.mouse,
     PointerDeviceKind.stylus,
@@ -2222,24 +2233,18 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     // scrollable's pan passes its own slop, and the pan never takes a
     // mouse. Touch starts one only after a hold: the delayed recognizer
     // rejects a pointer that moves first, leaving the drag to the
-    // scrollable.
-    _pressRange =
-        CreatePressGestureRecognizer(
-            debugOwner: this,
-            supportedDevices: _pressKinds,
-          )
-          ..onStart = _beginPressRange
-          ..gestureSettings = _gestureSettings;
-    _delayedRange =
-        DelayedMultiDragGestureRecognizer(
-            debugOwner: this,
-            supportedDevices: const <PointerDeviceKind>{
-              PointerDeviceKind.touch,
-              PointerDeviceKind.unknown,
-            },
-          )
-          ..onStart = _beginHeldRange
-          ..gestureSettings = _gestureSettings;
+    // scrollable. A refused press begins at the same moments, so it
+    // claims a pointer only where an admitted one would.
+    _createPress = _CreatePress(
+      debugOwner: this,
+      onStart: _beginRange,
+      gestureSettings: _gestureSettings,
+    );
+    _refusedPress = _CreatePress(
+      debugOwner: this,
+      onStart: _startRefusedPress,
+      gestureSettings: _gestureSettings,
+    );
   }
 
   /// Disposes the create gestures and makes them anew. A disposed
@@ -2249,8 +2254,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// a held finger is left to the scrollable; a range already begun is
   /// detached by [_cancelEdits]. Runs on leaving edit mode.
   void _resetCreateGestures() {
-    _pressRange.dispose();
-    _delayedRange.dispose();
+    _createPress.dispose();
+    _refusedPress.dispose();
     _makeCreateGestures();
   }
 
@@ -2390,8 +2395,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     super.didChangeDependencies();
     final settings = MediaQuery.maybeGestureSettingsOf(context);
     _gestureSettings = settings;
-    _pressRange.gestureSettings = settings;
-    _delayedRange.gestureSettings = settings;
+    _createPress.gestureSettings = settings;
+    _refusedPress.gestureSettings = settings;
     _applyTheme();
   }
 
@@ -2439,8 +2444,8 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     widget.now.removeListener(_handleNow);
     _pinch.dispose();
     _scrollHold.release();
-    _pressRange.dispose();
-    _delayedRange.dispose();
+    _createPress.dispose();
+    _refusedPress.dispose();
     widget.store.removeListener(_handleStore);
     _staleAsk.dispose();
     _header.dispose();
@@ -5294,48 +5299,58 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return cell;
   }
 
-  /// Whether a press at [global] may create: no gesture runs ([_Idle]),
-  /// the grid is neither scrolling nor just stopped by this press, and
-  /// either it lies over a body cell whose step is a time the clock reads,
-  /// starting no earlier than the earliest start [_policy] gives its day,
-  /// in that start's occurrence ([CalendarEarliestStart.occurrence]), no
-  /// block paints under it, and its step is free ([_slotIsFree]); or over
-  /// a strip cell no bar paints over, of a day [_policy] lets an entry
-  /// start at its start. Asks the policy once, for the pressed column's
-  /// day.
-  bool _admits(Offset global) {
+  /// What a press at [global] asks to create, and whether the rules admit
+  /// it; null where it is no create press: a gesture runs (not [_Idle]),
+  /// the grid is scrolling or this press just stopped it, or the press
+  /// lies over a block or bar, off the steps and strip cells, or over a
+  /// step whose start or end the clock does not read. Over a strip cell,
+  /// the range is its day's all-day range ([_stripRangeOver]), admitted
+  /// where [_policy] lets an entry start at the day's start. Over a body
+  /// cell, the range is its step ([createRangeAt]), in the occurrence of
+  /// the earliest start [_policy] gives its day
+  /// ([CalendarEarliestStart.occurrence]), admitted where it starts no
+  /// earlier than that start and is free ([_slotIsFree]). Asks the policy
+  /// once for the pressed column's day.
+  ({CalendarCreateRange range, bool admitted})? _pressOf(Offset global) {
     if (_scrollJustStopped || _mode is! _Idle) {
-      return false;
+      return null;
     }
     final vertical = _positionOf(_verticalScroll);
     final horizontal = _positionOf(_horizontalScroll);
     if ((vertical?.isScrollingNotifier.value ?? false) ||
         (horizontal?.isScrollingNotifier.value ?? false)) {
-      return false;
+      return null;
     }
     final strip = _stripCellAt(global);
     if (strip != null) {
       if (_board.itemAt(global) != null) {
-        return false;
+        return null;
       }
       final day = _tracks.dateAt(strip.col);
-      return _rules.earliestStartOn(day, _calendarNow).admitsDayStart;
+      return (
+        range: _stripRangeOver(strip.col, strip.col),
+        admitted: _rules.earliestStartOn(day, _calendarNow).admitsDayStart,
+      );
     }
     final cell = _bodyCellAt(global);
     // A press on a block asks the policy nothing.
     if (cell == null || _board.itemAt(global) != null) {
-      return false;
+      return null;
     }
     final day = _tracks.dateAt(cell.col);
     final start = _rules.earliestStartOn(day, _calendarNow);
-    final earliest = start.earliest;
-    if (earliest == null) {
-      return false;
-    }
     final slot = createRangeAt(_tracks, cell, occurrence: start.occurrence);
-    return slot != null &&
-        !slot.start.isBefore(earliest) &&
-        _slotIsFree(cell, slot);
+    if (slot == null) {
+      return null;
+    }
+    final earliest = start.earliest;
+    return (
+      range: slot,
+      admitted:
+          earliest != null &&
+          !slot.start.isBefore(earliest) &&
+          _slotIsFree(cell, slot),
+    );
   }
 
   /// Whether a create range may start on [cell]'s step, the range [slot],
@@ -5447,8 +5462,11 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
   /// Notes the block or bar a press lies over in [_pressKeys], starts a
   /// resize for a press beside the selected block, noting the piece whose
   /// handles took it, keeps any other press off the selection for
-  /// [_handlePointerUp], and in edit mode arms the create gestures for an
-  /// admitted press. A listener's pointer down runs before the arena
+  /// [_handlePointerUp], and in edit mode arms the create gestures for a
+  /// create press ([_pressOf]): [_createPress] where the rules admit it,
+  /// and [_refusedPress] where they refuse it and
+  /// [TimedGrid.onCreateRefused] takes the refusal. A listener's pointer
+  /// down runs before the arena
   /// closes, so they join it beside the scrollable's pan; each recognizer
   /// ignores the pointer kinds it does not support.
   void _handlePointerDown(PointerDownEvent event) {
@@ -5474,11 +5492,18 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         );
       }
     }
-    if (!widget.editable || !_admits(event.position)) {
+    if (!widget.editable) {
       return;
     }
-    _pressRange.addPointer(event);
-    _delayedRange.addPointer(event);
+    final press = _pressOf(event.position);
+    if (press == null) {
+      return;
+    }
+    if (press.admitted) {
+      _createPress.addPointer(event);
+    } else if (widget.onCreateRefused != null) {
+      _refusedPress.addPointer(event);
+    }
   }
 
   /// Feeds the pinch, and for a crossing drag reads the cell under its
@@ -5752,15 +5777,23 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     );
   }
 
-  /// Begins a create range for a touch held still ([_delayedRange]).
-  Drag? _beginHeldRange(Offset position) {
-    return _beginRange(position, held: true);
-  }
-
-  /// Begins a create range for a press of a precise pointer
-  /// ([_pressRange]), held or moved.
-  Drag? _beginPressRange(Offset position) {
-    return _beginRange(position, held: _pressRange.startsHeld);
+  /// Starts what a press the rules refused when it went down
+  /// ([_refusedPress]) asks for, at the moment a create range would begin,
+  /// judging it again at [position] ([_pressOf]): where the rules now
+  /// admit it, as after a store write moved an entry off its step, the
+  /// create range ([_beginRange]), [held] as that says; and otherwise
+  /// nothing, reporting their refusal of the range where they still refuse
+  /// it ([_refuseRange]).
+  Drag? _startRefusedPress(Offset position, {required bool held}) {
+    final press = _pressOf(position);
+    if (press == null) {
+      return null;
+    }
+    if (press.admitted) {
+      return _beginRange(position, held: held);
+    }
+    _refuseRange(press.range);
+    return null;
   }
 
   /// Begins a create range at [position], unless another gesture runs; for
@@ -7079,6 +7112,61 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         );
       },
     );
+  }
+}
+
+/// The two recognizers of one kind of create press, each taking the
+/// pointers of its kinds and calling [onStart] with the press's down
+/// position: [press], a precise pointer's, once held for the long-press
+/// timeout or moved past [createPressSlop], [onStart]'s `held` saying
+/// which; and [held], a touch's, once held still, `held` true.
+final class _CreatePress {
+  _CreatePress({
+    required Object debugOwner,
+    required Drag? Function(Offset position, {required bool held}) onStart,
+    required DeviceGestureSettings? gestureSettings,
+  }) {
+    press =
+        CreatePressGestureRecognizer(
+            debugOwner: debugOwner,
+            supportedDevices: _TimedGridState._pressKinds,
+          )
+          ..onStart = (position) {
+            return onStart(position, held: press.startsHeld);
+          }
+          ..gestureSettings = gestureSettings;
+    held =
+        DelayedMultiDragGestureRecognizer(
+            debugOwner: debugOwner,
+            supportedDevices: const <PointerDeviceKind>{
+              PointerDeviceKind.touch,
+              PointerDeviceKind.unknown,
+            },
+          )
+          ..onStart = (position) {
+            return onStart(position, held: true);
+          }
+          ..gestureSettings = gestureSettings;
+  }
+
+  late final CreatePressGestureRecognizer press;
+  late final DelayedMultiDragGestureRecognizer held;
+
+  /// Hands [event]'s pointer to both recognizers, each of which ignores
+  /// the kinds it does not support.
+  void addPointer(PointerDownEvent event) {
+    press.addPointer(event);
+    held.addPointer(event);
+  }
+
+  set gestureSettings(DeviceGestureSettings? settings) {
+    press.gestureSettings = settings;
+    held.gestureSettings = settings;
+  }
+
+  void dispose() {
+    press.dispose();
+    held.dispose();
   }
 }
 

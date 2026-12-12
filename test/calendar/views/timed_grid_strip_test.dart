@@ -2,6 +2,7 @@
 /// expansion, the gestures on bars within the strip, the crossings of a bar
 /// into the slots, of a block into the strip and of Week's end handle into
 /// a later day with their live marks, the create ranges across the strip,
+/// the refusals a create press on a refused step or strip cell reports,
 /// the landing label's times in the grid's hour format, and each site's
 /// asks of a per-pair answer on overlaps.
 library;
@@ -23,6 +24,7 @@ import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
 import 'package:widgets_extended/scheduling/policy/history_lock_policy.dart';
+import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_activity_indicator.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_defaults.dart';
@@ -602,7 +604,9 @@ class HeldSource implements CalendarDataSource<String> {
 /// [rebuild] builds the grid again with them and with [givenNow]. The grid's policy is [editPolicy] where
 /// it is given, and otherwise the one [lockPast], [lockEarlierToday],
 /// [maxDayCount] and [allowsOverlaps] make ([policy]). Its clock is [givenNow]
-/// where it is set, and [now] otherwise.
+/// where it is set, and [now] otherwise. Where [reportsRefusals], [refusals]
+/// records each create the grid reports refused; otherwise the grid takes
+/// no refusal callback.
 class Harness {
   Harness(
     this.store,
@@ -612,6 +616,7 @@ class Harness {
     this.lockPast = false,
     this.lockEarlierToday = false,
     this.allowsOverlaps = true,
+    this.reportsRefusals = false,
     this.editPolicy,
     this.minSlotHeight = defaultMinSlotHeight,
     this.minDayWidth = minDayWidthLow,
@@ -636,6 +641,7 @@ class Harness {
   final bool lockPast;
   final bool lockEarlierToday;
   final bool allowsOverlaps;
+  final bool reportsRefusals;
   CalendarEditPolicy<String>? editPolicy;
   double minSlotHeight;
   final double minDayWidth;
@@ -655,6 +661,7 @@ class Harness {
   int slotMinutes;
 
   final List<CalendarCreateRange> creates = <CalendarCreateRange>[];
+  final List<CalendarCreateRefusal> refusals = <CalendarCreateRefusal>[];
   final List<String> opened = <String>[];
   final int _nowHour;
   late final ValueNotifier<CalendarNow> now = ValueNotifier<CalendarNow>(
@@ -708,6 +715,7 @@ class Harness {
           (details) async {
             creates.add(details.range);
           },
+      onCreateRefused: reportsRefusals ? refusals.add : null,
       onMoveRequest: onMoveRequest ?? writeMoveTo(store),
       onZoom: onZoom == null
           ? null
@@ -3092,6 +3100,203 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(harness.creates, isEmpty, reason: shown.name);
+    }
+  });
+
+  testWidgets("TS53 under the history lock, a touch held, a mouse press "
+      "held and one moved past its slop on a step the policy refuses, of "
+      "today before the current minute or of a past day, and a touch held "
+      "on today's strip cell, create nothing and each report the rules' "
+      "refusal of that step or of the day's all-day range; a tap and a "
+      "click there report nothing", (tester) async {
+    Future<void> holdAt(
+      Offset at, {
+      PointerDeviceKind kind = PointerDeviceKind.touch,
+    }) async {
+      final gesture = await tester.startGesture(at, kind: kind);
+      await tester.pump(kLongPressTimeout + kPressTimeout);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    CalendarCreateRefusal refusalOf(
+      CalendarCreateRange range,
+      CalendarScheduleProblem problem,
+    ) {
+      return CalendarCreateRefusal(
+        day: DateTime(range.start.year, range.start.month, range.start.day),
+        range: range,
+        problems: <CalendarScheduleProblem>[problem],
+      );
+    }
+
+    CalendarCreateRange stepAt(DateTime day, int hour) {
+      return CalendarCreateRange(start: at(day, hour), end: at(day, hour, 15));
+    }
+
+    for (final shown in <Shown>[Shown.week(monday), Shown.day(wednesday)]) {
+      final reason = shown.name;
+      final harness = Harness(
+        storeOf(<CalendarEntry<String>>[]),
+        shown,
+        lockPast: true,
+        lockEarlierToday: true,
+        reportsRefusals: true,
+        today: wednesday,
+      );
+      await harness.pump(tester);
+      await holdAt(slotRect(tester, shown, wednesday, 10 * 60).center);
+      // Setup sanity: a hold on a step after the current minute creates.
+      expect(harness.creates, <CalendarCreateRange>[
+        stepAt(wednesday, 10),
+      ], reason: reason);
+      harness.creates.clear();
+
+      await holdAt(slotRect(tester, shown, wednesday, 8 * 60).center);
+      await holdAt(
+        slotRect(tester, shown, wednesday, 6 * 60).center,
+        kind: PointerDeviceKind.mouse,
+      );
+      final moved = await tester.startGesture(
+        slotRect(tester, shown, wednesday, 7 * 60).center,
+        kind: PointerDeviceKind.mouse,
+      );
+      await moved.moveBy(const Offset(0.0, 12.0));
+      await tester.pump();
+      await moved.up();
+      await tester.pumpAndSettle();
+      await holdAt(stripRect(tester, shown, wednesday).center);
+      final expected = <CalendarCreateRefusal>[
+        refusalOf(stepAt(wednesday, 8), const CalendarScheduleBeforeEarliest()),
+        refusalOf(stepAt(wednesday, 6), const CalendarScheduleBeforeEarliest()),
+        refusalOf(stepAt(wednesday, 7), const CalendarScheduleBeforeEarliest()),
+        refusalOf(
+          CalendarCreateRange(start: wednesday, end: thursday, isAllDay: true),
+          const CalendarScheduleBeforeEarliest(),
+        ),
+      ];
+      if (shown.week) {
+        await holdAt(slotRect(tester, shown, tuesday, 10 * 60).center);
+        expected.add(
+          refusalOf(stepAt(tuesday, 10), const CalendarSchedulePastDay()),
+        );
+      }
+      expect(harness.refusals, expected, reason: reason);
+      expect(harness.creates, isEmpty, reason: reason);
+
+      harness.refusals.clear();
+      final step = slotRect(tester, shown, wednesday, 5 * 60).center;
+      await tester.tapAt(step);
+      await tester.pumpAndSettle();
+      await tester.tapAt(step, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(harness.refusals, isEmpty, reason: reason);
+      expect(harness.creates, isEmpty, reason: reason);
+    }
+  });
+
+  testWidgets("TS54 a touch dragged at once from a step the policy refuses "
+      "scrolls the grid and reports nothing; one held there first reports "
+      "the refusal and, as a hold on a free step starts a range, scrolls "
+      "nothing, and with no refusal callback reports nothing and scrolls "
+      "as before", (tester) async {
+    for (final shown in bothGrids()) {
+      for (final reports in <bool>[true, false]) {
+        final reason = "${shown.name}, reports $reports";
+        final harness = Harness(
+          storeOf(<CalendarEntry<String>>[]),
+          shown,
+          lockPast: true,
+          reportsRefusals: reports,
+          today: wednesday,
+          size: const Size(800.0, 600.0),
+        );
+        await harness.pump(tester);
+        final at = slotRect(tester, shown, tuesday, 10 * 60).center;
+        final vertical = viewportOf(tester).verticalPosition!;
+
+        Future<double> dragFrom({required bool held}) async {
+          final pixels = vertical.pixels;
+          final gesture = await tester.startGesture(at);
+          if (held) {
+            await tester.pump(kLongPressTimeout + kPressTimeout);
+          }
+          // A swipe's first moves are short, under the scrollable's slop.
+          for (var i = 0; i < 20; i++) {
+            await gesture.moveBy(const Offset(0.0, -10.0));
+            await tester.pump();
+          }
+          final moved = vertical.pixels - pixels;
+          await gesture.up();
+          await tester.pumpAndSettle();
+          vertical.jumpTo(pixels);
+          await tester.pump();
+          return moved;
+        }
+
+        expect(await dragFrom(held: false), greaterThan(0.0), reason: reason);
+        if (reports) {
+          expect(harness.refusals, isEmpty, reason: reason);
+        }
+        final heldMoved = await dragFrom(held: true);
+        if (reports) {
+          expect(heldMoved, 0.0, reason: reason);
+          expect(harness.refusals, hasLength(1), reason: reason);
+        } else {
+          expect(heldMoved, greaterThan(0.0), reason: reason);
+        }
+        expect(harness.creates, isEmpty, reason: reason);
+      }
+    }
+  });
+
+  testWidgets("TS55 a touch pressed on a step whose overlap the policy "
+      "refuses, held past a store write that moves the entry off it, "
+      "starts a create range there as the rules now admit it, and reports "
+      "no refusal", (tester) async {
+    for (final shown in <Shown>[Shown.week(monday), Shown.day(wednesday)]) {
+      final reason = shown.name;
+      final busy = entryOf("busy", at(wednesday, 10, 10), at(wednesday, 11));
+      final store = storeOf(<CalendarEntry<String>>[busy]);
+      final harness = Harness(
+        store,
+        shown,
+        allowsOverlaps: false,
+        reportsRefusals: true,
+      );
+      await harness.pump(tester);
+      final step = slotRect(tester, shown, wednesday, 10 * 60);
+      final press = Offset(step.center.dx, step.top + 2.0);
+      // Setup sanity: the press lies above busy's block, and a hold there
+      // reports the policy's refusal.
+      expect(
+        press.dy,
+        lessThan(tester.getRect(blockFinder("busy", wednesday)).top),
+        reason: reason,
+      );
+      final first = await tester.startGesture(press);
+      await tester.pump(kLongPressTimeout + kPressTimeout);
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(harness.refusals, hasLength(1), reason: reason);
+      harness.refusals.clear();
+
+      final gesture = await tester.startGesture(press);
+      await tester.pump(const Duration(milliseconds: 100));
+      await store.requestMove(
+        busy.copyWith(start: at(wednesday, 14, 10), end: at(wednesday, 15)),
+      );
+      await tester.pump();
+      await tester.pump(kLongPressTimeout + kPressTimeout);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(harness.refusals, isEmpty, reason: reason);
+      expect(harness.creates, <CalendarCreateRange>[
+        CalendarCreateRange(
+          start: at(wednesday, 10),
+          end: at(wednesday, 10, 15),
+        ),
+      ], reason: reason);
     }
   });
 

@@ -537,7 +537,9 @@ class CalendarView<T> extends StatefulWidget {
   /// ([CalendarEditPolicy.earliestStartOn]) leaves no step of the store's
   /// hours, or the policy refuses each step's overlaps or its booking rules
   /// refuse each step; a create range in Week or Day let go where the
-  /// policy refuses it, or its booking rules do when asked again; and
+  /// policy refuses it, or its booking rules do when asked again; a press
+  /// in Week or Day, held, or a precise pointer's moved, as a create's
+  /// would be, on an empty step or strip cell the rules refuse; and
   /// Agenda's add button on a gap whose slot the booking rules refuse when
   /// asked again. No view opens a create the rules refuse. Null reports
   /// nothing.
