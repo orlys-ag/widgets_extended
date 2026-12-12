@@ -2315,6 +2315,43 @@ void main() {
     expect(formButton("Back"), findsNothing);
     expect(formButton("Close"), findsOneWidget);
   });
+
+  testWidgets("EF39 a Save whose fields throw while it makes the entry it "
+      "sends says the entry was not saved, the form taking input again and "
+      "that error going on", (tester) async {
+    final store = storeOf(<CalendarEntry<String>>[
+      note("a", "Review", at(13), at(14)),
+    ]);
+    addTearDown(store.dispose);
+    final delegate = TestDelegate(fields: BrokenPayloadFields.new);
+    for (final open in <Future<Object?> Function(BuildContext context)>[
+      createOver(store, delegate: delegate),
+      editOf(store, "a", delegate: delegate),
+    ]) {
+      await pumpOpener(tester, open);
+      await tester.enterText(fieldFinder("Title"), "Planning");
+      final uncaught = await saveCollecting(tester);
+      expect(uncaught, <Matcher>[same(BrokenPayloadFields.broken)]);
+      expect(find.text("The item couldn't be saved."), findsOneWidget);
+      expect(tester.widget<TextField>(fieldFinder("Title")).enabled, isTrue);
+      expect(isEnabled(tester, saveFinder()), isTrue);
+      await tester.tap(formButton("Cancel"));
+      await tester.pumpAndSettle();
+      expect(formFinder(), findsNothing);
+    }
+  });
+}
+
+/// [PlaceFields] whose payload throws [broken].
+final class BrokenPayloadFields extends PlaceFields {
+  BrokenPayloadFields(super.session);
+
+  static final StateError broken = StateError("the payload broke");
+
+  @override
+  String get payload {
+    throw broken;
+  }
 }
 
 /// Three fields, the last below a tall gap, refused while it is empty.

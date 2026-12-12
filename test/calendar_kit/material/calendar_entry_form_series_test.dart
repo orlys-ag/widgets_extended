@@ -445,6 +445,72 @@ void main() {
       }
     }
   });
+
+  testWidgets("a Save of an occurrence whose fields throw once its scope is "
+      "picked says the entry was not saved, the form taking input again and "
+      "that error going on", (tester) async {
+    final store = suchAStore();
+    addTearDown(store.dispose);
+    final delegate = _BreakingDelegate();
+    await pumpFormOpener(
+      tester,
+      editFormOf(store, "standup@2026-12-14", delegate: delegate),
+    );
+    await enterTitle(tester, "Retro");
+    // The send continues in the zone Save was tapped in.
+    final uncaught = await tapCollecting(tester, saveButton());
+    // Setup sanity: the scope choice opened, so the fields made the entry
+    // Save offers it for.
+    expect(dialogButton("This item"), findsOneWidget);
+    delegate.broken = true;
+    await tapAndSettle(tester, dialogButton("This item"));
+    expect(uncaught, <Matcher>[same(_BreakingFields.broken)]);
+    expect(find.text("The item couldn't be saved."), findsOneWidget);
+    expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
+    await tapAndSettle(tester, formButton("Cancel"));
+    expect(formFinder(), findsNothing);
+  });
+}
+
+/// A delegate of [_BreakingFields], whose payload throws once [broken] is
+/// set.
+final class _BreakingDelegate extends CalendarEntryFormDelegate<String> {
+  bool broken = false;
+
+  @override
+  CalendarEntryFormFields<String> createFields(
+    CalendarEntryFormSession<String> session,
+  ) {
+    return _BreakingFields(session, this);
+  }
+}
+
+/// No fields, whose payload is the entry's until their delegate is broken,
+/// and then throws [broken].
+final class _BreakingFields extends CalendarEntryFormFields<String> {
+  _BreakingFields(super.session, this.delegate);
+
+  static final StateError broken = StateError("the payload broke");
+
+  final _BreakingDelegate delegate;
+
+  @override
+  String get payload {
+    if (delegate.broken) {
+      throw broken;
+    }
+    return session.entry.payload;
+  }
+
+  @override
+  Map<Object, String> validate() {
+    return const <Object, String>{};
+  }
+
+  @override
+  List<Widget> buildFields(BuildContext context) {
+    return const <Widget>[];
+  }
 }
 
 /// The English kit strings with a weekly summary of their own.

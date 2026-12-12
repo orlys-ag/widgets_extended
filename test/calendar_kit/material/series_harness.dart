@@ -272,7 +272,7 @@ Future<void> pumpFormOpener(
   await tester.pumpAndSettle();
 }
 
-/// An opener of the edit form of [id] over [store], with [NoteDelegate],
+/// An opener of the edit form of [id] over [store], with [delegate],
 /// under [policy], its clock [now].
 Future<CalendarEntry<String>?> Function(BuildContext context) editFormOf(
   CalendarStore<String> store,
@@ -280,13 +280,14 @@ Future<CalendarEntry<String>?> Function(BuildContext context) editFormOf(
   CalendarEditPolicy<String>? policy,
   ValueGetter<CalendarNow> now = wednesdayNoon,
   CalendarKitThemeData? theme,
+  CalendarEntryFormDelegate<String> delegate = const NoteDelegate(),
 }) {
   return (context) {
     return showCalendarEntryEditForm<String>(
       context,
       store: store,
       id: id,
-      delegate: const NoteDelegate(),
+      delegate: delegate,
       hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
       policy: policy,
       now: now,

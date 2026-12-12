@@ -1870,56 +1870,64 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (valid == null) {
       return;
     }
-    final (:check, :times) = valid;
-    final now = _now();
-    final repeat = _isDraft && _repeatTakesInput(now) ? _repeat : null;
-    final draft = CalendarEntry<T>(
-      id: _entry.id,
-      start: times.start,
-      end: times.end,
-      title: _title.text,
-      color: _fields.color,
-      payload: _fields.payload,
-      isAllDay: check.schedule.isAllDay,
-      resources: _entry.resources,
-    );
-    final CalendarEntry<T> stored;
-    try {
-      if (repeat != null) {
-        final series = CalendarSeries<T>(
-          start: times.start,
-          end: times.end,
-          isAllDay: check.schedule.isAllDay,
-          rule: repeat.rule,
-          ending: repeat.ending,
-          zone: widget.store.zone,
-          title: _title.text,
-          color: _fields.color,
-          payload: _fields.payload,
-          resources: _entry.resources,
-        );
-        final write = await widget.store.createSeries(
-          series,
-          _seriesRules(now),
-        );
-        stored =
-            calendarKitWrittenOccurrence(
-              widget.store,
-              write: write,
-              date: series.firstDate,
-              created: series,
-            ) ??
-            draft;
-      } else {
-        stored = _isDraft
-            ? await widget.store.create(draft)
-            : await widget.store.update(draft);
+    return _sendWhileSaving(() async {
+      final (:check, :times) = valid;
+      final now = _now();
+      final repeat = _isDraft && _repeatTakesInput(now) ? _repeat : null;
+      final draft = CalendarEntry<T>(
+        id: _entry.id,
+        start: times.start,
+        end: times.end,
+        title: _title.text,
+        color: _fields.color,
+        payload: _fields.payload,
+        isAllDay: check.schedule.isAllDay,
+        resources: _entry.resources,
+      );
+      if (repeat == null) {
+        return _isDraft
+            ? widget.store.create(draft)
+            : widget.store.update(draft);
       }
+      final series = CalendarSeries<T>(
+        start: times.start,
+        end: times.end,
+        isAllDay: check.schedule.isAllDay,
+        rule: repeat.rule,
+        ending: repeat.ending,
+        zone: widget.store.zone,
+        title: _title.text,
+        color: _fields.color,
+        payload: _fields.payload,
+        resources: _entry.resources,
+      );
+      final write = await widget.store.createSeries(series, _seriesRules(now));
+      return calendarKitWrittenOccurrence(
+            widget.store,
+            write: write,
+            date: series.firstDate,
+            created: series,
+          ) ??
+          draft;
+    });
+  }
+
+  /// Runs [send], the rest of a Save once [_validated] set [_saving]: closes
+  /// the form with the entry it answers, and leaves the form as [send] left
+  /// it where it answers null, having sent nothing. Whatever throws in it,
+  /// the store or the host's code, goes through [_sendFailed], so no throw
+  /// leaves [_saving] set.
+  Future<void> _sendWhileSaving(
+    Future<CalendarEntry<T>?> Function() send,
+  ) async {
+    final CalendarEntry<T>? stored;
+    try {
+      stored = await send();
     } on Object catch (error, stackTrace) {
       _sendFailed(error, stackTrace);
       return;
     }
-    if (mounted) {
+    if (stored != null && mounted) {
       Navigator.of(context).pop(stored);
     }
   }
@@ -2077,31 +2085,30 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (valid == null) {
       return;
     }
-    final now = _now();
-    final heldSeries = store.storedSeries(key.seriesId);
-    final heldShown = store.storedEntry(id);
-    if (heldSeries == null || heldShown == null) {
-      _sendNothing(_strings.saveFailedMessage);
-      return;
-    }
-    if (_repeatClosed(changed, heldSeries, heldShown, now)) {
-      _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
-      return;
-    }
-    final draft = _occurrenceDraft(valid.check, valid.times, heldShown);
-    final offered = calendarKitEditScopesOf(
-      series: heldSeries,
-      shown: heldShown,
-      edited: draft,
-      repeatChanged: changed,
-    );
-    if (!offered.contains(scope)) {
-      _sendNothing(_strings.saveFailedMessage);
-      return;
-    }
-    final CalendarEntry<T> stored;
-    try {
-      stored = await calendarKitWriteOccurrence(
+    return _sendWhileSaving(() async {
+      final now = _now();
+      final heldSeries = store.storedSeries(key.seriesId);
+      final heldShown = store.storedEntry(id);
+      if (heldSeries == null || heldShown == null) {
+        _sendNothing(_strings.saveFailedMessage);
+        return null;
+      }
+      if (_repeatClosed(changed, heldSeries, heldShown, now)) {
+        _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
+        return null;
+      }
+      final draft = _occurrenceDraft(valid.check, valid.times, heldShown);
+      final offered = calendarKitEditScopesOf(
+        series: heldSeries,
+        shown: heldShown,
+        edited: draft,
+        repeatChanged: changed,
+      );
+      if (!offered.contains(scope)) {
+        _sendNothing(_strings.saveFailedMessage);
+        return null;
+      }
+      return calendarKitWriteOccurrence(
         store,
         shown: heldShown,
         edited: draft,
@@ -2110,13 +2117,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         rule: changed ? repeat.rule : null,
         ending: changed ? repeat.ending : null,
       );
-    } on Object catch (error, stackTrace) {
-      _sendFailed(error, stackTrace);
-      return;
-    }
-    if (mounted) {
-      Navigator.of(context).pop(stored);
-    }
+    });
   }
 
   /// Takes a send's failure with [error]: shows the delegate's refusal, or
