@@ -943,8 +943,9 @@ CalendarNow _clockNow() {
 /// stored entry otherwise, which Save updates and Delete deletes, or which
 /// the form only shows where [readOnly]. The form checks the schedule
 /// ([CalendarScheduleCheck]) under rules of [policy], a null one
-/// [UnrestrictedEditPolicy], the store's hours and [minuteStep] as they are
-/// when it opens, at the time [now] reads, a null one the device's clock
+/// [UnrestrictedEditPolicy], and [minuteStep], each as they are when it
+/// opens, and of the store's hours as they are at each check, at the time
+/// [now] reads, a null one the device's clock
 /// read once per call, booking [entry]'s resources
 /// ([CalendarEntry.resources]) and reading the entries booked on them
 /// through the store; it checks again at each edit, at each change of the
@@ -1293,13 +1294,25 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     ).withEndDay(schedule.endDay).withAllDay(true);
   }
 
-  /// The rules the schedule is checked under: the policy, the store's
-  /// hours when the form first checked, and the slot length.
-  late final CalendarEditRules<T> _rules = CalendarEditRules<T>(
-    policy: _policy,
-    hours: widget.store.hours,
-    slotMinutes: widget.minuteStep,
-  );
+  /// The rules the schedule is checked under: the policy and the slot
+  /// length the form opened with, and the store's hours as they are now,
+  /// the hours the schedule editor shows and the store's writes are held
+  /// to; made again only where the store's hours differ from the last
+  /// rules'.
+  CalendarEditRules<T> get _rules {
+    final hours = widget.store.hours;
+    final made = _madeRules;
+    if (made != null && made.hours == hours) {
+      return made;
+    }
+    return _madeRules = CalendarEditRules<T>(
+      policy: _policy,
+      hours: hours,
+      slotMinutes: made?.slotMinutes ?? widget.minuteStep,
+    );
+  }
+
+  CalendarEditRules<T>? _madeRules;
 
   /// Whether the form offers Delete: of a stored entry the policy, when the
   /// form opened, let be deleted, where the form is not read-only.

@@ -2340,6 +2340,41 @@ void main() {
       expect(formFinder(), findsNothing);
     }
   });
+
+  testWidgets("EF40 a change of the store's hours checks the schedule under "
+      "the new hours: hours that leave its times out refuse it, and hours "
+      "that take them in admit it, so Save stores it", (tester) async {
+    const outside = DefaultCalendarKitLocalizations();
+    final store = MemoryCalendarStore<String>();
+    addTearDown(store.dispose);
+    await pumpOpener(tester, createOver(store));
+    store.hours = CalendarDayHours(12 * 60, 17 * 60);
+    await tester.pump();
+    expect(startMessage(tester), outside.scheduleOutsideHoursMessage);
+    await tester.tap(formButton("Cancel"));
+    await tester.pumpAndSettle();
+
+    final narrow = MemoryCalendarStore<String>(
+      hours: CalendarDayHours(12 * 60, 17 * 60),
+    );
+    addTearDown(narrow.dispose);
+    await pumpOpener(tester, createOver(narrow));
+    // Setup sanity: the hours the form opens under refuse 9:00.
+    expect(startMessage(tester), outside.scheduleOutsideHoursMessage);
+    narrow.hours = CalendarDayHours(8 * 60, 17 * 60);
+    await tester.pump();
+    expect(startMessage(tester), isNull);
+    await tester.enterText(fieldFinder("Title"), "Review");
+    await tester.tap(saveFinder());
+    await tester.pumpAndSettle();
+    expect(formFinder(), findsNothing);
+    expect(
+      narrow.entriesOn(wednesday).map((shown) {
+        return shown.entry.title;
+      }),
+      <String>["Review"],
+    );
+  });
 }
 
 /// [PlaceFields] whose payload throws [broken].
