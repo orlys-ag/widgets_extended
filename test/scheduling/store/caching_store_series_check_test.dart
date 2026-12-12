@@ -1409,4 +1409,89 @@ void main() {
     ]);
     expect(refused.first.problems, contains(overlapOf("series-1@2027-01-04")));
   });
+
+  group("CSC28 a zone change fails each series write waiting at it within "
+      "the call that sets the zone", () {
+    /// A store showing week 1 of `standup` and `other`, with a move of
+    /// `other@2026-12-07` in flight, held, and a delete of
+    /// `standup@2026-12-07` waiting on it, which marks that occurrence
+    /// pending and locks `standup`.
+    Future<
+      ({
+        CachingCalendarStore<String> store,
+        Future<CalendarSeriesWrite<String>> delete,
+      })
+    >
+    waiting() async {
+      final held = Held(
+        series: <CalendarSeries<String>>[
+          standup,
+          weekly(id: "other", hour: 11),
+        ],
+      );
+      final source = sourceOf(held)..holdsSeriesWrites = true;
+      final store = seriesStoreOf(source);
+      showWeek1(store);
+      final other = store.storedEntry("other@2026-12-07")!;
+      unawaited(
+        store
+            .requestMove(
+              other.copyWith(
+                start: ny(2026, 12, 7, 13),
+                end: ny(2026, 12, 7, 14),
+              ),
+            )
+            .then((_) {}, onError: (Object error) {}),
+      );
+      final delete = store.deleteOccurrences(
+        CalendarOccurrenceDelete(
+          id: "standup@2026-12-07",
+          scope: CalendarEditScope.thisOccurrence,
+        ),
+        unrestricted,
+      );
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      expect(store.isPending("standup@2026-12-07"), isTrue);
+      return (store: store, delete: delete);
+    }
+
+    test("ending its mark, and notifying once", () async {
+      final (:store, :delete) = await waiting();
+      var notified = 0;
+      store.addListener(() {
+        notified++;
+      });
+      store.zone = losAngeles;
+      expect(store.isPending("standup@2026-12-07"), isFalse);
+      await expectLater(delete, throwsA(isA<StateError>()));
+      expect(notified, 1);
+    });
+
+    test("releasing its series' lock", () async {
+      final (:store, :delete) = await waiting();
+      unawaited(delete.then((_) {}, onError: (Object error) {}));
+      store.zone = losAngeles;
+      // The rules of [unrestricted], their current time on the store's
+      // clock as it now is.
+      final rules = CalendarSeriesRules<String>(
+        editRules: unrestricted.editRules,
+        now: CalendarNow(
+          time: tz.TZDateTime(losAngeles, 2026, 12, 6, 9),
+          today: date(2026, 12, 6),
+        ),
+      );
+      final again = Completion<CalendarSeriesWrite<String>>(
+        store.deleteOccurrences(
+          CalendarOccurrenceDelete(
+            id: "standup@2026-12-07",
+            scope: CalendarEditScope.thisOccurrence,
+          ),
+          rules,
+        ),
+      );
+      await settle();
+      expect(again.error, isNot(isA<CalendarWritePendingException>()));
+    });
+  });
 }

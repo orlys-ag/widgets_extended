@@ -232,11 +232,7 @@ final class _SeriesAnswer<T> {
 /// entry ([_OccurrenceWrite]), each sending one
 /// [CalendarZonedSeriesSource.writeSeries].
 sealed class _WriteOfSeries<T> {
-  _WriteOfSeries({required this.zoneCommits, required this.named, this.key});
-
-  /// The store's zone commits at the call
-  /// ([CachingCalendarStore._zoneCommits]).
-  final int zoneCommits;
+  _WriteOfSeries({required this.named, this.key});
 
   /// The id of the occurrence the write names; null for a create of a
   /// series.
@@ -271,13 +267,8 @@ sealed class _WriteOfSeries<T> {
 /// [CachingCalendarStore.updateOccurrences] or
 /// [CachingCalendarStore.deleteOccurrences]), from its call to its end.
 final class _SeriesWrite<T> extends _WriteOfSeries<T> {
-  _SeriesWrite({
-    required this.rules,
-    required super.zoneCommits,
-    this.series,
-    this.edit,
-    this.delete,
-  }) : super(named: edit?.entry.id ?? delete?.id);
+  _SeriesWrite({required this.rules, this.series, this.edit, this.delete})
+    : super(named: edit?.entry.id ?? delete?.id);
 
   /// The rules each occurrence the write writes is checked under.
   final CalendarSeriesRules<T> rules;
@@ -316,7 +307,6 @@ enum _OccurrenceWriteKind { create, update, move, delete }
 /// call to its end.
 final class _OccurrenceWrite<T> extends _WriteOfSeries<T> {
   _OccurrenceWrite({
-    required super.zoneCommits,
     required String super.named,
     required CalendarOccurrenceKey super.key,
     required this.kind,
@@ -1125,9 +1115,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   final Map<Completer<void>, Set<Completer<void>>> _writeWaits =
       <Completer<void>, Set<Completer<void>>>{};
 
-  /// The commits of [prepareZone] that changed the zone, which a write of a
-  /// series takes at its call and tests after each wait.
-  int _zoneCommits = 0;
+  /// The writes of series waiting in [_awaitSeriesWrite] for their waits
+  /// to end. A zone change fails each within the call that sets the zone,
+  /// so its mark and its lock end there, under that call's one
+  /// notification; the wait's later end then resumes nothing.
+  final Set<_WriteOfSeries<T>> _awaitingSeriesWrites = <_WriteOfSeries<T>>{};
 
   /// The reads in flight, in the order they were sent.
   final List<_Read> _reads = <_Read>[];
@@ -3828,7 +3820,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: zoned.id!,
           key: key,
           kind: _OccurrenceWriteKind.create,
@@ -3943,7 +3934,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.update,
@@ -4018,7 +4008,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.move,
@@ -4070,7 +4059,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _startOccurrenceWrite(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.delete,
@@ -4140,9 +4128,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.createSeries(series, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, series: series),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, series: series));
   }
 
   /// Over a [CalendarZonedSeriesSource], writes [edit] through it, as the
@@ -4180,9 +4166,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.updateOccurrences(edit, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, edit: edit),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, edit: edit));
   }
 
   /// Over a [CalendarZonedSeriesSource], deletes the occurrences [delete]
@@ -4201,9 +4185,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.deleteOccurrences(delete, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, delete: delete),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, delete: delete));
   }
 
   /// Runs the call of [write], a series write over a series source: its
@@ -4716,20 +4698,29 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Resumes [write] once each of [waits] has completed, or at the first
   /// that fails, with its error; [checked], the days of the runs a series
   /// write's check read for, then count as read for the rest of the check.
+  /// A write a zone change failed while it waited
+  /// ([_awaitingSeriesWrites]) is not resumed.
   void _awaitSeriesWrite(
     _WriteOfSeries<T> write,
     List<Future<void>> waits, [
     List<int> checked = const <int>[],
   ]) {
+    _awaitingSeriesWrites.add(write);
     unawaited(
       Future.wait<void>(waits, eagerError: true).then<void>(
         (_) {
+          if (!_awaitingSeriesWrites.remove(write)) {
+            return;
+          }
           if (write case _SeriesWrite<T>(:final covered)) {
             covered.addAll(checked);
           }
           _resumeSeriesWrite(write, null, null);
         },
         onError: (Object error, StackTrace stackTrace) {
+          if (!_awaitingSeriesWrites.remove(write)) {
+            return;
+          }
           _resumeSeriesWrite(write, error, stackTrace);
         },
       ),
@@ -4738,8 +4729,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Resumes [write] after a wait, in one call into the store: fails it
   /// with [error], the wait's, where given; with a [StateError] where the
-  /// store was disposed or its zone set since the call; and where the
-  /// call's refusals then refuse it. Where its series has no record, it
+  /// store was disposed since the call; and where the call's refusals then
+  /// refuse it. A zone change fails a waiting write itself
+  /// ([_awaitingSeriesWrites]), which is then not resumed. Where its series has no record, it
   /// reads the days around the key's date again and waits on them;
   /// otherwise it checks a series write, and sends a write of one
   /// occurrence's entry.
@@ -4757,15 +4749,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _failSeriesWrite(
           write,
           StateError("The store was disposed while a write of a series waited."),
-        );
-        return;
-      }
-      if (_zoneCommits != write.zoneCommits) {
-        _failSeriesWrite(
-          write,
-          StateError(
-            "The store's zone changed while a write of a series waited.",
-          ),
         );
         return;
       }
@@ -5815,7 +5798,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// nothing, and answers the function that puts them in place: every read
   /// in flight goes stale and hands its wait to the read of the shown range,
   /// which is sent first, and then each other re-read span goes out, all in
-  /// the background, and the listeners are notified once. Coverage comes
+  /// the background; each write of a series still waiting on a read or on
+  /// writes in flight fails with a [StateError], its occurrence's pending
+  /// mark and its series' lock ending; and the listeners are notified once. Coverage comes
   /// from runs of consecutive days under the old zone: a day [next]'s clock
   /// reads wholly inside the instants a run of read days covers, whose date
   /// lies in that run, stays read; every other day of a run of open days,
@@ -5886,7 +5871,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final others = _rereadSpans(spans);
     return () {
       _batch(() {
-        _zoneCommits++;
         final waiters = <Completer<void>>[];
         final checks = <Completer<void>>[];
         for (final stale in _reads) {
@@ -5911,6 +5895,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           check.completeError(zoneError);
         }
         _failWriteWaits(zoneError);
+        final awaiting = List<_WriteOfSeries<T>>.of(_awaitingSeriesWrites);
+        _awaitingSeriesWrites.clear();
+        for (final write in awaiting) {
+          _failSeriesWrite(write, zoneError);
+        }
         _failedDays.clear();
         _allChangedAt = ++_clock;
         _newestFillAt = 0;
