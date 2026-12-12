@@ -1174,4 +1174,31 @@ void main() {
     final shown = shownOn(store, date(2026, 12, 14)).single;
     expect(shown.start.isAtSameMomentAs(ny(2026, 12, 14, 10)), isTrue);
   });
+
+  test("CSR22 a series a later read dropped stays dropped when an older "
+      "read, sent before a write's answer set it, answers after", () async {
+    final source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+    await settle();
+    final occurrence = store.storedEntry("standup@2026-12-07")!;
+    final write = store.update(occurrence.copyWith(title: "Retitled"));
+    expect(source.seriesWrites, hasLength(1));
+    store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+    final older = lastRead(source);
+    source.heldSeriesWrites.single.complete(
+      source.storedWrite(source.seriesWrites.single),
+    );
+    await write;
+    expect(store.storedSeries("standup")!.changes, hasLength(1));
+    unawaited(store.refresh());
+    final later = lastRead(source);
+    later.answer();
+    await settle();
+    expect(store.storedSeries("standup"), isNull);
+    older.answer();
+    await settle();
+    expect(store.storedSeries("standup"), isNull);
+  });
 }

@@ -2915,8 +2915,19 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// index holds of it, on every day: as the answer of [read], if given,
   /// forgets an entry, leaving the read days outside it changed, and with
   /// [mark] as the [_Day.droppedAt] of each read day it forgot one on.
+  ///
+  /// As [read]'s answer it also removes the series' stamp older than
+  /// [read]'s send ([_seriesTimes]), which the drop supersedes, so a read
+  /// sent before that stamp that answers after [read] takes no value from
+  /// it ([_laterSeriesTime]) and brings back no record.
   void _dropSeries(String id, _Read? read, int mark) {
     _series.remove(id);
+    if (read != null) {
+      final stamp = _seriesTimes[id];
+      if (stamp != null && stamp.at < read.sentAt) {
+        _seriesTimes.remove(id);
+      }
+    }
     for (final occurrenceId in List<String>.of(_index.occurrenceIdsOf(id))) {
       final entry = _index.forget(occurrenceId);
       if (entry == null) {
