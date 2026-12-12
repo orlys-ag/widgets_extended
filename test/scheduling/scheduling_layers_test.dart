@@ -273,6 +273,7 @@ void main() {
           "CalendarDatedHours",
           "CalendarExtraHours",
           "CalendarHoliday",
+          "CalendarRepeatingHours",
           "CalendarTimeOff",
           "CalendarWeeklyHours",
         },
@@ -1501,5 +1502,47 @@ void main() {
       for (final name in series)
         if (!shown.contains(name)) name,
     ], isEmpty);
+  });
+
+  test("SY25 the barrel shows the repeating hours from the availability's "
+      "file", () {
+    schedulingFiles();
+    final shownByPath = <String, Set<String>>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        export.path: <String>{...?export.shown},
+    };
+    final availability =
+        shownByPath["lib/scheduling/dates/calendar_availability.dart"];
+    // Setup sanity: the scan reads the availability file's show clause.
+    expect(availability, contains("CalendarAvailability"));
+    expect(availability, contains("CalendarRepeatingHours"));
+  });
+
+  test("SY26 the repeating hours check their values with a throw of an "
+      "ArgumentError and no assert, and the doc of each member that throws "
+      "says it throws an [ArgumentError] in every build, and none says it "
+      "asserts or runs in a debug build", () {
+    schedulingFiles();
+    const name = "CalendarRepeatingHours";
+    final source = File(
+      "lib/scheduling/dates/calendar_availability.dart",
+    ).readAsStringSync();
+    final body = classBody(source, name);
+    expect(body, contains("throw ArgumentError"));
+    expect(body, isNot(contains("kDebugMode")));
+    expect(RegExp(r"\bassert\(").allMatches(body), isEmpty);
+    final members = throwingMembersOf(source, name);
+    // Setup sanity: the scan finds the members that throw.
+    expect(members, isNotEmpty);
+    for (final (:declaration, :doc) in members) {
+      final lower = doc.toLowerCase();
+      expect(doc, contains("[ArgumentError]"), reason: declaration);
+      expect(doc, contains("in every build"), reason: declaration);
+      expect(lower, isNot(contains("assert")), reason: declaration);
+      expect(lower, isNot(contains("debug build")), reason: declaration);
+    }
   });
 }

@@ -73,8 +73,11 @@ abstract interface class CalendarAvailabilitySource {
   /// it. One naming a zone holds the dated exceptions of every date that
   /// zone's clock reads at one of those instants; one naming none holds
   /// those of each date from [first]'s to [last]'s, by year, month and day,
-  /// since the source is not told the store's clock. A resource the answer
-  /// gives no availability is not limited by it.
+  /// since the source is not told the store's clock. Each
+  /// [CalendarRepeatingHours] an availability holds is answered whole, with
+  /// its first date and its ending, wherever those lie against the days
+  /// asked. A resource the answer gives no availability is not limited by
+  /// it.
   Future<CalendarSourceAvailability> readAvailability(
     DateTime first,
     DateTime last,
@@ -374,8 +377,10 @@ abstract interface class CalendarZonedAvailabilitySource {
   /// converts nor filters it. One naming a zone holds the dated exceptions
   /// of every date that zone's clock reads at one of those instants; one
   /// naming none holds those of each date from `read.first`'s to
-  /// `read.last`'s on the read's zone. A resource the answer gives no
-  /// availability is not limited by it.
+  /// `read.last`'s on the read's zone. Each [CalendarRepeatingHours] an
+  /// availability holds is answered whole, with its first date and its
+  /// ending, wherever those lie against the days asked. A resource the
+  /// answer gives no availability is not limited by it.
   Future<CalendarSourceAvailability> readAvailability(CalendarZonedRead read);
 }
 

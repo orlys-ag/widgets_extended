@@ -1228,7 +1228,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// [_series]' repeat from the occurrence's date on
   /// ([calendarKitRepeatFrom]), or where its count makes no date from
   /// there, the series' own repeat; read with [_series], so the count is
-  /// walked once per series.
+  /// read once per series.
   CalendarRepeat? _seriesRepeat;
 
   /// The repeat the user picked: on a draft, null for none; on an

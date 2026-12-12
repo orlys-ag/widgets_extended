@@ -10,6 +10,8 @@ import 'dart:ui' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar_kit/foundation/calendar_kit_series_writes.dart';
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart'
+    show debugRecurrencePeriodCount;
 import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/widgets_extended.dart';
@@ -894,5 +896,34 @@ void main() {
         ending: CalendarRecurrenceEnd.afterCount(3),
       ),
     );
+  });
+
+  test("KW7 a series' repeat from an occurrence on reads the series' count, "
+      "examining as many periods at its 500th occurrence as at its 3rd", () {
+    final thousand = seriesOf(ending: CalendarRecurrenceEnd.afterCount(1000));
+    final repeats = <CalendarRepeat?>[];
+    final periods = <int>[];
+    for (final occurrence in const <int>[3, 500]) {
+      final before = debugRecurrencePeriodCount;
+      repeats.add(
+        calendarKitRepeatFrom(
+          thousand,
+          DateTime(2026, 12, 7 + 7 * (occurrence - 1)),
+        ),
+      );
+      periods.add(debugRecurrencePeriodCount - before);
+    }
+    expect(repeats, <CalendarRepeat?>[
+      CalendarRepeat(
+        rule: thousand.rule,
+        ending: CalendarRecurrenceEnd.afterCount(998),
+      ),
+      CalendarRepeat(
+        rule: thousand.rule,
+        ending: CalendarRecurrenceEnd.afterCount(501),
+      ),
+    ]);
+    expect(periods.last, periods.first);
+    expect(periods, <int>[2, 2]);
   });
 }

@@ -583,7 +583,7 @@ SeriesEdit<T> editOfOccurrences<T>({
   final count = ending.count;
   if (edit.ending == null && count != null && start > first) {
     ending = CalendarRecurrenceEnd.afterCount(
-      count - seriesDaysBefore(series, start),
+      count - series.countBefore(CalendarDates.dateOfDayNumber(start)),
     );
   }
   final changes = seriesChangesByDay(series);
