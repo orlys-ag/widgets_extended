@@ -1236,4 +1236,136 @@ void main() {
       ],
     );
   });
+
+  group("CSR24 a write's answer and a read at odds over a series leave "
+      "changed the days an older read in flight fills with it", () {
+    // Shows the first week, holding standup, and prefetches the second,
+    // whose read, sent before any write, is answered last.
+    Future<
+      ({
+        HeldZonedSeriesSource source,
+        CachingCalendarStore<String> store,
+        HeldRead older,
+      })
+    >
+    begin({bool readSecondWeek = false}) async {
+      final source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+      final store = seriesStoreOf(source);
+      showWeek1(store);
+      lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      final older = lastRead(source);
+      if (readSecondWeek) {
+        older.answer(series: <CalendarSeries<String>>[standup]);
+        await settle();
+      }
+      return (source: source, store: store, older: older);
+    }
+
+    Future<void> renamed(CachingCalendarStore<String> store) {
+      return store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: store
+              .storedEntry("standup@2026-12-07")!
+              .copyWith(title: "sync"),
+          scope: CalendarEditScope.all,
+        ),
+        unrestricted,
+      );
+    }
+
+    Future<void> deleted(CachingCalendarStore<String> store) {
+      return store.deleteOccurrences(
+        CalendarOccurrenceDelete(
+          id: "standup@2026-12-07",
+          scope: CalendarEditScope.all,
+        ),
+        unrestricted,
+      );
+    }
+
+    void answerWrite(HeldZonedSeriesSource source) {
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+    }
+
+    test("where a read sent since the write set the series before the "
+        "write's removal answers", () async {
+      final (:source, :store, :older) = await begin();
+      final delete = deleted(store);
+      await settle();
+      expect(source.seriesWrites.single.removed, hasLength(1));
+      store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+      lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      answerWrite(source);
+      await delete;
+      expect(store.storedSeries("standup"), standup);
+      older.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(store.storedEntry("standup@2026-12-14"), isNotNull);
+      expect(store.isStale(date(2026, 12, 14)), isTrue);
+    });
+
+    test("where a read sent since the write answers the series otherwise "
+        "after the write's answer", () async {
+      final (:source, :store, :older) = await begin();
+      final update = renamed(store);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+      final later = lastRead(source);
+      answerWrite(source);
+      await update;
+      later.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(store.storedSeries("standup")!.title, "sync");
+      older.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(store.storedEntry("standup@2026-12-14")!.title, "sync");
+      expect(store.isStale(date(2026, 12, 14)), isTrue);
+    });
+
+    test("where a read sent since the write answers the series the write's "
+        "answer removed", () async {
+      final (:source, :store, older: _) = await begin(readSecondWeek: true);
+      final delete = deleted(store);
+      await settle();
+      expect(source.seriesWrites.single.removed, hasLength(1));
+      final reads = heldReadsOf(source).length;
+      store
+        ..invalidate(date(2026, 12, 14), date(2026, 12, 20))
+        ..prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      expect(heldReadsOf(source), hasLength(reads + 1));
+      final later = lastRead(source);
+      expect(later.first, CalendarDates.dayNumber(date(2026, 12, 14)));
+      answerWrite(source);
+      await delete;
+      later.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(store.storedSeries("standup"), isNull);
+      expect(store.isStale(date(2026, 12, 14)), isTrue);
+    });
+
+    test("where a read sent since the write leaves out the series the "
+        "write's answer makes on its days", () async {
+      final (:source, :store, :older) = await begin();
+      final update = renamed(store);
+      await settle();
+      expect(source.seriesWrites, hasLength(1));
+      store.invalidate(date(2026, 12, 7), date(2026, 12, 13));
+      final later = lastRead(source);
+      answerWrite(source);
+      await update;
+      later.answer();
+      await settle();
+      expect(store.storedSeries("standup")!.title, "sync");
+      older.answer(series: <CalendarSeries<String>>[standup]);
+      await settle();
+      expect(store.storedEntry("standup@2026-12-14")!.title, "sync");
+      expect(store.isStale(date(2026, 12, 14)), isTrue);
+    });
+  });
 }
