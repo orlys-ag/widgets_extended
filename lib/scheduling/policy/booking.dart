@@ -161,6 +161,34 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
 
 /// Whether [entry] is booked on one of [resources], testing the smaller
 /// set's members against the larger. Not shown: the readers' own test.
+/// The first and the last of the civil days from [start]'s to the last
+/// that [start] to [end] covers that [reader] has not read
+/// ([CalendarBookingReader.isRead]), each a day start on [start]'s clock;
+/// null where it has read every one of them. Each day is asked once.
+({DateTime first, DateTime last})? unreadDaysOf<T>(
+  CalendarBookingReader<T> reader,
+  DateTime start,
+  DateTime end,
+) {
+  final last = CalendarDates.lastDayNumberOf(start, end);
+  DateTime? firstUnread;
+  DateTime? lastUnread;
+  for (
+    var day = CalendarDates.dateOnly(start);
+    CalendarDates.dayNumber(day) <= last;
+    day = CalendarDates.addDays(day, 1)
+  ) {
+    if (!reader.isRead(day)) {
+      firstUnread ??= day;
+      lastUnread = day;
+    }
+  }
+  if (firstUnread == null) {
+    return null;
+  }
+  return (first: firstUnread, last: lastUnread!);
+}
+
 bool entryBooksAny<T>(CalendarEntry<T> entry, Set<CalendarResource> resources) {
   final booked = entry.resources;
   if (booked.isEmpty) {

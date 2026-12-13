@@ -13,7 +13,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:timezone/timezone.dart'
-    show Location, TZDateTime, TzInstant, UTC, timeZoneDatabase;
+    show Location, TZDateTime, TzInstant, timeZoneDatabase;
 
 export 'package:timezone/timezone.dart' show Location, TZDateTime;
 
@@ -212,13 +212,15 @@ abstract final class CalendarDates {
   /// Whether [time] is the start of its day: the instant
   /// `DateTime(year, month, day)` gives, or the first instant its zone's
   /// clock reads the day for a `TZDateTime`, so a day of 23 or 25 hours, and
-  /// one whose midnight the clock skips, has one.
+  /// one whose midnight the clock skips, has one. Throws an [ArgumentError]
+  /// for a plain UTC `DateTime`, which names no clock.
   static bool isDayStart(DateTime time) {
     if (time is TZDateTime) {
       return time.microsecondsSinceEpoch ==
           _ZoneClock.around(time).dayStartMs(dayNumber(time)) *
               Duration.microsecondsPerMillisecond;
     }
+    refusePlainUtc(time);
     return time == DateTime(time.year, time.month, time.day);
   }
 
@@ -297,7 +299,8 @@ abstract final class CalendarDates {
   /// [wall] is where that stretch ends. There it is the instant the first
   /// pass ends, as the clock goes back, so the range keeps to the pass it
   /// starts in and lasts its wall minutes, and [wallSpanOf] draws it to
-  /// [wall].
+  /// [wall]. Throws an [ArgumentError] for a plain UTC [start], which names
+  /// no clock.
   static DateTime? rangeEndAtWallMinute(
     DateTime start,
     int wall, {
@@ -311,6 +314,7 @@ abstract final class CalendarDates {
       ).rangeEndAt(start, wall, _inZone(from, location));
       return instant == null ? null : _zoneTime(location, instant);
     }
+    refusePlainUtc(start, "start");
     // Inside one pass, instants and wall minutes run together, up to the
     // instant the clock goes back: the only one whose offset is below the
     // minute's before it, and which reads a time not after the start's when
@@ -417,8 +421,10 @@ abstract final class CalendarDates {
   /// each time of the day once. [day] is any time of the day, read as
   /// [dateOnly] reads it: on the clock of a `TZDateTime` [day]'s zone, the
   /// answer then a `TZDateTime` of the zone, and on the device's clock
-  /// otherwise.
+  /// otherwise. Throws an [ArgumentError] for a plain UTC `DateTime`, which
+  /// names no clock.
   static DateTime? clockGoesBackOn(DateTime day) {
+    refusePlainUtc(day, "day");
     final part = _repeatedPartOf(day);
     if (part == null) {
       return null;
@@ -430,14 +436,13 @@ abstract final class CalendarDates {
 
   /// Whether [time] is the later instant of a wall time its day's clock
   /// reads twice, told as of its whole minute, so the seconds past it play
-  /// no part; false for a plain UTC `DateTime`, whose clock repeats nothing.
+  /// no part. Throws an [ArgumentError] for a plain UTC `DateTime`, which
+  /// names no clock.
   static bool isLaterOccurrence(DateTime time) {
     if (time is TZDateTime) {
       return _ZoneClock.around(time).isLater(time);
     }
-    if (time.isUtc) {
-      return false;
-    }
+    refusePlainUtc(time);
     // The minute's own instant in time's occurrence: [timeAtWallMinute]
     // answers whole minutes.
     final minute = time.subtract(
@@ -461,6 +466,8 @@ abstract final class CalendarDates {
   /// picks, so each walk from [time]'s own minute ends at the first minute
   /// that fails its test, at most a minute past a stretch the clock repeats
   /// or skips.
+  ///
+  /// Throws an [ArgumentError] for a plain UTC [time], which names no clock.
   static int firstWallMinuteNotBefore(DateTime time, {DateTime? from}) {
     if (time is TZDateTime) {
       final fromIn = _inZone(from, time.location);
@@ -480,6 +487,7 @@ abstract final class CalendarDates {
       }
       return wall;
     }
+    refusePlainUtc(time);
     var wall = wallMinuteOf(time);
     while (!(timeAtWallMinute(wall - 1, from: from)?.isBefore(time) ?? true)) {
       wall--;
@@ -503,6 +511,8 @@ abstract final class CalendarDates {
   /// A range from [start] ends as [endAtWallMinute] ends it except at the
   /// stretch's end, whose instant lies between those of the minutes beside
   /// it, so the instants still rise with the wall minute.
+  ///
+  /// Throws an [ArgumentError] for a plain UTC [time], which names no clock.
   static int lastWallMinuteNotAfter(
     DateTime time, {
     DateTime? from,
@@ -539,6 +549,7 @@ abstract final class CalendarDates {
       }
       return wall;
     }
+    refusePlainUtc(time);
     DateTime? endAt(int wall) {
       return start == null
           ? endAtWallMinute(wall, from: from)
@@ -900,15 +911,13 @@ int _deviceFallAround(int day) {
 }
 
 /// Whether [time]'s clock reads its whole minute twice, as in a stretch a
-/// clock turned back repeats; false for a plain UTC `DateTime`, whose clock
-/// repeats nothing.
+/// clock turned back repeats. Throws an [ArgumentError] for a plain UTC
+/// `DateTime`, which names no clock.
 bool isRepeatedTime(DateTime time) {
   if (time is TZDateTime) {
     return _ZoneClock.around(time).isRepeated(time);
   }
-  if (time.isUtc) {
-    return false;
-  }
+  refusePlainUtc(time);
   final wall = CalendarDates.wallMinuteOf(time);
   final earliest = CalendarDates.timeAtWallMinute(wall);
   return earliest != null &&
@@ -917,14 +926,13 @@ bool isRepeatedTime(DateTime time) {
 
 /// Whether [time]'s clock goes back at its whole minute: the offset there
 /// is below the offset a minute before, so the minute is the instant a
-/// repeated stretch's first pass ends. False for a plain UTC `DateTime`.
+/// repeated stretch's first pass ends. Throws an [ArgumentError] for a
+/// plain UTC `DateTime`, which names no clock.
 bool isClockGoingBackAt(DateTime time) {
   if (time is TZDateTime) {
     return _ZoneClock.around(time).goesBackAt(time);
   }
-  if (time.isUtc) {
-    return false;
-  }
+  refusePlainUtc(time);
   final minute = time.subtract(
     Duration(
       seconds: time.second,
@@ -934,16 +942,6 @@ bool isClockGoingBackAt(DateTime time) {
   );
   return minute.timeZoneOffset <
       minute.subtract(const Duration(minutes: 1)).timeZoneOffset;
-}
-
-/// The clock [time] is read on: a `TZDateTime`'s location, package
-/// timezone's `UTC` for a plain UTC `DateTime`, and null, the device's, for
-/// a plain local one. Reads no clock.
-Location? clockOf(DateTime time) {
-  if (time is TZDateTime) {
-    return time.location;
-  }
-  return time.isUtc ? UTC : null;
 }
 
 int daysInMonth(int year, int month) {
@@ -1110,13 +1108,13 @@ final class CalendarWeekdaySet {
 
 /// Whether [time] is the later 00:00 of a day whose clock repeats its
 /// midnight, or a time inside its minute: a time reading 00:00 on its
-/// clock, not UTC, that [CalendarDates.isLaterOccurrence] names. Where the
-/// clock goes back to 00:00, it is the instant the stretch's first pass
-/// ends.
+/// clock that [CalendarDates.isLaterOccurrence] names. Where the clock goes
+/// back to 00:00, it is the instant the stretch's first pass ends. Throws an
+/// [ArgumentError] for a plain UTC `DateTime`, which names no clock.
 bool isLaterMidnight(DateTime time) {
+  refusePlainUtc(time);
   // A day's start is the earlier 00:00, and the cheaper test.
-  return !time.isUtc &&
-      time.hour == 0 &&
+  return time.hour == 0 &&
       time.minute == 0 &&
       !CalendarDates.isDayStart(time) &&
       CalendarDates.isLaterOccurrence(time);
@@ -1575,11 +1573,14 @@ final class CalendarDayHours {
   /// plus the range's length, or the day's 24:00 where that is later. So
   /// an overnight range may cross the hours' end and start, and a timed
   /// range from a day start to a day start lies inside them only where they
-  /// run from 00:00 to 24:00.
+  /// run from 00:00 to 24:00. Throws an [ArgumentError] naming a plain UTC
+  /// time of a timed range, which names no clock.
   bool holdsTimes(DateTime from, DateTime to, {required bool isAllDay}) {
     if (isAllDay) {
       return true;
     }
+    refusePlainUtc(from, "from");
+    refusePlainUtc(to, "to");
     return holdsStart(CalendarDates.minuteOfDay(from)) &&
         holdsEnd(hoursEndMinuteOf(from, to));
   }
@@ -1612,9 +1613,30 @@ enum CalendarHourLabelFormat {
   twelveHour,
 }
 
-/// The zone of [time], where it is a `TZDateTime`.
-Location? zoneOf(DateTime time) {
-  return time is TZDateTime ? time.location : null;
+/// The clock [time] chooses: a `TZDateTime`'s zone, and null, the device's,
+/// for a plain local time. Throws an [ArgumentError] naming [name] for a
+/// plain UTC time ([refusePlainUtc]).
+Location? zoneOf(DateTime time, [String name = "time"]) {
+  if (time is TZDateTime) {
+    return time.location;
+  }
+  refusePlainUtc(time, name);
+  return null;
+}
+
+/// Throws an [ArgumentError] naming [name] where [time] is a plain UTC
+/// `DateTime`, a UTC time that is no `TZDateTime`: the calendar reads the
+/// device's clock for a plain local time and a zone's for a `TZDateTime`,
+/// so such a time names no clock where it would choose one. A helper given
+/// a zone reads any time's instant on it instead.
+void refusePlainUtc(DateTime time, [String name = "time"]) {
+  if (time.isUtc && time is! TZDateTime) {
+    throw ArgumentError.value(
+      time,
+      name,
+      "A plain UTC time names no clock: give a local time or a TZDateTime",
+    );
+  }
 }
 
 /// The day start, on [zone]'s clock, of the date a plain [day] reads:

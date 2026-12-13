@@ -27,6 +27,8 @@ import 'package:widgets_extended/scheduling/store/calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_activity_indicator.dart';
 import 'package:widgets_extended/calendar/presentation/calendar_builders.dart';
+import 'package:widgets_extended/calendar/views/create_details.dart'
+    show CalendarCreateRefusal;
 import 'package:widgets_extended/calendar/views/day_list.dart'
     show DayList, dayListGapKey;
 import 'package:widgets_extended/calendar/views/entry_split.dart';
@@ -147,6 +149,7 @@ class Host {
   final ValueNotifier<int> rebuilds = ValueNotifier<int>(0);
 
   final List<CalendarCreateRange> creates = <CalendarCreateRange>[];
+  final List<CalendarCreateRefusal> refusals = <CalendarCreateRefusal>[];
   final List<CalendarEntryTapDetails<String>> taps =
       <CalendarEntryTapDetails<String>>[];
   final Map<String, CalendarCardDetails> cards =
@@ -207,6 +210,7 @@ class Host {
               onCreateRange: (details) async {
                 creates.add(details.range);
               },
+              onCreateRefused: refusals.add,
               onMoveRequest: onMoveRequest,
             );
           },
@@ -2066,8 +2070,9 @@ void main() {
       "the day's first slot no entry shares, past an earlier one whose "
       "sharing entries the policy lets it share, asking only about the "
       "entries sharing each slot's time until it holds such a slot; asks "
-      "nothing where overlaps are allowed; and creates over an entry where "
-      "the policy leaves no slot free", (tester) async {
+      "nothing where overlaps are allowed; and where the policy leaves no "
+      "slot free creates nothing and reports the refusal of the hours' "
+      "first slot", (tester) async {
     final policy = PairRecordingPolicy<String>(allows: tentativePair);
     final host = Host(
       storeOf(<CalendarEntry<String>>[
@@ -2137,14 +2142,28 @@ void main() {
     policy.asked.clear();
     await tester.longPress(find.byKey(monthStripKey(thursday)));
     await tester.pumpAndSettle();
-    expect(host.creates, hasLength(3));
-    expect(
-      host.creates.last,
-      CalendarCreateRange(start: thursday, end: at(thursday, 0, 15)),
-    );
+    expect(host.creates, hasLength(2));
+    // The search asks about each slot, and the refusal's check about the
+    // first slot once more.
     expect(pairs(), <(DateTime, DateTime, CalendarEntry<String>?, String)>[
       for (var minute = 0; minute < CalendarDates.minutesPerDay; minute += 15)
         (at(thursday, 0, minute), at(thursday, 0, minute + 15), null, "busy-w"),
+      (thursday, at(thursday, 0, 15), null, "busy-w"),
+    ]);
+    final refusal = host.refusals.single;
+    expect(refusal.day, thursday);
+    expect(
+      refusal.range,
+      CalendarCreateRange(start: thursday, end: at(thursday, 0, 15)),
+    );
+    expect(refusal.problems, <Matcher>[
+      isA<CalendarScheduleOverlapRefused>().having(
+        (problem) {
+          return problem.other.id;
+        },
+        "other",
+        "busy-w",
+      ),
     ]);
 
     final allowing = PairRecordingPolicy<String>(
@@ -2158,7 +2177,7 @@ void main() {
     await tester.pumpAndSettle();
     // Setup sanity: the long press searched the slots, "tentative"
     // blocking its own.
-    expect(host.creates, hasLength(4));
+    expect(host.creates, hasLength(3));
     expect(
       host.creates.last,
       CalendarCreateRange(start: at(tuesday, 1), end: at(tuesday, 1, 15)),

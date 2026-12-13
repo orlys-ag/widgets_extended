@@ -632,8 +632,11 @@ final class CalendarAvailability {
   /// whose offset changes reads its date once per span, and each read asks
   /// each repeating entry's rule `firstDayFrom` at most once, letting a
   /// throw of the rule through.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `day` for a plain
+  /// UTC [day], which names no clock.
   List<({DateTime start, DateTime end})> rangesOn(DateTime day) {
-    final dayZone = zoneOf(day);
+    final dayZone = zoneOf(day, "day");
     final clock = zone ?? dayZone;
     final number = CalendarDates.dayNumber(day);
     final last =
@@ -691,7 +694,9 @@ final class CalendarAvailability {
   /// `firstDayFrom` at most once, letting a throw of the rule through.
   ///
   /// Throws an [ArgumentError], in every build, naming `end` for an [end]
-  /// not after [start].
+  /// not after [start], and naming `start` for a plain UTC [start] where
+  /// [zone] is null, which names no clock; where [zone] is given, [start]
+  /// and [end] are read as instants, whatever clock they carry.
   bool holds(DateTime start, DateTime end) {
     if (!end.isAfter(start)) {
       throw ArgumentError.value(
@@ -839,7 +844,7 @@ int availabilityHeldUntil(
   DateTime start,
   DateTime end,
 ) {
-  final zone = availability.zone ?? zoneOf(start);
+  final zone = availability.zone ?? zoneOf(start, "start");
   final until = end.microsecondsSinceEpoch;
   var at = start.microsecondsSinceEpoch;
   while (at < until) {

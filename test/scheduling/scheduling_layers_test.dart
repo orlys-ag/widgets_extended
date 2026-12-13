@@ -903,25 +903,27 @@ void main() {
           "final first = DateTime(date.year, date.month + months); final day "
           "= math.min(date.day, daysInMonth(first.year, first.month)); return "
           "DateTime(first.year, first.month, day);",
-      "isDayStart": "return time == DateTime(time.year, time.month, time.day);",
+      "isDayStart":
+          "refusePlainUtc(time); return time == DateTime(time.year, "
+          "time.month, time.day);",
       "rangeEndAtWallMinute":
-          "final moved = start.add(Duration(minutes: wall - "
+          "refusePlainUtc(start, \"start\"); final moved = start.add(Duration(minutes: wall - "
           "wallMinuteOf(start))); if (moved.isAfter(start) && "
           "wallMinuteOf(moved) <= wallMinuteOf(start) && moved.timeZoneOffset "
           "< moved.subtract(const Duration(minutes: 1)).timeZoneOffset) { "
           "return moved; } return endAtWallMinute(wall, from: from);",
       "isLaterOccurrence":
-          "if (time.isUtc) { return false; } final minute = time.subtract( "
+          "refusePlainUtc(time); final minute = time.subtract( "
           "Duration( seconds: time.second, "
           "milliseconds: time.millisecond, microseconds: time.microsecond, ), "
           "); return minute != timeAtWallMinute(wallMinuteOf(time));",
       "firstWallMinuteNotBefore":
-          "var wall = wallMinuteOf(time); while (!(timeAtWallMinute(wall - 1, "
+          "refusePlainUtc(time); var wall = wallMinuteOf(time); while (!(timeAtWallMinute(wall - 1, "
           "from: from)?.isBefore(time) ?? true)) { wall--; } while "
           "(timeAtWallMinute(wall, from: from)?.isBefore(time) ?? true) { "
           "wall++; } return wall;",
       "lastWallMinuteNotAfter":
-          "DateTime? endAt(int wall) { return start == null ? "
+          "refusePlainUtc(time); DateTime? endAt(int wall) { return start == null ? "
           "endAtWallMinute(wall, from: from) : rangeEndAtWallMinute(start, "
           "wall, from: from); } var wall = endWallMinuteOf(time); while "
           "(!(endAt(wall + 1)?.isAfter(time) ?? true)) { wall++; } while "

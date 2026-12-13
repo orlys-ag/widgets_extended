@@ -1294,8 +1294,16 @@ first time, so under 00:00-00:30 an entry on America/Havana's clock from
 the minute the day's clock starts at.
 - Fix: `CalendarDates.isLaterOccurrence` answered true for a plain UTC
 `DateTime` wherever the device's offset is not zero, reading its UTC fields
-as a wall time on the device's clock; it now answers false, as a UTC clock
-reads every time once. On the device's clock, `CalendarDates.timeAtWallMinute`,
+as a wall time on the device's clock. A plain UTC `DateTime` names no clock
+the calendar reads, the device's or a zone's, so each helper that reads the
+clock a time chooses now throws an `ArgumentError` naming it:
+`CalendarDates.isLaterOccurrence`, `isDayStart`, `clockGoesBackOn`,
+`firstWallMinuteNotBefore`, `lastWallMinuteNotAfter` and
+`rangeEndAtWallMinute`'s start, `CalendarSchedule.of`,
+`CalendarDayHours.holdsTimes` of a timed range, and `CalendarAvailability`'s
+`rangesOn` and, where it names no zone, `holds`; an availability naming a
+zone reads any time's instant on that zone's clock. `CalendarNow` still
+takes a UTC time as its local time. On the device's clock, `CalendarDates.timeAtWallMinute`,
 `endAtWallMinute`, `rangeEndAtWallMinute`, `firstWallMinuteNotBefore` and
 `lastWallMinuteNotAfter` read a plain UTC `from` by its UTC fields, so in a
 stretch the clock repeats they could pick the other occurrence; they now
@@ -1642,12 +1650,30 @@ rather than `sealed`, so a host declares its own subclasses, and a `switch`
 over either needs a default case. A `CachingCalendarStore` takes a change of
 a kind it does not know as a `CalendarAllChanged`.
 - `CalendarEditRules.createSlotOn` answers the slot a create on a day takes,
-as Month's long press creates: from the policy's earliest start on the day,
+as Month's long press creates: from where the create may start,
+`CalendarEditRules.createStartOn`, the policy's earliest start on the day,
 optionally not before the current time on today, the first slot no entry
-given shares, or the one an overlap the policy allows takes, or else the
-first slot of the hours from that start; null where the hours leave none.
-`CalendarView`'s long press in Month and `CalendarController.createOn` take
-their slot from it, on the same slots as before.
+given shares, or where none is, the first sharing time only with entries
+the policy lets a create share, every entry where it allows overlaps; each
+a slot the rules admit, the booking rules included, and null where they
+admit none. `CalendarView`'s long press in Month and
+`CalendarController.createOn` take their slot from it.
+- `CalendarView.onCreateRefused` takes a `CalendarCreateRefusal`, and no view
+opens a create the edit rules refuse: the day a create was asked on, the
+range it asked for, or for a day the first slot of the hours a create there
+could take, and the problems the rules answer for that range
+(`CalendarScheduleCheck.problems`). Month's long press and
+`CalendarController.createOn` report it for a day whose slots the rules all
+refuse, a create range in Week or Day for a range the policy refuses when
+let go or the booking rules refuse when asked again, a press in Week or Day
+held, or a mouse's moved, as a create's would be, on an empty step or strip
+cell the rules refuse, for that step or the day's all-day range, and
+Agenda's add button for a slot the booking rules refuse when asked again.
+Where the host takes no refusals, such a press claims nothing, as before,
+and a touch held there and dragged scrolls the grid.
+`CalendarWorkspace` shows the first problem's message as the entry form
+words it (`CalendarEntryForm.scheduleProblemMessage`), and
+`createRefusedMessage` where there is none.
 - `CalendarEntryReader` is the read side of a store: listenable, it answers
 `zone`, `entriesOn`, `entriesBetween`, `dayHasShownEntries`, `isPending`,
 `storedEntry`, `isRead` and `readFailed`, and takes `prefetch` and `retry`.

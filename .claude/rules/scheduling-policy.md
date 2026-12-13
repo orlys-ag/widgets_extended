@@ -77,8 +77,13 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **A range over unread days.** Before asking a rule's `answerOf`, the
   edit rules test each civil day of its range with the reader's `isRead`;
   an unread day refuses the change as `CalendarScheduleUnreadDays`, asking
-  the rule nothing more. The policy layer reads nothing: reading those
-  days is the store's, through its read-ahead or a host's prefetch.
+  the rule nothing more. The overlap questions test the days of a timed
+  change booking a resource the same way wherever they read through a
+  reader under `refusesOverlapsByResource`: the schedule check refuses an
+  unread day as `CalendarScheduleUnreadDays`, before its refused
+  overlaps, and `firstSlot` takes no slot on one. The policy layer reads
+  nothing: reading those days is the store's, through its read-ahead or a
+  host's prefetch.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
   and its answers on overlaps, `allowsOverlaps` and

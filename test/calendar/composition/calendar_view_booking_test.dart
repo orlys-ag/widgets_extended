@@ -148,6 +148,7 @@ class BookingHost {
   final ValueNotifier<Set<CalendarResource>> resources;
 
   final List<CalendarCreateDetails> creates = <CalendarCreateDetails>[];
+  final List<CalendarCreateRefusal> refusals = <CalendarCreateRefusal>[];
   final List<CalendarMoveRequest<String>> requests =
       <CalendarMoveRequest<String>>[];
   final List<CalendarAddButtonDetails> adds = <CalendarAddButtonDetails>[];
@@ -205,6 +206,7 @@ class BookingHost {
               onCreateRange: (details) async {
                 creates.add(details);
               },
+              onCreateRefused: refusals.add,
               onMoveRequest: (request) {
                 requests.add(request);
                 final held = answer;
@@ -924,7 +926,7 @@ void main() {
 
   testWidgets("RV3 a create drag and a slot press over an A block start a "
       "create where createResources is {B}, booking B, and not where it is "
-      "{A}", (tester) async {
+      "{A}, where the press reports the policy's refusal", (tester) async {
     final store = storeOf(<CalendarEntry<String>>[
       booked("T", at(thursday, 10, 10), at(thursday, 11), onA),
     ]);
@@ -947,6 +949,7 @@ void main() {
     for (final details in host.creates) {
       expect(details.resources, onB);
     }
+    expect(host.refusals, isEmpty);
     host.creates.clear();
     host.resources.value = onA;
     await tester.pumpAndSettle();
@@ -957,6 +960,18 @@ void main() {
       rangeOf(at(thursday, 9), at(thursday, 10)),
     ]);
     expect(host.creates.single.resources, onA);
+    final refusal = host.refusals.single;
+    expect(refusal.day, thursday);
+    expect(refusal.range, rangeOf(at(thursday, 10), at(thursday, 10, 15)));
+    expect(refusal.problems, <Matcher>[
+      isA<CalendarScheduleOverlapRefused>().having(
+        (problem) {
+          return problem.other.id;
+        },
+        "other",
+        "T",
+      ),
+    ]);
   });
 
   testWidgets("RV4 under WeeklyHoursCap a move bringing A's week past 40 "
@@ -1304,8 +1319,9 @@ void main() {
       expect(offersAdd(friday, 0), isFalse);
     });
 
-    testWidgets("a press of an offered add reports nothing once the rule "
-        "refuses every slot, though nothing notified", (tester) async {
+    testWidgets("a press of an offered add creates nothing and reports the "
+        "rule's refusal once it refuses every slot, though nothing "
+        "notified", (tester) async {
       final counting = CountingRule(WarnsAtNine());
       final store = storeOf(<CalendarEntry<String>>[
         booked("E", at(wednesday, 8), at(wednesday, 9), onB),
@@ -1329,6 +1345,13 @@ void main() {
       // Setup sanity: the press asked the rule.
       expect(counting.rangeAsks.value, greaterThan(asked));
       expect(host.creates, isEmpty);
+      expect(host.refusals, <CalendarCreateRefusal>[
+        CalendarCreateRefusal(
+          day: wednesday,
+          range: rangeOf(at(wednesday, 9), at(wednesday, 9, 15)),
+          problems: const <CalendarScheduleProblem>[CalendarScheduleRefused()],
+        ),
+      ]);
     });
 
     for (final readAhead in const <int>[0, 1]) {
@@ -1379,16 +1402,50 @@ void main() {
         await tester.pumpAndSettle();
         unawaited(host.controller.createOn(lastMonday, globalRect: Rect.zero));
         await tester.pumpAndSettle();
-        final expected = readAhead == 0
-            ? rangeOf(at(lastMonday, 0), at(lastMonday, 0, 15))
-            : rangeOf(at(lastMonday, 0, 15), at(lastMonday, 0, 30));
-        expect(host.ranges, <CalendarCreateRange>[expected, expected]);
-        for (final details in host.creates) {
-          expect(details.resources, onA);
+        if (readAhead == 1) {
+          final expected = rangeOf(
+            at(lastMonday, 0, 15),
+            at(lastMonday, 0, 30),
+          );
+          expect(host.ranges, <CalendarCreateRange>[expected, expected]);
+          for (final details in host.creates) {
+            expect(details.resources, onA);
+          }
+          expect(host.refusals, isEmpty);
+          return;
         }
-        if (readAhead == 0) {
-          expect(readsDay(source, nextSunday), isFalse);
-        }
+        // The cap's week holds the unread Sunday, so no slot is admitted:
+        // each create reports the refusal of the hours' first step.
+        expect(host.creates, isEmpty);
+        final first = rangeOf(at(lastMonday, 0), at(lastMonday, 0, 15));
+        final check = CalendarScheduleCheck<String>(
+          schedule: CalendarSchedule.of(
+            first.start,
+            first.end,
+            isAllDay: false,
+          ),
+          rules: CalendarEditRules<String>(
+            policy: host.policy.value!,
+            hours: CalendarDayHours.allDay,
+            slotMinutes: CalendarDates.defaultSlotMinutes,
+          ),
+          now: CalendarNow(time: host.time, today: monday),
+          others: entries,
+          resources: onA,
+          booked: store,
+        );
+        // Setup sanity: the check names the unread Sunday's week.
+        expect(
+          check.problems.whereType<CalendarScheduleUnreadDays>(),
+          isNotEmpty,
+        );
+        final refusal = CalendarCreateRefusal(
+          day: lastMonday,
+          range: first,
+          problems: check.problems,
+        );
+        expect(host.refusals, <CalendarCreateRefusal>[refusal, refusal]);
+        expect(readsDay(source, nextSunday), isFalse);
       });
     }
   });
@@ -2177,9 +2234,8 @@ void main() {
   testWidgets("RV17 a create drag booking a room under a counted capacity "
       "rule asks it at most once per change of the cell under the pointer, "
       "holds at the last range it admitted, and a store write bringing the "
-      "anchor's slot to capacity hides the mark and creates nothing", (
-    tester,
-  ) async {
+      "anchor's slot to capacity hides the mark, creates nothing and "
+      "reports the rule's refusal of the range let go", (tester) async {
     const room = Room("1");
     final counting = CountingRule(
       CalendarCapacityRule<String, Room>(capacity: 2),
@@ -2241,6 +2297,15 @@ void main() {
     await second.up();
     await tester.pumpAndSettle();
     expect(host.creates, hasLength(1));
+    expect(host.refusals, <CalendarCreateRefusal>[
+      CalendarCreateRefusal(
+        day: friday,
+        range: rangeOf(at(friday, 9), at(friday, 9, 45)),
+        problems: const <CalendarScheduleProblem>[
+          CalendarScheduleCapacityRefused(room, 2),
+        ],
+      ),
+    ]);
   });
 
   for (final readAhead in const <int>[0, 1]) {
@@ -2542,8 +2607,9 @@ void main() {
   });
 
   testWidgets("RV24 under A's availability, Month's long press and createOn "
-      "on a Saturday A has no hours report the hours' first step, booking "
-      "A, which the schedule check refuses as unavailable", (tester) async {
+      "on a Saturday A has no hours create nothing and report the refusal "
+      "of the hours' first step, booking A, as the schedule check refuses "
+      "it as unavailable", (tester) async {
     final store = storeOf(<CalendarEntry<String>>[]);
     final policy = availableA();
     final host = BookingHost(
@@ -2558,10 +2624,7 @@ void main() {
     await host.controller.createOn(saturday, globalRect: Rect.zero);
     await tester.pumpAndSettle();
     final first = rangeOf(at(saturday, 0), at(saturday, 0, 15));
-    expect(host.ranges, <CalendarCreateRange>[first, first]);
-    for (final details in host.creates) {
-      expect(details.resources, onA);
-    }
+    expect(host.creates, isEmpty);
     final check = CalendarScheduleCheck<String>(
       schedule: CalendarSchedule.of(first.start, first.end, isAllDay: false),
       rules: CalendarEditRules<String>(
@@ -2576,6 +2639,12 @@ void main() {
     expect(check.problems, const <CalendarScheduleProblem>[
       CalendarScheduleUnavailable(stylistA, atEnd: false),
     ]);
+    final refusal = CalendarCreateRefusal(
+      day: saturday,
+      range: first,
+      problems: check.problems,
+    );
+    expect(host.refusals, <CalendarCreateRefusal>[refusal, refusal]);
   });
 
   testWidgets("RV25 under A's availability, Agenda's gap rows offer A no add "
@@ -2782,9 +2851,9 @@ void main() {
   });
 
   testWidgets("RV30 on a read day whose availability read failed, createOn "
-      "and Month's semantics long press report the hours' first step, "
-      "which the check refuses as unread, and nothing reads the day "
-      "again", (tester) async {
+      "and Month's semantics long press create nothing and report the "
+      "refusal of the hours' first step, which the check refuses as "
+      "unread, and nothing reads the day again", (tester) async {
     final semantics = tester.ensureSemantics();
     final rig = SalonRig(<CalendarEntry<String>>[]);
     final host = BookingHost(
@@ -2810,19 +2879,17 @@ void main() {
     await host.controller.createOn(thursday, globalRect: Rect.zero);
     await tester.pumpAndSettle();
     final first = rangeOf(at(thursday, 0), at(thursday, 0, 15));
-    expect(host.ranges, <CalendarCreateRange>[first]);
-    expect(host.creates.single.resources, onA);
+    expect(host.refusals, hasLength(1));
     await tester.longPress(
       find.byKey(monthStripKey(thursday)),
       warnIfMissed: false,
     );
     await tester.pumpAndSettle();
-    expect(host.ranges, <CalendarCreateRange>[first]);
+    expect(host.refusals, hasLength(1));
     final cell = tester.getSemantics(find.byKey(monthDayKey(thursday)));
     cell.owner!.performAction(cell.id, SemanticsAction.longPress);
     await tester.pumpAndSettle();
-    expect(host.ranges, <CalendarCreateRange>[first, first]);
-    expect(host.creates.last.resources, onA);
+    expect(host.creates, isEmpty);
     final check = CalendarScheduleCheck<String>(
       schedule: CalendarSchedule.of(first.start, first.end, isAllDay: false),
       rules: CalendarEditRules<String>(
@@ -2837,9 +2904,49 @@ void main() {
     expect(check.problems, <CalendarScheduleProblem>[
       CalendarScheduleUnreadDays(thursday, thursday),
     ]);
+    final refusal = CalendarCreateRefusal(
+      day: thursday,
+      range: first,
+      problems: check.problems,
+    );
+    expect(host.refusals, <CalendarCreateRefusal>[refusal, refusal]);
     expect(rig.source.readsNow, hasLength(reads));
     expect(rig.source.availabilityReadsNow, hasLength(availabilityReads));
     semantics.dispose();
+  });
+
+  testWidgets("RV32 a create range let go after its booking rule came to "
+      "refuse every slot, though nothing notified, creates nothing and "
+      "reports the rule's refusal of the range", (tester) async {
+    final counting = CountingRule(WarnsAtNine());
+    final store = storeOf(<CalendarEntry<String>>[]);
+    final host = BookingHost(
+      store,
+      policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        perStylist,
+        counting,
+      ]),
+      createResources: onA,
+    );
+    await host.pump(tester);
+    final gesture = await rangeThrough(tester, <Offset>[
+      slotRect(tester, thursday, 10 * 60).center,
+      slotRect(tester, thursday, 11 * 60).center,
+    ]);
+    counting.inner = const RefusesAll();
+    final asked = counting.rangeAsks.value;
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // Setup sanity: the release asked the rule.
+    expect(counting.rangeAsks.value, greaterThan(asked));
+    expect(host.creates, isEmpty);
+    expect(host.refusals, <CalendarCreateRefusal>[
+      CalendarCreateRefusal(
+        day: thursday,
+        range: rangeOf(at(thursday, 10), at(thursday, 11, 15)),
+        problems: const <CalendarScheduleProblem>[CalendarScheduleRefused()],
+      ),
+    ]);
   });
 
   group("RV31 over a store reading the source's hours, every grid gesture "

@@ -192,7 +192,9 @@ void main() {
                     (details) async {
                       creates.add(details);
                     },
-          onCreateRefused: refused.add,
+          onCreateRefused: (refusal) {
+            refused.add(refusal.day);
+          },
           onCreateReadFailed: readFailed.add,
           loadingBuilder: (context, state) {
             return const SizedBox.shrink();

@@ -287,8 +287,8 @@ List<({DateTime start, DateTime end})> _intersected(
 /// that keeps them and adds a resource. Where [fromReader] is false the
 /// rule reads no reader.
 ///
-/// `CalendarEditRules.firstSlot` passes over, unasked, each slot whose start
-/// it refuses. On a day it leaves a create no slot, such as a resource's
+/// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
+/// whose start it refuses. On a day it leaves a create no slot, such as a resource's
 /// day off, `CalendarEditRules.createSlotOn` gives its fallback, the hours'
 /// first slot from the earliest start, which asks no rule, as it does
 /// wherever the booking rules admit no slot: a create there takes a time
@@ -613,9 +613,9 @@ int _todayOnZone(CalendarNow now, Location zone) {
 /// change on a day the reader has not read is refused as
 /// `CalendarScheduleUnreadDays` and [answerOf] visits no entry.
 ///
-/// `CalendarEditRules.firstSlot` passes over, unasked, each slot whose start
-/// it refuses, and `CalendarEditRules.createSlotOn` gives its fallback on a
-/// day within a resource's notice or past its horizon, as
+/// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
+/// whose start it refuses, and `CalendarEditRules.createSlotOn` gives its
+/// fallback on a day within a resource's notice or past its horizon, as
 /// [CalendarAvailabilityRule] states.
 ///
 /// Two compare equal where their runtime types and maps are equal.

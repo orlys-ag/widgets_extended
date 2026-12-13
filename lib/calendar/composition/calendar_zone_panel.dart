@@ -410,11 +410,9 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
       content = _buildUsers(theme, strings);
     }
     if (_themes.hasMaterial) {
-      return MaterialAppLocalizationsFallback(child: content);
+      return content;
     }
-    return MaterialAppLocalizationsFallback(
-      child: Material(type: MaterialType.transparency, child: content),
-    );
+    return Material(type: MaterialType.transparency, child: content);
   }
 
   /// The first list: the bar with its button, the device's row and the
@@ -512,17 +510,19 @@ class _CalendarZonePanelState extends State<CalendarZonePanel> {
           onPressed: _closeAdding,
         ),
         Expanded(
-          child: TextField(
-            controller: _search,
-            onChanged: _handleQuery,
-            cursorColor: theme.primary,
-            style: TextStyle(fontSize: 16.0, color: theme.text),
-            decoration: InputDecoration(
-              hintText: strings.searchZonesHint,
-              hintStyle: TextStyle(fontSize: 16.0, color: theme.textMuted),
-              border: InputBorder.none,
+          child: MaterialAppLocalizationsFallback(
+            child: TextField(
+              controller: _search,
+              onChanged: _handleQuery,
+              cursorColor: theme.primary,
+              style: TextStyle(fontSize: 16.0, color: theme.text),
+              decoration: InputDecoration(
+                hintText: strings.searchZonesHint,
+                hintStyle: TextStyle(fontSize: 16.0, color: theme.textMuted),
+                border: InputBorder.none,
+              ),
+              contextMenuBuilder: _buildFieldMenu,
             ),
-            contextMenuBuilder: _buildFieldMenu,
           ),
         ),
       ],

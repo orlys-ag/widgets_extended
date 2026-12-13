@@ -1,5 +1,6 @@
 /// What a create gesture reports: the range it picked, where its mark is
-/// on screen, and whether the user chose the range's length.
+/// on screen, and whether the user chose the range's length; or, where the
+/// edit rules refuse it, the refusal.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -92,6 +93,219 @@ final class CalendarCreateDetails {
         "${resources.isEmpty ? "" : ", booking $resources"}"
         "${warnings.isEmpty ? "" : ", warning $warnings"})";
   }
+}
+
+/// A create the edit rules refuse, which a view reports in place of
+/// opening it: the [day] the gesture asked on, a day's start on the
+/// store's clock; the [range] it asked for, or where it asked for a day,
+/// as Month's long press does, the first slot of the hours a create there
+/// could take ([CalendarEditRules.createStartOn]), which the rules refuse
+/// as they refuse each later one, null where the hours leave none; and the
+/// [problems] the rules answer for [range]
+/// ([CalendarScheduleCheck.problems]), the problems an entry form
+/// checking it shows, empty where [range] is null or they answer none.
+@immutable
+final class CalendarCreateRefusal {
+  /// The refusal of a create on [day] of [range] for [problems], held as
+  /// an unmodifiable copy.
+  CalendarCreateRefusal({
+    required this.day,
+    this.range,
+    Iterable<CalendarScheduleProblem> problems =
+        const <CalendarScheduleProblem>[],
+  }) : problems = List<CalendarScheduleProblem>.unmodifiable(problems);
+
+  /// The day the gesture asked on, a day's start on the store's clock.
+  final DateTime day;
+
+  /// The range the gesture asked for, or the first slot of the day it
+  /// asked for; null where the hours leave the day none.
+  final CalendarCreateRange? range;
+
+  /// The problems the edit rules answer for [range], in the check's order.
+  final List<CalendarScheduleProblem> problems;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarCreateRefusal &&
+        other.day == day &&
+        other.range == range &&
+        listEquals(other.problems, problems);
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(day, range, Object.hashAll(problems));
+  }
+
+  @override
+  String toString() {
+    return "CalendarCreateRefusal(${CalendarDates.isoDate(day)}"
+        "${range == null ? "" : ", $range"}"
+        "${problems.isEmpty ? "" : ", $problems"})";
+  }
+}
+
+/// The refusal of a create on [day] of [range] under [rules] at [now],
+/// booking [resources]: with the problems a check of [range] answers
+/// ([CalendarScheduleCheck]), testing [others] and reading [booked] as the
+/// check states, and none where [range] is null. A throw of the rules goes
+/// through.
+CalendarCreateRefusal createRefusalOf<T>(
+  CalendarEditRules<T> rules,
+  DateTime day,
+  CalendarCreateRange? range,
+  CalendarNow now, {
+  Set<CalendarResource> resources = const <CalendarResource>{},
+  CalendarBookingReader<T>? booked,
+  Iterable<CalendarEntry<T>> others = const <Never>[],
+}) {
+  if (range == null) {
+    return CalendarCreateRefusal(day: day);
+  }
+  final check = CalendarScheduleCheck<T>(
+    schedule: CalendarSchedule.of(
+      range.start,
+      range.end,
+      isAllDay: range.isAllDay,
+    ),
+    rules: rules,
+    now: now,
+    others: others,
+    resources: resources,
+    booked: booked,
+  );
+  return CalendarCreateRefusal(
+    day: day,
+    range: range,
+    problems: check.problems,
+  );
+}
+
+/// The answer [dayCreateOf] gives: the create a day takes
+/// ([DayCreateAdmitted]) or its refusal ([DayCreateRefused]).
+sealed class DayCreate {
+  const DayCreate();
+}
+
+/// A create on a day that the rules admit, reported as [details].
+final class DayCreateAdmitted extends DayCreate {
+  /// The admitted create of [details].
+  const DayCreateAdmitted(this.details);
+
+  /// The create to report.
+  final CalendarCreateDetails details;
+}
+
+/// A create on a day that the rules refuse, reported as [refusal].
+final class DayCreateRefused extends DayCreate {
+  /// The refused create of [refusal].
+  const DayCreateRefused(this.refusal);
+
+  /// The refusal to report.
+  final CalendarCreateRefusal refusal;
+}
+
+/// The create a long press on [day], a day's start on the store's clock,
+/// asks [rules] for at [now], as Month's long press and
+/// `CalendarController.createOn` ask, marked at [globalRect] and booking
+/// [resources]: where [allDay], the day's all-day create
+/// ([allDayCreateOn]); and otherwise the create of the slot
+/// [CalendarEditRules.createSlotOn] takes over the entries [store] shows
+/// on [day], not before the current time where [notBeforeNow], reading
+/// [store] as `booked`, with the warnings the booking rules answer for it
+/// ([CalendarEditRules.bookingAnswerOf]). Where the rules admit none, the
+/// refusal in its place, with the problems a check of its range answers
+/// ([createRefusalOf]): of the day's all-day range where [allDay], and
+/// otherwise of the first slot of the hours from where the create could
+/// start ([CalendarEditRules.createStartOn]), asking no rule, or of no
+/// range where the hours leave none. A throw of the rules goes through.
+DayCreate dayCreateOf<T>(
+  CalendarEditRules<T> rules,
+  DateTime day,
+  CalendarNow now, {
+  required CalendarEntryReader<T> store,
+  required Rect globalRect,
+  bool allDay = false,
+  bool notBeforeNow = false,
+  Set<CalendarResource> resources = const <CalendarResource>{},
+}) {
+  final entries = store.entriesOn(day).map((shown) {
+    return shown.entry;
+  });
+  if (allDay) {
+    final details = allDayCreateOn(
+      rules,
+      day,
+      now,
+      globalRect: globalRect,
+      resources: resources,
+    );
+    if (details != null) {
+      return DayCreateAdmitted(details);
+    }
+    final refusal = createRefusalOf(
+      rules,
+      day,
+      CalendarCreateRange(
+        start: day,
+        end: CalendarDates.addDays(day, 1),
+        isAllDay: true,
+      ),
+      now,
+      resources: resources,
+      booked: store,
+      others: entries,
+    );
+    return DayCreateRefused(refusal);
+  }
+  final slot = rules.createSlotOn(
+    day,
+    now,
+    entries: entries,
+    notBeforeNow: notBeforeNow,
+    resources: resources,
+    booked: store,
+  );
+  if (slot == null) {
+    final first = rules.firstSlot(
+      rules.createStartOn(day, now, notBeforeNow: notBeforeNow),
+      throughSecondPass: true,
+    );
+    final refusal = createRefusalOf(
+      rules,
+      day,
+      first == null
+          ? null
+          : CalendarCreateRange(start: first.start, end: first.end),
+      now,
+      resources: resources,
+      booked: store,
+      others: entries,
+    );
+    return DayCreateRefused(refusal);
+  }
+  final warnings = rules.bookingRules.isEmpty
+      ? const <CalendarScheduleWarning>[]
+      : rules
+            .bookingAnswerOf(
+              CalendarOverlapCandidate<T>(
+                start: slot.start,
+                end: slot.end,
+                resources: resources,
+              ),
+              store,
+              now,
+            )
+            .warnings;
+  final details = CalendarCreateDetails(
+    range: CalendarCreateRange(start: slot.start, end: slot.end),
+    globalRect: globalRect,
+    userChoseLength: false,
+    resources: resources,
+    warnings: warnings,
+  );
+  return DayCreateAdmitted(details);
 }
 
 /// The all-day create over [day], a day's start, at [now], as a create

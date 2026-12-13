@@ -898,7 +898,8 @@ void main() {
   });
 
   test("DT22 on a day whose clock reads every time once, the hours read an "
-      "end at 00:00 past a day start, or at a UTC midnight, at minute 0", () {
+      "end at 00:00 past a day start at minute 0, and refuse a plain UTC "
+      "range, which names no clock", () {
     final past = DateTime(2026, 4, 21, 0, 0, 30);
     for (final hours in <CalendarDayHours>[
       CalendarDayHours.allDay,
@@ -910,19 +911,84 @@ void main() {
         reason: "$hours",
       );
     }
-    expect(
+    expect(() {
       CalendarDayHours.allDay.holdsTimes(
         DateTime.utc(2026, 4, 20, 23),
         DateTime.utc(2026, 4, 21),
         isAllDay: false,
-      ),
-      isFalse,
+      );
+    }, throwsArgumentError);
+  });
+
+  test("DT35 each helper reading the clock a time chooses refuses a plain "
+      "UTC time, naming it", () {
+    final utc = DateTime.utc(2026, 11, 1, 5);
+    final wall = CalendarDates.wallMinuteOf(utc);
+    final calls = <String, void Function()>{
+      "isDayStart": () {
+        CalendarDates.isDayStart(utc);
+      },
+      "clockGoesBackOn": () {
+        CalendarDates.clockGoesBackOn(utc);
+      },
+      "isLaterOccurrence": () {
+        CalendarDates.isLaterOccurrence(utc);
+      },
+      "firstWallMinuteNotBefore": () {
+        CalendarDates.firstWallMinuteNotBefore(utc);
+      },
+      "lastWallMinuteNotAfter": () {
+        CalendarDates.lastWallMinuteNotAfter(utc);
+      },
+      "rangeEndAtWallMinute": () {
+        CalendarDates.rangeEndAtWallMinute(utc, wall + 60);
+      },
+      "isRepeatedTime": () {
+        isRepeatedTime(utc);
+      },
+      "isClockGoingBackAt": () {
+        isClockGoingBackAt(utc);
+      },
+      "isLaterMidnight": () {
+        isLaterMidnight(utc);
+      },
+      "zoneOf": () {
+        zoneOf(utc);
+      },
+    };
+    String? refusedName(void Function() call) {
+      try {
+        call();
+      } on ArgumentError catch (error) {
+        return error.name;
+      }
+      return null;
+    }
+
+    expect(
+      <String, String?>{
+        for (final MapEntry(key: name, value: call) in calls.entries)
+          name: refusedName(call),
+      },
+      <String, String?>{
+        "isDayStart": "time",
+        "clockGoesBackOn": "day",
+        "isLaterOccurrence": "time",
+        "firstWallMinuteNotBefore": "time",
+        "lastWallMinuteNotAfter": "time",
+        "rangeEndAtWallMinute": "start",
+        "isRepeatedTime": "time",
+        "isClockGoingBackAt": "time",
+        "isLaterMidnight": "time",
+        "zoneOf": "time",
+      },
     );
   });
 
   group("in a zone off UTC", skip: offUtcSkip, () {
-    test("DT30 isLaterOccurrence of a plain UTC time is false: its clock, "
-        "UTC's, reads every time once", () {
+    test("DT30 isLaterOccurrence of a plain UTC time throws an "
+        "ArgumentError: it names no clock, and UTC's and the device's read "
+        "it on two days", () {
       final utc = offUtcTime!.toUtc();
       // Setup sanity: UTC's clock reads the instant on another day than the
       // device's, so the two clocks name another wall minute for it.
@@ -930,7 +996,9 @@ void main() {
         CalendarDates.dayNumber(utc),
         isNot(CalendarDates.dayNumber(offUtcTime!)),
       );
-      expect(CalendarDates.isLaterOccurrence(utc), isFalse);
+      expect(() {
+        CalendarDates.isLaterOccurrence(utc);
+      }, throwsArgumentError);
     });
   });
 
@@ -1848,7 +1916,8 @@ void main() {
       }
 
       // A plain UTC time reading 01:30 of 2026-11-01, which New York's
-      // clock reads twice, and one reading 06:00, where it goes back.
+      // clock reads twice, and one reading 06:00, where it goes back: each
+      // names no clock.
       final utcHalfPastOne = DateTime.utc(2026, 11, 1, 1, 30);
       final utcSix = DateTime.utc(2026, 11, 1, 6);
       expect(
@@ -1856,10 +1925,12 @@ void main() {
           isRepeatedTime(of(newYork, DateTime.utc(2026, 11, 1, 5, 30))),
           isRepeatedTime(of(newYork, DateTime.utc(2026, 11, 1, 6, 30))),
           isRepeatedTime(of(newYork, DateTime.utc(2026, 11, 1, 8))),
-          isRepeatedTime(utcHalfPastOne),
         ],
-        <bool>[true, true, false, false],
+        <bool>[true, true, false],
       );
+      expect(() {
+        isRepeatedTime(utcHalfPastOne);
+      }, throwsArgumentError);
       expect(
         <bool>[
           for (final (zone, utc) in <(tz.Location, DateTime)>[
@@ -1873,29 +1944,22 @@ void main() {
             ),
             isClockGoingBackAt(of(zone, utc.add(const Duration(minutes: 1)))),
           ],
-          isClockGoingBackAt(utcSix),
         ],
-        <bool>[
-          true,
-          false,
-          false,
-          true,
-          false,
-          false,
-          true,
-          false,
-          false,
-          false,
-        ],
+        <bool>[true, false, false, true, false, false, true, false, false],
       );
+      expect(() {
+        isClockGoingBackAt(utcSix);
+      }, throwsArgumentError);
       expect(
         <Object?>[
-          clockOf(of(havana, DateTime.utc(2026, 11, 1, 5))),
-          clockOf(utcSix),
-          clockOf(DateTime(2026, 11, 1, 6)),
+          zoneOf(of(havana, DateTime.utc(2026, 11, 1, 5))),
+          zoneOf(DateTime(2026, 11, 1, 6)),
         ],
-        <Object?>[havana, tz.UTC, null],
+        <Object?>[havana, null],
       );
+      expect(() {
+        zoneOf(utcSix);
+      }, throwsArgumentError);
 
       final counting = CountingLocation(havana);
       int count(void Function() call) {
@@ -1970,7 +2034,7 @@ void main() {
       }
       expect(
         count(() {
-          clockOf(counted(DateTime.utc(2026, 11, 1, 5)));
+          zoneOf(counted(DateTime.utc(2026, 11, 1, 5)));
         }),
         count(() {
           counted(DateTime.utc(2026, 11, 1, 5));

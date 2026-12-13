@@ -358,6 +358,7 @@ void main() {
     expect(views, <String, Set<String>>{
       "lib/calendar/views/create_details.dart": <String>{
         "CalendarCreateDetails",
+        "CalendarCreateRefusal",
       },
       "lib/calendar/views/month_board.dart": <String>{"CalendarMonthLayout"},
       "lib/calendar/views/move_request.dart": <String>{

@@ -614,11 +614,9 @@ void main() {
 
   testWidgets("KS8 under a weekly cap and the per-resource policy, over a "
       "caching store whose week holds a day it has not read, "
-      "createOnSelectedDay opens the create form on the hours' first step "
-      "over an A entry, booked on A; the form shows the unread-days "
-      "message and refuses Save; and no read of the unread day is sent", (
-    tester,
-  ) async {
+      "createOnSelectedDay opens no form and says the unread-days message, "
+      "though the hours' first step lies over an A entry; and no read of "
+      "the unread day is sent", (tester) async {
     final nextSunday = DateTime(2026, 4, 26);
     final entries = <CalendarEntry<String>>[
       booked("a1", "Trim", dayAt(thursday, 8), dayAt(thursday, 8, 30), onA),
@@ -664,20 +662,13 @@ void main() {
     controller.createOnSelectedDay();
     await tester.pumpAndSettle();
     await answerReads(tester, source, entries, answered);
-    final draft = openForm(tester).entry;
-    expect(draft.start, dayAt(thursday, 8));
+    expect(formFinder(), findsNothing);
     expect(
-      draft.end,
-      dayAt(thursday, 8).add(Duration(minutes: settings.snapMinutes)),
+      snackBarText(
+        const DefaultCalendarKitLocalizations().scheduleUnreadDaysMessage,
+      ),
+      findsOneWidget,
     );
-    expect(draft.resources, onA);
-    expect(
-      startMessage(tester),
-      const DefaultCalendarKitLocalizations().scheduleUnreadDaysMessage,
-    );
-
-    await saveTitled(tester, "Cut");
-    expect(formFinder(), findsOneWidget);
     expect(source.created, isEmpty);
     expect(readsDay(source, nextSunday), isFalse);
   });
@@ -753,6 +744,27 @@ void main() {
       CalendarEntryForm.scheduleProblemMessage(unread, strings: words),
       "Not loaded.",
     );
+  });
+
+  testWidgets("KS10 Save of a stored entry keeps what the store took of it "
+      "while the form was open and the form did not change: its resources "
+      "and its colour, beside the title the form changed", (tester) async {
+    const recoloured = Color(0xFF884422);
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("s1", "Shift", at(9), at(10), onA),
+    ]);
+    addTearDown(store.dispose);
+    await pumpOpener(tester, editOf(store, "s1"));
+    // Another writer books the entry on B and recolours it.
+    await store.update(
+      store.storedEntry("s1")!.copyWith(resources: onB, color: recoloured),
+    );
+    await tester.pump();
+    await saveTitled(tester, "Late shift");
+    final stored = store.storedEntry("s1")!;
+    expect(stored.title, "Late shift");
+    expect(stored.resources, onB);
+    expect(stored.color, recoloured);
   });
 
   testWidgets("KV1 the create form names an availability rule's refusal "

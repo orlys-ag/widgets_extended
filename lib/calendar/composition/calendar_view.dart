@@ -24,7 +24,6 @@ import 'calendar_card.dart';
 import 'calendar_card_controller.dart';
 import 'calendar_header.dart';
 import 'calendar_theme_extension.dart';
-import 'material_app_localizations_fallback.dart';
 
 part 'calendar_controller.dart';
 
@@ -112,14 +111,12 @@ CalendarViewKind calendarOpeningView(
 ///   [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) that no
 ///   entry shares, or, where [CalendarEditPolicy.allowsOverlaps] is false
 ///   and none is, at the first whose sharing entries
-///   [CalendarEditPolicy.mayOverlap] all lets the create share. Where
-///   neither is left it reports one at the day's first step from that
-///   start, over an entry, which may be one the policy refuses, and marks
-///   the day until the create's future completes or a later create moves
-///   the mark. It selects the day when it is in the month; or, where that
-///   start leaves no step of the store's hours that day whose start and
-///   end the day's clock both read, as where the clock skips the start or
-///   the end of each, it reports [onCreateRefused] and marks nothing.
+///   [CalendarEditPolicy.mayOverlap] all lets the create share, or where
+///   it is true, at the first sharing time with any; and marks the day
+///   until the create's future completes or a later create moves the
+///   mark. It selects the day when it is in the month; or, where the rules
+///   leave no such step, it reports their refusal through
+///   [onCreateRefused] and marks nothing.
 ///   Under [CalendarEditPolicy.refusesOverlapsByResource] only entries
 ///   booked on one of [createResources], which the report books, count as
 ///   sharing a step. Where the policy holds booking rules
@@ -127,10 +124,9 @@ CalendarViewKind calendarOpeningView(
 ///   admit it, and they refuse a step whose range for a rule holds a day
 ///   the store has not read, or a day it has read whose availability it
 ///   does not know ([CalendarScheduleUnreadDays]); where they leave no
-///   step, as where that range holds such a day for every step,
-///   the report takes the first step of the hours from the earliest
-///   start. Where [dayCreatesAllDay], the long press reports an all-day
-///   create over the day instead, as [dayCreatesAllDay] says.
+///   step, as where that range holds such a day for every step, it
+///   reports the refusal. Where [dayCreatesAllDay], the long press reports
+///   an all-day create over the day instead, as [dayCreatesAllDay] says.
 ///
 /// The calendar card opens on its month, in every view. A change of view,
 /// whether a menu pick, the view shown picked again, a set of
@@ -370,8 +366,9 @@ class CalendarView<T> extends StatefulWidget {
   /// buttons create at the first step free of every entry where it is true, and
   /// where it is false at the first step no entry shares, or where none does,
   /// the first sharing time only with entries [CalendarEditPolicy.mayOverlap]
-  /// lets the create share; Month's long press does too where such a step is
-  /// left. The calendar checks no write of the host's, and [store] refuses none
+  /// lets the create share; Month's long press does too, and reports
+  /// [onCreateRefused] where no such step is left. The calendar checks no
+  /// write of the host's, and [store] refuses none
   /// for sharing time: a host whose data forbids it refuses the write in its
   /// data source.
   ///
@@ -533,12 +530,20 @@ class CalendarView<T> extends StatefulWidget {
   /// reports nothing. The calendar deletes nothing itself.
   final ValueChanged<CalendarEntry<T>>? onDeleteRequest;
 
-  /// Month's long press, where [editable], on a day where the earliest start
-  /// [editPolicy] gives it ([CalendarEditPolicy.earliestStartOn]) leaves no
-  /// step of the store's hours whose start and end the day's clock both
-  /// read, as where the clock skips the start or the end of each; null
-  /// reports nothing.
-  final ValueChanged<DateTime>? onCreateRefused;
+  /// A create the edit rules refuse, where [editable], reported in place
+  /// of the create with the refusal ([CalendarCreateRefusal]): Month's long
+  /// press, or [CalendarController.createOn], on a day whose slots the
+  /// rules all refuse, as where the earliest start [editPolicy] gives it
+  /// ([CalendarEditPolicy.earliestStartOn]) leaves no step of the store's
+  /// hours, or the policy refuses each step's overlaps or its booking rules
+  /// refuse each step; a create range in Week or Day let go where the
+  /// policy refuses it, or its booking rules do when asked again; a press
+  /// in Week or Day, held, or a precise pointer's moved, as a create's
+  /// would be, on an empty step or strip cell the rules refuse; and
+  /// Agenda's add button on a gap whose slot the booking rules refuse when
+  /// asked again. No view opens a create the rules refuse. Null reports
+  /// nothing.
+  final ValueChanged<CalendarCreateRefusal>? onCreateRefused;
 
   /// A create [CalendarController.createOn] asked for on a day the store
   /// had not read, whose read then failed ([CalendarStore.readFailed]), in
@@ -1604,77 +1609,38 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     ).searchSlots(query);
   }
 
-  /// Reports a create on [day] at the step the rules of the moment give it
-  /// over the entries the store shows on it
-  /// ([CalendarEditRules.createSlotOn]), not before the current time where
-  /// [afterNow], booking [CalendarView.createResources] and reading the
-  /// store as `booked`. It takes [globalRect] as its rect and returns
-  /// [_createRange]'s future for the create, whose details carry those
-  /// resources and the warnings the booking rules answer for the step
-  /// ([CalendarEditRules.bookingAnswerOf]); the step is the search's
-  /// fallback where the booking rules admit none. Where
-  /// [CalendarView.dayCreatesAllDay], it reports the day's all-day create
-  /// ([allDayCreateOn]) instead. Where the rules give no step, or no
-  /// all-day create, it reports [CalendarView.onCreateRefused] instead and
-  /// returns null. A throw of the rules' answer goes through.
+  /// Reports the create on [day] the rules of the moment give it
+  /// (`dayCreateOf`), not before the current time where [afterNow], over
+  /// the entries the store shows on it, booking
+  /// [CalendarView.createResources] and reading the store as `booked`, all
+  /// day where [CalendarView.dayCreatesAllDay]. It takes [globalRect] as
+  /// its rect and returns [_createRange]'s future for the create, whose
+  /// details carry those resources and the warnings the booking rules
+  /// answer for it. Where the rules admit none, it reports their refusal
+  /// through [CalendarView.onCreateRefused] instead and returns null. A
+  /// throw of the rules' answer goes through.
   Future<void>? _openCreateFlow(
     DateTime day,
     Rect globalRect, {
     bool afterNow = false,
   }) {
-    final rules = _takeRules();
-    final now = _now.value;
-    final resources = widget.createResources;
-    if (widget.dayCreatesAllDay) {
-      final details = allDayCreateOn(
-        rules,
-        day,
-        now,
-        globalRect: globalRect,
-        resources: resources,
-      );
-      if (details == null) {
-        widget.onCreateRefused?.call(day);
-        return null;
-      }
-      return _createRange(details);
-    }
-    final slot = rules.createSlotOn(
+    final asked = dayCreateOf(
+      _takeRules(),
       day,
-      now,
-      entries: widget.store.entriesOn(day).map((shown) {
-        return shown.entry;
-      }),
+      _now.value,
+      store: widget.store,
+      globalRect: globalRect,
+      allDay: widget.dayCreatesAllDay,
       notBeforeNow: afterNow,
-      resources: resources,
-      booked: widget.store,
+      resources: widget.createResources,
     );
-    if (slot == null) {
-      widget.onCreateRefused?.call(day);
-      return null;
+    switch (asked) {
+      case DayCreateRefused(:final refusal):
+        widget.onCreateRefused?.call(refusal);
+        return null;
+      case DayCreateAdmitted(:final details):
+        return _createRange(details);
     }
-    final warnings = rules.bookingRules.isEmpty
-        ? const <CalendarScheduleWarning>[]
-        : rules
-              .bookingAnswerOf(
-                CalendarOverlapCandidate<T>(
-                  start: slot.start,
-                  end: slot.end,
-                  resources: resources,
-                ),
-                widget.store,
-                now,
-              )
-              .warnings;
-    return _createRange(
-      CalendarCreateDetails(
-        range: CalendarCreateRange(start: slot.start, end: slot.end),
-        globalRect: globalRect,
-        userChoseLength: false,
-        resources: resources,
-        warnings: warnings,
-      ),
-    );
   }
 
   CalendarHeaderDetails _headerDetails() {
@@ -1796,6 +1762,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
               now: _now,
               onTopDay: _select,
               onCreateRange: _createRange,
+              onCreateRefused: widget.onCreateRefused,
               onEditRequest: _requestEdit,
               onDeleteRequest: _requestDelete,
               cardBuilder: widget.cardBuilder,
@@ -1874,6 +1841,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
                     onSelectDay: _select,
                     onEntryTap: widget.onEntryTap,
                     onCreateRange: _createRange,
+                    onCreateRefused: widget.onCreateRefused,
                     onMoveRequest: widget.onMoveRequest ?? _writeMove,
                     onZoom: (details) {
                       controller.setZoom(
@@ -2011,7 +1979,7 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     if (_themes.hasTheme && !_themes.hasMaterial) {
       content = Material(type: MaterialType.transparency, child: content);
     }
-    return MaterialAppLocalizationsFallback(child: content);
+    return content;
   }
 }
 

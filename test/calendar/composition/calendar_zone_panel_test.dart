@@ -22,6 +22,7 @@ import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 import 'package:widgets_extended/sliver_tree/sliver_tree.dart';
 
 import '../../scheduling/zones.dart';
+import 'counting_app_delegate.dart';
 
 /// Noon UTC on 2026-01-15, when America/New_York keeps standard time.
 DateTime fixedClock() {
@@ -709,6 +710,49 @@ void main() {
       TargetPlatform.iOS,
     }),
   );
+
+  testWidgets("ZP12 in an app with no Material localizations, the panel's "
+      "searches reload none of the app's delegates, though one asks a "
+      "reload at every rebuild of a Localizations", (tester) async {
+    ensureZones();
+    final strings = CountingAppDelegate(reloads: true);
+    final controller = CalendarZoneController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        localizationsDelegates: <LocalizationsDelegate<Object?>>[
+          strings,
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        pageRouteBuilder: <T>(settings, builder) {
+          return PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (context, animation, secondaryAnimation) {
+              return builder(context);
+            },
+          );
+        },
+        home: CalendarZonePanel(
+          value: null,
+          onChanged: (zone) {},
+          controller: controller,
+          clock: fixedClock,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final loaded = strings.loads;
+    await openAdding(tester);
+    for (final query in <String>["n", "ne", "new", "new y", "tokyo"]) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+    }
+    // Setup sanity: the searches rebuilt the panel's list.
+    expect(find.text("Tokyo"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(strings.loads, loaded);
+  });
 
   testWidgets("ZP9 the app's own Material localizations write the search "
       "field's text menu", (tester) async {

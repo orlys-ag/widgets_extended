@@ -49,6 +49,7 @@ import 'package:widgets_extended/calendar/views/week_strip.dart';
 
 import '../../scheduling/dst_days.dart';
 import '../../scheduling/zones.dart';
+import 'counting_app_delegate.dart';
 import 'recording_store.dart';
 
 final DateTime monday = DateTime(2026, 4, 20);
@@ -1277,6 +1278,66 @@ void main() {
     );
   });
 
+  testWidgets("CV77 in an app with no Material localizations whose own "
+      "delegate loads later, the calendar shows its title in the frame the "
+      "app's load completes and loads that delegate no more", (tester) async {
+    final strings = CountingAppDelegate(
+      delay: const Duration(milliseconds: 50),
+    );
+    await tester.pumpWidget(
+      widgetsApp(
+        CalendarView<String>(
+          store: store,
+          clock: fixedClock,
+          views: const <CalendarViewKind>[
+            CalendarViewKind.week,
+            CalendarViewKind.month,
+          ],
+        ),
+        delegates: <LocalizationsDelegate<dynamic>>[strings],
+      ),
+    );
+    // Setup sanity: the app's own load holds the calendar back.
+    expect(find.text("Apr 2026"), findsNothing);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text("Apr 2026"), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(strings.loads, 1);
+  });
+
+  testWidgets("CV78 in an app with no Material localizations, selections "
+      "reload none of the app's delegates, though one asks a reload at "
+      "every rebuild of a Localizations", (tester) async {
+    final strings = CountingAppDelegate(reloads: true);
+    final controller = CalendarController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      widgetsApp(
+        CalendarView<String>(
+          store: store,
+          controller: controller,
+          clock: fixedClock,
+          views: const <CalendarViewKind>[
+            CalendarViewKind.week,
+            CalendarViewKind.month,
+          ],
+        ),
+        delegates: <LocalizationsDelegate<dynamic>>[strings],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final loaded = strings.loads;
+    for (final day in <int>[21, 28, 35, 42, 49]) {
+      controller.selectedDay = DateTime(2026, 4, day);
+      await tester.pumpAndSettle();
+    }
+    // Setup sanity: the selections moved the header's title.
+    expect(find.text("May 2026"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(strings.loads, loaded);
+  });
+
   testWidgets("CV11 taps, creates, edits and deletes reach the host's "
       "callbacks and open no route, and with no callbacks raise nothing and "
       "leave no slot marked", (tester) async {
@@ -1497,7 +1558,9 @@ void main() {
           onCreateRange: (details) async {
             creates.add(details.range);
           },
-          onCreateRefused: refused.add,
+          onCreateRefused: (refusal) {
+            refused.add(refusal.day);
+          },
         ),
       ),
     );
@@ -4020,7 +4083,9 @@ void main() {
             onCreateRange: (details) {
               return a.future;
             },
-            onCreateRefused: refused.add,
+            onCreateRefused: (refusal) {
+              refused.add(refusal.day);
+            },
           ),
         ),
       );

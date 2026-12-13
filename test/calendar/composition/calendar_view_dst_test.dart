@@ -99,7 +99,11 @@ Future<List<CalendarCreateRange>> pumpCalendar(
         onCreateRange: (details) async {
           creates.add(details.range);
         },
-        onCreateRefused: refusals?.add,
+        onCreateRefused: refusals == null
+            ? null
+            : (refusal) {
+                refusals.add(refusal.day);
+              },
         addButtonBuilder: (context, details) {
           return GestureDetector(
             onTap: details.onPressed,

@@ -757,4 +757,46 @@ void main() {
     expect(check.overlaps, <CalendarEntry<String>>[lateOnA]);
     expectRefusal(check, lateOnA, refused: true, reason: "booked");
   });
+
+  test("RO8 under the per-resource policy, a check and the first slot "
+      "booking A through a reader that has not read the day refuse it as "
+      "unread, as a booking rule's range does, and answer no slot; one "
+      "booking no resource, which conflicts with nothing, reads no day", () {
+    final monday = DateTime(2026, 4, 20);
+    // A reader that has read Monday alone, so Tuesday is unread.
+    final mondayOnly = CalendarBookingReader<String>.of(
+      const <CalendarEntry<String>>[],
+      first: monday,
+      last: monday,
+    );
+    final onA = <CalendarResource>{stylistA};
+    final check = checkAtTenThirty(
+      byResource,
+      resources: onA,
+      booked: mondayOnly,
+    );
+    expect(check.problems, <CalendarScheduleProblem>[
+      CalendarScheduleUnreadDays(tuesday, tuesday),
+    ]);
+    expect(
+      firstSlotFromTen(rulesOf(byResource), resources: onA, booked: mondayOnly),
+      isNull,
+    );
+    expect(check.nextFree, isNull);
+
+    final onNone = checkAtTenThirty(
+      byResource,
+      resources: const <CalendarResource>{},
+      booked: mondayOnly,
+    );
+    expect(onNone.problems, isEmpty);
+    expect(
+      firstSlotFromTen(
+        rulesOf(byResource),
+        resources: const <CalendarResource>{},
+        booked: mondayOnly,
+      ),
+      at(10),
+    );
+  });
 }

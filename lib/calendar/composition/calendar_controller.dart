@@ -336,10 +336,10 @@ base class CalendarController extends ChangeNotifier {
   /// step ([CalendarView.snapMinutes]), at the first step from the earliest
   /// start its [CalendarView.editPolicy] gives [day]
   /// ([CalendarEditPolicy.earliestStartOn]) that no entry the store shows
-  /// on [day] shares, or, where the policy allows no overlaps and none is,
-  /// the first whose sharing entries [CalendarEditPolicy.mayOverlap] all
-  /// lets it share; and where neither is left, the first step of the
-  /// store's hours from that start. On the day the calendar marks as
+  /// on [day] shares, or where none is, the first whose sharing entries
+  /// [CalendarEditPolicy.mayOverlap] all lets it share, every entry where
+  /// the policy allows overlaps ([CalendarEditRules.createSlotOn]). On the
+  /// day the calendar marks as
   /// today the start is also no earlier than the current time
   /// ([CalendarNow.timeOnToday]), so the step is the first after it. The
   /// report carries [globalRect], in global logical pixels, as its
@@ -351,10 +351,8 @@ base class CalendarController extends ChangeNotifier {
   /// ([CalendarEditPolicy.bookingRules]), a step is taken only where they
   /// admit it, and they refuse a step whose range for a rule holds a day
   /// the store has not read, or a day it has read whose availability it
-  /// does not know ([CalendarScheduleUnreadDays]); where they leave no
-  /// step, as where that range holds such a day for every step,
-  /// the report takes the first step of the hours from the earliest
-  /// start. Where [CalendarView.dayCreatesAllDay], the report is an
+  /// does not know ([CalendarScheduleUnreadDays]). Where
+  /// [CalendarView.dayCreatesAllDay], the report is an
   /// all-day create over [day] instead, as that says, at [globalRect].
   ///
   /// Where the store has not read [day] ([CalendarStore.isRead]), it asks
@@ -373,8 +371,8 @@ base class CalendarController extends ChangeNotifier {
   ///
   /// Returns the future of the calendar's call of
   /// [CalendarView.onCreateRange], one that completes at once where it is
-  /// null. Where those starts leave no step of the store's hours on [day]
-  /// whose start and end its clock both read, it reports
+  /// null. Where the rules leave no such step on [day], or no all-day
+  /// create, it reports their refusal through
   /// [CalendarView.onCreateRefused] instead and returns null; where the
   /// day's read fails within the call, it reports
   /// [CalendarView.onCreateReadFailed] and returns null; and an unbound

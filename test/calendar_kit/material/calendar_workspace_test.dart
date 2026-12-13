@@ -1442,4 +1442,69 @@ void main() {
     expect(draft.start, thursday);
     expect(draft.end, DateTime(2026, 4, 24));
   });
+
+  testWidgets("WK17 a create the calendar reports refused says the message "
+      "of the first problem the rules answered, as the entry form words "
+      "it, past a refused overlap, which its notice states, and with none "
+      "that no new item can start on the day", (tester) async {
+    const strings = DefaultCalendarKitLocalizations();
+    final store = storeOf(<CalendarEntry<String>>[]);
+    addTearDown(store.dispose);
+    final controller = controllerOf(store);
+    await pumpWorkspace(tester, controller);
+    final refused = tester
+        .widget<CalendarView<String>>(find.byType(CalendarView<String>))
+        .onCreateRefused!;
+    final thursday = DateTime(2026, 4, 23);
+    refused(
+      CalendarCreateRefusal(
+        day: thursday,
+        range: CalendarCreateRange(
+          start: DateTime(2026, 4, 23, 10),
+          end: DateTime(2026, 4, 23, 11),
+        ),
+        problems: const <CalendarScheduleProblem>[
+          CalendarScheduleRefused(),
+          CalendarScheduleClosed(atEnd: false),
+        ],
+      ),
+    );
+    await tester.pump();
+    final message = CalendarEntryForm.scheduleProblemMessage(
+      const CalendarScheduleRefused(),
+    );
+    // Setup sanity: the two messages differ.
+    expect(message, isNot(strings.createRefusedMessage));
+    expect(snackBarText(message), findsOneWidget);
+    expect(formFinder(), findsNothing);
+
+    // The kit hides the message shown before it shows the next.
+    refused(CalendarCreateRefusal(day: thursday));
+    await tester.pumpAndSettle();
+    expect(snackBarText(strings.createRefusedMessage), findsOneWidget);
+
+    final other = CalendarEntry<String>(
+      id: "other",
+      start: DateTime(2026, 4, 23, 9),
+      end: DateTime(2026, 4, 23, 12),
+      title: "Other",
+      color: const Color(0xFF336699),
+      payload: "other",
+    );
+    refused(
+      CalendarCreateRefusal(
+        day: thursday,
+        range: CalendarCreateRange(
+          start: DateTime(2026, 4, 23, 10),
+          end: DateTime(2026, 4, 23, 11),
+        ),
+        problems: <CalendarScheduleProblem>[
+          CalendarScheduleOverlapRefused(other),
+          CalendarScheduleUnreadDays(thursday, thursday),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(snackBarText(strings.scheduleUnreadDaysMessage), findsOneWidget);
+  });
 }

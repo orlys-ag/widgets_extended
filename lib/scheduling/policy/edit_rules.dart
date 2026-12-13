@@ -29,11 +29,13 @@ final class CalendarEarliestStart {
   ///
   /// Throws an [ArgumentError], in every build, naming `day` for a [day]
   /// that is not the start of its day on its clock
-  /// ([CalendarDates.isDayStart]), a plain UTC one included.
+  /// ([CalendarDates.isDayStart]), and for a plain UTC one, which names no
+  /// clock.
   CalendarEarliestStart(this.day, DateTime? earliest)
     : earliest = earliest == null
           ? null
-          : CalendarDates.inZone(earliest, zone: zoneOf(day)) {
+          : CalendarDates.inZone(earliest, zone: zoneOf(day, "day")) {
+    refusePlainUtc(day, "day");
     if (!CalendarDates.isDayStart(day)) {
       throw ArgumentError.value(
         day,
@@ -416,23 +418,11 @@ final class CalendarEditRules<T> {
     if (range == null) {
       return null;
     }
-    final last = CalendarDates.lastDayNumberOf(range.start, range.end);
-    DateTime? firstUnread;
-    DateTime? lastUnread;
-    for (
-      var day = CalendarDates.dateOnly(range.start);
-      CalendarDates.dayNumber(day) <= last;
-      day = CalendarDates.addDays(day, 1)
-    ) {
-      if (!booked.isRead(day)) {
-        firstUnread ??= day;
-        lastUnread = day;
-      }
-    }
-    if (firstUnread != null) {
+    final unread = unreadDaysOf(booked, range.start, range.end);
+    if (unread != null) {
       return CalendarBookingAnswer(
         refusals: <CalendarScheduleProblem>[
-          CalendarScheduleUnreadDays(firstUnread, lastUnread!),
+          CalendarScheduleUnreadDays(unread.first, unread.last),
         ],
       );
     }
@@ -532,6 +522,31 @@ final class CalendarEditRules<T> {
     return CalendarEarliestStart(zoned, policy.earliestStartOn(zoned, now));
   }
 
+  /// Where a create on [day], a day's start, may start at [now]: the
+  /// earliest start of [day] ([earliestStartOn]), moved to the current time
+  /// ([CalendarNow.timeOnToday]) where [notBeforeNow], [day] is [now]'s
+  /// today ([CalendarNow.today]) and that start lies before it. A start
+  /// that closes the day is kept, so the day stays closed. [createSlotOn]
+  /// and `CalendarStoreSlotSearch` take a create's start from it, and
+  /// [firstSlot] from it with no other argument gives the first slot of the
+  /// hours a create there could take, asking no rule.
+  CalendarEarliestStart createStartOn(
+    DateTime day,
+    CalendarNow now, {
+    bool notBeforeNow = false,
+  }) {
+    final start = earliestStartOn(day, now);
+    final earliest = start.earliest;
+    if (notBeforeNow &&
+        earliest != null &&
+        CalendarDates.dayNumber(start.day) ==
+            CalendarDates.dayNumber(now.today) &&
+        earliest.isBefore(now.timeOnToday)) {
+      return CalendarEarliestStart(start.day, now.timeOnToday);
+    }
+    return start;
+  }
+
   /// The first slot of [slotMinutes] on [start]'s day that a new entry may
   /// take: from the latest of [from], the [hours]' start and [start]'s
   /// first slot minute ([CalendarEarliestStart.firstSlotMinute]), the first
@@ -599,9 +614,16 @@ final class CalendarEditRules<T> {
   /// only those booked on [resources]: those [booked] visits over the slot
   /// (`CalendarBookingReader.visitBooked`), or with no [booked] those of
   /// [clearOf] booked on one of them; every other entry is absent to the
-  /// search, so a create booked on no resource takes the first slot. The
+  /// search, so a create booked on no resource takes the first slot. A
+  /// slot on a day [booked] has not read ([CalendarBookingReader.isRead])
+  /// is not free for a create booking a resource, as a booking rule's range
+  /// over that day is refused as unread. The
   /// entry [excludedId] names, a stored entry the create's times change,
-  /// is never tested, by the overlap test or by a rule's reads.
+  /// is never tested, by the overlap test or by a rule's reads. Where
+  /// [changing] is given, the search is for a slot of that stored entry's
+  /// change: each candidate carries it, so [policy] and [bookingRules]
+  /// answer each slot as they answer that change, and it is never tested,
+  /// as [excludedId] would name it.
   ///
   /// Where [now] is given and [bookingRules] is not empty, a slot
   /// [admitsBooking] refuses is passed over, asked after the overlap test
@@ -612,7 +634,8 @@ final class CalendarEditRules<T> {
   /// With no [now] no rule is asked. Each slot tested builds at most one
   /// candidate, shared by its overlap and rule asks.
   ///
-  /// Where it asks the rules, a slot whose start the
+  /// Where it asks the rules for a create, with no [changing], a slot whose
+  /// start the
   /// [CalendarAvailabilityRule]s and [CalendarBookingWindowRule]s among
   /// [bookingRules] refuse is passed over before anything is asked of it,
   /// [admits] included, as those rules refuse it whatever its end: one
@@ -643,6 +666,7 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T>? booked,
     CalendarNow? now,
     String? excludedId,
+    CalendarEntry<T>? changing,
   }) {
     return _firstSlot(
       start,
@@ -658,13 +682,17 @@ final class CalendarEditRules<T> {
       booked: booked,
       now: now,
       excludedId: excludedId,
+      changing: changing,
     );
   }
 
   /// [firstSlot] of the same arguments, whose search tests no slot starting
   /// after [lastStart] where it is given (`firstReadableSlot`), and where
   /// [takesShared] is false answers only a slot no entry shares, never the
-  /// one whose sharing entries [policy] all allows.
+  /// one whose sharing entries [policy] all allows. Where
+  /// [sharesWhereAllowed] and [allowsOverlaps], every entry is one [policy]
+  /// allows, so the slot it answers where none is free is the first the
+  /// rules admit sharing time with any.
   ({DateTime start, DateTime end})? _firstSlot(
     CalendarEarliestStart start, {
     Iterable<CalendarEntry<T>> clearOf = const <Never>[],
@@ -679,8 +707,10 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T>? booked,
     CalendarNow? now,
     String? excludedId,
+    CalendarEntry<T>? changing,
     DateTime? lastStart,
     bool takesShared = true,
+    bool sharesWhereAllowed = false,
   }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
@@ -702,6 +732,7 @@ final class CalendarEditRules<T> {
       }
     }
     final created = resources ?? const <CalendarResource>{};
+    final excluded = changing?.id ?? excludedId;
     final ruled = now != null && bookingRules.isNotEmpty;
     final ruleReader = !ruled
         ? null
@@ -711,12 +742,15 @@ final class CalendarEditRules<T> {
                 first: start.day,
                 last: start.day,
               );
-    // The starts the module's availability and window rules leave the
+    // The starts the module's availability and window rules leave a
     // create, the availability rules reading [ruleReader]'s availability
-    // where they read a reader: they refuse each slot from any other start,
-    // whatever its end, so the walk passes over such a slot unasked, and a
-    // day they leave no start on holds no slot.
-    final windows = ruled
+    // where they read a reader: they refuse each slot of a create from any
+    // other start, whatever its end, so the walk passes over such a slot
+    // unasked, and a day they leave no start on holds no slot. A change
+    // keeping its start or its times asks them less, so a change's walk
+    // asks them at each slot.
+    final prefilters = ruled && changing == null;
+    final windows = prefilters
         ? availabilityWindowsOf(
             bookingRules,
             created,
@@ -724,7 +758,7 @@ final class CalendarEditRules<T> {
             reader: ruleReader,
           )
         : null;
-    final bounds = ruled
+    final bounds = prefilters
         ? bookingWindowBoundsOf(bookingRules, created, now)
         : null;
     final noticeFloor = bounds?.noticeFloor;
@@ -759,22 +793,23 @@ final class CalendarEditRules<T> {
       return candidate ??= CalendarOverlapCandidate<T>(
         start: slotStart,
         end: slotEnd,
+        entry: changing,
         resources: created,
       );
     }
 
     // Whether [other] blocks the slot: true ends the test there.
     bool blocks(CalendarEntry<T> other) {
-      if (excludedId != null && other.id == excludedId) {
+      if (excluded != null && other.id == excluded) {
         return false;
       }
       if (!NoOverlapsPolicy.rangeSharesTime(slotStart, slotEnd, other)) {
         return false;
       }
-      if (allowsOverlaps || held != null) {
+      if (held != null || allowsOverlaps && !sharesWhereAllowed) {
         return true;
       }
-      if (!policy.mayOverlap(candidateOfSlot(), other)) {
+      if (!allowsOverlaps && !policy.mayOverlap(candidateOfSlot(), other)) {
         return true;
       }
       sharesAllowed = true;
@@ -809,7 +844,9 @@ final class CalendarEditRules<T> {
         final blocked = !byResource
             ? clearOf.any(blocks)
             : booked != null
-            ? booked.visitBooked(created, start, end, blocks)
+            ? created.isNotEmpty &&
+                  (unreadDaysOf(booked, start, end) != null ||
+                      booked.visitBooked(created, start, end, blocks))
             : clearOf.any(blocksBooked);
         if (blocked) {
           return false;
@@ -818,7 +855,7 @@ final class CalendarEditRules<T> {
           return false;
         }
         if (ruleReader != null &&
-            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excludedId)) {
+            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excluded)) {
           return false;
         }
         if (sharesAllowed) {
@@ -832,28 +869,25 @@ final class CalendarEditRules<T> {
   }
 
   /// The slot a create on [day], a day's start, takes at [now], as a long
-  /// press on a day in a month creates: from the earliest start [policy]
-  /// gives [day] ([earliestStartOn]), the slot [firstSlot] gives over
-  /// [entries], the entries on [day]: the first no entry shares, or, where
-  /// [allowsOverlaps] is false and none is, the first sharing time only
-  /// with entries [policy]'s [CalendarEditPolicy.mayOverlap] allows; or
-  /// where it gives none, the first slot of the [hours] from that start,
-  /// over an entry, refused or not, which asks [policy] nothing. Each is a
-  /// slot whose times the clock reads, so none starts before that start,
-  /// and the slots are tried in the order of their instants: where [day]'s
-  /// clock repeats a stretch, from that start's occurrence, and from the
-  /// first pass on through the second before the time after the stretch.
-  /// Where [notBeforeNow] and [day] is [now]'s today
-  /// ([CalendarNow.today]), the start is the later of that start and the
-  /// current time ([CalendarNow.timeOnToday]). Null where the hours leave
-  /// no such slot from that start, as on a day the policy closes.
+  /// press on a day in a month creates: from where the create may start
+  /// ([createStartOn]), the first slot no entry of [entries], the entries
+  /// on [day], shares, or where none is, the first sharing time only with
+  /// entries [policy] lets a create share: every entry where
+  /// [allowsOverlaps], and otherwise those its
+  /// [CalendarEditPolicy.mayOverlap] allows. Each is a slot whose times the
+  /// clock reads, so none starts before that start, and the slots are
+  /// tried in the order of their instants: where [day]'s clock repeats a
+  /// stretch, from that start's occurrence, and from the first pass on
+  /// through the second before the time after the stretch. The start is
+  /// not before the current time where [notBeforeNow].
   ///
-  /// The first search books [resources], reads through [booked] and is
-  /// told [now], so it passes over a slot [bookingRules] refuse, as
-  /// [firstSlot] states; the fallback passes none of them, as it asks
-  /// nothing, so where the rules admit no slot, as where a rule's range
-  /// holds a day [booked] has not read, the slot is the hours' first from
-  /// the earliest start.
+  /// The search books [resources], reads through [booked] and is told
+  /// [now], as [firstSlot] states, so each slot it takes is one the rules
+  /// admit: it passes over a slot [bookingRules] refuse, and under
+  /// [refusesOverlapsByResource] over one on a day [booked] has not read.
+  /// Null where the rules admit no slot from that start, as on a day the
+  /// policy closes, one whose entries leave no slot the policy lets a
+  /// create share, or one whose slots the booking rules all refuse.
   ({DateTime start, DateTime end})? createSlotOn(
     DateTime day,
     CalendarNow now, {
@@ -862,18 +896,16 @@ final class CalendarEditRules<T> {
     Set<CalendarResource>? resources,
     CalendarBookingReader<T>? booked,
   }) {
-    final start = notBeforeNow
-        ? earliestCreateStartOn(this, day, now)
-        : earliestStartOn(day, now);
-    return firstSlot(
-          start,
-          clearOf: entries,
-          throughSecondPass: true,
-          resources: resources,
-          booked: booked,
-          now: now,
-        ) ??
-        firstSlot(start, throughSecondPass: true);
+    final start = createStartOn(day, now, notBeforeNow: notBeforeNow);
+    return _firstSlot(
+      start,
+      clearOf: entries,
+      throughSecondPass: true,
+      resources: resources,
+      booked: booked,
+      now: now,
+      sharesWhereAllowed: true,
+    );
   }
 
   /// The second pass [firstSlot] reads after the first, of a search of
@@ -961,29 +993,6 @@ final class CalendarEditRules<T> {
   String toString() {
     return "CalendarEditRules($policy, $hours, $slotMinutes-minute slots)";
   }
-}
-
-/// Where a create on [day], a day's start, may start at [now]: [rules]'
-/// earliest start of [day] ([CalendarEditRules.earliestStartOn]), moved to
-/// the current time ([CalendarNow.timeOnToday]) where [day] is [now]'s
-/// today ([CalendarNow.today]) and that start lies before it. A start that
-/// closes the day is kept, so the day stays closed.
-/// [CalendarEditRules.createSlotOn] and `CalendarStoreSlotSearch` take a
-/// create's start from it.
-CalendarEarliestStart earliestCreateStartOn<T>(
-  CalendarEditRules<T> rules,
-  DateTime day,
-  CalendarNow now,
-) {
-  final start = rules.earliestStartOn(day, now);
-  final earliest = start.earliest;
-  if (earliest != null &&
-      CalendarDates.dayNumber(start.day) ==
-          CalendarDates.dayNumber(now.today) &&
-      earliest.isBefore(now.timeOnToday)) {
-    return CalendarEarliestStart(start.day, now.timeOnToday);
-  }
-  return start;
 }
 
 /// The first slot [rules] give from [start] alone, as

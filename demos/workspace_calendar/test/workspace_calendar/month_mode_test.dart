@@ -731,17 +731,21 @@ void main() {
   );
 
   testWidgets(
-    "M11c a day with no free start creates at the hours' first slot",
+    "M11c a day with no free start, overlaps being refused, opens no create "
+    "and says the item its first slot would overlap",
     (tester) async {
       await pumpMonth(
         tester,
         seed: <Map<String, Object?>>[taskAt("All day", april(22), 0, 24)],
       );
+      // Setup sanity: the calendar refuses overlaps.
+      expect(harnessSettings.allowsOverlaps, isFalse);
       await longPressDay(tester, april(22));
-      await pickTask(tester);
-      expect(timeFieldShows("Start time", "00:00"), findsOneWidget);
-      expect(timeFieldShows("End time", "00:15"), findsOneWidget);
-      await leaveCreate(tester);
+      expect(find.text("New item"), findsNothing);
+      expect(
+        find.widgetWithText(SnackBar, "Overlaps All day."),
+        findsOneWidget,
+      );
     },
   );
 

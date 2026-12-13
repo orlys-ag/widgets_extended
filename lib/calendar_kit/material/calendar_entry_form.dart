@@ -943,16 +943,18 @@ CalendarNow _clockNow() {
 /// stored entry otherwise, which Save updates and Delete deletes, or which
 /// the form only shows where [readOnly]. The form checks the schedule
 /// ([CalendarScheduleCheck]) under rules of [policy], a null one
-/// [UnrestrictedEditPolicy], the store's hours and [minuteStep] as they are
-/// when it opens, at the time [now] reads, a null one the device's clock
-/// read once per call, booking [entry]'s resources
-/// ([CalendarEntry.resources]) and reading the entries booked on them
+/// [UnrestrictedEditPolicy], and [minuteStep], each as they are when it
+/// opens, and of the store's hours as they are at each check, at the time
+/// [now] reads, a null one the device's clock
+/// read once per call, booking the resources ([CalendarEntry.resources])
+/// of [entry] as the store holds it, or of [entry] itself for a draft or
+/// one the store holds no longer, and reading the entries booked on them
 /// through the store; it checks again at each edit, at each change of the
 /// store that moves the entries over the schedule's days, the store's zone
 /// or its hours, or at every change of the store where the policy holds
 /// booking rules ([CalendarEditPolicy.bookingRules]), at the start of each
-/// minute, after a refused write and at a change of the entry's kind. Save
-/// keeps the entry's resources. The start's and the end's messages follow
+/// minute, after a refused write and at a change of the entry's kind. The
+/// start's and the end's messages follow
 /// the check from the opening ([scheduleMessagesOf], then
 /// [CalendarEntryFormFields.scheduleMessagesOf]); a refused overlap shows
 /// in the notice. Save sends nothing while the title is blank, the fields'
@@ -974,8 +976,9 @@ CalendarNow _clockNow() {
 /// and after an occurrence's Save, the edited occurrence; each as the store
 /// holds it after the write, else as a series the store holds makes it, on
 /// the store's clock, else as Save sent it. Fields the form left as they
-/// were when it opened, and the resources, which it never edits, an
-/// occurrence's Save takes from the occurrence the store then shows. A
+/// were when it opened, and the resources, which it never edits, a Save of
+/// a stored entry takes from the entry as the store then holds it, an
+/// occurrence's from the occurrence the store then shows. A
 /// write the store refuses shows [delegate]'s
 /// [CalendarEntryFormDelegate.refusalOf] messages, or the form's own for a
 /// `CalendarStoreException`; for any other error the form says the entry
@@ -1225,6 +1228,20 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// The occurrence as the store shows it, read with [_series].
   CalendarEntry<T>? _shown;
 
+  /// The entry as the store holds it now: an occurrence's as read with its
+  /// series ([_shown]), and any other stored entry's as the store answers
+  /// it ([CalendarEntryReader.storedEntry]); null for a draft, and where
+  /// the store holds the entry no longer.
+  CalendarEntry<T>? _held() {
+    if (_isDraft) {
+      return null;
+    }
+    if (_entry.occurrenceKey != null) {
+      return _shown;
+    }
+    return widget.store.storedEntry(_entry.id!);
+  }
+
   /// [_series]' repeat from the occurrence's date on
   /// ([calendarKitRepeatFrom]), or where its count makes no date from
   /// there, the series' own repeat; read with [_series], so the count is
@@ -1274,7 +1291,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
           clearOf: shown,
           lengthMinutes: _timedLengthMinutes,
           throughSecondPass: true,
-          resources: _shown?.resources ?? entry.resources,
+          resources: (_held() ?? entry).resources,
           booked: widget.store,
           now: now,
         ) ??
@@ -1293,13 +1310,25 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     ).withEndDay(schedule.endDay).withAllDay(true);
   }
 
-  /// The rules the schedule is checked under: the policy, the store's
-  /// hours when the form first checked, and the slot length.
-  late final CalendarEditRules<T> _rules = CalendarEditRules<T>(
-    policy: _policy,
-    hours: widget.store.hours,
-    slotMinutes: widget.minuteStep,
-  );
+  /// The rules the schedule is checked under: the policy and the slot
+  /// length the form opened with, and the store's hours as they are now,
+  /// the hours the schedule editor shows and the store's writes are held
+  /// to; made again only where the store's hours differ from the last
+  /// rules'.
+  CalendarEditRules<T> get _rules {
+    final hours = widget.store.hours;
+    final made = _madeRules;
+    if (made != null && made.hours == hours) {
+      return made;
+    }
+    return _madeRules = CalendarEditRules<T>(
+      policy: _policy,
+      hours: hours,
+      slotMinutes: made?.slotMinutes ?? widget.minuteStep,
+    );
+  }
+
+  CalendarEditRules<T>? _madeRules;
 
   /// Whether the form offers Delete: of a stored entry the policy, when the
   /// form opened, let be deleted, where the form is not read-only.
@@ -1735,7 +1764,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
 
   /// The check of the schedule now, against [_othersNow], under the fields'
   /// [CalendarEntryFormFields.scheduleOptions], booking the resources of the
-  /// occurrence the store shows, or else the entry's, and reading the entries
+  /// entry as the store holds it ([_held]), or else the form's entry's, and
+  /// reading the entries
   /// booked on them through the store; keeps what it read of the store as
   /// [_checkedOthers], [_checkedZone] and [_checkedHours].
   CalendarScheduleCheck<T> _checkNow() {
@@ -1751,7 +1781,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       others: others,
       entry: _isDraft ? null : _entry,
       options: _fields.scheduleOptions,
-      resources: _shown?.resources ?? _entry.resources,
+      resources: (_held() ?? _entry).resources,
       booked: store,
     );
   }
@@ -1870,56 +1900,55 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (valid == null) {
       return;
     }
-    final (:check, :times) = valid;
-    final now = _now();
-    final repeat = _isDraft && _repeatTakesInput(now) ? _repeat : null;
-    final draft = CalendarEntry<T>(
-      id: _entry.id,
-      start: times.start,
-      end: times.end,
-      title: _title.text,
-      color: _fields.color,
-      payload: _fields.payload,
-      isAllDay: check.schedule.isAllDay,
-      resources: _entry.resources,
-    );
-    final CalendarEntry<T> stored;
-    try {
-      if (repeat != null) {
-        final series = CalendarSeries<T>(
-          start: times.start,
-          end: times.end,
-          isAllDay: check.schedule.isAllDay,
-          rule: repeat.rule,
-          ending: repeat.ending,
-          zone: widget.store.zone,
-          title: _title.text,
-          color: _fields.color,
-          payload: _fields.payload,
-          resources: _entry.resources,
-        );
-        final write = await widget.store.createSeries(
-          series,
-          _seriesRules(now),
-        );
-        stored =
-            calendarKitWrittenOccurrence(
-              widget.store,
-              write: write,
-              date: series.firstDate,
-              created: series,
-            ) ??
-            draft;
-      } else {
-        stored = _isDraft
-            ? await widget.store.create(draft)
-            : await widget.store.update(draft);
+    return _sendWhileSaving(() async {
+      final (:check, :times) = valid;
+      final now = _now();
+      final repeat = _isDraft && _repeatTakesInput(now) ? _repeat : null;
+      final draft = _draftOver(check, times, _held() ?? _entry);
+      if (repeat == null) {
+        return _isDraft
+            ? widget.store.create(draft)
+            : widget.store.update(draft);
       }
+      final series = CalendarSeries<T>(
+        start: times.start,
+        end: times.end,
+        isAllDay: check.schedule.isAllDay,
+        rule: repeat.rule,
+        ending: repeat.ending,
+        zone: widget.store.zone,
+        title: _title.text,
+        color: _fields.color,
+        payload: _fields.payload,
+        resources: _entry.resources,
+      );
+      final write = await widget.store.createSeries(series, _seriesRules(now));
+      return calendarKitWrittenOccurrence(
+            widget.store,
+            write: write,
+            date: series.firstDate,
+            created: series,
+          ) ??
+          draft;
+    });
+  }
+
+  /// Runs [send], the rest of a Save once [_validated] set [_saving]: closes
+  /// the form with the entry it answers, and leaves the form as [send] left
+  /// it where it answers null, having sent nothing. Whatever throws in it,
+  /// the store or the host's code, goes through [_sendFailed], so no throw
+  /// leaves [_saving] set.
+  Future<void> _sendWhileSaving(
+    Future<CalendarEntry<T>?> Function() send,
+  ) async {
+    final CalendarEntry<T>? stored;
+    try {
+      stored = await send();
     } on Object catch (error, stackTrace) {
       _sendFailed(error, stackTrace);
       return;
     }
-    if (mounted) {
+    if (stored != null && mounted) {
       Navigator.of(context).pop(stored);
     }
   }
@@ -1970,14 +1999,14 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     );
   }
 
-  /// The entry an occurrence's Save sends for [shown], the occurrence the
-  /// store shows: the schedule's times and kind, and each other field the
-  /// form edits as it holds it where the form changed it since it opened,
-  /// and as [shown] holds it otherwise; the resources, which the form never
-  /// edits, always [shown]'s. So a change of them the store took while the
-  /// form was open is kept, and reaches no other occurrence as the old
-  /// value.
-  CalendarEntry<T> _occurrenceDraft(
+  /// The entry a Save sends over [shown], the entry as the store holds it
+  /// ([_held]), or the draft itself: the schedule's times and kind, and
+  /// each other field the form edits as it holds it where the form changed
+  /// it since it opened, and as [shown] holds it otherwise; the resources,
+  /// which the form never edits, always [shown]'s. So a change of them the
+  /// store took while the form was open is kept, and for an occurrence
+  /// reaches no other occurrence as the old value.
+  CalendarEntry<T> _draftOver(
     CalendarScheduleCheck<T> check,
     ({DateTime start, DateTime end}) times,
     CalendarEntry<T> shown,
@@ -2066,7 +2095,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       scopes: calendarKitEditScopesOf(
         series: series,
         shown: shown,
-        edited: _occurrenceDraft(first.check, first.times, shown),
+        edited: _draftOver(first.check, first.times, shown),
         repeatChanged: changed,
       ),
     );
@@ -2077,31 +2106,30 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (valid == null) {
       return;
     }
-    final now = _now();
-    final heldSeries = store.storedSeries(key.seriesId);
-    final heldShown = store.storedEntry(id);
-    if (heldSeries == null || heldShown == null) {
-      _sendNothing(_strings.saveFailedMessage);
-      return;
-    }
-    if (_repeatClosed(changed, heldSeries, heldShown, now)) {
-      _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
-      return;
-    }
-    final draft = _occurrenceDraft(valid.check, valid.times, heldShown);
-    final offered = calendarKitEditScopesOf(
-      series: heldSeries,
-      shown: heldShown,
-      edited: draft,
-      repeatChanged: changed,
-    );
-    if (!offered.contains(scope)) {
-      _sendNothing(_strings.saveFailedMessage);
-      return;
-    }
-    final CalendarEntry<T> stored;
-    try {
-      stored = await calendarKitWriteOccurrence(
+    return _sendWhileSaving(() async {
+      final now = _now();
+      final heldSeries = store.storedSeries(key.seriesId);
+      final heldShown = store.storedEntry(id);
+      if (heldSeries == null || heldShown == null) {
+        _sendNothing(_strings.saveFailedMessage);
+        return null;
+      }
+      if (_repeatClosed(changed, heldSeries, heldShown, now)) {
+        _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
+        return null;
+      }
+      final draft = _draftOver(valid.check, valid.times, heldShown);
+      final offered = calendarKitEditScopesOf(
+        series: heldSeries,
+        shown: heldShown,
+        edited: draft,
+        repeatChanged: changed,
+      );
+      if (!offered.contains(scope)) {
+        _sendNothing(_strings.saveFailedMessage);
+        return null;
+      }
+      return calendarKitWriteOccurrence(
         store,
         shown: heldShown,
         edited: draft,
@@ -2110,13 +2138,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         rule: changed ? repeat.rule : null,
         ending: changed ? repeat.ending : null,
       );
-    } on Object catch (error, stackTrace) {
-      _sendFailed(error, stackTrace);
-      return;
-    }
-    if (mounted) {
-      Navigator.of(context).pop(stored);
-    }
+    });
   }
 
   /// Takes a send's failure with [error]: shows the delegate's refusal, or

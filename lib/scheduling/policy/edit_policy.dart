@@ -23,7 +23,8 @@ final class CalendarNow {
   /// `TZDateTime` keeps its zone, and [today]'s date is then that zone's
   /// day start, whichever clock [today] carries.
   factory CalendarNow({required DateTime time, required DateTime today}) {
-    final zone = zoneOf(time);
+    // A plain UTC time names no clock: it is converted, not refused.
+    final zone = time is TZDateTime ? time.location : null;
     final local = zone == null ? time.toLocal() : time;
     final DateTime day;
     if (zone == null) {
