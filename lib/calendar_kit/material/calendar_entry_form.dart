@@ -950,21 +950,33 @@ CalendarNow _clockNow() {
 /// of [entry] as the store holds it, or of [entry] itself for a draft or
 /// one the store holds no longer, and reading the entries booked on them
 /// through the store; it checks again at each edit, at each change of the
-/// store that moves the entries over the schedule's days, the store's zone
-/// or its hours, or at every change of the store where the policy holds
-/// booking rules ([CalendarEditPolicy.bookingRules]), at the start of each
-/// minute, after a refused write and at a change of the entry's kind. The
+/// store that moves the entries over the schedule's days, the store's zone,
+/// its hours or whether a day the last check named unread is read or its
+/// read failed, or at every change of the store where the policy holds
+/// booking rules beside the overlap rule
+/// ([CalendarEditRules.otherBookingRules]), at the start of each minute,
+/// after a refused write and at a change of the entry's kind. The
 /// start's and the end's messages follow
 /// the check from the opening ([scheduleMessagesOf], then
-/// [CalendarEntryFormFields.scheduleMessagesOf]); a refused overlap shows
-/// in the notice. Save sends nothing while the title is blank, the fields'
-/// [CalendarEntryFormFields.validate] names a problem, or a check made then
-/// names one or does not admit the schedule; after a failed Save the
+/// [CalendarEntryFormFields.scheduleMessagesOf]), but for the days it
+/// names unread ([CalendarScheduleUnreadDays]); a refused overlap shows
+/// in the notice. After a frame whose check names days the store has not
+/// read, the form reads them (`CalendarEntryReader.prefetch`), and none
+/// whose read failed. Save sends nothing while the title is blank, the
+/// fields' [CalendarEntryFormFields.validate] names a problem, or a check
+/// made then names one other than days unread; after a failed Save the
 /// title's and the fields' messages show too, following the edits, and the
 /// page scrolls the first field with a message, or the notice of a refused
 /// overlap, into view over the kit theme's
 /// [CalendarKitThemeData.standardMotion], which gives its focus node the
-/// focus.
+/// focus. Where the check names days unread that the store is still to
+/// read, Save reads them and waits for them, busy, its controls locked,
+/// then checks again, over the store and its zone as they then are; where
+/// a read of one of them failed, or the store has read each, it sends
+/// nothing and says [CalendarKitLocalizations.scheduleUncheckedMessage],
+/// with a Retry ([CalendarLocalizations.retry]) that reads them again
+/// (`CalendarEntryReader.retry`). The form asks the store to read only
+/// after a frame, in a Save and in the Retry, never in a build.
 ///
 /// A Save writes `CalendarStore.create` for a draft,
 /// `CalendarStore.createSeries` for a draft given a repeat, and
@@ -1377,6 +1389,32 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   Location? _checkedZone;
   CalendarDayHours? _checkedHours;
 
+  /// The runs of days the last check named unread ([_runsOf]), each with
+  /// its status in the store as [_checkNow] read it; replaced at each
+  /// check, never changed in place.
+  List<({DateTime first, DateTime last, CalendarLoadStatus status})>
+  _checkedRuns =
+      const <({DateTime first, DateTime last, CalendarLoadStatus status})>[];
+
+  /// Whether a read of the loading runs after the frame is queued
+  /// ([_queueReads]).
+  bool _readsQueued = false;
+
+  /// A Save's wait on the reads of its check's runs, every one loading as
+  /// it began, on the store's zone of then; completed and cleared by
+  /// [_endReadWait].
+  ({
+    Completer<void> done,
+    Location? zone,
+    List<({DateTime first, DateTime last})> runs,
+  })?
+  _readWait;
+
+  /// The runs a Save found failed or read, which the Retry after
+  /// [CalendarKitLocalizations.scheduleUncheckedMessage] reads again; null
+  /// while that message does not show.
+  List<({DateTime first, DateTime last})>? _retryRuns;
+
   /// The schedule's messages of [_scheduleCheck], made at the first read
   /// after each [_recheck], [CalendarEntryFormSession.changed] and
   /// [didChangeDependencies].
@@ -1487,6 +1525,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (!identical(oldWidget.store, widget.store)) {
       oldWidget.store.removeListener(_storeChanged);
       widget.store.addListener(_storeChanged);
+      // A Save waiting on the old store's reads checks again over this one.
+      _endReadWait();
       _takeSeries(_seriesNow());
       // The build that follows shows the check; no setState is needed.
       if (!_saving && _storeAsksAgain()) {
@@ -1499,6 +1539,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   void dispose() {
     _minuteTimer?.cancel();
     widget.store.removeListener(_storeChanged);
+    // The Save waiting finds the form unmounted, and sends nothing.
+    _endReadWait();
     _madeFields?.dispose();
     _title.dispose();
     _titleFocus.dispose();
@@ -1507,21 +1549,35 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   }
 
   /// Whether the store now answers other entries from the schedule's first
-  /// day to the day after its last, compared by `==`, or another zone or
-  /// other hours, than the last check read.
+  /// day to the day after its last, compared by `==`, another zone or
+  /// other hours than the last check read, or another status of a run of
+  /// days it named unread ([_checkedRuns]), so that a read or a failed read
+  /// of a named day checks again.
   bool _storeMoved() {
     final store = widget.store;
     return store.zone != _checkedZone ||
         store.hours != _checkedHours ||
+        _runsMoved() ||
         !listEquals(_othersNow(), _checkedOthers);
   }
 
+  /// Whether a run of [_checkedRuns] now has another status in the store.
+  bool _runsMoved() {
+    for (final run in _checkedRuns) {
+      if (_statusOf(run.first, run.last) != run.status) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether a change of the store may move the check's answers: where the
-  /// policy holds booking rules, whose ranges reach past the schedule's
-  /// days, always; otherwise where it moves what the check or the build
-  /// reads of the store ([_storeMoved]).
+  /// policy holds booking rules beside the overlap rule
+  /// ([CalendarEditRules.otherBookingRules]), whose ranges reach past the
+  /// schedule's days, always; otherwise where it moves what the check or
+  /// the build reads of the store ([_storeMoved]).
   bool _storeAsksAgain() {
-    return _rules.bookingRules.isNotEmpty || _storeMoved();
+    return _rules.otherBookingRules.isNotEmpty || _storeMoved();
   }
 
   /// Checks the schedule again where the change may move its answers
@@ -1533,9 +1589,14 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// the repeat field and the check follow it. Not while a send is in
   /// flight, whose own write notifies before it completes, and which a
   /// draft's check would count as an overlap of its own; a send's failure
-  /// reads the series again.
+  /// reads the series again. While a Save is busy it only ends the Save's
+  /// wait on reads where that wait is over ([_readWaitOver]).
   void _storeChanged() {
     if (_saving) {
+      final wait = _readWait;
+      if (wait != null && _readWaitOver(wait)) {
+        _endReadWait();
+      }
       return;
     }
     final series = _seriesNow();
@@ -1767,14 +1828,16 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// entry as the store holds it ([_held]), or else the form's entry's, and
   /// reading the entries
   /// booked on them through the store; keeps what it read of the store as
-  /// [_checkedOthers], [_checkedZone] and [_checkedHours].
+  /// [_checkedOthers], [_checkedZone], [_checkedHours] and, of the runs of
+  /// days it names unread, [_checkedRuns], and queues a read of them after
+  /// the frame where one is loading ([_queueReads]).
   CalendarScheduleCheck<T> _checkNow() {
     final store = widget.store;
     final others = _othersNow();
     _checkedOthers = others;
     _checkedZone = store.zone;
     _checkedHours = store.hours;
-    return CalendarScheduleCheck<T>(
+    final check = CalendarScheduleCheck<T>(
       schedule: _schedule,
       rules: _rules,
       now: _now(),
@@ -1784,16 +1847,176 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       resources: (_held() ?? _entry).resources,
       booked: store,
     );
+    final runs = _runsOf(check);
+    _checkedRuns = runs;
+    for (final run in runs) {
+      if (run.status == CalendarLoadStatus.loading) {
+        _queueReads();
+        break;
+      }
+    }
+    return check;
   }
 
-  /// The schedule's messages of [check]: the form's of its problems, in the
-  /// strings resolved last, the too-many-days message of its rules' day
-  /// limit, then the fields' ([CalendarEntryFormFields.scheduleMessagesOf]).
+  /// The runs of days [check] names unread: the days from `first` to
+  /// `last` of each [CalendarScheduleUnreadDays] among its problems, joined
+  /// where their day numbers ([CalendarDates.dayNumber]) overlap or touch,
+  /// in order, each with its status in the store ([_statusOf]).
+  List<({DateTime first, DateTime last, CalendarLoadStatus status})> _runsOf(
+    CalendarScheduleCheck<T> check,
+  ) {
+    List<CalendarScheduleUnreadDays>? named;
+    for (final problem in check.problems) {
+      if (problem is CalendarScheduleUnreadDays) {
+        (named ??= <CalendarScheduleUnreadDays>[]).add(problem);
+      }
+    }
+    if (named == null) {
+      return const <
+        ({DateTime first, DateTime last, CalendarLoadStatus status})
+      >[];
+    }
+    named.sort((a, b) {
+      return CalendarDates.dayNumber(
+        a.first,
+      ).compareTo(CalendarDates.dayNumber(b.first));
+    });
+    final runs =
+        <({DateTime first, DateTime last, CalendarLoadStatus status})>[];
+    var first = named.first.first;
+    var last = named.first.last;
+    for (var index = 1; index < named.length; index++) {
+      final next = named[index];
+      if (CalendarDates.dayNumber(next.first) >
+          CalendarDates.dayNumber(last) + 1) {
+        runs.add((first: first, last: last, status: _statusOf(first, last)));
+        first = next.first;
+        last = next.last;
+      } else if (CalendarDates.dayNumber(next.last) >
+          CalendarDates.dayNumber(last)) {
+        last = next.last;
+      }
+    }
+    runs.add((first: first, last: last, status: _statusOf(first, last)));
+    return runs;
+  }
+
+  /// The status of the days from [first] to [last] in the store, stepped
+  /// as civil days ([CalendarDates.addDays]): failed where one of them is
+  /// `readFailed`, loading where one is not `isRead`, and ready otherwise.
+  CalendarLoadStatus _statusOf(DateTime first, DateTime last) {
+    final store = widget.store;
+    final lastNumber = CalendarDates.dayNumber(last);
+    var loading = false;
+    for (
+      var day = first;
+      CalendarDates.dayNumber(day) <= lastNumber;
+      day = CalendarDates.addDays(day, 1)
+    ) {
+      if (store.readFailed(day)) {
+        return CalendarLoadStatus.failed;
+      }
+      if (!loading && !store.isRead(day)) {
+        loading = true;
+      }
+    }
+    return loading ? CalendarLoadStatus.loading : CalendarLoadStatus.ready;
+  }
+
+  /// Queues one read after the frame of the loading runs of the check the
+  /// form then shows ([_readLoadingRuns]), unless one is queued: a read the
+  /// source answers within the call notifies the store's listeners at
+  /// once, and a check may run in a build, where no listener's `setState`
+  /// may run.
+  void _queueReads() {
+    if (_readsQueued) {
+      return;
+    }
+    _readsQueued = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((timeStamp) {
+        _readsQueued = false;
+        _readLoadingRuns();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// Reads each loading run of [_scheduleCheck]
+  /// (`CalendarEntryReader.prefetch`), unless a Save is in flight, which
+  /// reads its own, or the form is unmounted.
+  void _readLoadingRuns() {
+    if (!mounted || _saving) {
+      return;
+    }
+    final store = widget.store;
+    for (final run in _runsOf(_scheduleCheck)) {
+      if (run.status == CalendarLoadStatus.loading) {
+        store.prefetch(run.first, run.last);
+      }
+    }
+  }
+
+  /// Whether a Save's [wait] is over: none of its runs is loading in the
+  /// store, or the store's zone is another than the one it began on.
+  bool _readWaitOver(
+    ({
+      Completer<void> done,
+      Location? zone,
+      List<({DateTime first, DateTime last})> runs,
+    })
+    wait,
+  ) {
+    if (widget.store.zone != wait.zone) {
+      return true;
+    }
+    for (final run in wait.runs) {
+      if (_statusOf(run.first, run.last) == CalendarLoadStatus.loading) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Ends the wait of a Save waiting on reads, where one waits: the Save
+  /// then checks again, or answers null where the form is unmounted.
+  void _endReadWait() {
+    final wait = _readWait;
+    if (wait == null) {
+      return;
+    }
+    _readWait = null;
+    wait.done.complete();
+  }
+
+  /// Reads the runs a Save found failed or read again
+  /// (`CalendarEntryReader.retry`), and drops the message that named them.
+  void _retry() {
+    final runs = _retryRuns;
+    if (runs == null) {
+      return;
+    }
+    setState(() {
+      _message = null;
+      _retryRuns = null;
+    });
+    final store = widget.store;
+    for (final run in runs) {
+      store.retry(run.first, run.last);
+    }
+  }
+
+  /// The schedule's messages of [check]: the form's of its problems but the
+  /// days it names unread ([CalendarScheduleUnreadDays]), which the form
+  /// reads, in the strings resolved last, the too-many-days message of its
+  /// rules' day limit, then the fields'
+  /// ([CalendarEntryFormFields.scheduleMessagesOf]).
   Map<String, String> _scheduleMessagesFor(CalendarScheduleCheck<T> check) {
     return _fields.scheduleMessagesOf(
       check,
       CalendarEntryForm.scheduleMessagesOf(
-        check.problems,
+        check.problems.where((problem) {
+          return problem is! CalendarScheduleUnreadDays;
+        }),
         strings: _strings,
         calendarStrings: _calendarStrings,
         dayLimit: check.rules.dayLimit,
@@ -1872,18 +2095,22 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     });
   }
 
-  /// Drops every refused message and the message that names no field.
+  /// Drops every refused message and the message that names no field,
+  /// with its Retry.
   void _dropRefusals() {
     _titleRefusal = null;
     _startRefusal = null;
     _endRefusal = null;
     _fieldRefusals = const <Object, String>{};
     _message = null;
+    _retryRuns = null;
   }
 
   /// Checks at the time now, validates and sends. Nothing is sent while the
   /// title is blank, a field breaks a rule, or the schedule's check names a
-  /// problem or does not admit it; the form stays open, with every control
+  /// problem other than days unread, or days unread whose read failed or
+  /// which the store has read; a check naming days being read waits for
+  /// them first ([_validated]). The form stays open, with every control
   /// disabled, until the store answers, and closes with the stored entry on
   /// success. A failed validation, or a refused send that names a field,
   /// reveals the first field with a message. A draft given a repeat creates
@@ -1896,7 +2123,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (key != null) {
       return _saveOccurrence(key);
     }
-    final valid = _validated(saving: true);
+    final valid = await _validated(saving: true);
     if (valid == null) {
       return;
     }
@@ -1953,40 +2180,130 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     }
   }
 
-  /// Checks at the time now and validates, as [_save] does: where the
-  /// check passes, shows it, drops the refused messages, and with [saving]
-  /// sets [_saving], answering the check and its times on the store's
-  /// clock; otherwise shows the failure, reveals the first field with a
-  /// message, and answers null.
-  ({CalendarScheduleCheck<T> check, ({DateTime start, DateTime end}) times})?
-  _validated({required bool saving}) {
-    final check = _checkNow();
-    final times = check.schedule.timesOn(widget.store.zone);
-    // A refused overlap has no field's message, so the check's own answer
-    // stops the send too.
-    if (_title.text.trim().isEmpty ||
-        _fields.validate().isNotEmpty ||
-        _scheduleMessagesFor(check).isNotEmpty ||
-        !check.admitted ||
-        times == null) {
-      setState(() {
-        _scheduleCheck = check;
-        _liveMessages = null;
-        _saveFailed = true;
-        _dropRefusals();
-      });
-      _revealFirstErrorAfterFrame();
-      return null;
-    }
-    setState(() {
-      _scheduleCheck = check;
-      _liveMessages = null;
-      if (saving) {
-        _saving = true;
+  /// Checks at the time now and validates, as [_save] does, in passes.
+  /// Where a pass's check names a problem other than days unread
+  /// ([CalendarScheduleUnreadDays]), the title is blank, a field names a
+  /// problem or the times are null, it clears [_saving], shows the failure,
+  /// reveals the first field with a message, and answers null. Where the
+  /// check names runs of days unread ([_runsOf]) and one is failed or read,
+  /// it clears [_saving], shows [CalendarKitLocalizations.scheduleUncheckedMessage]
+  /// with a Retry of those runs ([_retryRuns]), and answers null. Where
+  /// each run is loading, it sets [_saving], reads them and waits until
+  /// none is loading, the store's zone changes, the widget's store is
+  /// another or the form is disposed ([_readWait]); then it answers null
+  /// where the form is unmounted, and otherwise takes the occurrence's
+  /// series as the store now holds it and runs another pass, over the
+  /// widget's store and zone as they then are. Where the check names no
+  /// run, it shows the check, drops the refused messages, sets [_saving] to
+  /// [saving], and answers the check and its times on the store's clock.
+  /// A throw of a pass, the host's rules and fields among what it runs, or
+  /// of a read clears [_saving] before it goes on.
+  Future<
+    ({CalendarScheduleCheck<T> check, ({DateTime start, DateTime end}) times})?
+  >
+  _validated({required bool saving}) async {
+    while (true) {
+      final ({
+        Completer<void> done,
+        Location? zone,
+        List<({DateTime first, DateTime last})> runs,
+      })
+      wait;
+      try {
+        final check = _checkNow();
+        final runs = _checkedRuns;
+        final store = widget.store;
+        final times = check.schedule.timesOn(store.zone);
+        // A refused overlap has no field's message, so the check's own
+        // problems stop the send too.
+        if (_title.text.trim().isEmpty ||
+            _fields.validate().isNotEmpty ||
+            _scheduleMessagesFor(check).isNotEmpty ||
+            _namesOtherThanUnreadDays(check) ||
+            times == null) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = false;
+            _saveFailed = true;
+            _dropRefusals();
+          });
+          _revealFirstErrorAfterFrame();
+          return null;
+        }
+        if (runs.isEmpty) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = saving;
+            _dropRefusals();
+          });
+          return (check: check, times: (start: times.start, end: times.end));
+        }
+        final unchecked = <({DateTime first, DateTime last})>[
+          for (final run in runs)
+            if (run.status != CalendarLoadStatus.loading)
+              (first: run.first, last: run.last),
+        ];
+        if (unchecked.isNotEmpty) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = false;
+            _dropRefusals();
+            _message = _strings.scheduleUncheckedMessage;
+            _retryRuns = unchecked;
+          });
+          return null;
+        }
+        wait = (
+          done: Completer<void>(),
+          zone: store.zone,
+          runs: <({DateTime first, DateTime last})>[
+            for (final run in runs) (first: run.first, last: run.last),
+          ],
+        );
+        setState(() {
+          _scheduleCheck = check;
+          _liveMessages = null;
+          _saving = true;
+          _dropRefusals();
+        });
+        _readWait = wait;
+        for (final run in wait.runs) {
+          store.prefetch(run.first, run.last);
+        }
+        // A read answered within its prefetch may have ended the wait.
+        if (identical(_readWait, wait) && _readWaitOver(wait)) {
+          _endReadWait();
+        }
+      } on Object {
+        // A pass after a wait, or a prefetch, runs host code while
+        // [_saving] is set: no throw of it leaves the form busy.
+        _readWait = null;
+        if (_saving && mounted) {
+          setState(() {
+            _saving = false;
+          });
+        }
+        rethrow;
       }
-      _dropRefusals();
-    });
-    return (check: check, times: (start: times.start, end: times.end));
+      await wait.done.future;
+      if (!mounted) {
+        return null;
+      }
+      _takeSeries(_seriesNow());
+    }
+  }
+
+  /// Whether [check] names a problem other than days unread.
+  static bool _namesOtherThanUnreadDays<T>(CalendarScheduleCheck<T> check) {
+    for (final problem in check.problems) {
+      if (problem is! CalendarScheduleUnreadDays) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// The rules a series write of the form is checked under at [now].
@@ -2065,18 +2382,23 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// occurrences the change reaches, among the scopes the store writes as
   /// asked ([calendarKitEditScopesOf]); then validates again and sends
   /// through [calendarKitWriteOccurrence], once the occurrence, its series
-  /// and the picked scope are read again. A picked repeat that differs
+  /// and the picked scope are read again. Each validation may wait on reads
+  /// ([_validated]), so the series and the scopes are read of, and the
+  /// write sent to, the store the widget holds as the validation before
+  /// them answered. A picked repeat that differs
   /// from the one Save would leave is sent as the rule and ending from this
   /// occurrence on. Sends nothing where the store holds the series or the
   /// occurrence no longer, the scope is no longer offered, or the repeat
   /// may no longer change.
   Future<void> _saveOccurrence(CalendarOccurrenceKey key) async {
-    final store = widget.store;
     final id = _entry.id!;
-    final first = _validated(saving: false);
-    if (first == null) {
+    final first = await _validated(saving: false);
+    if (first == null || !mounted) {
       return;
     }
+    // A validation that waited on reads checked the store the widget holds
+    // as it answered, which may be another than the one Save began on.
+    final store = widget.store;
     final series = store.storedSeries(key.seriesId);
     final shown = store.storedEntry(id);
     if (series == null || shown == null) {
@@ -2102,14 +2424,15 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (scope == null || !mounted || _saving) {
       return;
     }
-    final valid = _validated(saving: true);
+    final valid = await _validated(saving: true);
     if (valid == null) {
       return;
     }
+    final checked = widget.store;
     return _sendWhileSaving(() async {
       final now = _now();
-      final heldSeries = store.storedSeries(key.seriesId);
-      final heldShown = store.storedEntry(id);
+      final heldSeries = checked.storedSeries(key.seriesId);
+      final heldShown = checked.storedEntry(id);
       if (heldSeries == null || heldShown == null) {
         _sendNothing(_strings.saveFailedMessage);
         return null;
@@ -2130,7 +2453,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         return null;
       }
       return calendarKitWriteOccurrence(
-        store,
+        checked,
         shown: heldShown,
         edited: draft,
         scope: scope,
@@ -2249,6 +2572,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         setState(() {
           _takeSeries(_seriesNow());
           _message = _strings.deleteFailedMessage;
+          _retryRuns = null;
         });
         return;
       }
@@ -2446,6 +2770,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     final strings = _strings;
     final theme = _theme;
     final message = _message;
+    final retryRuns = _retryRuns;
     final kindLabel = _fields.kindLabel;
     final String heading;
     if (_readOnly) {
@@ -2622,7 +2947,22 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
                 if (message != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24.0, 0.0, 24.0, 8.0),
-                    child: Text(message, style: TextStyle(color: theme.error)),
+                    child: retryRuns == null
+                        ? Text(message, style: TextStyle(color: theme.error))
+                        : Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  message,
+                                  style: TextStyle(color: theme.error),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _retry,
+                                child: Text(_calendarStrings.retry),
+                              ),
+                            ],
+                          ),
                   ),
                 // Delete lies at the row's start, the other actions at its
                 // end. Where a narrow screen cannot fit them in a row, Delete

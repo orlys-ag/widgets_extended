@@ -1531,4 +1531,41 @@ void main() {
     expect(many.slots, hasLength(151));
     expect(many.slots!.last, slotOf(on(8, 9), on(8, 9, 45), stylistA));
   });
+
+  test("SR16 under a rule reading every entry the search skips Room a's "
+      "time an entry on Room b holds", () async {
+    const roomA = Room("a");
+    final store = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        booking("roomB", on(1, 9), on(1, 10), <CalendarResource>{
+          const Room("b"),
+        }),
+      ],
+    );
+    addTearDown(store.dispose);
+    final hours = CalendarAvailabilityRule<String>(
+      resources: <CalendarResource, CalendarAvailability>{roomA: workweek},
+    );
+    final query = CalendarSlotQuery(
+      length: const Duration(minutes: 45),
+      resources: const <CalendarResource>[roomA],
+      from: dayOf(1),
+      days: 1,
+    );
+    // Setup sanity: with no rule reading every entry, 09:00 is free.
+    expect(
+      await searchOf(
+        store,
+        rulesOf(<CalendarEditPolicy<String>>[hours]),
+      ).searchSlots(query),
+      <CalendarSlot>[slotOf(on(1, 9), on(1, 9, 45), roomA)],
+    );
+    expect(
+      await searchOf(
+        store,
+        rulesOf(<CalendarEditPolicy<String>>[hours, EveryEntryRule()]),
+      ).searchSlots(query),
+      <CalendarSlot>[slotOf(on(1, 10), on(1, 10, 45), roomA)],
+    );
+  });
 }

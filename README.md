@@ -408,7 +408,14 @@ final class Room extends CalendarResource {
 entries that share time only where they share a resource of the kind its
 second type argument names, or of any kind where you give none, so an entry
 booked on no resource conflicts with nothing; `NoOverlapsPolicy` still
-refuses every overlap, whatever the resources. `CalendarView`'s
+refuses every overlap, whatever the resources. Each lists a
+`CalendarOverlapRule`, a booking rule over the policy's overlap answers,
+in its `bookingRules`, and the edit rules ask one over their policy, first
+among their booking rules, so `admitsBooking` and `bookingAnswerOf` refuse
+a timed change sharing time with an entry the policy refuses, with a
+`CalendarScheduleOverlapRefused` naming it; code that tests overlaps
+itself, as the views do, passes `withOverlapRule: false` to ask the other
+rules, `otherBookingRules`, alone. `CalendarView`'s
 `createResources` names the resources each create the calendar reports
 books: its create gestures, Agenda's add buttons and
 `CalendarController.createOn` test their slots as booking them, and report
@@ -418,9 +425,16 @@ them as the create's `resources`. The kit's `CalendarWorkspace` takes
 **Booking rules.** A `CalendarBookingRule` is a policy with one range hook:
 its `rangeOf` names a range around a timed change or create, null where
 the rule does not apply, and its `answerOf` answers from the entries booked
-on the change's resources over that range, with refusals and
-`CalendarScheduleWarning`s. A warning lets the change go ahead, and every
-path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
+on the change's resources over that range, or from every entry over it,
+whatever its resources, where the range is a
+`CalendarBookingRange.everyEntry`, with refusals and
+`CalendarScheduleWarning`s. Such a range reads through the reader's
+`CalendarBookingReader.visitEntries`, which a `CalendarEntryReader`
+answers from `entriesBetween` and which visits nothing by default: a reader
+of your own that extends `CalendarBookingReader` directly and holds entries
+overrides it, or every rule reading every entry, the overlap rule under
+`NoOverlapsPolicy` among them, sees none. A warning lets the change go
+ahead, and every path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
 `CalendarCreateDetails.warnings`, `CalendarScheduleCheck.warnings` and the
 workspace's `onMoveWarnings`. The module ships `CalendarBufferRule`, which
 keeps a buffer between two bookings of a resource of its kind, and
@@ -475,16 +489,28 @@ read refuses the change with a `CalendarScheduleUnreadDays`, asking the
 rule nothing, so a weekly cap whose week starts on another weekday than
 the calendar's refuses near the edges of the shown range.
 There Week's and Day's moves, resizes and creates are refused, Agenda
-offers no add button, `CalendarController.createOn` and Month's long press
-report the hours' first step, and the kit's entry form shows that it
-cannot check the time and refuses Save. Give the store a `readAhead` that
-covers the days your rules reach past the ones the calendar shows. A
-read-ahead reads only around the range the store shows, so it cannot cover
-the days a view or a form reaches beyond that range: Agenda's rows past
-the month the store shows, and the days around a day the kit's entry form
-moves a schedule to through its day picker, which reads only the week or
-month it shows. Where your rules reach those days, read them yourself with
-the store's `prefetch`. A changed day the store has read stays read, so a
+offers no add button, and `CalendarController.createOn` and Month's long
+press report the hours' first step. Under `NoOverlapsPolicy`, or a policy
+of your own that refuses overlaps whatever the resources, a check through a
+reader that has not read a day of the change's times is refused the same
+way, a `CalendarScheduleUnreadDays` before the overlaps it refuses on the
+days read, so Agenda's adds, Month's long press and
+`CalendarController.createOn` answer such a day as above, while Week's and
+Day's gestures, which test overlaps themselves, do not.
+`CalendarEditRules.bookingAnswerOf` and `admitsBooking` answer such a
+change with the `CalendarScheduleUnreadDays` alone, asking the overlap rule
+nothing more, where the schedule check also lists the overlaps of the days
+read. The kit's entry
+form reads the days its check names and checks again as they arrive, a
+Save meanwhile waiting for
+them; where a read fails, Save says the availability could not be checked,
+with a Retry. Give the store a `readAhead` that covers the days your rules
+reach past the ones the calendar shows. A read-ahead reads only around the
+range the store shows, so it cannot cover the days a view reaches beyond
+that range, such as Agenda's rows past the month the store shows; where your
+rules reach those days, read them yourself with the store's `prefetch`. The
+kit's entry form reads the days around a day it moves a schedule to
+itself, as its check names them. A changed day the store has read stays read, so a
 rule answers over the entries the store holds there until a show or a
 `prefetch` reads it again.
 
@@ -1189,16 +1215,28 @@ final moved = await store.requestMove(
 // series holding that change.
 ```
 
-**Conflict reports.** A store that may hold series (`allowsSeries`) reports
-the occurrences that conflict with other bookings. Give its `conflictPolicy` a
-policy, such as `NoResourceOverlapsPolicy`, and `occurrenceConflictsBetween`
-answers a `CalendarOccurrenceCheck` of each timed occurrence with a part in a
-day of the range the store has read that shares a resource's time with a timed
-entry booked on it where the policy refuses that, its problems a
-`CalendarScheduleOverlapRefused` per such entry, in the order of the
-occurrences' starts. It is worked out when asked, from what the store holds,
-and asks no booking rule; setting another policy notifies the store's
-listeners.
+**Conflict reports.** A `CalendarConflictReport` reports the entries that
+conflict with other bookings: its `conflictsBetween` answers a
+`CalendarConflictQuery` of a range of days, the occurrences of series alone
+or, with `includesPlainEntries`, the plain entries too, with a
+`CalendarEntryConflict` of each entry a policy's booking rules refuse as it
+stands, the entry and every refusal of it. `CalendarStoreConflictReport` is
+the default, over any `CalendarEntryReader`, a store or your own reader over
+several, and a policy: it asks each timed entry with a part in a day of the
+range the reader has read, as a change keeping its times, of the overlap
+rule and every other booking rule, so a capacity or buffer rule reports
+what crowds the entry, and where a rule's range holds a day the reader has
+not read, the conflict lists it as a `CalendarScheduleUnreadDays`, telling
+you which days to read; it answers in the reader's order, and works the
+answer out when asked. A store that may hold series (`allowsSeries`)
+answers through it: give its `conflictPolicy` a policy, which notifies the
+store's listeners when it changes, and `occurrenceConflictsBetween` answers
+a `CalendarOccurrenceCheck` of each occurrence the report names, with its
+problems, in the order of the occurrences' starts. So under
+`NoResourceOverlapsPolicy` an occurrence conflicts with an entry sharing
+one of its resources and its time, while under `NoOverlapsPolicy` it
+conflicts with every timed entry sharing its time, one booked on no
+resource or on another resource included.
 
 ## Calendar
 

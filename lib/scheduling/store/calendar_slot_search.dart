@@ -618,10 +618,10 @@ final class _Lane {
 }
 
 /// The booking reader a pass asks the rules through: it forwards
-/// [visitBooked] and [visitAvailability] to the reader, and answers
-/// [isRead] as the reader does, recording each day it is asked of that the
-/// reader has not read, in [unread], and each whose read failed, in
-/// [failed], by day number.
+/// [visitBooked], [visitEntries] and [visitAvailability] to the reader, and
+/// answers [isRead] as the reader does, recording each day it is asked of
+/// that the reader has not read, in [unread], and each whose read failed,
+/// in [failed], by day number.
 final class _SearchReader<T> extends CalendarBookingReader<T> {
   _SearchReader(this._reader);
 
@@ -644,6 +644,15 @@ final class _SearchReader<T> extends CalendarBookingReader<T> {
     bool Function(CalendarEntry<T> entry) visit,
   ) {
     return _reader.visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _reader.visitEntries(start, end, visit);
   }
 
   @override

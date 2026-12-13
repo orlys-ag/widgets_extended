@@ -177,7 +177,12 @@ void main() {
       final candidates = debugOverlapCandidateCount;
       final changes = debugCalendarChangeCount;
       final visits = debugBookedEntryVisitCount;
-      final answer = rules.bookingAnswerOf(candidate, store, earlier);
+      final answer = rules.bookingAnswerOf(
+        candidate,
+        store,
+        earlier,
+        withOverlapRule: false,
+      );
       expect(answer.refusals, isEmpty);
       for (var r = 0; r < 200; r++) {
         final moved = zones[r].lookups - before[r];
@@ -288,7 +293,12 @@ void main() {
       final changes = debugCalendarChangeCount;
       final visits = debugBookedEntryVisitCount;
       final lookups = debugHeldAvailabilityLookupCount;
-      final answer = rules.bookingAnswerOf(candidate, store, earlier);
+      final answer = rules.bookingAnswerOf(
+        candidate,
+        store,
+        earlier,
+        withOverlapRule: false,
+      );
       expect(answer.refusals, isEmpty);
       for (var r = 0; r < 200; r++) {
         final moved = zones[r].lookups - before[r];

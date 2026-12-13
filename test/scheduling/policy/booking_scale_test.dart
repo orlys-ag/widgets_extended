@@ -158,12 +158,15 @@ void main() {
     expect(scaleAnswer, CalendarBookingAnswer.admitted);
     expect(zeroAnswer, scaleAnswer);
     expect(scaleAnswerCount, zeroAnswerCount);
+    // Two reads: the overlap rule's of the change's own times, and the
+    // buffer's of its times widened by 15 minutes, both on its day.
     expect(
       scaleAnswerCount,
-      zeroEntriesOn(
-        start.subtract(const Duration(minutes: 15)),
-        end.add(const Duration(minutes: 15)),
-      ),
+      zeroEntriesOn(start, end) +
+          zeroEntriesOn(
+            start.subtract(const Duration(minutes: 15)),
+            end.add(const Duration(minutes: 15)),
+          ),
     );
   });
 

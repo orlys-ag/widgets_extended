@@ -312,4 +312,13 @@ void main() {
       "too.",
     );
   });
+
+  test("LC7 the English default of the message a Save gives where the days "
+      "its schedule needs could not be read", () {
+    const strings = DefaultCalendarKitLocalizations();
+    expect(
+      strings.scheduleUncheckedMessage,
+      "The availability couldn't be checked.",
+    );
+  });
 }

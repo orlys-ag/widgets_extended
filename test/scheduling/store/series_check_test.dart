@@ -453,4 +453,23 @@ void main() {
       refusing(<String>["2027-01-04 CalendarScheduleOverlapRefused<String>"]),
     );
   });
+
+  test("SK10 a rule reading every entry refuses a series' occurrence over an "
+      "entry on another resource, and admits one over none", () async {
+    final store = storeOf(
+      entries: <CalendarEntry<String>>[
+        plain("room", ny(2026, 12, 7, 9, 30), resource: const Room("b")),
+      ],
+    );
+    final rule = EveryEntryRule();
+    await expectLater(
+      store.createSeries(weekly(), rulesOf(rule, horizonDays: 7)),
+      refusing(<String>["2026-12-07 CalendarScheduleRefused"]),
+    );
+    expect(rule.visited, contains("room"));
+    await store.createSeries(
+      weekly(first: ny(2026, 12, 14, 9)),
+      rulesOf(EveryEntryRule(), horizonDays: 7),
+    );
+  });
 }

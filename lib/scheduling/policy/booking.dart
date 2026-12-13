@@ -1,8 +1,8 @@
 /// What a booking rule reads and answers: [CalendarBookingReader], the
-/// entries booked on a set of resources over a range of days and the
-/// availability it holds over a range of instants, which every calendar
-/// reader is; the range a rule names, [CalendarBookingRange], and the
-/// entries booked and the availability held over it,
+/// entries booked on a set of resources, or every entry, over a range of
+/// days and the availability it holds over a range of instants, which
+/// every calendar reader is; the range a rule names, [CalendarBookingRange],
+/// and the entries booked and the availability held over it,
 /// [CalendarBookedEntries]; and its answer,
 /// [CalendarBookingAnswer], of refusals and [CalendarScheduleWarning]s,
 /// with the refusal of a range the reader has not read or whose
@@ -18,8 +18,9 @@ import '../entries/calendar_resource.dart';
 import 'schedule_problem.dart';
 
 /// The entries the booked reads have examined, in a debug build: each
-/// entry a [CalendarBookingReader.visitBooked] looks at, visited or passed
-/// over. Tests read differences.
+/// entry a [CalendarBookingReader.visitBooked] or a
+/// [CalendarBookingReader.visitEntries] looks at, visited or passed over.
+/// Tests read differences.
 int debugBookedEntryVisitCount = 0;
 
 /// Adds one to [debugBookedEntryVisitCount] in a debug build.
@@ -31,9 +32,10 @@ void noteBookedEntryVisit() {
 }
 
 /// What a booking question reads: the entries booked on a set of resources
-/// over a range of days ([visitBooked]), whether the reader has read a day
-/// ([isRead]), and the availability the reader holds over a range of
-/// instants ([visitAvailability]).
+/// over a range of days ([visitBooked]), every entry over a range of days
+/// ([visitEntries]), whether the reader has read a day ([isRead]), and the
+/// availability the reader holds over a range of instants
+/// ([visitAvailability]).
 ///
 /// Every calendar reader, a store included, is one; a reader over a list of
 /// entries is [CalendarBookingReader.of]. A host's own reader extends this
@@ -45,8 +47,9 @@ abstract base class CalendarBookingReader<T> {
   /// A reader over [entries], which holds every entry of the days from
   /// [first] to [last], both inclusive, as a reader shows them: its
   /// [isRead] answers true for those days and false for every other, its
-  /// [visitBooked] examines each of [entries], whatever its resources, and
-  /// its [visitAvailability] visits no availability.
+  /// [visitBooked] examines each of [entries], whatever its resources, its
+  /// [visitEntries] visits those of [entries] meeting its days in the order
+  /// given, and its [visitAvailability] visits no availability.
   factory CalendarBookingReader.of(
     Iterable<CalendarEntry<T>> entries, {
     required DateTime first,
@@ -71,8 +74,30 @@ abstract base class CalendarBookingReader<T> {
     bool Function(CalendarEntry<T> entry) visit,
   );
 
-  /// Whether the reader has read [day], so that a [visitBooked] over it
-  /// visits every entry booked there.
+  /// Calls [visit] with each entry the reader shows with a part in a civil
+  /// day from [start]'s day to the last day of [start] to [end]
+  /// ([CalendarDates.lastDayNumberOf]), whatever its resources, an entry
+  /// booked on none included, each once, in no set order, up to the first
+  /// for which [visit] returns true, and returns whether one did.
+  ///
+  /// [start] and [end] are on the reader's clock, as its entries' times
+  /// are. Each entry examined to find them counts once in
+  /// `debugBookedEntryVisitCount`, in a debug build.
+  ///
+  /// Here it visits nothing and returns false, so a rule whose range reads
+  /// every entry ([CalendarBookingRange.everyEntry]) reads none through a
+  /// reader that does not override it: a reader holding entries overrides
+  /// it, as every reader of the module does.
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return false;
+  }
+
+  /// Whether the reader has read [day], so that a [visitBooked] or a
+  /// [visitEntries] over it visits every entry there.
   bool isRead(DateTime day);
 
   /// Calls [visit] with each stretch of instants from [start] to [end], an
@@ -153,6 +178,26 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
   }
 
   @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    for (final filed in _entries) {
+      noteBookedEntryVisit();
+      if (filed.first > last || filed.last < first) {
+        continue;
+      }
+      if (visit(filed.entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
   bool isRead(DateTime day) {
     final number = CalendarDates.dayNumber(day);
     return number >= _first && number <= _last;
@@ -212,9 +257,11 @@ bool entryBooksAny<T>(CalendarEntry<T> entry, Set<CalendarResource> resources) {
 
 /// The range a booking rule reads around a change: from [start] to [end],
 /// instants on the reader's clock, over the [resources] of the change's
-/// whose entries to read, or all of them where it is null.
+/// whose entries to read, or all of them where it is null; or, where
+/// [readsEveryEntry], over every entry, whatever its resources.
 ///
-/// Compared by both times as instants and by [resources] as a set.
+/// Compared by both times as instants, by [resources] as a set and by
+/// [readsEveryEntry].
 @immutable
 final class CalendarBookingRange {
   /// The range from [start] to [end] over [resources], held as given.
@@ -225,7 +272,24 @@ final class CalendarBookingRange {
     required this.start,
     required this.end,
     this.resources,
-  }) {
+  }) : readsEveryEntry = false {
+    _checkEnd(start, end);
+  }
+
+  /// The range from [start] to [end] over every entry, whatever its
+  /// resources, an entry booked on none included, as a rule reads it where
+  /// a change may conflict with an entry it shares no resource with; its
+  /// [resources] are null.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `end` where [end]
+  /// is not after [start].
+  CalendarBookingRange.everyEntry({required this.start, required this.end})
+    : resources = null,
+      readsEveryEntry = true {
+    _checkEnd(start, end);
+  }
+
+  static void _checkEnd(DateTime start, DateTime end) {
     if (!end.isAfter(start)) {
       throw ArgumentError.value(
         end,
@@ -242,15 +306,22 @@ final class CalendarBookingRange {
   final DateTime end;
 
   /// The resources of the change's whose entries to read, null for all of
-  /// them; a resource the change does not book reads nothing.
+  /// them; a resource the change does not book reads nothing. Null where
+  /// [readsEveryEntry].
   final Set<CalendarResource>? resources;
+
+  /// Whether the range reads every entry over it, whatever its resources
+  /// ([CalendarBookingRange.everyEntry]); false for a range over the
+  /// change's resources.
+  final bool readsEveryEntry;
 
   @override
   bool operator ==(Object other) {
     return other is CalendarBookingRange &&
         sameTime(other.start, start) &&
         sameTime(other.end, end) &&
-        setEquals(other.resources, resources);
+        setEquals(other.resources, resources) &&
+        other.readsEveryEntry == readsEveryEntry;
   }
 
   @override
@@ -260,6 +331,7 @@ final class CalendarBookingRange {
       start.microsecondsSinceEpoch,
       end.microsecondsSinceEpoch,
       resources == null ? null : Object.hashAllUnordered(resources),
+      readsEveryEntry,
     );
   }
 
@@ -270,20 +342,24 @@ final class CalendarBookingRange {
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(start))} to "
         "${CalendarDates.isoDate(end)} "
         "${CalendarDates.isoTime(CalendarDates.minuteOfDay(end))}"
-        "${resources == null ? "" : ", over $resources"})";
+        "${resources == null ? "" : ", over $resources"}"
+        "${readsEveryEntry ? ", over every entry" : ""})";
   }
 }
 
 /// The entries booked over a booking rule's range, which the rule visits
 /// in place: those its reader shows booked on [resources] whose times meet
-/// the [range]'s, the entry [excludedId] names left out; and the
-/// availability its reader holds over the [range]
+/// the [range]'s, or where the range reads every entry
+/// ([CalendarBookingRange.readsEveryEntry]) every entry whose times meet
+/// it whatever its resources, the entry [excludedId] names left out; and
+/// the availability its reader holds over the [range]
 /// ([visitAvailability]).
 ///
 /// A rule keeps it no longer than the ask it was given for.
 final class CalendarBookedEntries<T> {
-  /// The entries [reader] shows booked on [resources] over [range], less
-  /// the entry [excludedId].
+  /// The entries [reader] shows booked on [resources] over [range], or
+  /// every entry over it where the range reads every entry, less the entry
+  /// [excludedId].
   CalendarBookedEntries(
     CalendarBookingReader<T> reader,
     this.range, {
@@ -298,23 +374,26 @@ final class CalendarBookedEntries<T> {
 
   /// The resources read, as the edit rules give them: those of the
   /// change's the range names, or all of the change's where it names none.
+  /// A range that reads every entry reads every entry over it whatever
+  /// these are.
   final Set<CalendarResource> resources;
 
   /// The id of the entry the change moves or resizes, which is never
   /// visited; null for a create.
   final String? excludedId;
 
-  /// Calls [visit] with each entry the reader shows booked on [resources]
-  /// whose times meet the [range]'s, a start before its end and an end
-  /// after its start, all-day ones included, the entry [excludedId] left
-  /// out, each once, in no set order, up to the first for which [visit]
-  /// returns true; returns whether one did. It allocates nothing per
-  /// entry.
+  /// Calls [visit] with each entry the reader shows booked on [resources],
+  /// or where the [range] reads every entry each entry the reader shows
+  /// whatever its resources ([CalendarBookingReader.visitEntries]), whose
+  /// times meet the [range]'s, a start before its end and an end after its
+  /// start, all-day ones included, the entry [excludedId] left out, each
+  /// once, in no set order, up to the first for which [visit] returns
+  /// true; returns whether one did. It allocates nothing per entry.
   bool visit(bool Function(CalendarEntry<T> entry) visit) {
     final start = range.start;
     final end = range.end;
     final excluded = excludedId;
-    return _reader.visitBooked(resources, start, end, (entry) {
+    bool meets(CalendarEntry<T> entry) {
       if (excluded != null && entry.id == excluded) {
         return false;
       }
@@ -322,7 +401,12 @@ final class CalendarBookedEntries<T> {
         return false;
       }
       return visit(entry);
-    });
+    }
+
+    if (range.readsEveryEntry) {
+      return _reader.visitEntries(start, end, meets);
+    }
+    return _reader.visitBooked(resources, start, end, meets);
   }
 
   /// Calls [visit] with each stretch of the [range]'s instants over which

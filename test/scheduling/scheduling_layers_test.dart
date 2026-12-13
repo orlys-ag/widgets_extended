@@ -362,6 +362,7 @@ void main() {
           "CalendarEditPolicy",
           "CalendarNow",
           "CalendarOverlapCandidate",
+          "CalendarOverlapRule",
           "CalendarResizeEdges",
           "DayLimitPolicy",
           "NoOverlapsPolicy",
@@ -400,6 +401,11 @@ void main() {
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
         },
+        "lib/scheduling/store/calendar_conflict_report.dart": <String>{
+          "CalendarConflictQuery",
+          "CalendarConflictReport",
+          "CalendarEntryConflict",
+        },
         "lib/scheduling/store/calendar_series_write.dart": <String>{
           "CalendarEditScope",
           "CalendarOccurrenceCheck",
@@ -423,6 +429,7 @@ void main() {
           "CalendarShownEntry",
           "CalendarStaleDays",
           "CalendarStore",
+          "CalendarStoreConflictReport",
           "CalendarStoreException",
           "CalendarWritePendingException",
           "compareCalendarEntries",
@@ -483,6 +490,7 @@ void main() {
       "CalendarScheduleWarning",
       "CalendarDatedHours",
       "CalendarSlotSearch",
+      "CalendarConflictReport",
       "CalendarRecurrenceRule",
     };
     const interfaces = <String>{
@@ -1060,6 +1068,7 @@ void main() {
         "storedEntry",
         "isRead",
         "visitBooked",
+        "visitEntries",
         "readFailed",
         "prefetch",
         "retry",
@@ -1545,6 +1554,26 @@ void main() {
       expect(doc, contains("in every build"), reason: declaration);
       expect(lower, isNot(contains("assert")), reason: declaration);
       expect(lower, isNot(contains("debug build")), reason: declaration);
+    }
+  });
+
+  test("SY27 the schedule check, the edit rules and the store ask no "
+      "policy's mayOverlap, comments included, while the edit policy's file "
+      "does", () {
+    schedulingFiles();
+    const asking = "lib/scheduling/policy/edit_policy.dart";
+    // Setup sanity: the scan finds the ask where the module makes it.
+    expect(File(asking).readAsStringSync(), contains(".mayOverlap("));
+    for (final path in const <String>[
+      "lib/scheduling/policy/schedule_check.dart",
+      "lib/scheduling/policy/edit_rules.dart",
+      "lib/scheduling/store/calendar_store.dart",
+    ]) {
+      expect(
+        File(path).readAsStringSync(),
+        isNot(contains(".mayOverlap(")),
+        reason: path,
+      );
     }
   });
 }

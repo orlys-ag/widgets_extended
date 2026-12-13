@@ -18,7 +18,14 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   built-in policy answers const lists.
 - **The overlap rule** decides whether two entries share time. It is the
   statics of `NoOverlapsPolicy`: `timesOverlap`, `rangeSharesTime` and
-  `entriesShareTime`.
+  `entriesShareTime`. `CalendarOverlapRule` is the booking rule over a
+  policy's overlap answers, read once when it is made: it refuses a timed
+  change sharing time with an entry the policy's `mayOverlap` refuses, one
+  `CalendarScheduleOverlapRefused` per such entry, and its range is the
+  change's own times, over the change's resources under
+  `refusesOverlapsByResource`, none where the change books none, and over
+  every entry otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy`
+  surface one over themselves among their `bookingRules`.
 - **Combined policies.** `CalendarEditPolicy.all` allows only what each of
   its policies allows: its refusals of a change are those of the first of
   its policies that refuses, and each other answer is the strictest of
@@ -39,11 +46,12 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **Booking rules.** A `CalendarBookingRule` is a policy with one range
   hook: `rangeOf` names a range around a timed change or create, null where
   the rule does not apply, and `answerOf` answers from the entries booked
-  on the change's resources over it, which a `CalendarBookedEntries`
-  visits in place, the changed entry left out; it is never asked of an
-  all-day change. A policy's `bookingRules` surface its rules, which
-  `CalendarEditPolicy.all` joins in order. The module ships
-  `CalendarBufferRule`, `CalendarCapacityRule`,
+  on the change's resources over it, or from every entry over it where the
+  range is a `CalendarBookingRange.everyEntry`, which a
+  `CalendarBookedEntries` visits in place, the changed entry left out; it
+  is never asked of an all-day change. A policy's `bookingRules` surface
+  its rules, which `CalendarEditPolicy.all` joins in order. The module ships
+  `CalendarOverlapRule`, `CalendarBufferRule`, `CalendarCapacityRule`,
   `CalendarAvailabilityRule` and `CalendarBookingWindowRule`.
 - **Availability and booking windows.** `CalendarAvailabilityRule` holds
   each resource's `CalendarAvailability` and, where given, the calendar's,
@@ -77,21 +85,32 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **A range over unread days.** Before asking a rule's `answerOf`, the
   edit rules test each civil day of its range with the reader's `isRead`;
   an unread day refuses the change as `CalendarScheduleUnreadDays`, asking
-  the rule nothing more. The overlap questions test the days of a timed
-  change booking a resource the same way wherever they read through a
-  reader under `refusesOverlapsByResource`: the schedule check refuses an
-  unread day as `CalendarScheduleUnreadDays`, before its refused
-  overlaps, and `firstSlot` takes no slot on one. The policy layer reads
-  nothing: reading those days is the store's, through its read-ahead or a
-  host's prefetch.
+  the rule nothing more. The overlap questions test the days of the
+  overlap rule's range, the change's own times, the same way wherever they
+  read through a reader: a timed change booking a resource under
+  `refusesOverlapsByResource`, and every timed change under any other
+  answer refusing overlaps. The schedule check refuses an unread day as
+  `CalendarScheduleUnreadDays` before its refused overlaps of the days
+  read, under every overlap policy, and `firstSlot` takes no slot on one.
+  The policy layer reads nothing: reading those days is the store's,
+  through its read-ahead or a host's prefetch.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
   and its answers on overlaps, `allowsOverlaps` and
   `refusesOverlapsByResource`, once, when made. They answer whether the
   hours and the policy admit a change's times, where the day limit holds a
   range, and which slot a create booking a set of resources takes. They
-  read the policy's `bookingRules` once too, and ask them through
-  `admitsBooking` and `bookingAnswerOf`, and in `firstSlot` only where told
+  read the policy's `bookingRules` once too, and join them: they drop every
+  `CalendarOverlapRule` among them and, where `allowsOverlaps` is false,
+  ask one over the policy itself first, their `overlapRule`, made of the
+  answers they read, so a combined policy's overlap rules join into one and
+  a policy that answers the overlap questions itself is asked them through
+  it; the rest are their `otherBookingRules`. `admitsBooking` and
+  `bookingAnswerOf` ask the overlap rule, then the others in order, through
+  one internal booking path, listing another rule's
+  `CalendarScheduleUnreadDays` equal to the overlap rule's once; with
+  `withOverlapRule: false` they ask the others alone, as a caller that
+  tests overlaps itself does. `firstSlot` asks the others only where told
   the time. `rulesWithoutBookingWindows`, internal to the module, makes
   of rules the same rules less the `CalendarBookingWindowRule`s of their
   booking rules, every other booking rule kept in order, which a caching
@@ -108,9 +127,10 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   schedule's resources, through the booking reader it is given or else
   from its others; otherwise they read its others alone, whatever reader
   it is given. Each read leaves out the stored entry, and each overlap is
-  asked with one candidate booking the schedule's resources. It reports
-  the booking rules' refusals after the refused overlaps, and their
-  warnings beside the problems.
+  asked through the edit rules' overlap rule with one candidate booking the
+  schedule's resources, as `firstSlot` asks each pair of its walk. It
+  reports the other booking rules' refusals after the refused overlaps,
+  through the booking path, and their warnings beside the problems.
 - **The history lock** keeps the past as it is: before its boundary, the
   start of today or the time of day now rounded up to a whole minute, no
   entry moves, resizes or is created. An entry that ends at the boundary or

@@ -124,9 +124,10 @@ typedef Stretch = ({
   DateTime to,
 });
 
-/// The refusals [rules] answer of [candidate] through [booked] at
-/// [earlier], each answer moving `debugOverlapCandidateCount`,
-/// `debugCalendarChangeCount` and `debugBookedEntryVisitCount` by none.
+/// The refusals [rules]' booking rules beside their overlap rule answer of
+/// [candidate] through [booked] at [earlier], each answer moving
+/// `debugOverlapCandidateCount`, `debugCalendarChangeCount` and
+/// `debugBookedEntryVisitCount` by none.
 List<CalendarScheduleProblem> refusalsOf(
   CalendarEditRules<String> rules,
   CalendarOverlapCandidate<String> candidate,
@@ -135,7 +136,9 @@ List<CalendarScheduleProblem> refusalsOf(
   final candidates = debugOverlapCandidateCount;
   final changes = debugCalendarChangeCount;
   final visits = debugBookedEntryVisitCount;
-  final refusals = rules.bookingAnswerOf(candidate, booked, earlier).refusals;
+  final refusals = rules
+      .bookingAnswerOf(candidate, booked, earlier, withOverlapRule: false)
+      .refusals;
   expect(debugOverlapCandidateCount, candidates);
   expect(debugCalendarChangeCount, changes);
   expect(debugBookedEntryVisitCount, visits);

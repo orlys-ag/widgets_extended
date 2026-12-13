@@ -675,6 +675,37 @@ void main() {
     expect(missing, isEmpty);
   });
 
+  test("RS14 the README's Scheduling section names the overlap rule, the "
+      "conflict report, its default over a reader, its query with its "
+      "plain entries option, and its answer", () {
+    final lines = File(
+      "README.md",
+    ).readAsStringSync().replaceAll("\r\n", "\n").split("\n");
+    final scheduling = lines.indexOf("## Scheduling");
+    // Setup sanity: the scan finds the Scheduling heading.
+    expect(scheduling, isNot(-1));
+    var end = lines.length;
+    for (var index = scheduling + 1; index < lines.length; index++) {
+      if (lines[index].startsWith("## ")) {
+        end = index;
+        break;
+      }
+    }
+    final section = lines.sublist(scheduling, end).join("\n");
+    final missing = <String>[
+      for (final name in <String>[
+        "CalendarOverlapRule",
+        "CalendarConflictReport",
+        "CalendarStoreConflictReport",
+        "CalendarConflictQuery",
+        "CalendarEntryConflict",
+        "includesPlainEntries",
+      ])
+        if (!section.contains("`$name`")) name,
+    ];
+    expect(missing, isEmpty);
+  });
+
   test("ZG1 the scheduling rule's interface sentence names each interface "
       "the scheduling barrel shows, and the changelog bullet after the "
       "availability source's names each addition of the zoned sources", () {

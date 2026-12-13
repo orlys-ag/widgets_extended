@@ -161,6 +161,29 @@ Set<String> readmeNamesOf(String readme, String name) {
   };
 }
 
+/// The 1-based number of the line of [text] that holds the offset [at].
+int lineOf(String text, int at) {
+  return "\n".allMatches(text.substring(0, at)).length + 1;
+}
+
+/// The offset just past the parenthesis of [text] that closes the one at
+/// [open].
+int closingParenthesis(String text, int open) {
+  var depth = 0;
+  for (var at = open; at < text.length; at++) {
+    final char = text[at];
+    if (char == "(") {
+      depth++;
+    } else if (char == ")") {
+      depth--;
+      if (depth == 0) {
+        return at + 1;
+      }
+    }
+  }
+  return text.length;
+}
+
 void main() {
   test("B1 the barrel shows the module's public names", () {
     // Compile-time only: a name the barrel stops showing stops this file
@@ -397,6 +420,40 @@ void main() {
         reason: export.path,
       );
     }
+  });
+
+  test("B7 the calendar and the kit answer overlaps themselves and ask the "
+      "edit rules the rest: no file reads .bookingRules, and each call of "
+      "admitsBooking or bookingAnswerOf passes withOverlapRule: false", () {
+    final files = trackedDartFiles("lib/calendar_kit");
+    // Setup sanity: the scan reads both modules' files.
+    expect(files, contains("lib/calendar_kit/material/calendar_entry_form.dart"));
+    final offending = <String>[];
+    var calls = 0;
+    for (final path in <String>[...trackedDartFiles("lib/calendar"), ...files]) {
+      final lines = File(path).readAsStringSync().split("\n");
+      // Each line without its line comment, so the line numbers hold.
+      final code = <String>[
+        for (final line in lines) line.replaceAll(RegExp(r"//.*"), ""),
+      ];
+      final text = code.join("\n");
+      for (final match in RegExp(r"\.bookingRules\b").allMatches(text)) {
+        offending.add("$path:${lineOf(text, match.start)}");
+      }
+      for (final match in RegExp(
+        r"\.(?:admitsBooking|bookingAnswerOf)\(",
+      ).allMatches(text)) {
+        calls++;
+        final open = match.end - 1;
+        final arguments = text.substring(open, closingParenthesis(text, open));
+        if (!arguments.contains("withOverlapRule: false")) {
+          offending.add("$path:${lineOf(text, match.start)}");
+        }
+      }
+    }
+    // Setup sanity: the scan finds the views' calls.
+    expect(calls, greaterThan(0));
+    expect(offending, isEmpty);
   });
 
   test("B5 CalendarCreateDetails is an immutable final class whose fields "

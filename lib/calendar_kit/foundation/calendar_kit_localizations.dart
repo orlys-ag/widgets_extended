@@ -421,14 +421,25 @@ abstract base class CalendarKitLocalizations {
     return "No more than $capacity bookings at a time.";
   }
 
-  /// The message where a booking rule checks the schedule against days the
+  /// The message of a rule that checks the schedule against days the
   /// calendar's store has not read, or whose availability it does not know
-  /// because their read failed (`CalendarScheduleUnreadDays`), which stays
-  /// until the store reads them: "This time can't be checked: the calendar
-  /// hasn't loaded the days it needs.".
+  /// because their read failed (`CalendarScheduleUnreadDays`), which
+  /// `CalendarEntryForm.scheduleProblemMessage` answers for it: "This time
+  /// can't be checked: the calendar hasn't loaded the days it needs.". The
+  /// kit's entry form does not show it: it reads those days itself, and
+  /// says [scheduleUncheckedMessage] where a Save finds their read failed.
   String get scheduleUnreadDaysMessage {
     return "This time can't be checked: the calendar hasn't loaded the days "
         "it needs.";
+  }
+
+  /// The message of the entry form's Save where its schedule's check names
+  /// days unread (`CalendarScheduleUnreadDays`) whose read failed, or which
+  /// the store has read: the Save sends nothing, and the form shows the
+  /// message with a Retry, which reads those days again: "The availability
+  /// couldn't be checked.".
+  String get scheduleUncheckedMessage {
+    return "The availability couldn't be checked.";
   }
 
   /// The message where an availability rule finds a resource unavailable

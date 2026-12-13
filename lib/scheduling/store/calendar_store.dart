@@ -1,5 +1,6 @@
 /// What every calendar store answers and writes, the refusals its writes
-/// fail with, and the index of entries by day both stores keep.
+/// fail with, the conflict report over a reader, and the index of entries
+/// by day both stores keep.
 library;
 
 import 'dart:collection';
@@ -14,7 +15,8 @@ import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
 import '../policy/booking.dart';
 import '../policy/edit_policy.dart';
-import '../policy/schedule_problem.dart';
+import '../policy/edit_rules.dart';
+import 'calendar_conflict_report.dart';
 import 'calendar_series_write.dart';
 
 /// The days the walks of a [CalendarEntryIndex] over a span of days have
@@ -288,9 +290,11 @@ final class _StaleDaysRegistration {
 /// entries booked on a set of resources from [entriesBetween], examining
 /// every entry of the days it reads, whatever its resources, so a reader
 /// over a larger source overrides it with a read of those resources alone,
-/// as both stores do. Its [visitAvailability] visits no availability by
-/// default; a reader over other readers forwards it too, as it forwards
-/// [visitBooked] and [isRead].
+/// as both stores do; and its [visitEntries] answers every entry of the
+/// days from [entriesBetween], which both stores answer from their index.
+/// Its [visitAvailability] visits no availability by default; a reader
+/// over other readers forwards it too, as it forwards [visitBooked],
+/// [visitEntries] and [isRead].
 abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
     implements Listenable {
   /// The stale-days listeners, one entry per registration, in the order
@@ -353,6 +357,29 @@ abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
     for (final shown in entriesBetween(start, last)) {
       noteBookedEntryVisit();
       if (entryBooksAny(shown.entry, resources) && visit(shown.entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Calls [visit] with each entry [entriesBetween] shows over the days
+  /// from [start]'s to the last of [start] to [end], whatever its
+  /// resources, as [CalendarBookingReader.visitEntries] states, counting
+  /// each entry of those days it examines.
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final last = CalendarDates.dateOfDayNumber(
+      CalendarDates.lastDayNumberOf(start, end),
+      zone: zone,
+    );
+    for (final shown in entriesBetween(start, last)) {
+      noteBookedEntryVisit();
+      if (visit(shown.entry)) {
         return true;
       }
     }
@@ -472,6 +499,136 @@ abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
   bool isStale(DateTime day) {
     return true;
   }
+}
+
+/// The default conflict report, over a [reader] and a [policy], at the time
+/// [now] gives.
+///
+/// For each timed entry [reader]'s `entriesBetween` shows over the query's
+/// days, an occurrence of a series always and a plain entry where
+/// [CalendarConflictQuery.includesPlainEntries], with a part in a day of
+/// them [reader] has read ([CalendarEntryReader.isRead]), it asks
+/// [policy]'s booking rules of the entry as it stands: a candidate of the
+/// entry's own times, the entry itself and its resources, the entry left
+/// out of the reads, each rule asked as `CalendarEditRules.bookingAnswerOf`
+/// asks it, through [reader]. The rules are those the edit rules join of
+/// [policy] (`CalendarEditRules.overlapRule` first, then
+/// `CalendarEditRules.otherBookingRules`), so each answers by its contract
+/// for a kept entry: the overlap, capacity and buffer rules name what
+/// shares its time, while the availability and booking window rules ask
+/// nothing of a change keeping its times. A rule whose range holds a day
+/// [reader] has not read refuses the entry as [CalendarScheduleUnreadDays],
+/// which the report lists among its problems, so a host learns which days
+/// to read. It answers each entry with a refusal, in [reader]'s order, its
+/// problems in the rules' order; none where [policy] holds no booking rule
+/// and allows overlaps, and none for a last day before the first. Each day
+/// it steps through is a civil day on [reader]'s clock.
+///
+/// It reads [policy]'s overlap answers and booking rules once, when it is
+/// made, and holds no listener and nothing past a call. A rule's throw goes
+/// through.
+final class CalendarStoreConflictReport<T> extends CalendarConflictReport<T> {
+  /// The report over [reader] under [policy], at the time [now] gives, or
+  /// with none at the device's time on [reader]'s clock.
+  CalendarStoreConflictReport({
+    required this.reader,
+    required this.policy,
+    this.now,
+  }) : _rules = _reportedRulesOf<T>(policy);
+
+  /// The reader whose entries, days and reads the report reads.
+  final CalendarEntryReader<T> reader;
+
+  /// The policy whose booking rules the report asks.
+  final CalendarEditPolicy<T> policy;
+
+  /// The time the report asks at, read once per call; null for the
+  /// device's time on [reader]'s clock.
+  final ValueGetter<CalendarNow>? now;
+
+  /// [policy]'s booking rules, joined as the edit rules join them.
+  final ({
+    CalendarOverlapRule<T>? overlapRule,
+    List<CalendarBookingRule<T>> others,
+  })
+  _rules;
+
+  /// Each conflicting entry, as this class states.
+  @override
+  List<CalendarEntryConflict<T>> conflictsBetween(CalendarConflictQuery query) {
+    final zone = reader.zone;
+    final clock = now;
+    final CalendarNow at;
+    if (clock != null) {
+      at = clock();
+    } else {
+      final time = CalendarDates.inZone(DateTime.now(), zone: zone);
+      at = CalendarNow(time: time, today: time);
+    }
+    final overlapRule = _rules.overlapRule;
+    final others = _rules.others;
+    final firstDay = CalendarDates.dayNumber(query.first);
+    final lastDay = CalendarDates.dayNumber(query.last);
+    if ((overlapRule == null && others.isEmpty) || lastDay < firstDay) {
+      return const <Never>[];
+    }
+    final conflicts = <CalendarEntryConflict<T>>[];
+    for (final shown in reader.entriesBetween(
+      CalendarDates.dateOfDayNumber(firstDay, zone: zone),
+      CalendarDates.dateOfDayNumber(lastDay, zone: zone),
+    )) {
+      final entry = shown.entry;
+      if (entry.isAllDay ||
+          (entry.occurrenceKey == null && !query.includesPlainEntries)) {
+        continue;
+      }
+      final from = math.max(CalendarDates.dayNumber(entry.start), firstDay);
+      final to = math.min(
+        CalendarDates.lastDayNumberOf(entry.start, entry.end),
+        lastDay,
+      );
+      var read = false;
+      for (var day = from; day <= to && !read; day++) {
+        read = reader.isRead(CalendarDates.dateOfDayNumber(day, zone: zone));
+      }
+      if (!read) {
+        continue;
+      }
+      final answer = bookingRulesAnswerOf<T>(
+        overlapRule,
+        others,
+        CalendarOverlapCandidate<T>(
+          start: entry.start,
+          end: entry.end,
+          entry: entry,
+        ),
+        reader,
+        at,
+        entry.id,
+      );
+      if (answer.refuses) {
+        conflicts.add(
+          CalendarEntryConflict<T>(entry: entry, problems: answer.refusals),
+        );
+      }
+    }
+    return conflicts;
+  }
+}
+
+/// [policy]'s booking rules joined as the edit rules join them
+/// ([joinedBookingRulesOf]), reading its overlap answers and its booking
+/// rules once each.
+({CalendarOverlapRule<T>? overlapRule, List<CalendarBookingRule<T>> others})
+_reportedRulesOf<T>(CalendarEditPolicy<T> policy) {
+  final allowsOverlaps = policy.allowsOverlaps;
+  final refusesOverlapsByResource = policy.refusesOverlapsByResource;
+  return joinedBookingRulesOf<T>(
+    policy,
+    allowsOverlaps: allowsOverlaps,
+    refusesOverlapsByResource: refusesOverlapsByResource,
+    bookingRules: policy.bookingRules,
+  );
 }
 
 /// The entries a calendar shows, the load state of the range it shows, and
@@ -802,100 +959,59 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   }
 
   /// The occurrences with a part in a read day from [first] to [last] that
-  /// share a resource's time with a timed entry booked on it where
-  /// [conflictPolicy] refuses that, each a [CalendarOccurrenceCheck] whose
-  /// problems are a [CalendarScheduleOverlapRefused] per such entry, in the
-  /// order of the occurrences' starts, then of their dates.
+  /// [conflictPolicy]'s booking rules refuse as they stand, the overlap
+  /// rule among them, each a [CalendarOccurrenceCheck] of its key, its
+  /// times and its problems, in the order of the occurrences' starts, then
+  /// of their dates, then of the report's answer.
   ///
-  /// Each timed occurrence [entriesBetween] shows over the range, with a
-  /// part in a day of it that [isRead] answers true for, is tested as the
-  /// store shows it, a pending move's requested entry in place of its
-  /// stored one: against each timed entry other than itself that
-  /// [visitBooked] visits on its resources over its days, sharing its time
-  /// ([NoOverlapsPolicy.timesOverlap]), which the policy's
-  /// [CalendarEditPolicy.mayOverlap] refuses for a candidate of the
-  /// occurrence. So an occurrence booked on no resource reports none, nor
-  /// does a pair sharing no resource, whatever the policy refuses; the
-  /// policy's booking rules are not asked. It answers none where the store
-  /// may hold no series ([allowsSeries]), where [conflictPolicy] is null, and
-  /// where it allows overlaps ([CalendarEditPolicy.allowsOverlaps]). It
-  /// works the answer out when asked, from what the store holds, and
-  /// changes nothing, so a read or a write that changes it notifies as
-  /// its own.
+  /// It asks a [CalendarStoreConflictReport] over this store and
+  /// [conflictPolicy], at the device's time on the store's clock, for the
+  /// occurrences alone: each timed occurrence [entriesBetween] shows over
+  /// the range, with a part in a day of it that [isRead] answers true for,
+  /// as the store shows it, a pending move's requested entry in place of
+  /// its stored one, is asked of every booking rule as it stands. So under
+  /// a per-resource policy such as `NoResourceOverlapsPolicy` an
+  /// occurrence is refused for each timed entry sharing one of its
+  /// resources and its time, and one booked on no resource reports none;
+  /// under `NoOverlapsPolicy` for each timed entry sharing its time,
+  /// whatever the resources; and a rule whose range holds a day the store
+  /// has not read refuses it as [CalendarScheduleUnreadDays]. It answers
+  /// none where the store may hold no series ([allowsSeries]) and where
+  /// [conflictPolicy] is null. It works the answer out when asked, from
+  /// what the store holds, and changes nothing, so a read or a write that
+  /// changes it notifies as its own.
   List<CalendarOccurrenceCheck> occurrenceConflictsBetween(
     DateTime first,
     DateTime last,
   ) {
     final policy = _conflictPolicy;
-    if (!allowsSeries || policy == null || policy.allowsOverlaps) {
+    if (!allowsSeries || policy == null) {
       return const <CalendarOccurrenceCheck>[];
     }
-    final firstDay = CalendarDates.dayNumber(first);
-    final lastDay = CalendarDates.dayNumber(last);
-    final checks = <CalendarOccurrenceCheck>[];
-    for (final shown in entriesBetween(first, last)) {
-      final occurrence = shown.entry;
-      final key = occurrence.occurrenceKey;
-      if (key == null || occurrence.isAllDay || occurrence.resources.isEmpty) {
-        continue;
-      }
-      final from = math.max(
-        CalendarDates.dayNumber(occurrence.start),
-        firstDay,
-      );
-      final to = math.min(
-        CalendarDates.lastDayNumberOf(occurrence.start, occurrence.end),
-        lastDay,
-      );
-      var read = false;
-      for (var day = from; day <= to && !read; day++) {
-        read = isRead(CalendarDates.dateOfDayNumber(day, zone: _zone));
-      }
-      if (!read) {
-        continue;
-      }
-      CalendarOverlapCandidate<T>? candidate;
-      final problems = <CalendarScheduleProblem>[];
-      visitBooked(occurrence.resources, occurrence.start, occurrence.end, (
-        other,
-      ) {
-        if (other.id != occurrence.id &&
-            !other.isAllDay &&
-            NoOverlapsPolicy.timesOverlap(
-              occurrence.start,
-              occurrence.end,
-              other.start,
-              other.end,
-            ) &&
-            !policy.mayOverlap(
-              candidate ??= CalendarOverlapCandidate<T>(
-                start: occurrence.start,
-                end: occurrence.end,
-                entry: occurrence,
-              ),
-              other,
-            )) {
-          problems.add(CalendarScheduleOverlapRefused<T>(other));
-        }
-        return false;
-      });
-      if (problems.isNotEmpty) {
-        checks.add(
-          CalendarOccurrenceCheck(
-            key: key,
-            start: occurrence.start,
-            end: occurrence.end,
-            problems: problems,
-          ),
-        );
-      }
-    }
-    checks.sort((a, b) {
-      final order = a.start.compareTo(b.start);
-      return order != 0
-          ? order
-          : occurrenceKeyDay(a.key).compareTo(occurrenceKeyDay(b.key));
-    });
+    final conflicts = CalendarStoreConflictReport<T>(
+      reader: this,
+      policy: policy,
+    ).conflictsBetween(CalendarConflictQuery(first: first, last: last));
+    final checks = <CalendarOccurrenceCheck>[
+      for (final conflict in conflicts)
+        CalendarOccurrenceCheck(
+          key: conflict.entry.occurrenceKey!,
+          start: conflict.entry.start,
+          end: conflict.entry.end,
+          problems: conflict.problems,
+        ),
+    ];
+    // A stable sort, so two checks of one start and date keep the
+    // report's order.
+    mergeSort(
+      checks,
+      compare: (a, b) {
+        final order = a.start.compareTo(b.start);
+        return order != 0
+            ? order
+            : occurrenceKeyDay(a.key).compareTo(occurrenceKeyDay(b.key));
+      },
+    );
     return checks;
   }
 
@@ -1569,6 +1685,68 @@ class CalendarEntryIndex<T> {
         if (visit(filed.entry)) {
           return true;
         }
+      }
+    }
+    return false;
+  }
+
+  /// Calls [visit] with each entry shown on a day from [first] to [last],
+  /// whatever its resources: each stored one whose id is not pending, and
+  /// each pending one, once across days, in no set order, up to the first
+  /// for which [visit] returns true; returns whether one did.
+  ///
+  /// It reads the open days of the range as [visitBooked] reads a
+  /// resource's, counting each filing it examines
+  /// (`noteBookedEntryVisit`), and builds no collection but, where the
+  /// range holds more days than the index has open days, the list of those
+  /// in the range ([_keysWithin]). An entry filed under several of the days
+  /// is visited on the first of them, as [visitBooked] visits one.
+  bool visitEntries(
+    int first,
+    int last,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final anyPending = _pending.isNotEmpty;
+    // The last open day walked so far, or the day before [first] before
+    // any: an entry whose first day is not after it was examined there.
+    var previous = first - 1;
+    final within = _keysWithin(_byDay, first, last);
+    final count = within == null ? last - first + 1 : within.length;
+    for (var at = 0; at < count; at++) {
+      final int day;
+      if (within == null) {
+        day = first + at;
+        noteEntryIndexDayLookup();
+      } else {
+        day = within[at];
+      }
+      final list = _byDay[day];
+      if (list == null) {
+        continue;
+      }
+      for (var index = 0; index < list.length; index++) {
+        final entry = list[index];
+        noteBookedEntryVisit();
+        if (anyPending && _pending.containsKey(entry.id)) {
+          continue;
+        }
+        if (previous >= math.max(_firstDayOf(entry), first)) {
+          continue;
+        }
+        if (visit(entry)) {
+          return true;
+        }
+      }
+      previous = day;
+    }
+    for (var index = 0; index < _pendingList.length; index++) {
+      final filed = _pendingList[index];
+      noteBookedEntryVisit();
+      if (filed.firstDay > last || filed.lastDay < first) {
+        continue;
+      }
+      if (visit(filed.entry)) {
+        return true;
       }
     }
     return false;

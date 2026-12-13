@@ -1,7 +1,6 @@
 /// The conflict reports of a store holding series: the occurrences that
-/// share a resource's time with another entry where the store's
-/// `conflictPolicy` refuses that, worked out when asked from what the
-/// store has read, as it shows it.
+/// the booking rules of the store's `conflictPolicy` refuse as they stand,
+/// worked out when asked from what the store has read, as it shows it.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -130,6 +129,18 @@ List<String> conflictsOf(List<CalendarOccurrenceCheck> checks) {
         return (problem as CalendarScheduleOverlapRefused<String>).other.id;
       }).join(", ")}",
   ];
+}
+
+/// Each check of [checks] as its key's entry id and the set of the ids of
+/// the entries its problems name.
+Map<String, Set<String?>> conflictSetsOf(List<CalendarOccurrenceCheck> checks) {
+  return <String, Set<String?>>{
+    for (final check in checks)
+      check.key.entryId: <String?>{
+        for (final problem in check.problems)
+          (problem as CalendarScheduleOverlapRefused<String>).other.id,
+      },
+  };
 }
 
 /// The one check OX1 gives: `standup@2027-01-04` against `blocker`.
@@ -295,18 +306,22 @@ void main() {
       resources: <CalendarResource>{stylistA},
     );
 
-    test("under NoOverlapsPolicy names only an entry on the occurrence's "
-        "resource, and none for an occurrence on no resource or all "
-        "day", () async {
+    test("under NoOverlapsPolicy names every timed entry sharing an "
+        "occurrence's time, whatever its resources, an occurrence on no "
+        "resource included, and none for an occurrence all day", () async {
       final (:source, :store) = await cachingStoreOf(
         policy: const NoOverlapsPolicy<String>(),
         entries: <CalendarEntry<String>>[onA, onB],
         series: <CalendarSeries<String>>[standup, nobody, allDay],
       );
       expect(store.entriesOn(monday), hasLength(5));
-      expect(conflictsOf(store.occurrenceConflictsBetween(monday, sunday)), <
-        String
-      >["standup@2027-01-04: onA"]);
+      expect(
+        conflictSetsOf(store.occurrenceConflictsBetween(monday, sunday)),
+        <String, Set<String?>>{
+          "standup@2027-01-04": <String>{"onA", "onB", "nobody@2027-01-04"},
+          "nobody@2027-01-04": <String>{"standup@2027-01-04", "onA", "onB"},
+        },
+      );
     });
 
     test("under UnrestrictedEditPolicy names none", () async {
@@ -391,5 +406,51 @@ void main() {
       await expectLater(move, throwsA(same(failure)));
       expectBlockerCheck(store.occurrenceConflictsBetween(monday, sunday));
     });
+  });
+
+  test("OX7 under a capacity rule of one per room, both stores report each "
+      "of two occurrences sharing Room a's time with the capacity's "
+      "refusal", () async {
+    const roomA = Room("a");
+    final first = weekly(
+      id: "first",
+      hour: 10,
+      resources: <CalendarResource>{roomA},
+    );
+    final second = weekly(
+      id: "second",
+      hour: 10,
+      resources: <CalendarResource>{roomA},
+    );
+    final policy = CalendarCapacityRule<String, Room>(capacity: 1);
+    final memory = MemoryCalendarStore<String>(
+      series: <CalendarSeries<String>>[first, second],
+      zone: newYork,
+    );
+    addTearDown(memory.dispose);
+    memory.conflictPolicy = policy;
+    final (:source, :store) = await cachingStoreOf(
+      policy: policy,
+      entries: <CalendarEntry<String>>[],
+      series: <CalendarSeries<String>>[first, second],
+    );
+    for (final reader in <CalendarStore<String>>[memory, store]) {
+      // Setup sanity: the store shows both occurrences of the Monday.
+      expect(
+        <String?>[for (final shown in reader.entriesOn(monday)) shown.id],
+        unorderedEquals(<String>["first@2027-01-04", "second@2027-01-04"]),
+      );
+      final checks = reader.occurrenceConflictsBetween(monday, monday);
+      expect(
+        <String>[for (final check in checks) check.key.entryId],
+        unorderedEquals(<String>["first@2027-01-04", "second@2027-01-04"]),
+      );
+      for (final check in checks) {
+        expect(
+          check.problems,
+          contains(const CalendarScheduleCapacityRefused(roomA, 1)),
+        );
+      }
+    }
   });
 }

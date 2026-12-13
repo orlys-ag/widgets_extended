@@ -259,9 +259,9 @@ one notification. The zoned constructor throws an
 the unnamed one for a source that is also a `CalendarZonedSeriesSource`.
 `CalendarStore` gains `conflictPolicy`, null by default, and
 `occurrenceConflictsBetween`, the occurrences with a part in a read day of a
-range that share a resource's time with a timed entry booked on it where the
-policy refuses that, each a `CalendarOccurrenceCheck`; a store that may hold no
-series reports none.
+range that the policy refuses, each a `CalendarOccurrenceCheck`, which it
+reports through the conflict report (`CalendarStoreConflictReport`); a store
+that may hold no series reports none.
 - Added repeating hours to `scheduling`'s availability. A
 `CalendarRepeatingHours` holds a recurrence rule, a first date the rule makes,
 a `CalendarRecurrenceEnd` and the stretches it adds, and
@@ -280,6 +280,50 @@ through it, within its ending, and a store's edit of a series ending after a
 count that starts after the series' first date, an edit of an occurrence and
 the following ones or of all whose start the history lock moves later, and the
 kit's repeat from an occurrence, count through it.
+- Added the overlap booking rule to `scheduling`. A booking rule's range may
+read every entry over it, whatever its resources:
+`CalendarBookingRange.everyEntry` names one, its `readsEveryEntry` is true,
+and `CalendarBookedEntries.visit` reads it through
+`CalendarBookingReader.visitEntries`, a new member that visits nothing by
+default and that every reader of the module, both stores included,
+overrides; a store answers it from its index. `CalendarOverlapRule` is a
+booking rule over a policy's overlap answers, refusing a timed change that
+shares time with an entry the policy's `mayOverlap` refuses with a
+`CalendarScheduleOverlapRefused`, over the entries booked on the change's
+resources under `refusesOverlapsByResource` and over every entry
+otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy` list one over
+themselves in their `bookingRules`, and `CalendarEditRules` drop those and
+ask one over their policy, first, as their new `overlapRule`, wherever its
+`allowsOverlaps` is false, a host's policy included, the others being their
+new `otherBookingRules`; so `admitsBooking` and `bookingAnswerOf` now
+answer overlap refusals, an unread day of the change's times among them,
+listing the unread days a later rule names again once, and take
+`withOverlapRule: false` to ask the other rules alone, as the views and
+the kit's entry form do; a change meeting a day the reader has not read
+they answer with the `CalendarScheduleUnreadDays` alone, with no overlap
+of the days read, which the schedule check lists after it. The schedule check and `firstSlot` ask each pair
+through the overlap rule, so under `NoOverlapsPolicy`, as under the
+per-resource policy, a check through a reader that has not read a day of
+its times is refused as `CalendarScheduleUnreadDays`, before the overlaps
+it refuses on the days read, and `firstSlot` takes no slot there: Agenda's
+adds, Month's long press and `CalendarController.createOn` refuse such a
+day. The kit's entry form no
+longer shows the unread-days message under Start: after the frame it reads
+the days its check names unread and checks again as they arrive, and a Save
+meanwhile waits for them, busy, then checks again; where a read of one of
+them failed, Save sends nothing and says
+`CalendarKitLocalizations.scheduleUncheckedMessage`, "The availability
+couldn't be checked.", with a Retry that reads them again.
+`CalendarConflictReport` reports the entries that conflict: its
+`conflictsBetween` answers a `CalendarConflictQuery` of a range of days, the
+occurrences alone or with `includesPlainEntries` the plain entries too, with
+a `CalendarEntryConflict` of each timed entry on a read day that a policy's
+booking rules, the overlap rule first, refuse as it stands, an unread day
+of a rule's range among the refusals. `CalendarStoreConflictReport` is the
+default over any `CalendarEntryReader` and a policy, and a store's
+`occurrenceConflictsBetween` now answers through it: it asks every booking
+rule of its `conflictPolicy`, and under `NoOverlapsPolicy` reports pairs
+sharing no resource and occurrences booked on none.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

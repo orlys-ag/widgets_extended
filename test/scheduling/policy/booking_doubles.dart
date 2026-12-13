@@ -1,7 +1,7 @@
 /// The resource kinds the booking tests book entries on, [Stylist]s, the
 /// tests' A and B, and [Room]s; and the rules and the warning they ask:
-/// [WeeklyHoursCap], [WarnsAtNine] with its [Overtime], [CountingRule] and
-/// [ThrowingRule].
+/// [WeeklyHoursCap], [WarnsAtNine] with its [Overtime], [CountingRule],
+/// [EveryEntryRule] and [ThrowingRule].
 library;
 
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
@@ -216,6 +216,48 @@ final class RefusesAll extends CalendarBookingRule<String> {
     CalendarBookingAsk<String> ask,
     CalendarBookedEntries<String> booked,
   ) {
+    return const CalendarBookingAnswer(
+      refusals: <CalendarScheduleProblem>[CalendarScheduleRefused()],
+    );
+  }
+}
+
+/// A rule whose range is every entry over the candidate's own times
+/// ([CalendarBookingRange.everyEntry]), refusing with
+/// [CalendarScheduleRefused] where it visits a timed entry, whatever its
+/// resources, and recording the id of each entry it visits in [visited].
+/// Compared by identity.
+final class EveryEntryRule extends CalendarBookingRule<String> {
+  EveryEntryRule();
+
+  /// The id of each entry the rule visited, in the order visited, across
+  /// asks.
+  final List<String?> visited = <String?>[];
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return CalendarBookingRange.everyEntry(
+      start: ask.candidate.start,
+      end: ask.candidate.end,
+    );
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    var refused = false;
+    booked.visit((entry) {
+      visited.add(entry.id);
+      if (!entry.isAllDay) {
+        refused = true;
+      }
+      return false;
+    });
+    if (!refused) {
+      return CalendarBookingAnswer.admitted;
+    }
     return const CalendarBookingAnswer(
       refusals: <CalendarScheduleProblem>[CalendarScheduleRefused()],
     );

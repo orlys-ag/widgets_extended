@@ -1695,6 +1695,177 @@ void main() {
     }
   });
 
+  group("RV33 over the scale store each of two pointer moves of resource "
+      "0's block, of a resize of its end and of a create drag booking "
+      "resource 0 examines as many booked entries and builds as many "
+      "candidates as it does over the views' own overlap tests", () {
+    final capacity = CalendarCapacityRule<String, Stylist>(capacity: 1);
+    final cases =
+        <
+          String,
+          ({
+            CalendarEditPolicy<String> policy,
+            List<({int visits, int candidates})> moves,
+          })
+        >{
+          "the per-resource policy": (
+            policy: perStylist,
+            moves: <({int visits, int candidates})>[
+              (visits: 1, candidates: 0),
+              (visits: 1, candidates: 0),
+              (visits: 1, candidates: 0),
+              (visits: 1, candidates: 0),
+              (visits: 1, candidates: 0),
+              (visits: 1, candidates: 0),
+            ],
+          ),
+          "NoOverlapsPolicy": (
+            policy: const NoOverlapsPolicy<String>(),
+            moves: <({int visits, int candidates})>[
+              (visits: 0, candidates: 1),
+              (visits: 0, candidates: 1),
+              (visits: 0, candidates: 1),
+              (visits: 0, candidates: 1),
+              (visits: 0, candidates: 0),
+              (visits: 0, candidates: 0),
+            ],
+          ),
+          "the per-resource policy and a capacity": (
+            policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+              perStylist,
+              capacity,
+            ]),
+            moves: <({int visits, int candidates})>[
+              (visits: 2, candidates: 1),
+              (visits: 2, candidates: 1),
+              (visits: 2, candidates: 1),
+              (visits: 2, candidates: 1),
+              (visits: 2, candidates: 1),
+              (visits: 2, candidates: 1),
+            ],
+          ),
+          "NoOverlapsPolicy and a capacity": (
+            policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+              const NoOverlapsPolicy<String>(),
+              capacity,
+            ]),
+            moves: <({int visits, int candidates})>[
+              (visits: 1, candidates: 2),
+              (visits: 1, candidates: 2),
+              (visits: 0, candidates: 1),
+              (visits: 0, candidates: 1),
+              (visits: 1, candidates: 1),
+              (visits: 1, candidates: 1),
+            ],
+          ),
+        };
+    for (final MapEntry(key: name, value: expected) in cases.entries) {
+      testWidgets("under $name", (tester) async {
+        final entries = scaleEntries();
+        final moved = <({int visits, int candidates})>[];
+        Future<void> count(TestGesture gesture, Offset to) async {
+          final counts = await countedMove(tester, gesture, to);
+          moved.add((visits: counts.visits, candidates: counts.candidates));
+        }
+
+        final moveHost = BookingHost(
+          storeOf(entries),
+          day: wednesday,
+          policy: expected.policy,
+        );
+        await moveHost.pump(tester);
+        final block = blockFinder("0-2", wednesday);
+        final targets = <Offset>[
+          for (final minute in const <int>[10 * 60, 12 * 60])
+            ontoOffset(tester, block, slotRect(tester, wednesday, minute)),
+        ];
+        final move = await lift(tester, tester.getCenter(block));
+        for (final target in targets) {
+          await count(move, target);
+        }
+        await move.up();
+        await tester.pumpAndSettle();
+
+        final resizeHost = BookingHost(
+          storeOf(entries),
+          day: wednesday,
+          policy: expected.policy,
+        );
+        await resizeHost.pump(tester);
+        await select(tester, block);
+        final rect = tester.getRect(block);
+        final resize = await tester.startGesture(
+          Offset(rect.center.dx, rect.bottom - 2.0),
+        );
+        for (final minute in const <int>[9 * 60 + 15, 10 * 60]) {
+          final slot = slotRect(tester, wednesday, minute);
+          await count(resize, Offset(rect.center.dx, slot.bottom - 2.0));
+        }
+        await resize.up();
+        await tester.pumpAndSettle();
+
+        final createHost = BookingHost(
+          storeOf(entries),
+          day: wednesday,
+          policy: expected.policy,
+          createResources: <CalendarResource>{resourceZero},
+        );
+        await createHost.pump(tester);
+        final points = <Offset>[
+          for (final minute in const <int>[18 * 60, 18 * 60 + 30, 19 * 60])
+            slotRect(tester, thursday, minute).center,
+        ];
+        final create = await tester.startGesture(
+          points.first,
+          kind: PointerDeviceKind.mouse,
+        );
+        for (final point in points.skip(1)) {
+          await count(create, point);
+        }
+        await create.up();
+        await tester.pumpAndSettle();
+        expect(moved, expected.moves);
+      });
+    }
+  });
+
+  testWidgets("RV34 under a rule reading every entry a Room a block dropped "
+      "over a Room b block's time requests nothing and goes back, and one "
+      "dropped clear of it lands", (tester) async {
+    const roomA = Room("a");
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("RA", at(monday, 8), at(monday, 9), <CalendarResource>{roomA}),
+      booked("RB", at(wednesday, 10), at(wednesday, 11), <CalendarResource>{
+        const Room("b"),
+      }),
+    ]);
+    final rule = EveryEntryRule();
+    final host = BookingHost(store, policy: rule);
+    await host.pump(tester);
+    final before = tester.getRect(blockFinder("RA", monday));
+    await moveOnto(
+      tester,
+      blockFinder("RA", monday),
+      slotRect(tester, wednesday, 10 * 60),
+    );
+    // Setup sanity: the rule read Room b's block.
+    expect(rule.visited, contains("RB"));
+    expect(store.moves, isEmpty);
+    expect(host.requests, isEmpty);
+    expect(near(tester.getRect(blockFinder("RA", monday)), before), isTrue);
+    await moveOnto(
+      tester,
+      blockFinder("RA", monday),
+      slotRect(tester, wednesday, 14 * 60),
+    );
+    expect(
+      store.storedEntry("RA"),
+      booked("RA", at(wednesday, 14), at(wednesday, 15), <CalendarResource>{
+        roomA,
+      }),
+    );
+  });
+
   testWidgets("RV11 under the per-resource policy, combined with WarnsAtNine "
       "and alone, each drop gate ask builds at most one candidate and one "
       "change, each slot press at most one candidate, and each slot change "

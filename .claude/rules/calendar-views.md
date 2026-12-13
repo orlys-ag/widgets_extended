@@ -17,7 +17,10 @@ The contract of the four views and their parts. The conventions every layer foll
   `CalendarLocalizations`. It builds entry content and the loading and
   failure states through the presentation layer's builders, and takes its
   edit limits from the scheduling module's `CalendarEditPolicy` and
-  `CalendarEditRules`.
+  `CalendarEditRules`. A view tests overlaps itself, so it asks the booking
+  rules beside the overlap rule alone: it reads
+  `CalendarEditRules.otherBookingRules`, never `bookingRules`, and passes
+  `withOverlapRule: false` to `admitsBooking` and `bookingAnswerOf`.
 - **Reader calls.** A view calls a reader method that can notify, such as
   `prefetch` or `retry`, from a gesture or after the frame, never during
   build or layout. A view asks its reader for the days it shows only after
