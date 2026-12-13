@@ -1201,4 +1201,39 @@ void main() {
     await settle();
     expect(store.storedSeries("standup"), isNull);
   });
+
+  test("CSR23 an older read applies a later value's occurrence that a "
+      "write's answer moved onto days the read opens", () async {
+    final source = HeldZonedSeriesSource()..holdsSeriesWrites = true;
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    lastRead(source).answer(series: <CalendarSeries<String>>[standup]);
+    await settle();
+    store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+    final older = lastRead(source);
+    final occurrence = store.storedEntry("standup@2026-12-07")!;
+    final write = store.update(
+      occurrence.copyWith(
+        start: ny(2026, 12, 15, 9),
+        end: ny(2026, 12, 15, 10),
+      ),
+    );
+    source.heldSeriesWrites.single.complete(
+      source.storedWrite(source.seriesWrites.single),
+    );
+    await write;
+    expect(store.storedEntry("standup@2026-12-07"), isNull);
+    expect(store.storedSeries("standup")!.changes, hasLength(1));
+    older.answer(series: <CalendarSeries<String>>[standup]);
+    await settle();
+    expect(
+      <(String?, int)>[
+        for (final shown in shownOn(store, date(2026, 12, 15)))
+          (shown.id, shown.start.microsecondsSinceEpoch),
+      ],
+      <(String?, int)>[
+        ("standup@2026-12-07", ny(2026, 12, 15, 9).microsecondsSinceEpoch),
+      ],
+    );
+  });
 }

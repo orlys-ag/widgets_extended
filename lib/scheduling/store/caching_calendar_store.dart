@@ -190,8 +190,13 @@ typedef _SeriesLock = ({String named, int? sentAt});
 /// ([CachingCalendarStore._seriesAnswerOf]).
 final class _SeriesAnswer<T> {
   /// The occurrences of each series the read takes, over its days on the
-  /// store's clock, applied with its entries by the read's per-id rules.
-  final List<CalendarEntry<T>> occurrences = <CalendarEntry<T>>[];
+  /// store's clock, each with the clock of the value it comes from: the
+  /// read's send for a value the read answered, and the clock of the later
+  /// value it takes in that value's place
+  /// ([CachingCalendarStore._laterSeriesTime]). Each is applied with the
+  /// read's entries by the read's per-id rules, at that clock.
+  final List<({CalendarEntry<T> occurrence, int at})> occurrences =
+      <({CalendarEntry<T> occurrence, int at})>[];
 
   /// The records the read sets once applied, by series id: each value with
   /// the clock it is set at ([CachingCalendarStore._setRecord]).
@@ -225,6 +230,14 @@ final class _SeriesAnswer<T> {
   /// The occurrences whose read days the read leaves changed, where it
   /// contradicts a write's answer it is checked against.
   final List<CalendarEntry<T>> contradicted = <CalendarEntry<T>>[];
+
+  /// Adds [made] to [occurrences], each at the clock [at] of the value
+  /// that made it.
+  void addOccurrences(List<CalendarEntry<T>> made, int at) {
+    for (final occurrence in made) {
+      occurrences.add((occurrence: occurrence, at: at));
+    }
+  }
 }
 
 /// A write of a series on a store over a series source, from its call to
@@ -2363,6 +2376,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// so the days it covers here are left changed, to be read again; so are
   /// those with a change announced while the read was in flight.
   ///
+  /// An occurrence of a later value the read takes in place of its own
+  /// answer of a series ([_SeriesAnswer.occurrences]) is the store's own,
+  /// applied at that value's clock rather than the read's: an entry time
+  /// set after that clock keeps what the store holds, and one covering a
+  /// day a read sent after that clock filled leaves the days it covers here
+  /// changed. A stamp between the read's send and that clock, as of the
+  /// held occurrence a write's answer forgot as it moved the occurrence onto
+  /// days not yet open, does not keep the value's occurrence from them.
+  ///
   /// The answer of a write sent before the read and stored since it was
   /// sent stays, though the read may contradict it, as it can whichever of
   /// the two answers first: where the read answers the entry otherwise, or
@@ -2429,38 +2451,42 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     final answered = <String>{};
     final updated = <CalendarEntry<T>>[];
-    for (final entry in <CalendarEntry<T>>[
-      ...entries,
-      ...?seriesAnswer?.occurrences,
-    ]) {
+    // Takes [entry] as of the clock [taken]: the read's send for what the
+    // read answered, or a later value's clock for an occurrence of the
+    // value the read takes in place of its own, which is the store's own
+    // and so no answer of the source a write's answer is checked against.
+    void take(CalendarEntry<T> entry, int taken) {
       final id = entry.id!;
       answered.add(id);
       final time = _entryTimes[id];
-      if (time != null && time.at > at) {
+      if (time != null && time.at > taken) {
+        if (taken != at) {
+          return;
+        }
         if (_checksRead(time, at)) {
           final held = _index.stored(id);
           if (_differs(held, entry)) {
             _markBoth(held, entry);
           }
-          continue;
+          return;
         }
         if (time.forgottenBy == null) {
-          continue;
+          return;
         }
         final beneath = time.beneath;
         if (beneath != null && beneath.at > at) {
           if (!_checksRead(beneath, at)) {
-            continue;
+            return;
           }
           // The entry held under the write's stamp is forgotten, by a read
           // that filled its days, so only this read's entry is read again.
           if (!(_newestFillAt > at && _filledAfter(entry, at))) {
             _markBoth(null, entry);
-            continue;
+            return;
           }
         }
       }
-      if (_newestFillAt > at && _filledAfter(entry, at)) {
+      if (_newestFillAt > taken && _filledAfter(entry, taken)) {
         final first = math.max(
           CalendarDates.dayNumber(entry.start),
           read.first,
@@ -2475,12 +2501,21 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             _markDayChanged(day, record, _clock);
           }
         }
-        continue;
+        return;
       }
-      _setTime(id, at);
+      _setTime(id, taken);
       if (_differs(_index.stored(id), entry)) {
         updated.add(entry);
       }
+    }
+
+    for (final entry in entries) {
+      take(entry, at);
+    }
+    for (final (:occurrence, at: taken)
+        in seriesAnswer?.occurrences ??
+            const <({CalendarEntry<Never> occurrence, int at})>[]) {
+      take(occurrence, taken);
     }
     if (updated.isNotEmpty) {
       _index.putAll(updated);
@@ -2685,7 +2720,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             ..addAll(_heldOccurrences(id))
             ..addAll(overRead(value));
         }
-        result.occurrences.addAll(occurrences);
+        result.addOccurrences(occurrences, later.at);
         if (record == null && occurrences.isNotEmpty) {
           result.records[id] = (value: laterValue, at: later.at);
         }
@@ -2698,7 +2733,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         continue;
       }
       if (record != null && !_seriesDiffers(record.value, value)) {
-        result.occurrences.addAll(occurrences);
+        result.addOccurrences(occurrences, at);
         result.records[id] = (value: value, at: at);
         continue;
       }
@@ -2718,7 +2753,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         }
         continue;
       }
-      result.occurrences.addAll(occurrences);
+      result.addOccurrences(occurrences, at);
       result.outside[id] = outside;
       result.records[id] = (value: value, at: at);
     }
@@ -2733,7 +2768,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       taken.add(id);
       final occurrences = overRead(laterValue);
-      result.occurrences.addAll(occurrences);
+      result.addOccurrences(occurrences, later.at);
       if (later.checksRead &&
           occurrences.any((occurrence) {
             return _fillsDayOf(read, occurrence);
@@ -2868,7 +2903,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     for (final MapEntry(key: id, value: outside) in answer.outside.entries) {
       final ownIds = <String>{
-        for (final occurrence in answer.occurrences)
+        for (final (:occurrence, at: _) in answer.occurrences)
           if (occurrence.occurrenceKey?.seriesId == id) occurrence.id!,
       };
       final madeIds = <String>{};
