@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/scheduling.dart';
-import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
+import 'package:widgets_extended/scheduling/store/held_availability.dart'
     show debugHeldAvailabilityLookupCount;
 
 import '../policy/booking_doubles.dart';
