@@ -115,6 +115,16 @@ change's own times, so a day the reader has not read refuses as
 `CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` passes over, asking
 nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
 `CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
+A booking rule's `CalendarBookingRule.startLimitsOf`, null by default,
+answers the `CalendarStartLimits` it puts on the starts of the slots a
+`CalendarStartAsk` names, which it refuses whatever else it answers: a
+`notBefore` and a `notAfter` bounding the starts on every day, and `closed`
+stretches of the asked day that no slot it admits meets. The availability
+rule closes a create's day outside its availability, the window rule bounds a
+create's starts by its notice and its horizon, and, asked after a refusal,
+the capacity rule closes the stretches of the day its resource's bookings
+fill to its capacity and the buffer rule each of the day's bookings widened
+by its buffer.
 A `CalendarSlotSearch` answers a
 `CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
 one of a set of resources, or none, in the order of their starts, a free slot

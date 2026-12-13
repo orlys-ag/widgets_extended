@@ -268,11 +268,8 @@ final class CalendarBookingRange {
   ///
   /// Throws an [ArgumentError], in every build, naming `end` where [end]
   /// is not after [start].
-  CalendarBookingRange({
-    required this.start,
-    required this.end,
-    this.resources,
-  }) : readsEveryEntry = false {
+  CalendarBookingRange({required this.start, required this.end, this.resources})
+    : readsEveryEntry = false {
     _checkEnd(start, end);
   }
 
@@ -345,6 +342,115 @@ final class CalendarBookingRange {
         "${resources == null ? "" : ", over $resources"}"
         "${readsEveryEntry ? ", over every entry" : ""})";
   }
+}
+
+/// What a booking rule refuses of the starts of the slots it is asked
+/// about, whatever else it answers: every slot starting before [notBefore]
+/// or after [notAfter], on any day, and every slot of the asked day meeting
+/// a stretch of [closed], a start before the stretch's end and an end
+/// after its start. Every time is an instant on the reader's clock.
+///
+/// A rule answers it from `CalendarBookingRule.startLimitsOf`, naming only
+/// slots its `CalendarBookingRule.answerOf` refuses.
+///
+/// Compared by [notBefore] and [notAfter] as instants, null equal only to
+/// null, and by [closed] stretch by stretch in order, each start and end
+/// as an instant.
+@immutable
+final class CalendarStartLimits {
+  /// The limits of [notBefore], [notAfter] and [closed], each stretch of
+  /// [closed] held in the order given in an unmodifiable copy.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `closed` for a
+  /// stretch whose end is not after its start.
+  CalendarStartLimits({
+    this.notBefore,
+    this.notAfter,
+    Iterable<({DateTime start, DateTime end})> closed = const <Never>[],
+  }) : closed = List<({DateTime start, DateTime end})>.unmodifiable(closed) {
+    for (final stretch in this.closed) {
+      if (!stretch.end.isAfter(stretch.start)) {
+        throw ArgumentError.value(
+          stretch,
+          "closed",
+          "A closed stretch ends after its start",
+        );
+      }
+    }
+  }
+
+  /// The earliest start the rule admits on any day; null for none.
+  final DateTime? notBefore;
+
+  /// The latest start the rule admits on any day; null for none.
+  final DateTime? notAfter;
+
+  /// The stretches of the asked day no slot the rule admits meets;
+  /// unmodifiable.
+  final List<({DateTime start, DateTime end})> closed;
+
+  static bool _sameInstant(DateTime? a, DateTime? b) {
+    return a == null ? b == null : b != null && a.isAtSameMomentAs(b);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CalendarStartLimits ||
+        !_sameInstant(other.notBefore, notBefore) ||
+        !_sameInstant(other.notAfter, notAfter) ||
+        other.closed.length != closed.length) {
+      return false;
+    }
+    for (var index = 0; index < closed.length; index++) {
+      final stretch = closed[index];
+      final otherStretch = other.closed[index];
+      if (!stretch.start.isAtSameMomentAs(otherStretch.start) ||
+          !stretch.end.isAtSameMomentAs(otherStretch.end)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      notBefore?.microsecondsSinceEpoch,
+      notAfter?.microsecondsSinceEpoch,
+      Object.hashAll(<int>[
+        for (final stretch in closed) ...<int>[
+          stretch.start.microsecondsSinceEpoch,
+          stretch.end.microsecondsSinceEpoch,
+        ],
+      ]),
+    );
+  }
+
+  @override
+  String toString() {
+    return "CalendarStartLimits(notBefore: $notBefore, notAfter: $notAfter, "
+        "closed: ${<String>[for (final stretch in closed) "${stretch.start} to ${stretch.end}"]})";
+  }
+}
+
+/// The resources a booking rule's range reads: [booked], the change's,
+/// where the range names none ([named] null); [named] where the change
+/// books each of them; and otherwise a set of those of [named] the change
+/// books, built only then.
+Set<CalendarResource> bookedResourcesOf(
+  Set<CalendarResource> booked,
+  Set<CalendarResource>? named,
+) {
+  if (named == null) {
+    return booked;
+  }
+  if (booked.containsAll(named)) {
+    return named;
+  }
+  return <CalendarResource>{
+    for (final resource in named)
+      if (booked.contains(resource)) resource,
+  };
 }
 
 /// The entries booked over a booking rule's range, which the rule visits

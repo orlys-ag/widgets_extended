@@ -7,9 +7,13 @@ library;
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:widgets_extended/scheduling/dates/calendar_availability.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
+import 'package:widgets_extended/scheduling/policy/availability_rules.dart';
 import 'package:widgets_extended/scheduling/policy/booking.dart';
 import 'package:widgets_extended/scheduling/policy/booking_rules.dart';
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
@@ -17,7 +21,9 @@ import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
 import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 
+import '../zones.dart';
 import 'booking_doubles.dart';
+import 'booking_window_zone_test.dart' show todayAloneOn, tokyoNow;
 
 /// The AC1 day, a Monday after both test zones' 2026 changes.
 final DateTime day = DateTime(2026, 12, 7);
@@ -204,23 +210,75 @@ final class NoStartBeforeTwo extends CalendarBookingRule<String> {
   }
 }
 
+/// A rule of the test's own overriding none of the start limits' hooks.
+final class PlainRule extends CalendarBookingRule<String> {
+  const PlainRule();
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return null;
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    return CalendarBookingAnswer.admitted;
+  }
+}
+
+/// A recurrence rule making its first date and throwing [StateError] for
+/// every later one.
+final class ThrowsPastFirst extends CalendarRecurrenceRule {
+  const ThrowsPastFirst();
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    if (day <= first) {
+      return first;
+    }
+    throw StateError("no date past the first");
+  }
+}
+
+/// The stretches of [day], to the next day's start, outside [ranges], in
+/// order and disjoint.
+List<({DateTime start, DateTime end})> outside(
+  DateTime day,
+  List<({DateTime start, DateTime end})> ranges,
+) {
+  final dayEnd = CalendarDates.addDays(day, 1);
+  final gaps = <({DateTime start, DateTime end})>[];
+  var from = day;
+  for (final range in ranges) {
+    if (from.isBefore(range.start)) {
+      gaps.add((start: from, end: range.start));
+    }
+    from = range.end;
+  }
+  if (from.isBefore(dayEnd)) {
+    gaps.add((start: from, end: dayEnd));
+  }
+  return gaps;
+}
+
 void main() {
+  setUpAll(ensureZones);
+
   group("WT1 a walk of the AC1 day examines at most three times its "
       "bookings, as booked visits plus clearOf's yields", () {
-    for (final (name, policy, withClearOf) in <(
-      String,
-      CalendarEditPolicy<String>,
-      bool,
-    )>[
-      ("per room", const NoResourceOverlapsPolicy<String, Room>(), true),
-      ("no overlaps", const NoOverlapsPolicy<String>(), true),
-      ("capacity", CalendarCapacityRule<String, Room>(capacity: 1), true),
-      (
-        "capacity, no clearOf",
-        CalendarCapacityRule<String, Room>(capacity: 1),
-        false,
-      ),
-    ]) {
+    for (final (name, policy, withClearOf)
+        in <(String, CalendarEditPolicy<String>, bool)>[
+          ("per room", const NoResourceOverlapsPolicy<String, Room>(), true),
+          ("no overlaps", const NoOverlapsPolicy<String>(), true),
+          ("capacity", CalendarCapacityRule<String, Room>(capacity: 1), true),
+          (
+            "capacity, no clearOf",
+            CalendarCapacityRule<String, Room>(capacity: 1),
+            false,
+          ),
+        ]) {
       test("WT1 $name: the slot after the bookings, the day read once", () {
         final store = storeOf(ac1Entries());
         final shown = <CalendarEntry<String>>[
@@ -292,4 +350,417 @@ void main() {
     expect(readDay.asked, <int>[CalendarDates.dayNumber(day)]);
     expect(unreadDay.asked, <int>[CalendarDates.dayNumber(day)]);
   }, skip: true);
+
+  group("WT3 the start limits and their ask", () {
+    test("the limits keep their stretches unmodifiable, compare by their "
+        "instants, and refuse a stretch that does not end after its start", () {
+      final newYork = tz.getLocation("America/New_York");
+      final local = CalendarStartLimits(
+        notBefore: at(9),
+        notAfter: at(17),
+        closed: <({DateTime start, DateTime end})>[
+          (start: at(12), end: at(13)),
+        ],
+      );
+      final zoned = CalendarStartLimits(
+        notBefore: tz.TZDateTime.from(at(9), newYork),
+        notAfter: tz.TZDateTime.from(at(17), newYork),
+        closed: <({DateTime start, DateTime end})>[
+          (
+            start: tz.TZDateTime.from(at(12), newYork),
+            end: tz.TZDateTime.from(at(13), newYork),
+          ),
+        ],
+      );
+      expect(zoned, local);
+      expect(zoned.hashCode, local.hashCode);
+      final stretches = <({DateTime start, DateTime end})>[
+        (start: at(12), end: at(13)),
+      ];
+      expect(
+        CalendarStartLimits(
+          notBefore: at(8),
+          notAfter: at(17),
+          closed: stretches,
+        ),
+        isNot(local),
+      );
+      expect(
+        CalendarStartLimits(
+          notBefore: at(9),
+          notAfter: at(18),
+          closed: stretches,
+        ),
+        isNot(local),
+      );
+      expect(
+        CalendarStartLimits(
+          notBefore: at(9),
+          notAfter: at(17),
+          closed: <({DateTime start, DateTime end})>[
+            (start: at(12), end: at(14)),
+          ],
+        ),
+        isNot(local),
+      );
+      expect(
+        CalendarStartLimits(notAfter: at(17), closed: stretches),
+        isNot(local),
+      );
+      expect(CalendarStartLimits(), CalendarStartLimits());
+      expect(() {
+        local.closed.add((start: at(14), end: at(15)));
+      }, throwsUnsupportedError);
+      expect(
+        () {
+          return CalendarStartLimits(
+            closed: <({DateTime start, DateTime end})>[
+              (start: at(12), end: at(12)),
+            ],
+          );
+        },
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) {
+              return error.name;
+            },
+            "name",
+            "closed",
+          ),
+        ),
+      );
+    });
+
+    test("the ask compares its resources as a set and its reader by "
+        "identity", () {
+      final reader = CalendarBookingReader<String>.of(
+        const <CalendarEntry<String>>[],
+        first: day,
+        last: day,
+      );
+      final sameEntries = CalendarBookingReader<String>.of(
+        const <CalendarEntry<String>>[],
+        first: day,
+        last: day,
+      );
+      CalendarStartAsk<String> askOf(
+        Set<CalendarResource> resources,
+        CalendarBookingReader<String> reader,
+      ) {
+        return CalendarStartAsk<String>(
+          day: day,
+          resources: resources,
+          now: earlier,
+          reader: reader,
+        );
+      }
+
+      final ask = askOf(<CalendarResource>{roomA, stylistA}, reader);
+      final reordered = askOf(<CalendarResource>{stylistA, roomA}, reader);
+      expect(reordered, ask);
+      expect(reordered.hashCode, ask.hashCode);
+      expect(
+        askOf(<CalendarResource>{roomA, stylistA}, sameEntries),
+        isNot(ask),
+      );
+      expect(askOf(<CalendarResource>{roomA}, reader), isNot(ask));
+      expect(
+        CalendarStartAsk<String>(
+          day: null,
+          resources: <CalendarResource>{roomA, stylistA},
+          now: earlier,
+          reader: reader,
+        ),
+        isNot(ask),
+      );
+    });
+
+    test("a rule overriding nothing limits nothing", () {
+      expect(
+        const PlainRule().startLimitsOf(
+          CalendarStartAsk<String>(
+            day: day,
+            resources: <CalendarResource>{roomA},
+            now: earlier,
+            reader: CalendarBookingReader<String>.of(
+              const <CalendarEntry<String>>[],
+              first: day,
+              last: day,
+            ),
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test("the availability rule closes a create's day outside its "
+        "availability, across a skipped and a repeated hour, and limits "
+        "nothing for a change, after a refusal or of no day", () {
+      final hours = CalendarAvailability(
+        weekly: CalendarWeeklyHours.on(
+          CalendarWeekdaySet.all,
+          <CalendarDayHours>[
+            CalendarDayHours(30, 150),
+            CalendarDayHours(9 * 60, 17 * 60),
+          ],
+        ),
+      );
+      final rule = CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{roomA: hours},
+      );
+      for (final zone in <tz.Location>[
+        tz.getLocation("America/Havana"),
+        tz.getLocation("America/New_York"),
+      ]) {
+        for (final date in <DateTime>[
+          DateTime(2026, 3, 8),
+          DateTime(2026, 11, 1),
+        ]) {
+          final zonedDay = CalendarDates.dateOfDayNumber(
+            CalendarDates.dayNumber(date),
+            zone: zone,
+          );
+          final reader = CalendarBookingReader<String>.of(
+            const <CalendarEntry<String>>[],
+            first: zonedDay,
+            last: zonedDay,
+          );
+          final ask = CalendarStartAsk<String>(
+            day: zonedDay,
+            resources: <CalendarResource>{roomA},
+            now: earlier,
+            reader: reader,
+          );
+          final reason = "${zone.name} ${CalendarDates.isoDate(date)}";
+          final closed = outside(zonedDay, hours.rangesOn(zonedDay));
+          // Setup sanity: the availability leaves the day open in part.
+          expect(closed, isNotEmpty, reason: reason);
+          expect(
+            rule.startLimitsOf(ask),
+            CalendarStartLimits(closed: closed),
+            reason: reason,
+          );
+          final stored = booking(
+            "stored",
+            zonedDay.add(const Duration(hours: 10)),
+            zonedDay.add(const Duration(hours: 11)),
+            <CalendarResource>{roomA},
+          );
+          expect(
+            rule.startLimitsOf(
+              CalendarStartAsk<String>(
+                day: zonedDay,
+                resources: <CalendarResource>{roomA},
+                now: earlier,
+                reader: reader,
+                entry: stored,
+              ),
+            ),
+            isNull,
+            reason: reason,
+          );
+          expect(
+            rule.startLimitsOf(
+              CalendarStartAsk<String>(
+                day: zonedDay,
+                resources: <CalendarResource>{roomA},
+                now: earlier,
+                reader: reader,
+                refused: CalendarOverlapCandidate<String>(
+                  start: zonedDay,
+                  end: zonedDay.add(const Duration(minutes: 15)),
+                  resources: <CalendarResource>{roomA},
+                ),
+              ),
+            ),
+            isNull,
+            reason: reason,
+          );
+        }
+      }
+
+      final throwing = CalendarAvailabilityRule<String>(
+        resources: <CalendarResource, CalendarAvailability>{
+          roomA: CalendarAvailability(
+            weekly: CalendarWeeklyHours.on(
+              CalendarWeekdaySet.all,
+              <CalendarDayHours>[CalendarDayHours(9 * 60, 17 * 60)],
+            ),
+            repeating: <CalendarRepeatingHours>[
+              CalendarRepeatingHours(
+                rule: const ThrowsPastFirst(),
+                firstDate: DateTime(2026, 11, 30),
+                hours: <CalendarDayHours>[CalendarDayHours(18 * 60, 20 * 60)],
+              ),
+            ],
+          ),
+        },
+      );
+      final reader = CalendarBookingReader<String>.of(
+        const <CalendarEntry<String>>[],
+        first: day,
+        last: day,
+      );
+      // Setup sanity: an ask of a day past the repeating hours' first date
+      // reads the rule, which throws.
+      expect(() {
+        return throwing.startLimitsOf(
+          CalendarStartAsk<String>(
+            day: day,
+            resources: <CalendarResource>{roomA},
+            now: earlier,
+            reader: reader,
+          ),
+        );
+      }, throwsStateError);
+      expect(
+        throwing.startLimitsOf(
+          CalendarStartAsk<String>(
+            day: null,
+            resources: <CalendarResource>{roomA},
+            now: earlier,
+            reader: reader,
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test("the window rule bounds a create's starts on a day and on none "
+        "alike, and limits nothing for a change", () {
+      final now = tokyoNow();
+      final newYork = tz.getLocation("America/New_York");
+      final tokyo = tz.getLocation("Asia/Tokyo");
+      const lessOne = Duration(microseconds: 1);
+      for (final (zone, last) in <(tz.Location?, DateTime)>[
+        (newYork, tz.TZDateTime(newYork, 2026, 3, 11).subtract(lessOne)),
+        (null, tz.TZDateTime(tokyo, 2026, 3, 12).subtract(lessOne)),
+      ]) {
+        final rule = todayAloneOn(zone);
+        final today = CalendarDates.dateOfDayNumber(
+          CalendarDates.dayNumber(now.today),
+          zone: tokyo,
+        );
+        final reader = CalendarBookingReader<String>.of(
+          const <CalendarEntry<String>>[],
+          first: today,
+          last: today,
+        );
+        final expected = CalendarStartLimits(
+          notBefore: now.time,
+          notAfter: last,
+        );
+        for (final asked in <DateTime?>[today, null]) {
+          expect(
+            rule.startLimitsOf(
+              CalendarStartAsk<String>(
+                day: asked,
+                resources: <CalendarResource>{stylistA},
+                now: now,
+                reader: reader,
+              ),
+            ),
+            expected,
+            reason: "${zone?.name} $asked",
+          );
+        }
+        expect(
+          rule.startLimitsOf(
+            CalendarStartAsk<String>(
+              day: today,
+              resources: <CalendarResource>{stylistA},
+              now: now,
+              reader: reader,
+              entry: booking(
+                "stored",
+                today.add(const Duration(hours: 10)),
+                today.add(const Duration(hours: 11)),
+                <CalendarResource>{stylistA},
+              ),
+            ),
+          ),
+          isNull,
+        );
+      }
+    });
+
+    test("after a refusal the capacity rule closes the stretch the asked "
+        "day's bookings fill to its capacity, and the buffer rule each of "
+        "the day's bookings widened by its buffer within the day; before a "
+        "refusal neither limits anything", () {
+      final refused = CalendarOverlapCandidate<String>(
+        start: at(10),
+        end: at(10, 15),
+        resources: <CalendarResource>{roomA},
+      );
+      CalendarStartAsk<String> askOver(
+        List<CalendarEntry<String>> entries, {
+        required bool afterRefusal,
+      }) {
+        return CalendarStartAsk<String>(
+          day: day,
+          resources: <CalendarResource>{roomA},
+          now: earlier,
+          reader: CalendarBookingReader<String>.of(
+            entries,
+            first: CalendarDates.addDays(day, -1),
+            last: day,
+          ),
+          refused: afterRefusal ? refused : null,
+        );
+      }
+
+      final capacity = CalendarCapacityRule<String, Room>(capacity: 2);
+      final overlapping = <CalendarEntry<String>>[
+        booking("x", at(9), at(11), <CalendarResource>{roomA}),
+        booking("y", at(10), at(12), <CalendarResource>{roomA}),
+      ];
+      expect(
+        capacity.startLimitsOf(askOver(overlapping, afterRefusal: true)),
+        CalendarStartLimits(
+          closed: <({DateTime start, DateTime end})>[
+            (start: at(10), end: at(11)),
+          ],
+        ),
+      );
+      expect(
+        capacity.startLimitsOf(askOver(overlapping, afterRefusal: false)),
+        isNull,
+      );
+
+      final buffer = CalendarBufferRule<String, Room>(
+        buffer: const Duration(minutes: 15),
+      );
+      final buffered = <CalendarEntry<String>>[
+        booking(
+          "before",
+          DateTime(2026, 12, 6, 23),
+          DateTime(2026, 12, 6, 23, 55),
+          <CalendarResource>{roomA},
+        ),
+        booking("early", at(0, 5), at(1), <CalendarResource>{roomA}),
+        booking("noon", at(12), at(13), <CalendarResource>{roomA}),
+        booking(
+          "late",
+          at(23, 30),
+          DateTime(2026, 12, 8, 0, 30),
+          <CalendarResource>{roomA},
+        ),
+      ];
+      expect(
+        buffer.startLimitsOf(askOver(buffered, afterRefusal: true)),
+        CalendarStartLimits(
+          closed: <({DateTime start, DateTime end})>[
+            (start: at(0), end: at(1, 15)),
+            (start: at(11, 45), end: at(13, 15)),
+            (start: at(23, 15), end: DateTime(2026, 12, 8)),
+          ],
+        ),
+      );
+      expect(
+        buffer.startLimitsOf(askOver(buffered, afterRefusal: false)),
+        isNull,
+      );
+    });
+  });
 }

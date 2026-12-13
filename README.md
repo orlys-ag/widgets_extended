@@ -439,8 +439,13 @@ ahead, and every path that reports a change hands it to you: `CalendarMoveReques
 workspace's `onMoveWarnings`. The module ships `CalendarBufferRule`, which
 keeps a buffer between two bookings of a resource of its kind, and
 `CalendarCapacityRule`, which caps the bookings of such a resource that
-share an instant. `CalendarEditPolicy.all` joins rules with other policies,
-and `CalendarScheduleCheck` answers a schedule under them:
+share an instant. A rule may also answer `startLimitsOf`, null by default:
+the `CalendarStartLimits` it puts on the starts of the slots a
+`CalendarStartAsk` names, which it refuses whatever else it answers, a
+`notBefore` and a `notAfter` on every day and `closed` stretches of the asked
+day no slot it admits meets; it names only slots its `answerOf` refuses.
+`CalendarEditPolicy.all` joins rules with other policies, and
+`CalendarScheduleCheck` answers a schedule under them:
 
 ```dart
 const ana = Stylist("ana");

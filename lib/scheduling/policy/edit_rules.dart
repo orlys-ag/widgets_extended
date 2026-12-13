@@ -1135,30 +1135,10 @@ CalendarBookingAnswer? bookingRuleAnswerOf<T>(
     CalendarBookedEntries<T>(
       reader,
       range,
-      resources: _resourcesToRead(ask.candidate.resources, range.resources),
+      resources: bookedResourcesOf(ask.candidate.resources, range.resources),
       excludedId: excludedId,
     ),
   );
-}
-
-/// The resources a rule's range reads: [booked], the candidate's, where
-/// the range names none ([named] null); [named] where the candidate books
-/// each of them; and otherwise a set of those of [named] the candidate
-/// books, built only then.
-Set<CalendarResource> _resourcesToRead(
-  Set<CalendarResource> booked,
-  Set<CalendarResource>? named,
-) {
-  if (named == null) {
-    return booked;
-  }
-  if (booked.containsAll(named)) {
-    return named;
-  }
-  return <CalendarResource>{
-    for (final resource in named)
-      if (booked.contains(resource)) resource,
-  };
 }
 
 /// The first slot [rules] give from [start] alone, as

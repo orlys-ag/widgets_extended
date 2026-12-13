@@ -348,6 +348,7 @@ void main() {
           "CalendarBookingReader",
           "CalendarScheduleUnreadDays",
           "CalendarScheduleWarning",
+          "CalendarStartLimits",
         },
         "lib/scheduling/policy/booking_rules.dart": <String>{
           "CalendarBufferRule",
@@ -364,6 +365,7 @@ void main() {
           "CalendarOverlapCandidate",
           "CalendarOverlapRule",
           "CalendarResizeEdges",
+          "CalendarStartAsk",
           "DayLimitPolicy",
           "NoOverlapsPolicy",
           "NoResourceOverlapsPolicy",
@@ -1117,8 +1119,9 @@ void main() {
   });
 
   test("SY16 the barrel shows the resources, the per-resource policy, the "
-      "booking rules, their reader, ranges, answers and warnings, and the "
-      "refusals of the shipped rules and of unread days", () {
+      "booking rules, their reader, ranges, answers and warnings, their "
+      "start limits and the ask of them, and the refusals of the shipped "
+      "rules and of unread days", () {
     schedulingFiles();
     final shown = <String>{
       for (final export in exportsOf(
@@ -1144,6 +1147,8 @@ void main() {
       "CalendarScheduleUnreadDays",
       "CalendarScheduleBufferRefused",
       "CalendarScheduleCapacityRefused",
+      "CalendarStartLimits",
+      "CalendarStartAsk",
     ];
     expect(<String>[
       for (final name in booking)
@@ -1229,6 +1234,10 @@ void main() {
       (
         path: "lib/scheduling/policy/availability_rules.dart",
         name: "CalendarBookingWindow",
+      ),
+      (
+        path: "lib/scheduling/policy/booking.dart",
+        name: "CalendarStartLimits",
       ),
       (
         path: "lib/scheduling/store/calendar_slot_search.dart",
@@ -1599,5 +1608,5 @@ void main() {
       ],
       isEmpty,
     );
-  }, skip: true);
+  });
 }

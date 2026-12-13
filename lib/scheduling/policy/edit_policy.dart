@@ -914,6 +914,110 @@ final class CalendarBookingAsk<T> {
   }
 }
 
+/// What a booking rule's start limits are asked of
+/// ([CalendarBookingRule.startLimitsOf]): the slots of [day] booking
+/// [resources] that change [entry], or create one where it is null, at
+/// [now], read through [reader] less the entry [excludedId]; or, with no
+/// [day], the bounds on every day alone. A later release tells a rule more
+/// as a field of it.
+///
+/// Compared by [day] as an instant, null equal only to null, [resources]
+/// as a set, [now], [entry], [excludedId] and [refused] by `==`, and
+/// [reader] by identity.
+@immutable
+final class CalendarStartAsk<T> {
+  /// The ask about the slots of [day] booking [resources] at [now], read
+  /// through [reader]; each held as given.
+  const CalendarStartAsk({
+    required this.day,
+    required this.resources,
+    required this.now,
+    required this.reader,
+    this.entry,
+    this.excludedId,
+    this.refused,
+  });
+
+  /// The civil day whose slots are asked about, a day start on the
+  /// reader's clock; or null for an ask of the bounds on every day alone,
+  /// [CalendarStartLimits.notBefore] and [CalendarStartLimits.notAfter].
+  final DateTime? day;
+
+  /// What each slot books, held as given.
+  final Set<CalendarResource> resources;
+
+  /// The time the rules are asked at.
+  final CalendarNow now;
+
+  /// The reader the asker reads through.
+  final CalendarBookingReader<T> reader;
+
+  /// The stored entry each slot changes; null for a create.
+  final CalendarEntry<T>? entry;
+
+  /// The stored entry every read leaves out.
+  final String? excludedId;
+
+  /// The candidate of a slot whose ask this rule's
+  /// [CalendarBookingRule.answerOf] refused, where the asker asks after that
+  /// refusal; null in every other ask.
+  final CalendarOverlapCandidate<T>? refused;
+
+  /// The entries booked over [range] as the booking path hands
+  /// [CalendarBookingRule.answerOf] them: on those of [resources] the range
+  /// names, all of them where it names none, or every entry for a range over
+  /// every entry ([CalendarBookingRange.everyEntry]), the entry [excludedId]
+  /// names left out. It tests no day.
+  CalendarBookedEntries<T> bookedOver(CalendarBookingRange range) {
+    return CalendarBookedEntries<T>(
+      reader,
+      range,
+      resources: bookedResourcesOf(resources, range.resources),
+      excludedId: excludedId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CalendarStartAsk<T>) {
+      return false;
+    }
+    final day = this.day;
+    final otherDay = other.day;
+    return (day == null
+            ? otherDay == null
+            : otherDay != null && day.isAtSameMomentAs(otherDay)) &&
+        setEquals(other.resources, resources) &&
+        other.now == now &&
+        identical(other.reader, reader) &&
+        other.entry == entry &&
+        other.excludedId == excludedId &&
+        other.refused == refused;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      day?.microsecondsSinceEpoch,
+      Object.hashAllUnordered(resources),
+      now,
+      identityHashCode(reader),
+      entry,
+      excludedId,
+      refused,
+    );
+  }
+
+  @override
+  String toString() {
+    final day = this.day;
+    return "CalendarStartAsk("
+        "${day == null ? "no day" : CalendarDates.isoDate(day)}, $resources, "
+        "$now, ${entry ?? "a create"}"
+        "${refused == null ? "" : ", refused $refused"})";
+  }
+}
+
 /// A policy that limits bookings through one range hook: around each timed
 /// change or create it names a range ([rangeOf]), and answers from the
 /// entries booked on the change's resources over it ([answerOf]), with
@@ -980,6 +1084,19 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
     CalendarBookingAsk<T> ask,
     CalendarBookedEntries<T> booked,
   );
+
+  /// The limits this rule puts on the starts of the slots [ask] names,
+  /// which it refuses whatever else it answers; null, the default, limits
+  /// nothing.
+  ///
+  /// The answer names only slots [answerOf] refuses.
+  /// [CalendarStartLimits.notBefore] and [CalendarStartLimits.notAfter]
+  /// bound the starts on every day, so a rule answers them alike whatever
+  /// the ask's day and entries, and a bound that depends on the day or its
+  /// entries is a stretch of [CalendarStartLimits.closed].
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    return null;
+  }
 }
 
 /// The booking rule of a [policy]'s overlap answers: it refuses a timed

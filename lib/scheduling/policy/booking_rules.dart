@@ -3,19 +3,19 @@
 /// bookings, [CalendarCapacityRule], with their refusals.
 library;
 
+import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
 import 'booking.dart';
 import 'edit_policy.dart';
 import 'schedule_problem.dart';
 
-/// The resources of kind [R] that [candidate] books, or null where it books
-/// no other kind, so a range over them reads all of the candidate's; an
-/// empty set where it books none of [R].
-Set<CalendarResource>? _resourcesOfKind<T, R extends CalendarResource>(
-  CalendarOverlapCandidate<T> candidate,
+/// The resources of kind [R] of [resources], a change's, or null where they
+/// hold no other kind, so a range over them reads all of the change's; an
+/// empty set where they hold none of [R].
+Set<CalendarResource>? _resourcesOfKind<R extends CalendarResource>(
+  Set<CalendarResource> resources,
 ) {
-  final resources = candidate.resources;
   var all = true;
   var any = false;
   for (final resource in resources) {
@@ -35,6 +35,39 @@ Set<CalendarResource>? _resourcesOfKind<T, R extends CalendarResource>(
     for (final resource in resources)
       if (resource is R) resource,
   };
+}
+
+/// The timed entries [ask] shows booked on its resources of kind [R] over
+/// its day, from the day's start to the next day's, through one
+/// [CalendarStartAsk.bookedOver]; null where the ask names no day or books
+/// no resource of [R].
+List<CalendarEntry<T>>? _timedOnDayOf<T, R extends CalendarResource>(
+  CalendarStartAsk<T> ask,
+) {
+  final day = ask.day;
+  if (day == null) {
+    return null;
+  }
+  final resources = _resourcesOfKind<R>(ask.resources);
+  if (resources != null && resources.isEmpty) {
+    return null;
+  }
+  final timed = <CalendarEntry<T>>[];
+  ask
+      .bookedOver(
+        CalendarBookingRange(
+          start: day,
+          end: CalendarDates.addDays(day, 1),
+          resources: resources,
+        ),
+      )
+      .visit((entry) {
+        if (!entry.isAllDay) {
+          timed.add(entry);
+        }
+        return false;
+      });
+  return timed;
 }
 
 /// A rule that keeps a [buffer] between two bookings of each resource of
@@ -64,7 +97,7 @@ final class CalendarBufferRule<T, R extends CalendarResource>
   @override
   CalendarBookingRange? rangeOf(CalendarBookingAsk<T> ask) {
     final candidate = ask.candidate;
-    final resources = _resourcesOfKind<T, R>(candidate);
+    final resources = _resourcesOfKind<R>(candidate.resources);
     if (resources != null && resources.isEmpty) {
       return null;
     }
@@ -106,6 +139,43 @@ final class CalendarBufferRule<T, R extends CalendarResource>
     return CalendarBookingAnswer(
       refusals: List<CalendarScheduleProblem>.unmodifiable(found),
     );
+  }
+
+  /// Asked after a refusal ([CalendarStartAsk.refused]) of a slot of
+  /// [CalendarStartAsk.day]: each timed entry the ask's reader shows
+  /// booked on one of its resources of [R] with a part in that day, widened
+  /// by [buffer] on both sides and clipped to the day, as [answerOf]
+  /// refuses a change whose widened times meet such an entry. It reads the
+  /// day's bookings alone, so an entry of another day whose buffer reaches
+  /// into it closes nothing. Null before a refusal, for an ask of no day,
+  /// and where the ask books no resource of [R].
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    final day = ask.day;
+    if (day == null || ask.refused == null) {
+      return null;
+    }
+    final timed = _timedOnDayOf<T, R>(ask);
+    if (timed == null) {
+      return null;
+    }
+    final dayEnd = CalendarDates.addDays(day, 1);
+    final closed = <({DateTime start, DateTime end})>[];
+    for (final entry in timed) {
+      if (!ask.resources.any((resource) {
+        return resource is R && entry.resources.contains(resource);
+      })) {
+        continue;
+      }
+      final widenedStart = entry.start.subtract(buffer);
+      final widenedEnd = entry.end.add(buffer);
+      final start = widenedStart.isBefore(day) ? day : widenedStart;
+      final end = widenedEnd.isAfter(dayEnd) ? dayEnd : widenedEnd;
+      if (end.isAfter(start)) {
+        closed.add((start: start, end: end));
+      }
+    }
+    return CalendarStartLimits(closed: closed);
   }
 
   @override
@@ -157,7 +227,7 @@ final class CalendarCapacityRule<T, R extends CalendarResource>
   @override
   CalendarBookingRange? rangeOf(CalendarBookingAsk<T> ask) {
     final candidate = ask.candidate;
-    final resources = _resourcesOfKind<T, R>(candidate);
+    final resources = _resourcesOfKind<R>(candidate.resources);
     if (resources != null && resources.isEmpty) {
       return null;
     }
@@ -237,6 +307,83 @@ final class CalendarCapacityRule<T, R extends CalendarResource>
     return CalendarBookingAnswer(
       refusals: List<CalendarScheduleProblem>.unmodifiable(found),
     );
+  }
+
+  /// Asked after a refusal ([CalendarStartAsk.refused]) of a slot of
+  /// [CalendarStartAsk.day]: for each of the ask's resources of [R], the
+  /// stretches of that day in which the timed entries the ask's reader
+  /// shows booked on it already share an instant [capacity] at a time, from
+  /// one sweep of their starts and ends clipped to the day, as [answerOf]
+  /// refuses a change meeting such an instant. It reads the day's bookings
+  /// alone. Null before a refusal, for an ask of no day, and where the ask
+  /// books no resource of [R].
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    final day = ask.day;
+    if (day == null || ask.refused == null) {
+      return null;
+    }
+    final timed = _timedOnDayOf<T, R>(ask);
+    if (timed == null) {
+      return null;
+    }
+    final dayEnd = CalendarDates.addDays(day, 1);
+    final from = day.microsecondsSinceEpoch;
+    final to = dayEnd.microsecondsSinceEpoch;
+    final closed = <({DateTime start, DateTime end})>[];
+    // Each instant an entry starts or ends at within the day, an end
+    // ordered before a start at the same instant, as ends are exclusive.
+    final edges = <({int at, int step, DateTime time})>[];
+    for (final resource in ask.resources) {
+      if (resource is! R) {
+        continue;
+      }
+      edges.clear();
+      for (final entry in timed) {
+        if (!entry.resources.contains(resource)) {
+          continue;
+        }
+        final start = entry.start.microsecondsSinceEpoch;
+        final end = entry.end.microsecondsSinceEpoch;
+        edges.add(
+          start < from
+              ? (at: from, step: 1, time: day)
+              : (at: start, step: 1, time: entry.start),
+        );
+        edges.add(
+          end > to
+              ? (at: to, step: -1, time: dayEnd)
+              : (at: end, step: -1, time: entry.end),
+        );
+      }
+      if (edges.length < 2 * capacity) {
+        continue;
+      }
+      edges.sort((a, b) {
+        final byTime = a.at.compareTo(b.at);
+        return byTime != 0 ? byTime : a.step.compareTo(b.step);
+      });
+      var shared = 0;
+      ({int at, int step, DateTime time})? opened;
+      for (var index = 0; index < edges.length; index++) {
+        final edge = edges[index];
+        shared += edge.step;
+        // The count from [edge] to the next edge's instant, once every edge
+        // at [edge]'s instant is taken.
+        if (index + 1 < edges.length && edges[index + 1].at == edge.at) {
+          continue;
+        }
+        if (shared >= capacity) {
+          opened ??= edge;
+        } else if (opened != null) {
+          if (edge.at > opened.at) {
+            closed.add((start: opened.time, end: edge.time));
+          }
+          opened = null;
+        }
+      }
+    }
+    return CalendarStartLimits(closed: closed);
   }
 
   @override
