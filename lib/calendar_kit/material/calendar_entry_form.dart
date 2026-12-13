@@ -2194,77 +2194,97 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// widget's store and zone as they then are. Where the check names no
   /// run, it shows the check, drops the refused messages, sets [_saving] to
   /// [saving], and answers the check and its times on the store's clock.
+  /// A throw of a pass, the host's rules and fields among what it runs, or
+  /// of a read clears [_saving] before it goes on.
   Future<
     ({CalendarScheduleCheck<T> check, ({DateTime start, DateTime end}) times})?
   >
   _validated({required bool saving}) async {
     while (true) {
-      final check = _checkNow();
-      final runs = _checkedRuns;
-      final store = widget.store;
-      final times = check.schedule.timesOn(store.zone);
-      // A refused overlap has no field's message, so the check's own
-      // problems stop the send too.
-      if (_title.text.trim().isEmpty ||
-          _fields.validate().isNotEmpty ||
-          _scheduleMessagesFor(check).isNotEmpty ||
-          _namesOtherThanUnreadDays(check) ||
-          times == null) {
+      final ({
+        Completer<void> done,
+        Location? zone,
+        List<({DateTime first, DateTime last})> runs,
+      })
+      wait;
+      try {
+        final check = _checkNow();
+        final runs = _checkedRuns;
+        final store = widget.store;
+        final times = check.schedule.timesOn(store.zone);
+        // A refused overlap has no field's message, so the check's own
+        // problems stop the send too.
+        if (_title.text.trim().isEmpty ||
+            _fields.validate().isNotEmpty ||
+            _scheduleMessagesFor(check).isNotEmpty ||
+            _namesOtherThanUnreadDays(check) ||
+            times == null) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = false;
+            _saveFailed = true;
+            _dropRefusals();
+          });
+          _revealFirstErrorAfterFrame();
+          return null;
+        }
+        if (runs.isEmpty) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = saving;
+            _dropRefusals();
+          });
+          return (check: check, times: (start: times.start, end: times.end));
+        }
+        final unchecked = <({DateTime first, DateTime last})>[
+          for (final run in runs)
+            if (run.status != CalendarLoadStatus.loading)
+              (first: run.first, last: run.last),
+        ];
+        if (unchecked.isNotEmpty) {
+          setState(() {
+            _scheduleCheck = check;
+            _liveMessages = null;
+            _saving = false;
+            _dropRefusals();
+            _message = _strings.scheduleUncheckedMessage;
+            _retryRuns = unchecked;
+          });
+          return null;
+        }
+        wait = (
+          done: Completer<void>(),
+          zone: store.zone,
+          runs: <({DateTime first, DateTime last})>[
+            for (final run in runs) (first: run.first, last: run.last),
+          ],
+        );
         setState(() {
           _scheduleCheck = check;
           _liveMessages = null;
-          _saving = false;
-          _saveFailed = true;
+          _saving = true;
           _dropRefusals();
         });
-        _revealFirstErrorAfterFrame();
-        return null;
-      }
-      if (runs.isEmpty) {
-        setState(() {
-          _scheduleCheck = check;
-          _liveMessages = null;
-          _saving = saving;
-          _dropRefusals();
-        });
-        return (check: check, times: (start: times.start, end: times.end));
-      }
-      final unchecked = <({DateTime first, DateTime last})>[
-        for (final run in runs)
-          if (run.status != CalendarLoadStatus.loading)
-            (first: run.first, last: run.last),
-      ];
-      if (unchecked.isNotEmpty) {
-        setState(() {
-          _scheduleCheck = check;
-          _liveMessages = null;
-          _saving = false;
-          _dropRefusals();
-          _message = _strings.scheduleUncheckedMessage;
-          _retryRuns = unchecked;
-        });
-        return null;
-      }
-      final wait = (
-        done: Completer<void>(),
-        zone: store.zone,
-        runs: <({DateTime first, DateTime last})>[
-          for (final run in runs) (first: run.first, last: run.last),
-        ],
-      );
-      setState(() {
-        _scheduleCheck = check;
-        _liveMessages = null;
-        _saving = true;
-        _dropRefusals();
-      });
-      _readWait = wait;
-      for (final run in wait.runs) {
-        store.prefetch(run.first, run.last);
-      }
-      // A read answered within its prefetch may have ended the wait.
-      if (identical(_readWait, wait) && _readWaitOver(wait)) {
-        _endReadWait();
+        _readWait = wait;
+        for (final run in wait.runs) {
+          store.prefetch(run.first, run.last);
+        }
+        // A read answered within its prefetch may have ended the wait.
+        if (identical(_readWait, wait) && _readWaitOver(wait)) {
+          _endReadWait();
+        }
+      } on Object {
+        // A pass after a wait, or a prefetch, runs host code while
+        // [_saving] is set: no throw of it leaves the form busy.
+        _readWait = null;
+        if (_saving && mounted) {
+          setState(() {
+            _saving = false;
+          });
+        }
+        rethrow;
       }
       await wait.done.future;
       if (!mounted) {
@@ -2360,18 +2380,23 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// occurrences the change reaches, among the scopes the store writes as
   /// asked ([calendarKitEditScopesOf]); then validates again and sends
   /// through [calendarKitWriteOccurrence], once the occurrence, its series
-  /// and the picked scope are read again. A picked repeat that differs
+  /// and the picked scope are read again. Each validation may wait on reads
+  /// ([_validated]), so the series and the scopes are read of, and the
+  /// write sent to, the store the widget holds as the validation before
+  /// them answered. A picked repeat that differs
   /// from the one Save would leave is sent as the rule and ending from this
   /// occurrence on. Sends nothing where the store holds the series or the
   /// occurrence no longer, the scope is no longer offered, or the repeat
   /// may no longer change.
   Future<void> _saveOccurrence(CalendarOccurrenceKey key) async {
-    final store = widget.store;
     final id = _entry.id!;
     final first = await _validated(saving: false);
     if (first == null || !mounted) {
       return;
     }
+    // A validation that waited on reads checked the store the widget holds
+    // as it answered, which may be another than the one Save began on.
+    final store = widget.store;
     final series = store.storedSeries(key.seriesId);
     final shown = store.storedEntry(id);
     if (series == null || shown == null) {
@@ -2401,10 +2426,11 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     if (valid == null) {
       return;
     }
+    final checked = widget.store;
     return _sendWhileSaving(() async {
       final now = _now();
-      final heldSeries = store.storedSeries(key.seriesId);
-      final heldShown = store.storedEntry(id);
+      final heldSeries = checked.storedSeries(key.seriesId);
+      final heldShown = checked.storedEntry(id);
       if (heldSeries == null || heldShown == null) {
         _sendNothing(_strings.saveFailedMessage);
         return null;
@@ -2425,7 +2451,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         return null;
       }
       return calendarKitWriteOccurrence(
-        store,
+        checked,
         shown: heldShown,
         edited: draft,
         scope: scope,
