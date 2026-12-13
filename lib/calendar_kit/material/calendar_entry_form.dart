@@ -953,8 +953,9 @@ CalendarNow _clockNow() {
 /// store that moves the entries over the schedule's days, the store's zone,
 /// its hours or whether a day the last check named unread is read or its
 /// read failed, or at every change of the store where the policy holds
-/// booking rules ([CalendarEditPolicy.bookingRules]), at the start of each
-/// minute, after a refused write and at a change of the entry's kind. The
+/// booking rules beside the overlap rule
+/// ([CalendarEditRules.otherBookingRules]), at the start of each minute,
+/// after a refused write and at a change of the entry's kind. The
 /// start's and the end's messages follow
 /// the check from the opening ([scheduleMessagesOf], then
 /// [CalendarEntryFormFields.scheduleMessagesOf]), but for the days it
@@ -1571,11 +1572,12 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   }
 
   /// Whether a change of the store may move the check's answers: where the
-  /// policy holds booking rules, whose ranges reach past the schedule's
-  /// days, always; otherwise where it moves what the check or the build
-  /// reads of the store ([_storeMoved]).
+  /// policy holds booking rules beside the overlap rule
+  /// ([CalendarEditRules.otherBookingRules]), whose ranges reach past the
+  /// schedule's days, always; otherwise where it moves what the check or
+  /// the build reads of the store ([_storeMoved]).
   bool _storeAsksAgain() {
-    return _rules.bookingRules.isNotEmpty || _storeMoved();
+    return _rules.otherBookingRules.isNotEmpty || _storeMoved();
   }
 
   /// Checks the schedule again where the change may move its answers

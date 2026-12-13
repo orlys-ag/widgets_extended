@@ -18,7 +18,14 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   built-in policy answers const lists.
 - **The overlap rule** decides whether two entries share time. It is the
   statics of `NoOverlapsPolicy`: `timesOverlap`, `rangeSharesTime` and
-  `entriesShareTime`.
+  `entriesShareTime`. `CalendarOverlapRule` is the booking rule over a
+  policy's overlap answers, read once when it is made: it refuses a timed
+  change sharing time with an entry the policy's `mayOverlap` refuses, one
+  `CalendarScheduleOverlapRefused` per such entry, and its range is the
+  change's own times, over the change's resources under
+  `refusesOverlapsByResource`, none where the change books none, and over
+  every entry otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy`
+  surface one over themselves among their `bookingRules`.
 - **Combined policies.** `CalendarEditPolicy.all` allows only what each of
   its policies allows: its refusals of a change are those of the first of
   its policies that refuses, and each other answer is the strictest of
@@ -44,7 +51,7 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   `CalendarBookedEntries` visits in place, the changed entry left out; it
   is never asked of an all-day change. A policy's `bookingRules` surface
   its rules, which `CalendarEditPolicy.all` joins in order. The module ships
-  `CalendarBufferRule`, `CalendarCapacityRule`,
+  `CalendarOverlapRule`, `CalendarBufferRule`, `CalendarCapacityRule`,
   `CalendarAvailabilityRule` and `CalendarBookingWindowRule`.
 - **Availability and booking windows.** `CalendarAvailabilityRule` holds
   each resource's `CalendarAvailability` and, where given, the calendar's,
@@ -91,8 +98,17 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   `refusesOverlapsByResource`, once, when made. They answer whether the
   hours and the policy admit a change's times, where the day limit holds a
   range, and which slot a create booking a set of resources takes. They
-  read the policy's `bookingRules` once too, and ask them through
-  `admitsBooking` and `bookingAnswerOf`, and in `firstSlot` only where told
+  read the policy's `bookingRules` once too, and join them: they drop every
+  `CalendarOverlapRule` among them and, where `allowsOverlaps` is false,
+  ask one over the policy itself first, their `overlapRule`, made of the
+  answers they read, so a combined policy's overlap rules join into one and
+  a policy that answers the overlap questions itself is asked them through
+  it; the rest are their `otherBookingRules`. `admitsBooking` and
+  `bookingAnswerOf` ask the overlap rule, then the others in order, through
+  one internal booking path, listing another rule's
+  `CalendarScheduleUnreadDays` equal to the overlap rule's once; with
+  `withOverlapRule: false` they ask the others alone, as a caller that
+  tests overlaps itself does. `firstSlot` asks the others only where told
   the time. `rulesWithoutBookingWindows`, internal to the module, makes
   of rules the same rules less the `CalendarBookingWindowRule`s of their
   booking rules, every other booking rule kept in order, which a caching

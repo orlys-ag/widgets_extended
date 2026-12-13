@@ -165,15 +165,18 @@ final class CalendarScheduleCheck<T> {
   /// booking rule's range over them is refused; then each refused overlap,
   /// of the entries it has read; then,
   /// for a timed schedule where [timesChecked], the refusals of the rules'
-  /// booking rules ([CalendarEditRules.bookingAnswerOf]) in their order,
-  /// read through [booked], or with none through a
+  /// booking rules beside their overlap rule
+  /// ([CalendarEditRules.otherBookingRules]) in their order, asked as
+  /// [CalendarEditRules.bookingAnswerOf] asks them with
+  /// `withOverlapRule: false`, read through [booked], or with none through a
   /// [CalendarBookingReader.of] of the others holding the days from the
   /// schedule's start day to its last, less a [CalendarScheduleUnreadDays]
   /// equal to one before it, which names the same unread days. Empty where
   /// it is admitted. Unmodifiable.
   late final List<CalendarScheduleProblem> problems;
 
-  /// The warnings the rules' booking rules answer for a timed schedule
+  /// The warnings the rules' booking rules beside their overlap rule
+  /// ([CalendarEditRules.otherBookingRules]) answer for a timed schedule
   /// where [timesChecked], in their order, beside [problems]
   /// ([CalendarEditRules.bookingAnswerOf]); none otherwise. A warning
   /// refuses nothing. Unmodifiable.
@@ -574,7 +577,7 @@ final class CalendarScheduleCheck<T> {
         }
       }
     }
-    if (!isAllDay && rules.bookingRules.isNotEmpty) {
+    if (!isAllDay && rules.otherBookingRules.isNotEmpty) {
       final reader =
           booked ??
           CalendarBookingReader<T>.of(
@@ -584,7 +587,12 @@ final class CalendarScheduleCheck<T> {
               CalendarDates.lastDayNumberOf(times.start, times.end),
             ),
           );
-      final answer = rules.bookingAnswerOf(candidateOfTimes(), reader, now);
+      final answer = rules.bookingAnswerOf(
+        candidateOfTimes(),
+        reader,
+        now,
+        withOverlapRule: false,
+      );
       for (final refusal in answer.refusals) {
         // The days the reader has not read are one fact, whichever asks.
         if (refusal is CalendarScheduleUnreadDays && found.contains(refusal)) {

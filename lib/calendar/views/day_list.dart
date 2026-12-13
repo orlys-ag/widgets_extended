@@ -1418,16 +1418,16 @@ class _DayListState<T> extends State<DayList<T>> {
   /// Follows the store for its zone, and under booking rules for their
   /// answers: the rows read the store through their own listeners. A new
   /// zone builds the list again on the zone's clock ([_takeZone]). Where
-  /// the policy holds booking rules ([CalendarEditRules.bookingRules]), the
-  /// rows that show an answer ask again through [_calendarNow], as a
-  /// rule's range can pass a gap's day, which a row's own reads of its day
-  /// do not follow.
+  /// the policy holds booking rules beside the overlap rule
+  /// ([CalendarEditRules.otherBookingRules]), the rows that show an answer
+  /// ask again through [_calendarNow], as a rule's range can pass a gap's
+  /// day, which a row's own reads of its day do not follow.
   void _handleStore() {
     if (widget.store.zone != _zone) {
       setState(_takeZone);
       return;
     }
-    if (_rules.bookingRules.isNotEmpty) {
+    if (_rules.otherBookingRules.isNotEmpty) {
       _calendarNow.askAgain(_calendarNow.value);
     }
   }
@@ -2217,7 +2217,7 @@ class _DayListState<T> extends State<DayList<T>> {
               final resources = widget.createResources;
               final rules = _rules;
               var warnings = const <CalendarScheduleWarning>[];
-              if (rules.bookingRules.isNotEmpty) {
+              if (rules.otherBookingRules.isNotEmpty) {
                 final answer = rules.bookingAnswerOf(
                   CalendarOverlapCandidate<T>(
                     start: add.start,
@@ -2226,6 +2226,7 @@ class _DayListState<T> extends State<DayList<T>> {
                   ),
                   widget.store,
                   _calendarNow.value,
+                  withOverlapRule: false,
                 );
                 if (answer.refuses) {
                   widget.onCreateRefused?.call(

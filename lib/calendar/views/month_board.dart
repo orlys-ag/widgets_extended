@@ -1690,9 +1690,11 @@ class _MonthBoardState<T> extends State<MonthBoard<T>>
   /// reports their refusal through [MonthBoard.onCreateRefused] and marks
   /// nothing; otherwise it reports the create through
   /// [MonthBoard.onCreateRange], with those resources and, for a slot, the
-  /// warnings the rules' booking rules answer for it
-  /// ([CalendarEditRules.bookingAnswerOf]), and marks [day] while that
-  /// create runs. A throw of the rules' answer ends the press uncaught.
+  /// warnings the rules' booking rules beside the overlap rule
+  /// ([CalendarEditRules.otherBookingRules]) answer for it
+  /// ([CalendarEditRules.bookingAnswerOf] with `withOverlapRule: false`),
+  /// and marks [day] while that create runs. A throw of the rules' answer
+  /// ends the press uncaught.
   void _createOnDay(DateTime day, Rect globalRect) {
     final takeRules = widget.takeRules;
     if (!widget.editable || takeRules == null || _pinch.pinched.value) {

@@ -408,7 +408,14 @@ final class Room extends CalendarResource {
 entries that share time only where they share a resource of the kind its
 second type argument names, or of any kind where you give none, so an entry
 booked on no resource conflicts with nothing; `NoOverlapsPolicy` still
-refuses every overlap, whatever the resources. `CalendarView`'s
+refuses every overlap, whatever the resources. Each lists a
+`CalendarOverlapRule`, a booking rule over the policy's overlap answers,
+in its `bookingRules`, and the edit rules ask one over their policy, first
+among their booking rules, so `admitsBooking` and `bookingAnswerOf` refuse
+a timed change sharing time with an entry the policy refuses, with a
+`CalendarScheduleOverlapRefused` naming it; code that tests overlaps
+itself, as the views do, passes `withOverlapRule: false` to ask the other
+rules, `otherBookingRules`, alone. `CalendarView`'s
 `createResources` names the resources each create the calendar reports
 books: its create gestures, Agenda's add buttons and
 `CalendarController.createOn` test their slots as booking them, and report

@@ -1609,11 +1609,13 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return _rules.allowsOverlaps;
   }
 
-  /// Whether [_policy] holds booking rules ([CalendarEditRules.bookingRules]),
-  /// which the grid asks at each timed gate, crossing, slot test, range
-  /// test and report, on a branch of their own after any overlap test.
+  /// Whether [_policy] holds booking rules beside the overlap rule
+  /// ([CalendarEditRules.otherBookingRules]), which the grid asks at each
+  /// timed gate, crossing, slot test, range test and report, on a branch of
+  /// their own after any overlap test, with `withOverlapRule: false`: the
+  /// grid's own overlap tests answer the overlap rule's question.
   bool get _hasRules {
-    return _rules.bookingRules.isNotEmpty;
+    return _rules.otherBookingRules.isNotEmpty;
   }
 
   /// [_policy]'s [CalendarEditPolicy.refusesOverlapsByResource], as the
@@ -3683,6 +3685,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       _candidateFor(start, end, entry, null),
       _booked,
       _calendarNow,
+      withOverlapRule: false,
     );
   }
 
@@ -4363,6 +4366,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           _candidateFor(requested.start, requested.end, stored, null),
           _booked,
           _calendarNow,
+          withOverlapRule: false,
         );
       } catch (exception, stack) {
         _reportPolicyThrow(exception, stack);
@@ -5408,6 +5412,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
           _candidateFor(start, end, null, resources),
           _booked,
           _calendarNow,
+          withOverlapRule: false,
         );
   }
 
@@ -6171,6 +6176,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       _candidateFor(tested.start, tested.end, null, widget.createResources),
       _booked,
       _calendarNow,
+      withOverlapRule: false,
     );
   }
 
@@ -6495,6 +6501,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
         _candidateFor(created.start, created.end, null, widget.createResources),
         _booked,
         _calendarNow,
+        withOverlapRule: false,
       );
       if (answer.refuses) {
         _refuseRange(created);
@@ -6653,6 +6660,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       _candidateFor(slot.start, slot.end, null, widget.createResources),
       _booked,
       _calendarNow,
+      withOverlapRule: false,
     );
   }
 

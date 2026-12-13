@@ -118,6 +118,7 @@ export 'policy/edit_policy.dart'
         CalendarEditPolicy,
         CalendarNow,
         CalendarOverlapCandidate,
+        CalendarOverlapRule,
         CalendarResizeEdges,
         DayLimitPolicy,
         NoOverlapsPolicy,

@@ -513,6 +513,9 @@ void main() {
     final first = WarnsAtNine();
     final second = WeeklyHoursCap();
     final third = CountingRule(const RefusesAll());
+    final overlapRule = CalendarOverlapRule<String>(
+      const NoOverlapsPolicy<String>(),
+    );
     expect(
       CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
         first,
@@ -522,27 +525,43 @@ void main() {
           third,
         ]),
       ]).bookingRules,
-      <CalendarBookingRule<String>>[first, second, third],
+      <CalendarBookingRule<String>>[first, overlapRule, second, third],
     );
     expect(first.bookingRules, <CalendarBookingRule<String>>[first]);
     expect(rulesOf(first).bookingRules, <CalendarBookingRule<String>>[first]);
-    expect(const NoOverlapsPolicy<String>().bookingRules, isEmpty);
-    expect(rulesOf(const NoOverlapsPolicy<String>()).bookingRules, isEmpty);
+    expect(
+      const NoOverlapsPolicy<String>().bookingRules,
+      <CalendarBookingRule<String>>[overlapRule],
+    );
+    expect(
+      rulesOf(const NoOverlapsPolicy<String>()).bookingRules,
+      <CalendarBookingRule<String>>[overlapRule],
+    );
 
     final policy = _CountingReads(first);
     final rules = rulesOf(policy, slotMinutes: 15);
-    expect(rules.refusesOverlapsByResource, isTrue);
-    expect(rules.bookingRules, <CalendarBookingRule<String>>[first]);
     final reads = Map<String, int>.of(policy.reads);
+    expect(reads["allowsOverlaps"], 1);
     expect(reads["refusesOverlapsByResource"], 1);
     expect(reads["bookingRules"], 1);
+    expect(rules.refusesOverlapsByResource, isTrue);
+    // The overlap rule over the policy, matched without making one, which
+    // would read the policy's answers again.
+    final overOwnPolicy = isA<CalendarOverlapRule<String>>().having(
+      (rule) {
+        return rule.policy;
+      },
+      "policy",
+      same(policy),
+    );
+    expect(rules.bookingRules, <Object>[overOwnPolicy, first]);
     final updated = rules.updated(
       policy: policy,
       hours: CalendarDayHours(8 * 60, 18 * 60),
       slotMinutes: 30,
     );
     expect(updated.refusesOverlapsByResource, isTrue);
-    expect(updated.bookingRules, <CalendarBookingRule<String>>[first]);
+    expect(updated.bookingRules, <Object>[overOwnPolicy, first]);
     expect(policy.reads, reads);
     expect(() {
       updated.bookingRules.add(second);

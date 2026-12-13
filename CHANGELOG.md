@@ -286,7 +286,20 @@ read every entry over it, whatever its resources:
 and `CalendarBookedEntries.visit` reads it through
 `CalendarBookingReader.visitEntries`, a new member that visits nothing by
 default and that every reader of the module, both stores included,
-overrides; a store answers it from its index. The kit's entry form no
+overrides; a store answers it from its index. `CalendarOverlapRule` is a
+booking rule over a policy's overlap answers, refusing a timed change that
+shares time with an entry the policy's `mayOverlap` refuses with a
+`CalendarScheduleOverlapRefused`, over the entries booked on the change's
+resources under `refusesOverlapsByResource` and over every entry
+otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy` list one over
+themselves in their `bookingRules`, and `CalendarEditRules` drop those and
+ask one over their policy, first, as their new `overlapRule`, wherever its
+`allowsOverlaps` is false, a host's policy included, the others being their
+new `otherBookingRules`; so `admitsBooking` and `bookingAnswerOf` now
+answer overlap refusals, an unread day of the change's times among them,
+listing the unread days a later rule names again once, and take
+`withOverlapRule: false` to ask the other rules alone, as the views and
+the kit's entry form do. The kit's entry form no
 longer shows the unread-days message under Start: after the frame it reads
 the days its check names unread and checks again as they arrive, and a Save
 meanwhile waits for them, busy, then checks again; where a read of one of

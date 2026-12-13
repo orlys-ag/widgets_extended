@@ -63,6 +63,7 @@ export '../scheduling/scheduling.dart'
         CalendarOccurrenceKey,
         CalendarOccurrenceMissingException,
         CalendarOverlapCandidate,
+        CalendarOverlapRule,
         CalendarRecurrenceEnd,
         CalendarRecurrenceRule,
         CalendarRepeatingHours,

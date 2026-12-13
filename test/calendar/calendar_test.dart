@@ -454,7 +454,7 @@ void main() {
     // Setup sanity: the scan finds the views' calls.
     expect(calls, greaterThan(0));
     expect(offending, isEmpty);
-  }, skip: true);
+  });
 
   test("B5 CalendarCreateDetails is an immutable final class whose fields "
       "are exactly the range, the global rect, whether the user chose the "

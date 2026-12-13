@@ -362,6 +362,7 @@ void main() {
           "CalendarEditPolicy",
           "CalendarNow",
           "CalendarOverlapCandidate",
+          "CalendarOverlapRule",
           "CalendarResizeEdges",
           "DayLimitPolicy",
           "NoOverlapsPolicy",

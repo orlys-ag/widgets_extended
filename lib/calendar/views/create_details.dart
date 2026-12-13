@@ -285,7 +285,7 @@ DayCreate dayCreateOf<T>(
     );
     return DayCreateRefused(refusal);
   }
-  final warnings = rules.bookingRules.isEmpty
+  final warnings = rules.otherBookingRules.isEmpty
       ? const <CalendarScheduleWarning>[]
       : rules
             .bookingAnswerOf(
@@ -296,6 +296,7 @@ DayCreate dayCreateOf<T>(
               ),
               store,
               now,
+              withOverlapRule: false,
             )
             .warnings;
   final details = CalendarCreateDetails(
