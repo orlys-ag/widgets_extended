@@ -1416,7 +1416,9 @@ class FuzzRun {
       } else {
         expected = store.storedEntry(id);
       }
-      if (expected == null) {
+      // A zone change can move the expected entry past the window's edge,
+      // where the window shows none of it.
+      if (expected == null || !coversDays(expected, vFirst, vLast)) {
         if (withId.isNotEmpty) {
           problem("pending-entry", "$id shows $withId, expected none");
         }
