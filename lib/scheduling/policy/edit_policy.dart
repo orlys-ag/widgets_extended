@@ -594,8 +594,9 @@ abstract base class CalendarEditPolicy<T> {
   /// candidate changes ([CalendarOverlapCandidate.entry]). Its askers:
   ///
   /// - The edit rules' [CalendarOverlapRule], one over the policy, which
-  ///   `CalendarEditRules.admitsBooking` and
-  ///   `CalendarEditRules.bookingAnswerOf` ask first among their booking
+  ///   `CalendarEditRules.admitsBooking`,
+  ///   `CalendarEditRules.bookingAnswerOf` and the conflict report
+  ///   (`CalendarStoreConflictReport`) ask first among their booking
   ///   rules, asks about each timed entry its range reads that shares the
   ///   candidate's time: under [refusesOverlapsByResource] those booked on
   ///   the candidate's resources, and otherwise every entry, whatever its
@@ -923,13 +924,15 @@ final class CalendarBookingAsk<T> {
 /// ([CalendarEditPolicy.all]), whose [bookingRules] the askers read: the
 /// edit rules (`CalendarEditRules.admitsBooking`,
 /// `CalendarEditRules.bookingAnswerOf` and `CalendarEditRules.firstSlot`
-/// where it is told the time), the schedule check, and a calendar's views
-/// at each gate, crossing and create of a timed change. The edit rules ask
-/// a [CalendarOverlapRule] over their policy first; `firstSlot`, the
-/// schedule check and the views, which answer the overlap questions apart,
-/// ask every other rule (`CalendarEditRules.otherBookingRules`). It is
-/// asked only of a timed change or create, never of an all-day one, which
-/// shares time with nothing.
+/// where it is told the time), the schedule check, a calendar's views at
+/// each gate, crossing and create of a timed change, and the conflict
+/// report (`CalendarStoreConflictReport`) of each entry as it stands. The
+/// edit rules and the report ask a [CalendarOverlapRule] over their policy
+/// first; `firstSlot`, the schedule check and the views, which answer the
+/// overlap questions apart, ask every other rule
+/// (`CalendarEditRules.otherBookingRules`). It is asked only of a timed
+/// change or create, never of an all-day one, which shares time with
+/// nothing.
 ///
 /// A null [rangeOf] means the rule does not apply: it reads nothing and is
 /// asked no [answerOf]. A range holding a day the reader has not read

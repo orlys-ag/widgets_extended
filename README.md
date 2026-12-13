@@ -1206,16 +1206,28 @@ final moved = await store.requestMove(
 // series holding that change.
 ```
 
-**Conflict reports.** A store that may hold series (`allowsSeries`) reports
-the occurrences that conflict with other bookings. Give its `conflictPolicy` a
-policy, such as `NoResourceOverlapsPolicy`, and `occurrenceConflictsBetween`
-answers a `CalendarOccurrenceCheck` of each timed occurrence with a part in a
-day of the range the store has read that shares a resource's time with a timed
-entry booked on it where the policy refuses that, its problems a
-`CalendarScheduleOverlapRefused` per such entry, in the order of the
-occurrences' starts. It is worked out when asked, from what the store holds,
-and asks no booking rule; setting another policy notifies the store's
-listeners.
+**Conflict reports.** A `CalendarConflictReport` reports the entries that
+conflict with other bookings: its `conflictsBetween` answers a
+`CalendarConflictQuery` of a range of days, the occurrences of series alone
+or, with `includesPlainEntries`, the plain entries too, with a
+`CalendarEntryConflict` of each entry a policy's booking rules refuse as it
+stands, the entry and every refusal of it. `CalendarStoreConflictReport` is
+the default, over any `CalendarEntryReader`, a store or your own reader over
+several, and a policy: it asks each timed entry with a part in a day of the
+range the reader has read, as a change keeping its times, of the overlap
+rule and every other booking rule, so a capacity or buffer rule reports
+what crowds the entry, and where a rule's range holds a day the reader has
+not read, the conflict lists it as a `CalendarScheduleUnreadDays`, telling
+you which days to read; it answers in the reader's order, and works the
+answer out when asked. A store that may hold series (`allowsSeries`)
+answers through it: give its `conflictPolicy` a policy, which notifies the
+store's listeners when it changes, and `occurrenceConflictsBetween` answers
+a `CalendarOccurrenceCheck` of each occurrence the report names, with its
+problems, in the order of the occurrences' starts. So under
+`NoResourceOverlapsPolicy` an occurrence conflicts with an entry sharing
+one of its resources and its time, while under `NoOverlapsPolicy` it
+conflicts with every timed entry sharing its time, one booked on no
+resource or on another resource included.
 
 ## Calendar
 

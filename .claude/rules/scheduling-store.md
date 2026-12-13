@@ -6,7 +6,7 @@ paths:
 
 # scheduling architecture: store
 
-The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and of the slot search over a reader. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
+The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and of the slot search and the conflict report over a reader. The layer's imports are in `scheduling.md`'s table, and the conventions every layer follows in `scheduling.md` and `shared-calendar-conventions.md`.
 
 - **`CalendarEntryReader`** is the read side of a store: listenable, it
   answers `zone`, `entriesOn`, `entriesBetween`, `dayHasShownEntries`,
@@ -47,17 +47,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `storedSeries`, null by default, the series an id names. Its
   `conflictPolicy`, null by default, is the policy its
   `occurrenceConflictsBetween` asks; setting one not `==` to it notifies
-  once. That query, worked out when asked from what the store holds and
-  changing nothing, tests each timed occurrence `entriesBetween` shows with
-  a part in a read day of its range, as shown, a pending move's requested
-  entry in place of its stored one, against each other timed entry
-  `visitBooked` visits on the occurrence's resources sharing its time that
-  the policy's `mayOverlap` refuses, and answers a `CalendarOccurrenceCheck`
-  of a `CalendarScheduleOverlapRefused` per such entry for each occurrence
-  it reports, in the order of their starts, then of their dates. So it
-  reports no occurrence on no resource and no pair sharing no resource,
-  asks no booking rule, and answers none where the store may hold no
-  series, the policy is null or it allows overlaps.
+  once. That query answers none where the store may hold no series or the
+  policy is null, and otherwise asks a `CalendarStoreConflictReport` over
+  the store and the policy for the occurrences alone, at the device's time
+  on the store's clock, and answers a `CalendarOccurrenceCheck` of the key,
+  the times and the problems of each conflict, in the order of their
+  starts, then of their dates, then of the report's answer.
 - **Hours and the zone.** The store holds the calendar's one copy of its
   hours, which its writes must lie in, and the zone whose clock it reads
   them on; a set of other hours notifies, and a set of another zone refiles
@@ -365,6 +360,28 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   earliest such day's mark, until a `retry`, a `show` or a `refresh` reads
   it again; a failed day after the last its answer needs fails nothing.
   It changes no mark.
+- **Conflict report.** `CalendarConflictReport` answers a
+  `CalendarConflictQuery`, a range of civil days on the reader's clock and
+  whether it asks the plain entries beside the occurrences, synchronously
+  with a `CalendarEntryConflict` of each entry it reports, the entry and
+  its problems; a host's own extends it in a `final` or `base` class, and
+  `CalendarStoreConflictReport` is the default over any reader and a
+  policy, whose overlap answers and booking rules it reads once, when made,
+  and joins as the edit rules do, the overlap rule first. Worked out when
+  asked and changing nothing, it asks each timed entry `entriesBetween`
+  shows over the query's days, an occurrence always and a plain entry where
+  the query says so, with a part in a day of them the reader has read, as
+  shown, a pending move's requested entry in place of its stored one, of
+  those rules through the reader as a change keeping its own times and
+  resources, its own id left out of the reads, at the time its clock gives,
+  read once per call. It answers each entry with a refusal, in the reader's
+  order, its problems in the rules' order, a rule whose range holds a day
+  the reader has not read refusing it as `CalendarScheduleUnreadDays`; so
+  under the per-resource policy an entry on no resource reports no
+  overlap, and under `NoOverlapsPolicy` every timed entry sharing its time
+  is named, whatever the resources. It answers none where the policy holds
+  no booking rule and allows overlaps, and for a last day before the first,
+  and a rule's throw goes through.
 - **The in-memory store** holds the entries the host gives it, and is
   always loaded. It applies each write within the call, so none is
   pending. It is its entries' source, so `invalidate` and `refresh` do
@@ -385,6 +402,6 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   reports each change of a held series, an occurrence write's included,
   and `onChanged` each write of an entry the store holds as an entry, so
   each reports what the store's `series` and `entries` take back. Every
-  day of it is read, so its `occurrenceConflictsBetween` reports over
-  every day of its range, its own `entriesBetween` filing the blocks it
-  reaches as any read does.
+  day of it is read, so its `occurrenceConflictsBetween`, and a conflict
+  report over it, report over every day of their range, its own
+  `entriesBetween` filing the blocks they reach as any read does.

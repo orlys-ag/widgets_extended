@@ -259,9 +259,9 @@ one notification. The zoned constructor throws an
 the unnamed one for a source that is also a `CalendarZonedSeriesSource`.
 `CalendarStore` gains `conflictPolicy`, null by default, and
 `occurrenceConflictsBetween`, the occurrences with a part in a read day of a
-range that share a resource's time with a timed entry booked on it where the
-policy refuses that, each a `CalendarOccurrenceCheck`; a store that may hold no
-series reports none.
+range that the policy refuses, each a `CalendarOccurrenceCheck`, which it
+reports through the conflict report (`CalendarStoreConflictReport`); a store
+that may hold no series reports none.
 - Added repeating hours to `scheduling`'s availability. A
 `CalendarRepeatingHours` holds a recurrence rule, a first date the rule makes,
 a `CalendarRecurrenceEnd` and the stretches it adds, and
@@ -312,6 +312,16 @@ meanwhile waits for them, busy, then checks again; where a read of one of
 them failed, Save sends nothing and says
 `CalendarKitLocalizations.scheduleUncheckedMessage`, "The availability
 couldn't be checked.", with a Retry that reads them again.
+`CalendarConflictReport` reports the entries that conflict: its
+`conflictsBetween` answers a `CalendarConflictQuery` of a range of days, the
+occurrences alone or with `includesPlainEntries` the plain entries too, with
+a `CalendarEntryConflict` of each timed entry on a read day that a policy's
+booking rules, the overlap rule first, refuse as it stands, an unread day
+of a rule's range among the refusals. `CalendarStoreConflictReport` is the
+default over any `CalendarEntryReader` and a policy, and a store's
+`occurrenceConflictsBetween` now answers through it: it asks every booking
+rule of its `conflictPolicy`, and under `NoOverlapsPolicy` reports pairs
+sharing no resource and occurrences booked on none.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

@@ -401,6 +401,11 @@ void main() {
         "lib/scheduling/store/caching_calendar_store.dart": <String>{
           "CachingCalendarStore",
         },
+        "lib/scheduling/store/calendar_conflict_report.dart": <String>{
+          "CalendarConflictQuery",
+          "CalendarConflictReport",
+          "CalendarEntryConflict",
+        },
         "lib/scheduling/store/calendar_series_write.dart": <String>{
           "CalendarEditScope",
           "CalendarOccurrenceCheck",
@@ -424,6 +429,7 @@ void main() {
           "CalendarShownEntry",
           "CalendarStaleDays",
           "CalendarStore",
+          "CalendarStoreConflictReport",
           "CalendarStoreException",
           "CalendarWritePendingException",
           "compareCalendarEntries",
@@ -484,6 +490,7 @@ void main() {
       "CalendarScheduleWarning",
       "CalendarDatedHours",
       "CalendarSlotSearch",
+      "CalendarConflictReport",
       "CalendarRecurrenceRule",
     };
     const interfaces = <String>{
@@ -1568,5 +1575,5 @@ void main() {
         reason: path,
       );
     }
-  }, skip: true);
+  });
 }

@@ -147,6 +147,8 @@ export 'policy/schedule_problem.dart'
         CalendarScheduleStartSkipped,
         CalendarScheduleTooManyDays;
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
+export 'store/calendar_conflict_report.dart'
+    show CalendarConflictQuery, CalendarConflictReport, CalendarEntryConflict;
 export 'store/calendar_series_write.dart'
     show
         CalendarEditScope,
@@ -171,6 +173,7 @@ export 'store/calendar_store.dart'
         CalendarShownEntry,
         CalendarStaleDays,
         CalendarStore,
+        CalendarStoreConflictReport,
         CalendarStoreException,
         CalendarWritePendingException,
         compareCalendarEntries;
