@@ -117,14 +117,16 @@ nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
 `CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
 A booking rule's `CalendarBookingRule.startLimitsOf`, null by default,
 answers the `CalendarStartLimits` it puts on the starts of the slots a
-`CalendarStartAsk` names, which it refuses whatever else it answers: a
-`notBefore` and a `notAfter` bounding the starts on every day, and `closed`
-stretches of the asked day that no slot it admits meets. The availability
-rule closes a create's day outside its availability, the window rule bounds a
-create's starts by its notice and its horizon, and, asked after a refusal,
-the capacity rule closes the stretches of the day its resource's bookings
-fill to its capacity and the buffer rule each of the day's bookings widened
-by its buffer.
+`CalendarStartAsk` names, naming only slots its `answerOf` refuses: a
+`notBefore` before which no slot starts, a `notAfter` after which no slot of
+the asked day starts, or for an ask of no day past whose civil day on its
+clock none does, and `closed` stretches of the asked day that no slot meets.
+The availability rule closes a create's day outside its availability, the
+window rule bounds a create's starts by its notice and its horizon, each
+window's bound held on the clock it counts its days on, and, asked after a
+refusal, the capacity rule closes the stretches of the day its resource's
+bookings fill to its capacity and the buffer rule each of the day's bookings
+widened by its buffer.
 A `CalendarSlotSearch` answers a
 `CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
 one of a set of resources, or none, in the order of their starts, a free slot

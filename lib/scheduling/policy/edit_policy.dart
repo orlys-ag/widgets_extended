@@ -921,14 +921,18 @@ final class CalendarBookingAsk<T> {
 /// [day], the bounds on every day alone. A later release tells a rule more
 /// as a field of it.
 ///
-/// Compared by [day] as an instant, null equal only to null, [resources]
-/// as a set, [now], [entry], [excludedId] and [refused] by `==`, and
-/// [reader] by identity.
+/// Compared by [day] as an instant and by its clock, a `TZDateTime`'s zone
+/// or the device's for a local time, which a rule may read, null equal
+/// only to null; [resources] as a set, [now], [entry], [excludedId] and
+/// [refused] by `==`, and [reader] by identity.
 @immutable
 final class CalendarStartAsk<T> {
   /// The ask about the slots of [day] booking [resources] at [now], read
   /// through [reader]; each held as given.
-  const CalendarStartAsk({
+  ///
+  /// Throws an [ArgumentError], in every build, naming `day` for a plain
+  /// UTC time, a UTC time that is no `TZDateTime`, which names no clock.
+  CalendarStartAsk({
     required this.day,
     required this.resources,
     required this.now,
@@ -936,7 +940,12 @@ final class CalendarStartAsk<T> {
     this.entry,
     this.excludedId,
     this.refused,
-  });
+  }) {
+    final day = this.day;
+    if (day != null) {
+      refusePlainUtc(day, "day");
+    }
+  }
 
   /// The civil day whose slots are asked about, a day start on the
   /// reader's clock; or null for an ask of the bounds on every day alone,
@@ -984,9 +993,13 @@ final class CalendarStartAsk<T> {
     }
     final day = this.day;
     final otherDay = other.day;
+    // The constructor refuses a plain UTC day, so [zoneOf] throws for
+    // neither.
     return (day == null
             ? otherDay == null
-            : otherDay != null && day.isAtSameMomentAs(otherDay)) &&
+            : otherDay != null &&
+                  day.isAtSameMomentAs(otherDay) &&
+                  zoneOf(day) == zoneOf(otherDay)) &&
         setEquals(other.resources, resources) &&
         other.now == now &&
         identical(other.reader, reader) &&
@@ -997,8 +1010,10 @@ final class CalendarStartAsk<T> {
 
   @override
   int get hashCode {
+    final day = this.day;
     return Object.hash(
       day?.microsecondsSinceEpoch,
+      day == null ? null : zoneOf(day),
       Object.hashAllUnordered(resources),
       now,
       identityHashCode(reader),
@@ -1085,15 +1100,18 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
     CalendarBookedEntries<T> booked,
   );
 
-  /// The limits this rule puts on the starts of the slots [ask] names,
-  /// which it refuses whatever else it answers; null, the default, limits
-  /// nothing.
+  /// The limits ([CalendarStartLimits]) this rule answers for the slots
+  /// [ask] names, each slot they name being one an asker passes over
+  /// without asking [answerOf]; null, the default, names none.
   ///
-  /// The answer names only slots [answerOf] refuses.
-  /// [CalendarStartLimits.notBefore] and [CalendarStartLimits.notAfter]
-  /// bound the starts on every day, so a rule answers them alike whatever
-  /// the ask's day and entries, and a bound that depends on the day or its
-  /// entries is a stretch of [CalendarStartLimits.closed].
+  /// Every answer names only slots [answerOf] refuses: one asked with no
+  /// [CalendarStartAsk.refused] the slots [CalendarStartLimits] states, and
+  /// one asked with it given only the slots meeting its
+  /// [CalendarStartLimits.closed] at which this rule's range ([rangeOf])
+  /// holds the asked day. [CalendarStartLimits.notBefore] and
+  /// [CalendarStartLimits.notAfter] bound the asked day's starts; an ask of
+  /// no day ([CalendarStartAsk.day] null) asks, alone, bounds that hold on
+  /// every day whatever the rule's entries.
   CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
     return null;
   }

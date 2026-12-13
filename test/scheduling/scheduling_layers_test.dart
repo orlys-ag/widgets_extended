@@ -1235,10 +1235,7 @@ void main() {
         path: "lib/scheduling/policy/availability_rules.dart",
         name: "CalendarBookingWindow",
       ),
-      (
-        path: "lib/scheduling/policy/booking.dart",
-        name: "CalendarStartLimits",
-      ),
+      (path: "lib/scheduling/policy/booking.dart", name: "CalendarStartLimits"),
       (
         path: "lib/scheduling/store/calendar_slot_search.dart",
         name: "CalendarSlotQuery",
@@ -1586,8 +1583,7 @@ void main() {
     }
   });
 
-  test("SY28 the barrel shows the start limits and the ask a booking rule "
-      "answers them of", () {
+  test("SY28 the barrel shows the start limits and the start ask", () {
     schedulingFiles();
     final shown = <String>{
       for (final export in exportsOf(
@@ -1598,15 +1594,12 @@ void main() {
     };
     // Setup sanity: the scan reads the barrel's show clauses.
     expect(shown, contains("CalendarBookingRule"));
-    expect(
-      <String>[
-        for (final name in const <String>[
-          "CalendarStartLimits",
-          "CalendarStartAsk",
-        ])
-          if (!shown.contains(name)) name,
-      ],
-      isEmpty,
-    );
+    expect(<String>[
+      for (final name in const <String>[
+        "CalendarStartLimits",
+        "CalendarStartAsk",
+      ])
+        if (!shown.contains(name)) name,
+    ], isEmpty);
   });
 }

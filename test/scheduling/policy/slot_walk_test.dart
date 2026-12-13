@@ -37,6 +37,9 @@ final CalendarNow earlier = CalendarNow(
 /// Room a.
 const Room roomA = Room("a");
 
+/// Room b.
+const Room roomB = Room("b");
+
 /// The AC1 day's hours, 06:00 to 19:00.
 final CalendarDayHours ac1Hours = CalendarDayHours(6 * 60, 19 * 60);
 
@@ -353,11 +356,15 @@ void main() {
 
   group("WT3 the start limits and their ask", () {
     test("the limits keep their stretches unmodifiable, compare by their "
-        "instants, and refuse a stretch that does not end after its start", () {
+        "fields, notAfter by its instant and its clock, and refuse a "
+        "stretch that does not end after its start and a plain UTC "
+        "notAfter", () {
       final newYork = tz.getLocation("America/New_York");
+      final tokyo = tz.getLocation("Asia/Tokyo");
+      final notAfter = tz.TZDateTime.from(at(17), newYork);
       final local = CalendarStartLimits(
         notBefore: at(9),
-        notAfter: at(17),
+        notAfter: notAfter,
         closed: <({DateTime start, DateTime end})>[
           (start: at(12), end: at(13)),
         ],
@@ -380,7 +387,7 @@ void main() {
       expect(
         CalendarStartLimits(
           notBefore: at(8),
-          notAfter: at(17),
+          notAfter: notAfter,
           closed: stretches,
         ),
         isNot(local),
@@ -388,7 +395,7 @@ void main() {
       expect(
         CalendarStartLimits(
           notBefore: at(9),
-          notAfter: at(18),
+          notAfter: tz.TZDateTime.from(at(18), newYork),
           closed: stretches,
         ),
         isNot(local),
@@ -396,7 +403,7 @@ void main() {
       expect(
         CalendarStartLimits(
           notBefore: at(9),
-          notAfter: at(17),
+          notAfter: notAfter,
           closed: <({DateTime start, DateTime end})>[
             (start: at(12), end: at(14)),
           ],
@@ -404,35 +411,53 @@ void main() {
         isNot(local),
       );
       expect(
-        CalendarStartLimits(notAfter: at(17), closed: stretches),
+        CalendarStartLimits(notAfter: notAfter, closed: stretches),
+        isNot(local),
+      );
+      // One instant on New York's clock and on Tokyo's names different
+      // slots for an ask of no day.
+      final onTokyo = tz.TZDateTime.from(notAfter, tokyo);
+      // Setup sanity: the two are one instant.
+      expect(onTokyo.isAtSameMomentAs(notAfter), isTrue);
+      expect(
+        CalendarStartLimits(
+          notBefore: at(9),
+          notAfter: onTokyo,
+          closed: stretches,
+        ),
         isNot(local),
       );
       expect(CalendarStartLimits(), CalendarStartLimits());
       expect(() {
         local.closed.add((start: at(14), end: at(15)));
       }, throwsUnsupportedError);
-      expect(
-        () {
-          return CalendarStartLimits(
-            closed: <({DateTime start, DateTime end})>[
-              (start: at(12), end: at(12)),
-            ],
-          );
-        },
-        throwsA(
+      Matcher argumentErrorNaming(String name) {
+        return throwsA(
           isA<ArgumentError>().having(
             (error) {
               return error.name;
             },
             "name",
-            "closed",
+            name,
           ),
-        ),
-      );
+        );
+      }
+
+      expect(() {
+        return CalendarStartLimits(
+          closed: <({DateTime start, DateTime end})>[
+            (start: at(12), end: at(12)),
+          ],
+        );
+      }, argumentErrorNaming("closed"));
+      expect(() {
+        return CalendarStartLimits(notAfter: DateTime.utc(2026, 12, 7, 17));
+      }, argumentErrorNaming("notAfter"));
     });
 
-    test("the ask compares its resources as a set and its reader by "
-        "identity", () {
+    test("the ask compares its resources as a set, its reader by identity "
+        "and its day by its instant and its clock, takes no day and "
+        "refuses a plain UTC day", () {
       final reader = CalendarBookingReader<String>.of(
         const <CalendarEntry<String>>[],
         first: day,
@@ -445,10 +470,11 @@ void main() {
       );
       CalendarStartAsk<String> askOf(
         Set<CalendarResource> resources,
-        CalendarBookingReader<String> reader,
-      ) {
+        CalendarBookingReader<String> reader, {
+        DateTime? on,
+      }) {
         return CalendarStartAsk<String>(
-          day: day,
+          day: on ?? day,
           resources: resources,
           now: earlier,
           reader: reader,
@@ -464,14 +490,48 @@ void main() {
         isNot(ask),
       );
       expect(askOf(<CalendarResource>{roomA}, reader), isNot(ask));
+      final noDay = CalendarStartAsk<String>(
+        day: null,
+        resources: <CalendarResource>{roomA, stylistA},
+        now: earlier,
+        reader: reader,
+      );
+      expect(noDay.day, isNull);
+      expect(noDay, isNot(ask));
+      final onUtc = tz.TZDateTime(tz.UTC, 2010, 11, 7);
+      final onLondon = tz.TZDateTime(
+        tz.getLocation("Europe/London"),
+        2010,
+        11,
+        7,
+      );
+      // Setup sanity: the two day starts are one instant.
+      expect(onUtc.isAtSameMomentAs(onLondon), isTrue);
       expect(
-        CalendarStartAsk<String>(
-          day: null,
-          resources: <CalendarResource>{roomA, stylistA},
-          now: earlier,
-          reader: reader,
+        askOf(<CalendarResource>{roomA}, reader, on: onUtc),
+        askOf(<CalendarResource>{roomA}, reader, on: onUtc),
+      );
+      expect(
+        askOf(<CalendarResource>{roomA}, reader, on: onUtc),
+        isNot(askOf(<CalendarResource>{roomA}, reader, on: onLondon)),
+      );
+      expect(
+        () {
+          return askOf(
+            <CalendarResource>{roomA},
+            reader,
+            on: DateTime.utc(2010, 11, 7),
+          );
+        },
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) {
+              return error.name;
+            },
+            "name",
+            "day",
+          ),
         ),
-        isNot(ask),
       );
     });
 
@@ -624,10 +684,31 @@ void main() {
         ),
         isNull,
       );
+      // A create on a resource the rule holds no availability for, with no
+      // calendar availability, is not limited: with fromReader false, and
+      // with it true over a reader holding no availability.
+      for (final fromReader in <bool>[false, true]) {
+        expect(
+          CalendarAvailabilityRule<String>(
+            resources: <CalendarResource, CalendarAvailability>{roomB: hours},
+            fromReader: fromReader,
+          ).startLimitsOf(
+            CalendarStartAsk<String>(
+              day: day,
+              resources: <CalendarResource>{roomA},
+              now: earlier,
+              reader: reader,
+            ),
+          ),
+          isNull,
+          reason: "fromReader: $fromReader",
+        );
+      }
     });
 
-    test("the window rule bounds a create's starts on a day and on none "
-        "alike, and limits nothing for a change", () {
+    test("the window rule bounds a create's starts by its floor and by "
+        "its horizon's last start, held on its window's clock, and limits "
+        "nothing for a change", () {
       final now = tokyoNow();
       final newYork = tz.getLocation("America/New_York");
       final tokyo = tz.getLocation("Asia/Tokyo");
@@ -645,6 +726,17 @@ void main() {
           const <CalendarEntry<String>>[],
           first: today,
           last: today,
+        );
+        // Setup sanity: the window's last start is the instant the
+        // bookings' bounds answer on the current time's clock.
+        expect(
+          bookingWindowBoundsOf(
+            <CalendarBookingRule<String>>[rule],
+            <CalendarResource>{stylistA},
+            now,
+          ).lastStart!.isAtSameMomentAs(last),
+          isTrue,
+          reason: zone?.name,
         );
         final expected = CalendarStartLimits(
           notBefore: now.time,
@@ -682,6 +774,152 @@ void main() {
           isNull,
         );
       }
+    });
+
+    test("on a clock going back across midnight at its horizon's end, the "
+        "window rule's bound of its last day, or of another clock's day, "
+        "is the end of that day's later pass, and of a later day or of no "
+        "day its last start", () {
+      final stJohns = tz.getLocation("America/St_Johns");
+      const lessOne = Duration(microseconds: 1);
+      final lastStart = tz.TZDateTime.from(
+        DateTime.utc(2010, 11, 7, 2, 30),
+        stJohns,
+      ).subtract(lessOne);
+      final laterPassEnd = tz.TZDateTime.from(
+        DateTime.utc(2010, 11, 7, 3, 30),
+        stJohns,
+      ).subtract(lessOne);
+      DateTime dayOn(tz.Location zone, int date) {
+        return CalendarDates.dateOfDayNumber(
+          CalendarDates.dayNumber(DateTime(2010, 11, date)),
+          zone: zone,
+        );
+      }
+
+      final nov6 = dayOn(stJohns, 6);
+      // Setup sanity: Nov 6's clock reads its last stretch again from
+      // 02:31Z, after Nov 7's day start, 02:30Z, for 59 minutes.
+      expect(
+        CalendarDates.clockGoesBackOn(nov6)!.toUtc(),
+        DateTime.utc(2010, 11, 7, 2, 31),
+      );
+      expect(dayOn(stJohns, 7).toUtc(), DateTime.utc(2010, 11, 7, 2, 30));
+      expect(
+        CalendarDates.repeatedStretchOf(nov6),
+        const Duration(minutes: 59),
+      );
+      CalendarStartLimits? limitsOf(
+        CalendarBookingWindowRule<String> rule,
+        CalendarNow now,
+        DateTime? asked,
+      ) {
+        return rule.startLimitsOf(
+          CalendarStartAsk<String>(
+            day: asked,
+            resources: <CalendarResource>{roomA},
+            now: now,
+            reader: CalendarBookingReader<String>.of(
+              const <CalendarEntry<String>>[],
+              first: nov6,
+              last: nov6,
+            ),
+          ),
+        );
+      }
+
+      // A window of no notice and a horizon of 5 days counted on St_Johns'
+      // clock, through the current time's or naming the zone, now
+      // 2010-11-01 12:00 there: its last day is Nov 6.
+      final onStJohns = CalendarNow(
+        time: tz.TZDateTime(stJohns, 2010, 11, 1, 12),
+        today: dayOn(stJohns, 1),
+      );
+      for (final named in <tz.Location?>[null, stJohns]) {
+        final rule = CalendarBookingWindowRule<String>(
+          resources: <CalendarResource, CalendarBookingWindow>{
+            roomA: CalendarBookingWindow(horizonDays: 5, zone: named),
+          },
+        );
+        final reason = named?.name ?? "the current time's clock";
+        expect(
+          limitsOf(rule, onStJohns, nov6),
+          CalendarStartLimits(
+            notBefore: onStJohns.time,
+            notAfter: laterPassEnd,
+          ),
+          reason: reason,
+        );
+        expect(
+          limitsOf(rule, onStJohns, dayOn(stJohns, 7)),
+          CalendarStartLimits(notBefore: onStJohns.time, notAfter: lastStart),
+          reason: "$reason, Nov 7",
+        );
+        expect(
+          limitsOf(rule, onStJohns, null),
+          CalendarStartLimits(notBefore: onStJohns.time, notAfter: lastStart),
+          reason: "$reason, no day",
+        );
+      }
+
+      // The window naming St_Johns, now 2010-11-01 12:00 on UTC's clock,
+      // asked of UTC's Nov 7, whose 02:45Z St_Johns reads as Nov 6.
+      final onUtc = CalendarNow(
+        time: tz.TZDateTime(tz.UTC, 2010, 11, 1, 12),
+        today: dayOn(tz.UTC, 1),
+      );
+      final named = CalendarBookingWindowRule<String>(
+        resources: <CalendarResource, CalendarBookingWindow>{
+          roomA: CalendarBookingWindow(horizonDays: 5, zone: stJohns),
+        },
+      );
+      expect(
+        limitsOf(named, onUtc, dayOn(tz.UTC, 7)),
+        CalendarStartLimits(notBefore: onUtc.time, notAfter: laterPassEnd),
+      );
+    });
+
+    test("of two windows on different clocks the window rule's bound is "
+        "the earliest instant, held on the clock of the window giving it", () {
+      final newYork = tz.getLocation("America/New_York");
+      final tokyo = tz.getLocation("Asia/Tokyo");
+      const lessOne = Duration(microseconds: 1);
+      final now = CalendarNow(
+        time: tz.TZDateTime(tz.UTC, 2026, 3, 5, 12),
+        today: tz.TZDateTime(tz.UTC, 2026, 3, 5),
+      );
+      final rule = CalendarBookingWindowRule<String>(
+        resources: <CalendarResource, CalendarBookingWindow>{
+          roomB: CalendarBookingWindow(horizonDays: 5, zone: newYork),
+          roomA: CalendarBookingWindow(horizonDays: 5, zone: tokyo),
+        },
+      );
+      final tokyoLast = tz.TZDateTime(tokyo, 2026, 3, 11).subtract(lessOne);
+      // Setup sanity: Tokyo's last start, 2026-03-10 15:00Z less a
+      // microsecond, comes before New York's, 2026-03-11 04:00Z less one.
+      expect(
+        tokyoLast.toUtc(),
+        DateTime.utc(2026, 3, 10, 15).subtract(lessOne),
+      );
+      expect(
+        tz.TZDateTime(newYork, 2026, 3, 11).subtract(lessOne).toUtc(),
+        DateTime.utc(2026, 3, 11, 4).subtract(lessOne),
+      );
+      expect(
+        rule.startLimitsOf(
+          CalendarStartAsk<String>(
+            day: null,
+            resources: <CalendarResource>{roomB, roomA},
+            now: now,
+            reader: CalendarBookingReader<String>.of(
+              const <CalendarEntry<String>>[],
+              first: now.today,
+              last: now.today,
+            ),
+          ),
+        ),
+        CalendarStartLimits(notBefore: now.time, notAfter: tokyoLast),
+      );
     });
 
     test("after a refusal the capacity rule closes the stretch the asked "

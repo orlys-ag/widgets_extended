@@ -56,13 +56,16 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **Start limits.** A rule's `startLimitsOf`, null by default, answers the
   `CalendarStartLimits` it puts on the starts of the slots a
   `CalendarStartAsk` names, the slots of the ask's day, or with no day the
-  bounds on every day alone: `notBefore` and `notAfter` bound the starts
-  on every day, so a rule answers them alike whatever the ask's day and
-  entries, and `closed` holds the stretches of the asked day that no slot
-  it admits meets. They name only slots its `answerOf` refuses. The
-  capacity and buffer rules answer them only after a refusal, the ask's
-  `refused` given, from the asked day's bookings alone, read through the
-  ask's `bookedOver`, which tests no day.
+  bounds on every day alone: `notBefore` names every slot starting before
+  it; `notAfter`, for an ask of a day, every slot of that day starting
+  after it, and for an ask of no day every slot starting on a later civil
+  day than the one its clock reads at it; and `closed` every slot of the
+  asked day meeting one of its stretches. They name only slots its
+  `answerOf` refuses, and an answer asked after a refusal, the ask's
+  `refused` given, only slots meeting its `closed` at which the rule's
+  range holds the asked day. The capacity and buffer rules answer them
+  only after a refusal, from the asked day's bookings alone, read through
+  the ask's `bookedOver`, which tests no day.
 - **Availability and booking windows.** `CalendarAvailabilityRule` holds
   each resource's `CalendarAvailability` and, where given, the calendar's,
   and refuses a change its times leave: it asks the calendar's
@@ -89,11 +92,17 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   and its range is then the change's own times wherever the reader may
   limit the change: any change that does not keep its times, and one that
   keeps them and adds a resource. For a create asked before a refusal, the
-  availability rule's start limits close the asked day outside the
-  instants its availabilities, and its reader's where it reads them, leave
-  a create, and limit nothing for an ask of no day, reading no
-  availability; the window rule's bound a create's starts by its notice
-  and its horizon whatever the ask's day.
+  availability rule's start limits close the asked day's own instants,
+  from its start to the next day's, outside those its availabilities, and
+  its reader's where it reads them, leave a create, where they limit it,
+  with no bound, and limit nothing for an ask of no day, reading no
+  availability; the window rule's put a floor at its notice and a bound
+  from its horizon, each window's computed and held on the clock it counts
+  its days on: the last start the horizon admits for an ask of no day and
+  for an ask of a day of that clock past the horizon, and otherwise the
+  last instant that clock reads a day the horizon holds, later than that
+  last start where the clock goes back across midnight at the horizon's
+  end.
 - **Warnings.** A rule answers refusals and `CalendarScheduleWarning`s in
   a `CalendarBookingAnswer`: a warning lets the change go ahead, and every
   asker that reports a change hands its warnings to the host.

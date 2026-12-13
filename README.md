@@ -441,9 +441,10 @@ keeps a buffer between two bookings of a resource of its kind, and
 `CalendarCapacityRule`, which caps the bookings of such a resource that
 share an instant. A rule may also answer `startLimitsOf`, null by default:
 the `CalendarStartLimits` it puts on the starts of the slots a
-`CalendarStartAsk` names, which it refuses whatever else it answers, a
-`notBefore` and a `notAfter` on every day and `closed` stretches of the asked
-day no slot it admits meets; it names only slots its `answerOf` refuses.
+`CalendarStartAsk` names, a `notBefore` before which no slot starts, a
+`notAfter` after which no slot of the asked day starts, or with no day asked
+past whose civil day none does, and `closed` stretches of the asked day no
+slot meets; it names only slots its `answerOf` refuses.
 `CalendarEditPolicy.all` joins rules with other policies, and
 `CalendarScheduleCheck` answers a schedule under them:
 

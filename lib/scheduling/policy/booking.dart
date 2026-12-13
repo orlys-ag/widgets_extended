@@ -344,30 +344,41 @@ final class CalendarBookingRange {
   }
 }
 
-/// What a booking rule refuses of the starts of the slots it is asked
-/// about, whatever else it answers: every slot starting before [notBefore]
-/// or after [notAfter], on any day, and every slot of the asked day meeting
-/// a stretch of [closed], a start before the stretch's end and an end
-/// after its start. Every time is an instant on the reader's clock.
+/// The slots a booking rule's limits name, which an asker passes over
+/// without asking the rule's `CalendarBookingRule.answerOf`: every slot
+/// starting before [notBefore]; of the asked day, every slot starting after
+/// [notAfter], or for an ask of no day, every slot starting on a later
+/// civil day than the one [notAfter]'s clock reads at it, each start's day
+/// read on that clock, a `TZDateTime`'s zone or the device's for a local
+/// time; and every slot of the asked day meeting a stretch of [closed], a
+/// start before the stretch's end and an end after its start. [notBefore],
+/// [closed] and, for an asked day, [notAfter] are compared as instants.
 ///
-/// A rule answers it from `CalendarBookingRule.startLimitsOf`, naming only
-/// slots its `CalendarBookingRule.answerOf` refuses.
+/// Which slots a rule may name is `CalendarBookingRule.startLimitsOf`'s to
+/// say.
 ///
-/// Compared by [notBefore] and [notAfter] as instants, null equal only to
-/// null, and by [closed] stretch by stretch in order, each start and end
-/// as an instant.
+/// Compared by [notBefore] as an instant, by [notAfter] as an instant and
+/// by its clock, since two on different clocks name different slots for an
+/// ask of no day, each null equal only to null, and by [closed] stretch by
+/// stretch in order, each start and end as an instant.
 @immutable
 final class CalendarStartLimits {
   /// The limits of [notBefore], [notAfter] and [closed], each stretch of
   /// [closed] held in the order given in an unmodifiable copy.
   ///
-  /// Throws an [ArgumentError], in every build, naming `closed` for a
-  /// stretch whose end is not after its start.
+  /// Throws an [ArgumentError], in every build, naming `notAfter` for a
+  /// plain UTC time, a UTC time that is no `TZDateTime`, which names no
+  /// clock, and naming `closed` for a stretch whose end is not after its
+  /// start.
   CalendarStartLimits({
     this.notBefore,
     this.notAfter,
     Iterable<({DateTime start, DateTime end})> closed = const <Never>[],
   }) : closed = List<({DateTime start, DateTime end})>.unmodifiable(closed) {
+    final notAfter = this.notAfter;
+    if (notAfter != null) {
+      refusePlainUtc(notAfter, "notAfter");
+    }
     for (final stretch in this.closed) {
       if (!stretch.end.isAfter(stretch.start)) {
         throw ArgumentError.value(
@@ -379,10 +390,12 @@ final class CalendarStartLimits {
     }
   }
 
-  /// The earliest start the rule admits on any day; null for none.
+  /// The earliest start the rule admits; null for none.
   final DateTime? notBefore;
 
-  /// The latest start the rule admits on any day; null for none.
+  /// The latest start the rule admits on the asked day, or with no day
+  /// asked, a time of the last civil day its clock reads on which it
+  /// admits a start; null for none.
   final DateTime? notAfter;
 
   /// The stretches of the asked day no slot the rule admits meets;
@@ -393,11 +406,18 @@ final class CalendarStartLimits {
     return a == null ? b == null : b != null && a.isAtSameMomentAs(b);
   }
 
+  /// Whether [a] and [b] are the same instant on the same clock, each a
+  /// local time or a `TZDateTime`, which the constructor holds [notAfter]
+  /// to, so [zoneOf] throws for neither.
+  static bool _sameInstantOnClock(DateTime? a, DateTime? b) {
+    return _sameInstant(a, b) && (a == null || zoneOf(a) == zoneOf(b!));
+  }
+
   @override
   bool operator ==(Object other) {
     if (other is! CalendarStartLimits ||
         !_sameInstant(other.notBefore, notBefore) ||
-        !_sameInstant(other.notAfter, notAfter) ||
+        !_sameInstantOnClock(other.notAfter, notAfter) ||
         other.closed.length != closed.length) {
       return false;
     }
@@ -414,9 +434,11 @@ final class CalendarStartLimits {
 
   @override
   int get hashCode {
+    final notAfter = this.notAfter;
     return Object.hash(
       notBefore?.microsecondsSinceEpoch,
       notAfter?.microsecondsSinceEpoch,
+      notAfter == null ? null : zoneOf(notAfter),
       Object.hashAll(<int>[
         for (final stretch in closed) ...<int>[
           stretch.start.microsecondsSinceEpoch,
