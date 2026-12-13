@@ -280,6 +280,13 @@ through it, within its ending, and a store's edit of a series ending after a
 count that starts after the series' first date, an edit of an occurrence and
 the following ones or of all whose start the history lock moves later, and the
 kit's repeat from an occurrence, count through it.
+- Added the overlap booking rule to `scheduling`. A booking rule's range may
+read every entry over it, whatever its resources:
+`CalendarBookingRange.everyEntry` names one, its `readsEveryEntry` is true,
+and `CalendarBookedEntries.visit` reads it through
+`CalendarBookingReader.visitEntries`, a new member that visits nothing by
+default and that every reader of the module, both stores included,
+overrides; a store answers it from its index.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

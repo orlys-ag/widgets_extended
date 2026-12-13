@@ -352,8 +352,10 @@ final class CalendarEditRules<T> {
   /// unread day, and its [CalendarBookingRule.answerOf] is not asked.
   /// Otherwise it asks [CalendarBookingRule.answerOf] with the entries
   /// booked over the range ([CalendarBookedEntries]) on the candidate's
-  /// resources the range names, or on all of them where it names none,
-  /// the candidate's entry left out. A rule that throws throws out of it.
+  /// resources the range names, or on all of them where it names none, or
+  /// every entry over it whatever its resources where the range reads
+  /// every entry ([CalendarBookingRange.everyEntry]), the candidate's entry
+  /// left out. A rule that throws throws out of it.
   CalendarBookingAnswer bookingAnswerOf(
     CalendarOverlapCandidate<T> candidate,
     CalendarBookingReader<T> booked,
@@ -991,7 +993,8 @@ CalendarBookingAnswer bookingRulesAnswerOf<T>(
 /// such day, and [CalendarBookingRule.answerOf] is not asked; otherwise
 /// that answer, of the entries booked over the range
 /// ([CalendarBookedEntries]) on the candidate's resources the range names,
-/// or on all of them where it names none.
+/// or on all of them where it names none, or of every entry over it where
+/// it reads every entry.
 CalendarBookingAnswer? bookingRuleAnswerOf<T>(
   CalendarBookingRule<T> rule,
   CalendarBookingAsk<T> ask,

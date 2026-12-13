@@ -5,15 +5,21 @@
 /// the entries it shows.
 library;
 
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
+import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_data_source.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
+import 'package:widgets_extended/scheduling/entries/calendar_series.dart';
 import 'package:widgets_extended/scheduling/policy/booking.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
+import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 
 import '../policy/booking_doubles.dart';
 
@@ -356,4 +362,191 @@ void main() {
     expect(every.first, isNull);
     expect(every.last, isNull);
   });
+
+  test("RR6 a reader that overrides nothing answers visitEntries from "
+      "entriesBetween of the days the range covers, every entry once "
+      "whatever its resources, one on no resource included", () {
+    final reader = ListReader(<CalendarEntry<String>>[
+      entryOf("a-21", april(21), 9, <CalendarResource>{stylistA}),
+      entryOf("room-22", april(22), 13, <CalendarResource>{const Room("a")}),
+      entryOf("none-22", april(22), 15, const <CalendarResource>{}),
+      entryOf("a-24", april(24), 9, <CalendarResource>{stylistA}),
+    ]);
+    final visited = <String>[];
+    final before = debugBookedEntryVisitCount;
+    final found = reader.visitEntries(DateTime(2026, 4, 21, 10), april(23), (
+      entry,
+    ) {
+      visited.add(entry.id!);
+      return false;
+    });
+    expect(found, isFalse);
+    expect(reader.asked, <(int, int)>[(aprilDay(21), aprilDay(22))]);
+    expect(visited..sort(), <String>["a-21", "none-22", "room-22"]);
+    expect(debugBookedEntryVisitCount - before, 3);
+
+    var calls = 0;
+    expect(
+      reader.visitEntries(april(21), april(23), (entry) {
+        calls++;
+        return true;
+      }),
+      isTrue,
+    );
+    expect(calls, 1);
+  });
+
+  test("EV1 the in-memory store holding a series visits each entry and "
+      "occurrence shown over the range once, whatever its resources, "
+      "counting each it examines", () {
+    final daily = CalendarSeries<String>(
+      id: "daily",
+      start: DateTime(2026, 4, 20, 8),
+      end: DateTime(2026, 4, 20, 9),
+      rule: CalendarDailyRecurrence(),
+      title: "daily",
+      color: const Color(0xFF3060C0),
+      payload: "daily",
+    );
+    final store = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        // From 22:00 on the 21st to 02:00 on the 23rd.
+        CalendarEntry<String>(
+          id: "long",
+          start: DateTime(2026, 4, 21, 22),
+          end: DateTime(2026, 4, 23, 2),
+          title: "long",
+          color: const Color(0xFF3060C0),
+          payload: "long",
+          resources: <CalendarResource>{stylistA},
+        ),
+        entryOf("none-22", april(22), 15, const <CalendarResource>{}),
+        entryOf("b-24", april(24), 9, <CalendarResource>{stylistB}),
+      ],
+      series: <CalendarSeries<String>>[daily],
+    );
+    addTearDown(store.dispose);
+    final visited = <String>[];
+    // From the 21st's start to the 24th's, the range covers the 21st to
+    // the 23rd.
+    final found = store.visitEntries(april(21), april(24), (entry) {
+      visited.add(entry.id!);
+      return false;
+    });
+    expect(found, isFalse);
+    expect(visited..sort(), <String>[
+      for (final shown in store.entriesBetween(april(21), april(23))) shown.id,
+    ]..sort());
+    // Setup sanity: the days hold an entry over three days, one on no
+    // resource and an occurrence of each day.
+    expect(visited, containsAll(<String>["long", "none-22", "daily@2026-04-22"]));
+    expect(visited, hasLength(5));
+
+    final before = debugBookedEntryVisitCount;
+    store.visitEntries(april(21), april(24), (entry) {
+      return false;
+    });
+    // "long" filed under three days; "none-22"; and the three occurrences.
+    expect(debugBookedEntryVisitCount - before, 7);
+  });
+
+  test("EV2 the caching store visits a pending move's requested entry once "
+      "in place of its stored one, and counts each entry it examines", () async {
+    final stored = entryOf("moved", april(21), 9, <CalendarResource>{stylistA});
+    final source = _HeldWrites(<CalendarEntry<String>>[
+      stored,
+      entryOf("other", april(22), 9, const <CalendarResource>{}),
+    ]);
+    final store = CachingCalendarStore<String>(dataSource: source);
+    addTearDown(store.dispose);
+    store.show(april(20), april(26));
+    await pumpEventQueue();
+    // Setup sanity: the read answered.
+    expect(store.isRead(april(21)), isTrue);
+    final requested = stored.copyWith(
+      start: DateTime(2026, 4, 22, 11),
+      end: DateTime(2026, 4, 22, 12),
+    );
+    final move = store.requestMove(requested);
+    expect(store.isPending("moved"), isTrue);
+
+    final visited = <CalendarEntry<String>>[];
+    final before = debugBookedEntryVisitCount;
+    store.visitEntries(april(21), april(23), (entry) {
+      visited.add(entry);
+      return false;
+    });
+    expect(
+      <String>[for (final entry in visited) entry.id!]..sort(),
+      <String>["moved", "other"],
+    );
+    expect(
+      visited.singleWhere((entry) {
+        return entry.id == "moved";
+      }),
+      requested,
+    );
+    // "other" filed under its day, the stored "moved" passed over under
+    // its own, and the pending list's requested entry.
+    expect(debugBookedEntryVisitCount - before, 3);
+
+    await pumpEventQueue();
+    source.write!.complete(requested);
+    await move;
+  });
+}
+
+/// An entry [id] from [hour] for an hour on [day], booked on [resources].
+CalendarEntry<String> entryOf(
+  String id,
+  DateTime day,
+  int hour,
+  Set<CalendarResource> resources,
+) {
+  return CalendarEntry<String>(
+    id: id,
+    start: DateTime(day.year, day.month, day.day, hour),
+    end: DateTime(day.year, day.month, day.day, hour + 1),
+    title: id,
+    color: const Color(0xFF3060C0),
+    payload: id,
+    resources: resources,
+  );
+}
+
+/// A data source that answers each read at once with [entries] covering
+/// its days, and holds a replace in [write] until the test completes it.
+final class _HeldWrites implements CalendarDataSource<String> {
+  _HeldWrites(this.entries);
+
+  final List<CalendarEntry<String>> entries;
+
+  Completer<CalendarEntry<String>>? write;
+
+  @override
+  Future<List<CalendarEntry<String>>> read(DateTime first, DateTime last) {
+    final from = CalendarDates.dayNumber(first);
+    final to = CalendarDates.dayNumber(last);
+    return Future<List<CalendarEntry<String>>>.value(<CalendarEntry<String>>[
+      for (final entry in entries)
+        if (CalendarDates.dayNumber(entry.start) <= to &&
+            CalendarDates.lastDayNumberOf(entry.start, entry.end) >= from)
+          entry,
+    ]);
+  }
+
+  @override
+  Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CalendarEntry<String>> replace(CalendarEntry<String> entry) {
+    return (write = Completer<CalendarEntry<String>>()).future;
+  }
+
+  @override
+  Future<void> delete(String id) {
+    throw UnimplementedError();
+  }
 }

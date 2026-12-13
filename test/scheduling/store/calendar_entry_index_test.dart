@@ -12,6 +12,7 @@ import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_occurrence.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
+import 'package:widgets_extended/scheduling/policy/booking.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
 
 import '../class_source.dart';
@@ -765,5 +766,63 @@ void main() {
       // Each resource read walks the days it has filings on once.
       expect(visitLookups, lessThanOrEqualTo(2 * farApart.length));
     });
+  });
+
+  test("IX9 visitEntries visits each entry shown over a range once, an "
+      "entry filed under three open days included, a pending move's "
+      "requested entry in place of its stored one, whatever the resources, "
+      "none outside the range, stopping at the first visit answering true, "
+      "and counts each filing it examines", () {
+    final index = CalendarEntryIndex<String>(opensEveryDay: false);
+    index.open(<int>[day(0), day(1), day(2), day(3)]);
+    index.putAll(<CalendarEntry<String>>[
+      // From 22:00 on day 0 to 02:00 on day 2, filed under three days.
+      booked("long", 1320, 1320 + 1680, <CalendarResource>{stylistA}),
+      booked("onB", 600, 660, <CalendarResource>{stylistB}, dayOffset: 1),
+      booked("nobody", 600, 660, <CalendarResource>{}, dayOffset: 2),
+      booked("moved", 600, 660, <CalendarResource>{stylistA}, dayOffset: 1),
+      booked("outside", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3),
+    ]);
+    final requested = booked(
+      "moved",
+      720,
+      780,
+      <CalendarResource>{const Room("a")},
+      dayOffset: 2,
+    );
+    index.lock("moved", requested);
+    // Setup sanity: "long" is filed under three open days.
+    expect(
+      daysFiling(index, "long", <int>[day(0), day(1), day(2), day(3)]),
+      <int>[day(0), day(1), day(2)],
+    );
+
+    final visited = <CalendarEntry<String>>[];
+    final visits = debugBookedEntryVisitCount;
+    final stopped = index.visitEntries(day(0), day(2), (entry) {
+      visited.add(entry);
+      return false;
+    });
+    expect(stopped, isFalse);
+    expect(
+      <String>[for (final entry in visited) entry.id!]..sort(),
+      <String>["long", "moved", "nobody", "onB"],
+    );
+    expect(
+      visited.singleWhere((entry) {
+        return entry.id == "moved";
+      }),
+      requested,
+    );
+    // Day 0 files "long"; day 1 "long", "moved" and "onB"; day 2 "long"
+    // and "nobody"; then the pending list's one entry.
+    expect(debugBookedEntryVisitCount - visits, 7);
+
+    var calls = 0;
+    final found = index.visitEntries(day(0), day(2), (entry) {
+      calls++;
+      return true;
+    });
+    expect((found, calls), (true, 1));
   });
 }

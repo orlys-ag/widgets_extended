@@ -3480,6 +3480,22 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     );
   }
 
+  /// Visits the entries [entriesBetween] shows over the days from
+  /// [start]'s to the last of [start] to [end], whatever their resources,
+  /// from the store's filings of each day.
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _index.visitEntries(
+      CalendarDates.dayNumber(start),
+      CalendarDates.lastDayNumberOf(start, end),
+      visit,
+    );
+  }
+
   /// Visits the availability the reads answered over the instants from
   /// [start] to [end], each stretch as the read that last filled its days
   /// answered it, and a null availability over the instants of each run of

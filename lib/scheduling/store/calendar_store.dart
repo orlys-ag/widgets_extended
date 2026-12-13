@@ -288,9 +288,11 @@ final class _StaleDaysRegistration {
 /// entries booked on a set of resources from [entriesBetween], examining
 /// every entry of the days it reads, whatever its resources, so a reader
 /// over a larger source overrides it with a read of those resources alone,
-/// as both stores do. Its [visitAvailability] visits no availability by
-/// default; a reader over other readers forwards it too, as it forwards
-/// [visitBooked] and [isRead].
+/// as both stores do; and its [visitEntries] answers every entry of the
+/// days from [entriesBetween], which both stores answer from their index.
+/// Its [visitAvailability] visits no availability by default; a reader
+/// over other readers forwards it too, as it forwards [visitBooked],
+/// [visitEntries] and [isRead].
 abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
     implements Listenable {
   /// The stale-days listeners, one entry per registration, in the order
@@ -353,6 +355,29 @@ abstract base class CalendarEntryReader<T> extends CalendarBookingReader<T>
     for (final shown in entriesBetween(start, last)) {
       noteBookedEntryVisit();
       if (entryBooksAny(shown.entry, resources) && visit(shown.entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Calls [visit] with each entry [entriesBetween] shows over the days
+  /// from [start]'s to the last of [start] to [end], whatever its
+  /// resources, as [CalendarBookingReader.visitEntries] states, counting
+  /// each entry of those days it examines.
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final last = CalendarDates.dateOfDayNumber(
+      CalendarDates.lastDayNumberOf(start, end),
+      zone: zone,
+    );
+    for (final shown in entriesBetween(start, last)) {
+      noteBookedEntryVisit();
+      if (visit(shown.entry)) {
         return true;
       }
     }
@@ -1569,6 +1594,68 @@ class CalendarEntryIndex<T> {
         if (visit(filed.entry)) {
           return true;
         }
+      }
+    }
+    return false;
+  }
+
+  /// Calls [visit] with each entry shown on a day from [first] to [last],
+  /// whatever its resources: each stored one whose id is not pending, and
+  /// each pending one, once across days, in no set order, up to the first
+  /// for which [visit] returns true; returns whether one did.
+  ///
+  /// It reads the open days of the range as [visitBooked] reads a
+  /// resource's, counting each filing it examines
+  /// (`noteBookedEntryVisit`), and builds no collection but, where the
+  /// range holds more days than the index has open days, the list of those
+  /// in the range ([_keysWithin]). An entry filed under several of the days
+  /// is visited on the first of them, as [visitBooked] visits one.
+  bool visitEntries(
+    int first,
+    int last,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final anyPending = _pending.isNotEmpty;
+    // The last open day walked so far, or the day before [first] before
+    // any: an entry whose first day is not after it was examined there.
+    var previous = first - 1;
+    final within = _keysWithin(_byDay, first, last);
+    final count = within == null ? last - first + 1 : within.length;
+    for (var at = 0; at < count; at++) {
+      final int day;
+      if (within == null) {
+        day = first + at;
+        noteEntryIndexDayLookup();
+      } else {
+        day = within[at];
+      }
+      final list = _byDay[day];
+      if (list == null) {
+        continue;
+      }
+      for (var index = 0; index < list.length; index++) {
+        final entry = list[index];
+        noteBookedEntryVisit();
+        if (anyPending && _pending.containsKey(entry.id)) {
+          continue;
+        }
+        if (previous >= math.max(_firstDayOf(entry), first)) {
+          continue;
+        }
+        if (visit(entry)) {
+          return true;
+        }
+      }
+      previous = day;
+    }
+    for (var index = 0; index < _pendingList.length; index++) {
+      final filed = _pendingList[index];
+      noteBookedEntryVisit();
+      if (filed.firstDay > last || filed.lastDay < first) {
+        continue;
+      }
+      if (visit(filed.entry)) {
+        return true;
       }
     }
     return false;

@@ -943,4 +943,90 @@ void main() {
       }
     }
   });
+
+  test("BR14 a range over every entry equals another of its times and no "
+      "range over resources, refuses an end not after its start, and its "
+      "booked entries visit every entry over it whatever its resources", () {
+    final every = CalendarBookingRange.everyEntry(
+      start: on(1, 10),
+      end: on(1, 11),
+    );
+    final unnamed = CalendarBookingRange(start: on(1, 10), end: on(1, 11));
+    expect(every.readsEveryEntry, isTrue);
+    expect(unnamed.readsEveryEntry, isFalse);
+    expect(every.resources, isNull);
+    expect(
+      every,
+      CalendarBookingRange.everyEntry(start: on(1, 10), end: on(1, 11)),
+    );
+    expect(
+      every.hashCode,
+      CalendarBookingRange.everyEntry(
+        start: on(1, 10),
+        end: on(1, 11),
+      ).hashCode,
+    );
+    expect(every, isNot(unnamed));
+    expect(every.toString(), contains(", over every entry"));
+    expect(unnamed.toString(), isNot(contains("every entry")));
+    expect(
+      () {
+        return CalendarBookingRange.everyEntry(
+          start: on(1, 10),
+          end: on(1, 10),
+        );
+      },
+      throwsA(
+        isA<ArgumentError>().having((error) {
+          return error.name;
+        }, "name", "end"),
+      ),
+    );
+
+    final onA = booking("onA", on(1, 10), on(1, 11), <CalendarResource>{
+      stylistA,
+    });
+    final inRoom = booking("inRoom", on(1, 10, 30), on(1, 11, 30), <
+      CalendarResource
+    >{const Room("a")});
+    final nobody = booking(
+      "nobody",
+      on(1, 9, 30),
+      on(1, 10, 15),
+      const <CalendarResource>{},
+    );
+    final later = booking(
+      "later",
+      on(1, 11),
+      on(1, 12),
+      const <CalendarResource>{},
+    );
+    final reader = CalendarBookingReader<String>.of(
+      <CalendarEntry<String>>[onA, inRoom, nobody, later],
+      first: on(1, 0),
+      last: on(1, 0),
+    );
+    final visited = <String?>[];
+    final stopped = CalendarBookedEntries<String>(
+      reader,
+      every,
+      resources: <CalendarResource>{stylistB},
+    ).visit((entry) {
+      visited.add(entry.id);
+      return false;
+    });
+    expect(stopped, isFalse);
+    expect(visited, <String>["onA", "inRoom", "nobody"]);
+    // Setup sanity: a range over resources visits none of them for B.
+    final overB = <String?>[];
+    CalendarBookedEntries<String>(
+      reader,
+      unnamed,
+      resources: <CalendarResource>{stylistB},
+    ).visit((entry) {
+      overB.add(entry.id);
+      return false;
+    });
+    expect(overB, isEmpty);
+  });
 }

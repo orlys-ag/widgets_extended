@@ -39,10 +39,11 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **Booking rules.** A `CalendarBookingRule` is a policy with one range
   hook: `rangeOf` names a range around a timed change or create, null where
   the rule does not apply, and `answerOf` answers from the entries booked
-  on the change's resources over it, which a `CalendarBookedEntries`
-  visits in place, the changed entry left out; it is never asked of an
-  all-day change. A policy's `bookingRules` surface its rules, which
-  `CalendarEditPolicy.all` joins in order. The module ships
+  on the change's resources over it, or from every entry over it where the
+  range is a `CalendarBookingRange.everyEntry`, which a
+  `CalendarBookedEntries` visits in place, the changed entry left out; it
+  is never asked of an all-day change. A policy's `bookingRules` surface
+  its rules, which `CalendarEditPolicy.all` joins in order. The module ships
   `CalendarBufferRule`, `CalendarCapacityRule`,
   `CalendarAvailabilityRule` and `CalendarBookingWindowRule`.
 - **Availability and booking windows.** `CalendarAvailabilityRule` holds

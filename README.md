@@ -418,7 +418,9 @@ them as the create's `resources`. The kit's `CalendarWorkspace` takes
 **Booking rules.** A `CalendarBookingRule` is a policy with one range hook:
 its `rangeOf` names a range around a timed change or create, null where
 the rule does not apply, and its `answerOf` answers from the entries booked
-on the change's resources over that range, with refusals and
+on the change's resources over that range, or from every entry over it,
+whatever its resources, where the range is a
+`CalendarBookingRange.everyEntry`, with refusals and
 `CalendarScheduleWarning`s. A warning lets the change go ahead, and every
 path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
 `CalendarCreateDetails.warnings`, `CalendarScheduleCheck.warnings` and the

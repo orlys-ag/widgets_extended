@@ -1829,6 +1829,43 @@ void main() {
     }
   });
 
+  testWidgets("RV34 under a rule reading every entry a Room a block dropped "
+      "over a Room b block's time requests nothing and goes back, and one "
+      "dropped clear of it lands", (tester) async {
+    const roomA = Room("a");
+    final store = storeOf(<CalendarEntry<String>>[
+      booked("RA", at(monday, 8), at(monday, 9), <CalendarResource>{roomA}),
+      booked("RB", at(wednesday, 10), at(wednesday, 11), <CalendarResource>{
+        const Room("b"),
+      }),
+    ]);
+    final rule = EveryEntryRule();
+    final host = BookingHost(store, policy: rule);
+    await host.pump(tester);
+    final before = tester.getRect(blockFinder("RA", monday));
+    await moveOnto(
+      tester,
+      blockFinder("RA", monday),
+      slotRect(tester, wednesday, 10 * 60),
+    );
+    // Setup sanity: the rule read Room b's block.
+    expect(rule.visited, contains("RB"));
+    expect(store.moves, isEmpty);
+    expect(host.requests, isEmpty);
+    expect(near(tester.getRect(blockFinder("RA", monday)), before), isTrue);
+    await moveOnto(
+      tester,
+      blockFinder("RA", monday),
+      slotRect(tester, wednesday, 14 * 60),
+    );
+    expect(
+      store.storedEntry("RA"),
+      booked("RA", at(wednesday, 14), at(wednesday, 15), <CalendarResource>{
+        roomA,
+      }),
+    );
+  });
+
   testWidgets("RV11 under the per-resource policy, combined with WarnsAtNine "
       "and alone, each drop gate ask builds at most one candidate and one "
       "change, each slot press at most one candidate, and each slot change "

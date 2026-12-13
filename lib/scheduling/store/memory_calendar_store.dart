@@ -545,6 +545,27 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         _occurrences.visitBooked(resources, first, last, visit);
   }
 
+  /// Visits the entries, then the occurrences, shown over the days from
+  /// [start]'s to the last of [start] to [end], whatever their resources,
+  /// from the store's filings of each day. Throws what a series' rule
+  /// throws while the store files the occurrences of the days' blocks,
+  /// filing none.
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    if (_series.isEmpty) {
+      return _index.visitEntries(first, last, visit);
+    }
+    _fileBlocks(first, last);
+    return _index.visitEntries(first, last, visit) ||
+        _occurrences.visitEntries(first, last, visit);
+  }
+
   /// False: every write applies within its call.
   @override
   bool isPending(String id) {

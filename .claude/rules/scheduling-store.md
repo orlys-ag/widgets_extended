@@ -28,7 +28,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `CalendarBookingReader`: its `visitBooked` visits the entries it shows
   booked on a set of resources over a range of days, each once, by
   default from `entriesBetween` of those days, examining every entry of
-  them; a reader over a larger source overrides it. Its
+  them; a reader over a larger source overrides it. Its `visitEntries`
+  visits every entry it shows over a range of days, whatever its
+  resources, each once, by default from `entriesBetween` of those days;
+  the booking reader's own default visits none, so a host's booking
+  reader holding entries overrides it. Its
   `visitAvailability` visits the availability it holds over a range of
   instants, a stretch at a time, none by default, and a null one where
   the reader does not know it; a reader over other readers forwards it.
@@ -329,9 +333,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
 - **Booked reads.** Both stores answer `visitBooked` from their index,
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
-  the entries of the resources it is given, on the days it reads; the
-  in-memory store holding a series visits its filed occurrences, filed the
-  same way, beside its entries.
+  the entries of the resources it is given, on the days it reads; and
+  `visitEntries` from the same index's day lists and pending list,
+  examining every entry of the days it reads, an entry filed under several
+  of them visited once; the in-memory store holding a series visits its
+  filed occurrences, filed the same way, beside its entries.
 - **Slot search.** `CalendarSlotSearch` answers a query for the first free
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and

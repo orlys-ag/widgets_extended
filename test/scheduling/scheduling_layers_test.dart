@@ -1060,6 +1060,7 @@ void main() {
         "storedEntry",
         "isRead",
         "visitBooked",
+        "visitEntries",
         "readFailed",
         "prefetch",
         "retry",

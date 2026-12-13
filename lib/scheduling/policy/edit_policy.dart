@@ -914,7 +914,12 @@ final class CalendarBookingAsk<T> {
 /// itself (`CalendarEntryReader.prefetch`). The entries
 /// [answerOf] visits are those booked on the candidate's resources that
 /// the range names, or on all of them where it names none, and never
-/// another resource's, the changed entry left out. Both answers are
+/// another resource's; or, for a range over every entry
+/// ([CalendarBookingRange.everyEntry]), every entry over it, whatever its
+/// resources, one booked on none included, through
+/// `CalendarBookingReader.visitEntries`, which a host's own reader
+/// overrides to show any; each with the changed entry left out. Both
+/// answers are
 /// questions, as every answer of the policy is, and keep neither the ask
 /// nor the booked entries past the call.
 abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {

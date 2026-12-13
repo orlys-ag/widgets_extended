@@ -215,6 +215,29 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
         _scratch.index.visitBooked(resources, first, last, visitOne);
   }
 
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    _reads?._record(first, last, false);
+    _file(first, last);
+    final skipped = _skipped;
+    bool visitStored(CalendarEntry<T> entry) {
+      return !_leavesOut(entry) && visit(entry);
+    }
+
+    bool visitOne(CalendarEntry<T> entry) {
+      return entry.id != skipped && visit(entry);
+    }
+
+    return _entries.visitEntries(first, last, visitStored) ||
+        _scratch.index.visitEntries(first, last, visitOne);
+  }
+
   /// Lazily, the entries with a part in the days from [start]'s to the last
   /// of [start] to [end] ([CalendarDates.lastDayNumberOf]), the one this
   /// reader skips left out: nothing is filed, nor recorded, until the first

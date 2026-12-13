@@ -3939,34 +3939,40 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
     return _visitSharing(id, own, start, end, refuses);
   }
 
-  /// Calls [visit] with each entry booked on one of [resources] that the
-  /// store shows over the days from [start]'s to the last of [start] to
-  /// [end] ([CalendarEntryReader.visitBooked]), the store's entry of each
-  /// id [_held] holds left out, then each held request's entry booked on
-  /// one of them with a part in those days whose entry the store still
-  /// holds, as [_shownBetween] shows them; up to the first for which
-  /// [visit] returns true, and returns whether one did. No board query, no
-  /// loose index search and no read of days off the tracks, and no
-  /// visitor built: the store is handed [visit], or with a request held
+  /// Calls [visit] with each entry booked on one of [resources], or where
+  /// [resources] is null each entry whatever its resources, that the store
+  /// shows over the days from [start]'s to the last of [start] to [end]
+  /// ([CalendarEntryReader.visitBooked], or with no [resources]
+  /// [CalendarEntryReader.visitEntries]), the store's entry of each id
+  /// [_held] holds left out, then each held request's entry, booked on one
+  /// of [resources] where given, with a part in those days whose entry the
+  /// store still holds, as [_shownBetween] shows them; up to the first for
+  /// which [visit] returns true, and returns whether one did. No board
+  /// query, no loose index search and no read of days off the tracks, and
+  /// no visitor built: the store is handed [visit], or with a request held
   /// [_unheldVisitor].
   bool _visitBooked(
-    Set<CalendarResource> resources,
+    Set<CalendarResource>? resources,
     DateTime start,
     DateTime end,
     bool Function(CalendarEntry<T> entry) visit,
   ) {
-    if (resources.isEmpty) {
+    if (resources != null && resources.isEmpty) {
       return false;
     }
     final held = _held;
     final store = widget.store;
     if (held.isEmpty) {
-      return store.visitBooked(resources, start, end, visit);
+      return resources == null
+          ? store.visitEntries(start, end, visit)
+          : store.visitBooked(resources, start, end, visit);
     }
     final outer = _unheldVisit;
     _unheldVisit = visit;
     try {
-      if (store.visitBooked(resources, start, end, _unheldVisitor)) {
+      if (resources == null
+          ? store.visitEntries(start, end, _unheldVisitor)
+          : store.visitBooked(resources, start, end, _unheldVisitor)) {
         return true;
       }
     } finally {
@@ -3979,7 +3985,7 @@ class _TimedGridState<T> extends State<TimedGrid<T>>
       if (store.storedEntry(hold.request.entry.id!) == null ||
           CalendarDates.dayNumber(entry.start) > last ||
           CalendarDates.lastDayNumberOf(entry.start, entry.end) < first ||
-          !_booksAny(entry, resources)) {
+          (resources != null && !_booksAny(entry, resources))) {
         continue;
       }
       if (visit(entry)) {
@@ -9192,8 +9198,9 @@ class _PromptPointerState extends MultiDragPointerState {
 
 /// What a timed grid's booking rules read ([_TimedGridState._booked]): the
 /// store's entries with the grid's held move requests in place of their
-/// stored entries ([_TimedGridState._visitBooked]), over the days the
-/// store has read, and the availability the store holds.
+/// stored entries ([_TimedGridState._visitBooked]), booked on a set of
+/// resources or every one of them, over the days the store has read, and
+/// the availability the store holds.
 final class _GridBookingReader<T> extends CalendarBookingReader<T> {
   _GridBookingReader(this._grid);
 
@@ -9207,6 +9214,15 @@ final class _GridBookingReader<T> extends CalendarBookingReader<T> {
     bool Function(CalendarEntry<T> entry) visit,
   ) {
     return _grid._visitBooked(resources, start, end, visit);
+  }
+
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    return _grid._visitBooked(null, start, end, visit);
   }
 
   @override
