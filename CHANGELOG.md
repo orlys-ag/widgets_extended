@@ -299,7 +299,9 @@ new `otherBookingRules`; so `admitsBooking` and `bookingAnswerOf` now
 answer overlap refusals, an unread day of the change's times among them,
 listing the unread days a later rule names again once, and take
 `withOverlapRule: false` to ask the other rules alone, as the views and
-the kit's entry form do. The schedule check and `firstSlot` ask each pair
+the kit's entry form do; a change meeting a day the reader has not read
+they answer with the `CalendarScheduleUnreadDays` alone, with no overlap
+of the days read, which the schedule check lists after it. The schedule check and `firstSlot` ask each pair
 through the overlap rule, so under `NoOverlapsPolicy`, as under the
 per-resource policy, a check through a reader that has not read a day of
 its times is refused as `CalendarScheduleUnreadDays`, before the overlaps

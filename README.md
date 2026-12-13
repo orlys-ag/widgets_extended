@@ -428,8 +428,13 @@ the rule does not apply, and its `answerOf` answers from the entries booked
 on the change's resources over that range, or from every entry over it,
 whatever its resources, where the range is a
 `CalendarBookingRange.everyEntry`, with refusals and
-`CalendarScheduleWarning`s. A warning lets the change go ahead, and every
-path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
+`CalendarScheduleWarning`s. Such a range reads through the reader's
+`CalendarBookingReader.visitEntries`, which a `CalendarEntryReader`
+answers from `entriesBetween` and which visits nothing by default: a reader
+of your own that extends `CalendarBookingReader` directly and holds entries
+overrides it, or every rule reading every entry, the overlap rule under
+`NoOverlapsPolicy` among them, sees none. A warning lets the change go
+ahead, and every path that reports a change hands it to you: `CalendarMoveRequest.warnings`,
 `CalendarCreateDetails.warnings`, `CalendarScheduleCheck.warnings` and the
 workspace's `onMoveWarnings`. The module ships `CalendarBufferRule`, which
 keeps a buffer between two bookings of a resource of its kind, and
@@ -491,7 +496,11 @@ reader that has not read a day of the change's times is refused the same
 way, a `CalendarScheduleUnreadDays` before the overlaps it refuses on the
 days read, so Agenda's adds, Month's long press and
 `CalendarController.createOn` answer such a day as above, while Week's and
-Day's gestures, which test overlaps themselves, do not. The kit's entry
+Day's gestures, which test overlaps themselves, do not.
+`CalendarEditRules.bookingAnswerOf` and `admitsBooking` answer such a
+change with the `CalendarScheduleUnreadDays` alone, asking the overlap rule
+nothing more, where the schedule check also lists the overlaps of the days
+read. The kit's entry
 form reads the days its check names and checks again as they arrive, a
 Save meanwhile waiting for
 them; where a read fails, Save says the availability could not be checked,

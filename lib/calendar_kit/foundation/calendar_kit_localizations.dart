@@ -424,11 +424,10 @@ abstract base class CalendarKitLocalizations {
   /// The message of a rule that checks the schedule against days the
   /// calendar's store has not read, or whose availability it does not know
   /// because their read failed (`CalendarScheduleUnreadDays`), which
-  /// `CalendarEntryForm.scheduleProblemMessage` still answers for it: "This
-  /// time can't be checked: the calendar hasn't loaded the days it
-  /// needs.". The kit's entry form shows it no longer: it reads those days
-  /// itself, and says [scheduleUncheckedMessage] where a Save finds their
-  /// read failed.
+  /// `CalendarEntryForm.scheduleProblemMessage` answers for it: "This time
+  /// can't be checked: the calendar hasn't loaded the days it needs.". The
+  /// kit's entry form does not show it: it reads those days itself, and
+  /// says [scheduleUncheckedMessage] where a Save finds their read failed.
   String get scheduleUnreadDaysMessage {
     return "This time can't be checked: the calendar hasn't loaded the days "
         "it needs.";
