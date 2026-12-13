@@ -146,13 +146,15 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   again at the rule's first refusal whose range holds the day, answering
   that refusal, in place of `answerOf`, at each later slot meeting their
   `closed` where the rule's range holds the day.
-  `rulesWithoutBookingWindows`, internal to the module, makes of rules the
-  same rules less the `CalendarBookingWindowRule`s of their
-  booking rules, every other booking rule kept in order, which a caching
-  store's series check asks of an occurrence past its series source's
-  rolling booking horizon; a window refuses only through its range hook,
-  so they ask the policy every other question as the rules they are made
-  of do, and they equal no rules the constructor makes.
+  A booking rule's `appliesPastRollingHorizon`, true by default and false
+  for `CalendarBookingWindowRule`, answers whether a caching store's series
+  check asks it of an occurrence past its series source's rolling booking
+  horizon. `rulesPastRollingHorizon`, internal to the module, makes of
+  rules the same rules less the booking rules answering it false, every
+  other booking rule kept in order, which that check asks there; they
+  leave out only those rules' answers, so they ask the policy every other
+  question as the rules they are made of do, and they equal no rules the
+  constructor makes.
 - **The schedule check** (`CalendarScheduleCheck`) decides nothing
   itself: it reports a policy's refusals of a stored entry's change as
   given, and for every other rule names which answer of the edit rules or

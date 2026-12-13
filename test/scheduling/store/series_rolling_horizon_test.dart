@@ -1,6 +1,8 @@
 /// A caching store over a series source that books each occurrence as it
-/// comes within a rolling horizon: its series check asks no booking window
-/// of an occurrence past that horizon, and every other rule as before.
+/// comes within a rolling horizon: its series check asks no booking rule
+/// answering `appliesPastRollingHorizon` false, a booking window among
+/// them, of an occurrence past that horizon, and every other rule as
+/// before.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -84,7 +86,8 @@ List<String> mondaysWith(DateTime first, DateTime last, String problem) {
 }
 
 /// A rule refusing every create with [CalendarScheduleRefused], whose range
-/// is the candidate's own times over no resource.
+/// is the candidate's own times over no resource, and which a series
+/// source with a rolling horizon applies itself.
 final class RefusesCreates extends CalendarBookingRule<String> {
   const RefusesCreates();
 
@@ -108,6 +111,11 @@ final class RefusesCreates extends CalendarBookingRule<String> {
     return const CalendarBookingAnswer(
       refusals: <CalendarScheduleProblem>[CalendarScheduleRefused()],
     );
+  }
+
+  @override
+  bool get appliesPastRollingHorizon {
+    return false;
   }
 }
 
@@ -232,8 +240,8 @@ void main() {
     expect(source.seriesWrites, isEmpty);
   });
 
-  test("RH6 past the rolling horizon a host rule the source applies itself "
-      "is not asked, and inside it the rule still refuses", () async {
+  test("RH6 past the rolling horizon the check asks no rule answering "
+      "appliesPastRollingHorizon false", () async {
     final source = sourceOf(rollingHorizonDays: 14);
     final store = week1StoreOf(source);
     await expectLater(
@@ -247,5 +255,5 @@ void main() {
       ),
     );
     expect(source.seriesWrites, isEmpty);
-  }, skip: true);
+  });
 }

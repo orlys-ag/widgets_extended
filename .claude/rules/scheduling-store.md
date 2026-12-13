@@ -94,9 +94,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   its source the days the check needs that the series bullet names: the
   first written, each starting
   through `CalendarSeriesRules.horizonDays`, 365 by default, from the
-  later of today and the first written, and the first past a booking
-  window's last start, the first written and that one asked with no other
-  entry and no reader where they start outside those days, so the check
+  later of today and the first written, and the first past the booking
+  rules' last start, the earliest over their start limits' `notAfter`
+  asked of no day, each read by its day as the last instant before its
+  clock first reads the next, the first written and that one asked with
+  no other entry and no reader where they start outside those days, so the
+  check
   reads no day but those the checks of the occurrences it asks need; a
   part whose rule or series fields change
   writes every occurrence of its pattern. A delete asks the policy whether
@@ -278,7 +281,8 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   construction, refusing a negative one with an `ArgumentError` naming
   `dataSource`, the check asks an occurrence starting on the store's
   clock after that many days past its today under the rules less their
-  booking windows, and the first occurrence past a booking window's last
+  booking rules answering `appliesPastRollingHorizon` false, a booking
+  window among them, and the first occurrence past the booking rules' last
   start only where it starts by then. The write then sends one
   `writeSeries` at its own clock, a series it adds with no id and its
   detached entries with none, every time a `TZDateTime` of the store's

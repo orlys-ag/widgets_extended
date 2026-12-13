@@ -1123,9 +1123,23 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
   /// over, asking nothing, every slot the first answer names, and over a
   /// slot meeting the second's [CalendarStartLimits.closed], where this
   /// rule's range holds the walk's day, it asks [rangeOf] and tests the
-  /// range's days but not [answerOf].
+  /// range's days but not [answerOf]. A store's series check asks it with
+  /// no day, through a reader holding nothing, and reads
+  /// [CalendarStartLimits.notAfter] alone, by its day: past its horizon
+  /// days (`CalendarSeriesRules.horizonDays`) it asks the first occurrence
+  /// starting after the last instant before [CalendarStartLimits.notAfter]'s
+  /// clock first reads the day after the one it reads at it.
   CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
     return null;
+  }
+
+  /// Whether a caching store's series check asks this rule of an
+  /// occurrence starting after its series source's rolling horizon
+  /// (`CalendarZonedSeriesSource.rollingHorizonDays`); true, the default.
+  /// False for a rule the source applies itself as each occurrence comes
+  /// within that horizon, as a `CalendarBookingWindowRule` answers.
+  bool get appliesPastRollingHorizon {
+    return true;
   }
 }
 

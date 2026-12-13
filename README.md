@@ -1068,7 +1068,9 @@ its check needs; a source that checks them too refuses a write by failing with
 a `CalendarSeriesRefusedException` of the occurrences that conflict, and the
 write fails with it, storing nothing of the write. A source that books each
 occurrence only as its day comes within some days of today declares them as
-`rollingHorizonDays`, and past them the store's check asks no booking window.
+`rollingHorizonDays`, and past them the store's check asks no booking rule
+whose `appliesPastRollingHorizon` is false, a booking window among them, and
+every other rule as of any occurrence.
 A write naming an occurrence the store does not hold, once the store has read
 the days around its date, fails with a `CalendarOccurrenceMissingException`.
 An id of an occurrence's form, `<series id>@<yyyy-mm-dd>`, names an

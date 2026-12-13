@@ -229,7 +229,8 @@ final class NoStartBeforeTwo extends CalendarBookingRule<String> {
   }
 }
 
-/// A rule of the test's own overriding none of the start limits' hooks.
+/// A rule of the test's own overriding neither `startLimitsOf` nor
+/// `appliesPastRollingHorizon`.
 final class PlainRule extends CalendarBookingRule<String> {
   const PlainRule();
 
@@ -942,17 +943,6 @@ void main() {
           first: today,
           last: today,
         );
-        // Setup sanity: the window's last start is the instant the
-        // bookings' bounds answer on the current time's clock.
-        expect(
-          bookingWindowBoundsOf(
-            <CalendarBookingRule<String>>[rule],
-            <CalendarResource>{stylistA},
-            now,
-          ).lastStart!.isAtSameMomentAs(last),
-          isTrue,
-          reason: zone?.name,
-        );
         final expected = CalendarStartLimits(
           notBefore: now.time,
           notAfter: last,
@@ -1215,6 +1205,33 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test("WT4 every rule but the booking window applies past a series "
+      "source's rolling horizon", () {
+    expect(
+      <String, bool>{
+        for (final rule in <CalendarBookingRule<String>>[
+          const PlainRule(),
+          CalendarOverlapRule<String>(const NoOverlapsPolicy<String>()),
+          CalendarAvailabilityRule<String>(),
+          CalendarBufferRule<String, Room>(buffer: const Duration(minutes: 15)),
+          CalendarCapacityRule<String, Room>(capacity: 1),
+          CalendarBookingWindowRule<String>(
+            resources: const <CalendarResource, CalendarBookingWindow>{},
+          ),
+        ])
+          "${rule.runtimeType}": rule.appliesPastRollingHorizon,
+      },
+      <String, bool>{
+        "PlainRule": true,
+        "CalendarOverlapRule<String>": true,
+        "CalendarAvailabilityRule<String>": true,
+        "CalendarBufferRule<String, Room>": true,
+        "CalendarCapacityRule<String, Room>": true,
+        "CalendarBookingWindowRule<String>": false,
+      },
+    );
   });
 
   test("WT5 firstSlot under the capacity and buffer rules answers as under "

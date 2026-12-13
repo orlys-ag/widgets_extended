@@ -135,6 +135,11 @@ window's bound held on the clock it counts its days on, and, asked after a
 refusal, the capacity rule closes the stretches of the day its resource's
 bookings fill to its capacity and the buffer rule each of the day's bookings
 widened by its buffer.
+A booking rule's `CalendarBookingRule.appliesPastRollingHorizon`, true by
+default and false for `CalendarBookingWindowRule`, answers whether a caching
+store's series check asks it of an occurrence past its series source's
+rolling horizon, and that check asks the first occurrence past the booking
+rules' last start that their start limits answer asked of no day.
 A `CalendarSlotSearch` answers a
 `CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
 one of a set of resources, or none, in the order of their starts, a free slot
@@ -269,7 +274,8 @@ its id, which a store over no series source ignores. A
 and answers their occurrences as entries, and its series writes and its
 `create`, `update`, `requestMove` and `requestDelete` of an occurrence's entry
 each send the source one write, the series writes checking the occurrences
-they write over days read through the source and asking no booking window of
+they write over days read through the source and asking no booking rule
+whose `appliesPastRollingHorizon` is false, a booking window among them, of
 an occurrence past a rolling horizon. A write naming an occurrence the store
 does not hold fails with a `CalendarOccurrenceMissingException`, and one on an
 occurrence of a series another write is writing with a

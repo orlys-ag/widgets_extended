@@ -5,8 +5,6 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
-import 'package:widgets_extended/scheduling/policy/availability_rules.dart'
-    show bookingWindowBoundsOf;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
 import '../zones.dart';
@@ -101,14 +99,24 @@ void main() {
   });
 
   test("ZW2 the last start a window's horizon admits ends its last day on "
-      "the window's zone, a time on the current time's clock", () {
+      "the window's zone, held on the clock the window counts its days "
+      "on", () {
     final now = tokyoNow();
     ({int instant, String? zone}) lastStartOf(tz.Location? zone) {
-      final last = bookingWindowBoundsOf(
-        <CalendarBookingRule<String>>[todayAloneOn(zone)],
-        <CalendarResource>{stylistA},
-        now,
-      ).lastStart!;
+      final last = todayAloneOn(zone)
+          .startLimitsOf(
+            CalendarStartAsk<String>(
+              day: null,
+              resources: <CalendarResource>{stylistA},
+              now: now,
+              reader: CalendarBookingReader<String>.of(
+                const <CalendarEntry<String>>[],
+                first: now.today,
+                last: now.today,
+              ),
+            ),
+          )!
+          .notAfter!;
       return (
         instant: last.microsecondsSinceEpoch,
         zone: last is tz.TZDateTime ? last.location.name : null,
@@ -123,7 +131,7 @@ void main() {
         3,
         11,
       ).subtract(lessOne).microsecondsSinceEpoch,
-      zone: "Asia/Tokyo",
+      zone: "America/New_York",
     ));
     expect(lastStartOf(null), (
       instant: tz.TZDateTime(

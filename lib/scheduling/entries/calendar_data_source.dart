@@ -418,8 +418,10 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// any, and its error reaches the store as a failed read's does, as
 /// [CalendarZonedAvailabilitySource] states. The store writes its series
 /// writes through [writeSeries], and where [rollingHorizonDays] is given,
-/// its check of a series write asks no booking window of an occurrence
-/// starting after that many days past today. It routes a `create`,
+/// its check of a series write asks no booking rule answering
+/// `CalendarBookingRule.appliesPastRollingHorizon` false, a booking window
+/// among them, of an occurrence starting after that many days past today,
+/// and every other rule as of any occurrence. It routes a `create`,
 /// `update`, `requestMove` or `requestDelete` by its id alone: an id of an
 /// occurrence's form (`CalendarOccurrenceKey.entryId`) that names no plain
 /// entry the store holds writes that occurrence through [writeSeries], so

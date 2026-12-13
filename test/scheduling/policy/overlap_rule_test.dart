@@ -435,7 +435,7 @@ void main() {
 
   test("OL7 withOverlapRule: false asks the other booking rules alone, "
       "which are the booking rules less the overlap rule, and updated and "
-      "rulesWithoutBookingWindows keep both", () {
+      "rulesPastRollingHorizon keep both", () {
     final buffer = CalendarBufferRule<String, Room>(
       buffer: const Duration(minutes: 15),
     );
@@ -500,7 +500,7 @@ void main() {
     ]);
     expect(updated.bookingRules, rules.bookingRules);
 
-    final windowless = rulesWithoutBookingWindows<String>(rules);
+    final windowless = rulesPastRollingHorizon<String>(rules);
     expect(windowless.overlapRule, same(overlapRule));
     expect(windowless.otherBookingRules, <CalendarBookingRule<String>>[buffer]);
     expect(windowless.bookingRules, <CalendarBookingRule<String>>[
