@@ -286,7 +286,13 @@ read every entry over it, whatever its resources:
 and `CalendarBookedEntries.visit` reads it through
 `CalendarBookingReader.visitEntries`, a new member that visits nothing by
 default and that every reader of the module, both stores included,
-overrides; a store answers it from its index.
+overrides; a store answers it from its index. The kit's entry form no
+longer shows the unread-days message under Start: after the frame it reads
+the days its check names unread and checks again as they arrive, and a Save
+meanwhile waits for them, busy, then checks again; where a read of one of
+them failed, Save sends nothing and says
+`CalendarKitLocalizations.scheduleUncheckedMessage`, "The availability
+couldn't be checked.", with a Retry that reads them again.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

@@ -477,16 +477,17 @@ read refuses the change with a `CalendarScheduleUnreadDays`, asking the
 rule nothing, so a weekly cap whose week starts on another weekday than
 the calendar's refuses near the edges of the shown range.
 There Week's and Day's moves, resizes and creates are refused, Agenda
-offers no add button, `CalendarController.createOn` and Month's long press
-report the hours' first step, and the kit's entry form shows that it
-cannot check the time and refuses Save. Give the store a `readAhead` that
-covers the days your rules reach past the ones the calendar shows. A
-read-ahead reads only around the range the store shows, so it cannot cover
-the days a view or a form reaches beyond that range: Agenda's rows past
-the month the store shows, and the days around a day the kit's entry form
-moves a schedule to through its day picker, which reads only the week or
-month it shows. Where your rules reach those days, read them yourself with
-the store's `prefetch`. A changed day the store has read stays read, so a
+offers no add button, and `CalendarController.createOn` and Month's long
+press report the hours' first step. The kit's entry form reads the days its
+check names and checks again as they arrive, a Save meanwhile waiting for
+them; where a read fails, Save says the availability could not be checked,
+with a Retry. Give the store a `readAhead` that covers the days your rules
+reach past the ones the calendar shows. A read-ahead reads only around the
+range the store shows, so it cannot cover the days a view reaches beyond
+that range, such as Agenda's rows past the month the store shows; where your
+rules reach those days, read them yourself with the store's `prefetch`. The
+kit's entry form reads the days around a day it moves a schedule to
+itself, as its check names them. A changed day the store has read stays read, so a
 rule answers over the entries the store holds there until a show or a
 `prefetch` reads it again.
 

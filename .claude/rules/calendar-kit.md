@@ -79,6 +79,11 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   the kit's shared words with it. A part formats times, days and offsets
   with `CalendarLocalizations` and `MaterialLocalizations`, and passes the
   results to the kit member that joins them.
+- **Reader calls.** A part calls a reader method that can notify, such as
+  `prefetch` or `retry`, from a gesture, a Save or after the frame, never
+  during a build: a read the source answers within the call notifies the
+  store's listeners at once. The entry form reads the days its check names
+  unread after the frame, and has Save wait on them.
 - **Shared with the scheduling and calendar modules.** The naming of shown
   helpers, the general rules of API growth, civil days, the demo's data
   code and tests mirroring the layers are conventions

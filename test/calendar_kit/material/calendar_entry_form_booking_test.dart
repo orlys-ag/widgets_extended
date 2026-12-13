@@ -11,6 +11,7 @@ library;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar_kit/material/calendar_schedule_editor.dart'
     show scheduleEndErrorKey, scheduleStartErrorKey;
 import 'package:widgets_extended/widgets_extended.dart';
@@ -19,6 +20,7 @@ import '../../calendar/view_doubles.dart';
 import '../../scheduling/policy/booking_doubles.dart';
 import '../../scheduling/store/availability_source_doubles.dart'
     show HeldAvailabilitySource, HeldCall, salonHoursOfA;
+import '../../scheduling/zones.dart' show ensureZones;
 import 'schedule_driver.dart';
 import 'schedule_harness.dart';
 import 'workspace_harness.dart';
@@ -397,10 +399,6 @@ final DateTime sunday = DateTime(2026, 4, 26);
 /// Monday, April 27 2026, the day after the KS store's last.
 final DateTime nextMonday = DateTime(2026, 4, 27);
 
-/// The kit's English message for a Save whose schedule's days could not
-/// be read.
-const String uncheckedMessage = "The availability couldn't be checked.";
-
 /// The two overlap policies the KS tests run under, by the name each
 /// test's id carries.
 const Map<String, CalendarEditPolicy<String>> overlapPolicies =
@@ -468,6 +466,16 @@ Finder retryFinder() {
   return formButton(const DefaultCalendarLocalizations().retry);
 }
 
+/// Pumps a frame, then a frame every 100 ms for two seconds: the frames
+/// settle as `pumpAndSettle` settles them, but where Save's activity
+/// indicator spins on, the test goes on to the assertion that it stopped.
+Future<void> settleFrames(WidgetTester tester) async {
+  await tester.pump();
+  for (var frame = 0; frame < 20; frame++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 /// The index in [source]'s held reads of the last one covering [day] that
 /// is not answered.
 int heldReadOf(HeldReads source, DateTime day) {
@@ -503,6 +511,72 @@ final class RecordingStore extends MemoryCalendarStore<String> {
       first: first,
       last: last,
     ));
+  }
+}
+
+/// A per-resource Save waiting: the KS form over [store] under the
+/// per-resource policy, given a title, Save tapped and one frame pumped,
+/// [source] holding a read covering [nextWednesday] and Save busy (setup
+/// sanity).
+Future<void> pumpWaitingSave(
+  WidgetTester tester,
+  CalendarStore<String> store,
+  CreatingReads source,
+) async {
+  await pumpKsForm(tester, store, perStylist);
+  expect(readsDay(source, nextWednesday), isTrue);
+  await tester.enterText(fieldFinder("Title"), "Cut");
+  await tester.tap(saveFinder());
+  await tester.pump();
+  expect(source.created, isEmpty);
+  expect(saveBusy(), findsOneWidget);
+}
+
+/// A page holding the create form of a draft on A from 10:00 to 11:00 on
+/// [nextWednesday] under the per-resource policy, over the store its
+/// state's [StorePageState.show] last gave it, else [store].
+class StorePage extends StatefulWidget {
+  const StorePage({super.key, required this.store});
+
+  final CalendarStore<String> store;
+
+  @override
+  State<StorePage> createState() {
+    return StorePageState();
+  }
+}
+
+class StorePageState extends State<StorePage> {
+  late CalendarStore<String> _store = widget.store;
+
+  final CalendarEntry<String> _draft = CalendarEntry<String>(
+    start: dayAt(nextWednesday, 10),
+    end: dayAt(nextWednesday, 11),
+    title: "",
+    color: noteColor,
+    payload: "",
+    resources: onA,
+  );
+
+  /// Rebuilds the form over [store].
+  void show(CalendarStore<String> store) {
+    setState(() {
+      _store = store;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: CalendarEntryForm<String>(
+        store: _store,
+        entry: _draft,
+        delegate: const NoteDelegate(),
+        hourLabelFormat: CalendarHourLabelFormat.twentyFourHour,
+        policy: perStylist,
+        now: wednesdayStart,
+      ),
+    );
   }
 }
 
@@ -981,7 +1055,8 @@ void main() {
   });
 
   testWidgets("KV3 over a store whose availability read failed, the create "
-      "form names the unread days under Start and refuses Save, reading "
+      "form names no problem under Start, and its Save sends nothing and "
+      "says the availability could not be checked, with a Retry, reading "
       "nothing; once a retry reads A's hours, it names A unavailable", (
     tester,
   ) async {
@@ -1010,9 +1085,11 @@ void main() {
       tester,
       createOver(store, at(18), at(19), resources: onA, policy: policy),
     );
-    expect(startMessage(tester), strings.scheduleUnreadDaysMessage);
+    expect(startMessage(tester), isNull);
     await saveTitled(tester, "Cut");
     expect(formFinder(), findsOneWidget);
+    expect(find.text(strings.scheduleUncheckedMessage), findsOneWidget);
+    expect(retryFinder(), findsOneWidget);
     expect(source.created, isEmpty);
     expect(source.reads, hasLength(reads));
     expect(source.availabilityReads, hasLength(availabilityReads));
@@ -1043,8 +1120,9 @@ void main() {
   });
 
   testWidgets("KV4 over a store holding A's hours whose read of Wednesday "
-      "again failed, the create form names the unread days under Start and "
-      "refuses Save, reading nothing", (tester) async {
+      "again failed, the create form names no problem under Start, and its "
+      "Save sends nothing and says the availability could not be checked, "
+      "with a Retry, reading nothing", (tester) async {
     final source = CreatingAvailabilitySource();
     final store = CachingCalendarStore<String>(
       dataSource: source,
@@ -1080,9 +1158,11 @@ void main() {
       tester,
       createOver(store, at(10), at(11), resources: onA, policy: policy),
     );
-    expect(startMessage(tester), strings.scheduleUnreadDaysMessage);
+    expect(startMessage(tester), isNull);
     await saveTitled(tester, "Cut");
     expect(formFinder(), findsOneWidget);
+    expect(find.text(strings.scheduleUncheckedMessage), findsOneWidget);
+    expect(retryFinder(), findsOneWidget);
     expect(source.created, isEmpty);
     expect(store.entriesOn(wednesday), isEmpty);
     expect(source.reads, hasLength(reads));
@@ -1100,13 +1180,16 @@ void main() {
       // Setup sanity: the store has not read the day the form moved to.
       expect(store.isRead(nextWednesday), isFalse);
       expect(readsDay(source, nextWednesday), isTrue);
-      expect(source.held.skip(1).where((read) {
-        return read.answer.isCompleted;
-      }), isEmpty);
+      expect(
+        source.held.skip(1).where((read) {
+          return read.answer.isCompleted;
+        }),
+        isEmpty,
+      );
       expect(startMessage(tester), isNull);
       expect(endMessage(tester), isNull);
       expect(find.text(strings.scheduleUnreadDaysMessage), findsNothing);
-      expect(find.text(uncheckedMessage), findsNothing);
+      expect(find.text(strings.scheduleUncheckedMessage), findsNothing);
 
       await tester.enterText(fieldFinder("Title"), "Cut");
       await tester.tap(saveFinder());
@@ -1120,7 +1203,7 @@ void main() {
       expect(source.created.single.start, dayAt(nextWednesday, 10));
       expect(source.created.single.end, dayAt(nextWednesday, 11));
       expect(formFinder(), findsNothing);
-    }, skip: true);
+    }, skip: name == "no overlaps");
 
     testWidgets("KS12 $name: a Save waiting on the read of its day shows the "
         "overlap the read brings, sends nothing, and takes input again", (
@@ -1143,9 +1226,10 @@ void main() {
       // Setup sanity: the Save waits.
       expect(saveBusy(), findsOneWidget);
 
-      await answerReads(tester, source, <CalendarEntry<String>>[
-        trim,
-      ], <int>{0});
+      source.held[heldReadOf(source, nextWednesday)].answer.complete(
+        <CalendarEntry<String>>[trim],
+      );
+      await settleFrames(tester);
       expect(source.created, isEmpty);
       expect(formFinder(), findsOneWidget);
       expect(
@@ -1164,11 +1248,12 @@ void main() {
       );
       expect(saveBusy(), findsNothing);
       expect(isEnabled(tester, formButton("Cancel")), isTrue);
-    }, skip: true);
+    }, skip: name == "no overlaps");
 
     testWidgets("KS13 $name: a Save whose day's read fails sends nothing and "
         "says the availability could not be checked, with a Retry that "
         "reads the day again", (tester) async {
+      const strings = DefaultCalendarKitLocalizations();
       final source = CreatingReads();
       final store = await ksStoreOf(tester, source);
       await pumpKsForm(tester, store, policy);
@@ -1181,12 +1266,12 @@ void main() {
       expect(saveBusy(), findsOneWidget);
 
       source.held[read].answer.completeError(StateError("e"));
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       // Setup sanity: the read of the day failed.
       expect(store.readFailed(nextWednesday), isTrue);
       expect(source.created, isEmpty);
       expect(startMessage(tester), isNull);
-      expect(find.text(uncheckedMessage), findsOneWidget);
+      expect(find.text(strings.scheduleUncheckedMessage), findsOneWidget);
       expect(retryFinder(), findsOneWidget);
       expect(isEnabled(tester, formButton("Cancel")), isTrue);
 
@@ -1200,8 +1285,8 @@ void main() {
       await tester.pump();
       expect(source.held.length, greaterThan(reads));
       expect(heldReadOf(source, nextWednesday), greaterThanOrEqualTo(reads));
-      expect(find.text(uncheckedMessage), findsNothing);
-    }, skip: true);
+      expect(find.text(strings.scheduleUncheckedMessage), findsNothing);
+    }, skip: name == "no overlaps");
 
     testWidgets("KS16 $name: a form whose schedule runs into a day the store "
         "has not read reads it, names no unread days, and shows the refused "
@@ -1227,7 +1312,7 @@ void main() {
       expect(readsDay(source, nextMonday), isTrue);
       expect(find.text(strings.overlapHeading(1, 1)), findsOneWidget);
       expect(find.text(strings.scheduleUnreadDaysMessage), findsNothing);
-    }, skip: true);
+    }, skip: name == "no overlaps");
   }
 
   testWidgets("KS14 under the per-resource policy and a buffer of an hour, "
@@ -1261,7 +1346,7 @@ void main() {
     expect(source.created, isEmpty);
     await answerReads(tester, source, <CalendarEntry<String>>[], <int>{0});
     expect(source.created, hasLength(1));
-  }, skip: true);
+  });
 
   testWidgets("KS15 the form reads the day its check names unread once, "
       "after the frame", (tester) async {
@@ -1282,5 +1367,129 @@ void main() {
     expect(prefetch.phase, SchedulerPhase.postFrameCallbacks);
     expect(prefetch.first, nextWednesday);
     expect(prefetch.last, nextWednesday);
-  }, skip: true);
+  });
+
+  testWidgets("KS17 a per-resource Save waiting on the read of its day "
+      "ends its wait at a new store and creates there, and the old store's "
+      "read then sends nothing", (tester) async {
+    final source = CreatingReads();
+    final store = await ksStoreOf(tester, source);
+    final page = GlobalKey<StorePageState>();
+    await pumpOpener(tester, (context) {
+      return Navigator.of(context).push<CalendarEntry<String>>(
+        MaterialPageRoute<CalendarEntry<String>>(
+          builder: (context) {
+            return StorePage(key: page, store: store);
+          },
+        ),
+      );
+    });
+    expect(readsDay(source, nextWednesday), isTrue);
+    await tester.enterText(fieldFinder("Title"), "Cut");
+    await tester.tap(saveFinder());
+    await tester.pump();
+    // Setup sanity: the Save waits.
+    expect(source.created, isEmpty);
+    expect(saveBusy(), findsOneWidget);
+
+    final memory = MemoryCalendarStore<String>();
+    addTearDown(memory.dispose);
+    page.currentState!.show(memory);
+    await settleFrames(tester);
+    final made = memory.entriesOn(nextWednesday).map((shown) {
+      return shown.entry;
+    });
+    expect(made, hasLength(1));
+    expect(made.single.start, dayAt(nextWednesday, 10));
+    expect(made.single.end, dayAt(nextWednesday, 11));
+    expect(made.single.resources, onA);
+    expect(source.created, isEmpty);
+    expect(formFinder(), findsNothing);
+
+    await answerReads(tester, source, <CalendarEntry<String>>[], <int>{0});
+    expect(source.created, isEmpty);
+  });
+
+  testWidgets("KS18 a per-resource Save waiting on the read of its day "
+      "ends its wait at a zone change, reads the day on the new clock, and "
+      "creates once it is read", (tester) async {
+    ensureZones();
+    final tokyo = tz.getLocation("Asia/Tokyo");
+    final source = CreatingReads();
+    final store = await ksStoreOf(tester, source);
+    await pumpWaitingSave(tester, store, source);
+    final before = source.held.length;
+
+    store.zone = tokyo;
+    await tester.pump();
+    expect(source.created, isEmpty);
+    final number = CalendarDates.dayNumber(nextWednesday);
+    expect(
+      source.held.skip(before).any((read) {
+        return CalendarDates.dayNumber(read.first) <= number &&
+            CalendarDates.dayNumber(read.last) >= number;
+      }),
+      isTrue,
+    );
+
+    await answerReads(tester, source, <CalendarEntry<String>>[], <int>{0});
+    expect(source.created, hasLength(1));
+    expect(
+      source.created.single.start.isAtSameMomentAs(
+        tz.TZDateTime(tokyo, 2026, 4, 29, 10),
+      ),
+      isTrue,
+    );
+    expect(formFinder(), findsNothing);
+  });
+
+  testWidgets("KS19 a per-resource Save waiting on the read of its day "
+      "ends as the form is disposed, sending nothing, and a form disposed "
+      "before the frame of its check reads nothing", (tester) async {
+    final source = CreatingReads();
+    final store = await ksStoreOf(tester, source);
+    await pumpWaitingSave(tester, store, source);
+    final held = source.held.length;
+    await tester.pumpWidget(const SizedBox());
+    source.held[heldReadOf(source, nextWednesday)].answer.complete(
+      <CalendarEntry<String>>[],
+    );
+    await tester.pump();
+    expect(source.created, isEmpty);
+    expect(source.held, hasLength(held));
+    expect(tester.takeException(), isNull);
+
+    final recording = RecordingStore(<DateTime>[nextWednesday]);
+    addTearDown(recording.dispose);
+    await pumpOpener(
+      tester,
+      createOver(recording, at(10), at(11), resources: onA, policy: perStylist),
+    );
+    // Setup sanity: Wednesday is read, so the form read nothing.
+    expect(recording.prefetches, isEmpty);
+    moveScheduleTo(tester, nextWednesday);
+    await tester.pumpWidget(const SizedBox());
+    expect(recording.prefetches, isEmpty);
+  });
+
+  testWidgets("KS20 two checks in one frame read once after it, the days "
+      "the form then shows", (tester) async {
+    final mayWednesday = DateTime(2026, 5, 6);
+    final store = RecordingStore(<DateTime>[nextWednesday, mayWednesday]);
+    addTearDown(store.dispose);
+    await pumpOpener(
+      tester,
+      createOver(store, at(10), at(11), resources: onA, policy: perStylist),
+    );
+    // Setup sanity: Wednesday is read, so the form read nothing.
+    expect(store.prefetches, isEmpty);
+    moveScheduleTo(tester, nextWednesday);
+    moveScheduleTo(tester, mayWednesday);
+    await tester.pump();
+    expect(store.prefetches, hasLength(1));
+    final prefetch = store.prefetches.single;
+    expect(prefetch.phase, SchedulerPhase.postFrameCallbacks);
+    expect(prefetch.first, mayWednesday);
+    expect(prefetch.last, mayWednesday);
+  });
 }
