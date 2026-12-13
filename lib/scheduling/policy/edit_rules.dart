@@ -329,28 +329,13 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T> booked,
     CalendarNow now,
   ) {
-    return _admitsBooking(candidate, booked, now, candidate.entry?.id);
-  }
-
-  /// [admitsBooking], each rule's reads leaving out the entry [excludedId]
-  /// names.
-  bool _admitsBooking(
-    CalendarOverlapCandidate<T> candidate,
-    CalendarBookingReader<T> booked,
-    CalendarNow now,
-    String? excludedId,
-  ) {
-    if (bookingRules.isEmpty) {
-      return true;
-    }
-    final ask = CalendarBookingAsk<T>(candidate: candidate, now: now);
-    for (final rule in bookingRules) {
-      final answer = _answerOf(rule, ask, booked, excludedId);
-      if (answer != null && answer.refuses) {
-        return false;
-      }
-    }
-    return true;
+    return bookingRulesAdmit<T>(
+      bookingRules,
+      candidate,
+      booked,
+      now,
+      candidate.entry?.id,
+    );
   }
 
   /// What every rule of [bookingRules] answers of the timed change or
@@ -374,88 +359,13 @@ final class CalendarEditRules<T> {
     CalendarBookingReader<T> booked,
     CalendarNow now,
   ) {
-    if (bookingRules.isEmpty) {
-      return CalendarBookingAnswer.admitted;
-    }
-    final ask = CalendarBookingAsk<T>(candidate: candidate, now: now);
-    List<CalendarScheduleProblem>? refusals;
-    List<CalendarScheduleWarning>? warnings;
-    for (final rule in bookingRules) {
-      final answer = _answerOf(rule, ask, booked, candidate.entry?.id);
-      if (answer == null) {
-        continue;
-      }
-      if (answer.refusals.isNotEmpty) {
-        (refusals ??= <CalendarScheduleProblem>[]).addAll(answer.refusals);
-      }
-      if (answer.warnings.isNotEmpty) {
-        (warnings ??= <CalendarScheduleWarning>[]).addAll(answer.warnings);
-      }
-    }
-    if (refusals == null && warnings == null) {
-      return CalendarBookingAnswer.admitted;
-    }
-    return CalendarBookingAnswer(
-      refusals: refusals == null
-          ? const <CalendarScheduleProblem>[]
-          : List<CalendarScheduleProblem>.unmodifiable(refusals),
-      warnings: warnings == null
-          ? const <CalendarScheduleWarning>[]
-          : List<CalendarScheduleWarning>.unmodifiable(warnings),
+    return bookingRulesAnswerOf<T>(
+      bookingRules,
+      candidate,
+      booked,
+      now,
+      candidate.entry?.id,
     );
-  }
-
-  /// [rule]'s answer of [ask], as [bookingAnswerOf] states, its entries
-  /// read less the entry [excludedId] names; null where the rule does not
-  /// apply.
-  CalendarBookingAnswer? _answerOf(
-    CalendarBookingRule<T> rule,
-    CalendarBookingAsk<T> ask,
-    CalendarBookingReader<T> booked,
-    String? excludedId,
-  ) {
-    final range = rule.rangeOf(ask);
-    if (range == null) {
-      return null;
-    }
-    final unread = unreadDaysOf(booked, range.start, range.end);
-    if (unread != null) {
-      return CalendarBookingAnswer(
-        refusals: <CalendarScheduleProblem>[
-          CalendarScheduleUnreadDays(unread.first, unread.last),
-        ],
-      );
-    }
-    final candidate = ask.candidate;
-    return rule.answerOf(
-      ask,
-      CalendarBookedEntries<T>(
-        booked,
-        range,
-        resources: _resourcesToRead(candidate.resources, range.resources),
-        excludedId: excludedId,
-      ),
-    );
-  }
-
-  /// The resources a rule's range reads: [booked], the candidate's, where
-  /// the range names none ([named] null); [named] where the candidate books
-  /// each of them; and otherwise a set of those of [named] the candidate
-  /// books, built only then.
-  static Set<CalendarResource> _resourcesToRead(
-    Set<CalendarResource> booked,
-    Set<CalendarResource>? named,
-  ) {
-    if (named == null) {
-      return booked;
-    }
-    if (booked.containsAll(named)) {
-      return named;
-    }
-    return <CalendarResource>{
-      for (final resource in named)
-        if (booked.contains(resource)) resource,
-    };
   }
 
   /// Whether the range from [start] to [end] covers at most [dayLimit]
@@ -855,7 +765,13 @@ final class CalendarEditRules<T> {
           return false;
         }
         if (ruleReader != null &&
-            !_admitsBooking(candidateOfSlot(), ruleReader, now!, excluded)) {
+            !bookingRulesAdmit<T>(
+              bookingRules,
+              candidateOfSlot(),
+              ruleReader,
+              now!,
+              excluded,
+            )) {
           return false;
         }
         if (sharesAllowed) {
@@ -993,6 +909,136 @@ final class CalendarEditRules<T> {
   String toString() {
     return "CalendarEditRules($policy, $hours, $slotMinutes-minute slots)";
   }
+}
+
+/// Whether no rule of [others] refuses the timed change or create
+/// [candidate] at [now], reading through [reader] less the entry
+/// [excludedId] names: the booking path [CalendarEditRules.admitsBooking]
+/// and [CalendarEditRules.firstSlot] take. It asks the rules in order up to
+/// the first that refuses, each as [bookingRuleAnswerOf] does, and with no
+/// rules answers true, reading nothing. A rule that throws throws out of
+/// it.
+bool bookingRulesAdmit<T>(
+  List<CalendarBookingRule<T>> others,
+  CalendarOverlapCandidate<T> candidate,
+  CalendarBookingReader<T> reader,
+  CalendarNow now,
+  String? excludedId,
+) {
+  if (others.isEmpty) {
+    return true;
+  }
+  final ask = CalendarBookingAsk<T>(candidate: candidate, now: now);
+  for (final rule in others) {
+    final answer = bookingRuleAnswerOf<T>(rule, ask, reader, excludedId);
+    if (answer != null && answer.refuses) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// What every rule of [others] answers of the timed change or create
+/// [candidate] at [now], reading through [reader] less the entry
+/// [excludedId] names: their refusals and their warnings, each joined in
+/// the rules' order, each rule asked as [bookingRuleAnswerOf] does;
+/// [CalendarBookingAnswer.admitted] where none answers any. The booking
+/// path [CalendarEditRules.bookingAnswerOf] takes. A rule that throws
+/// throws out of it.
+CalendarBookingAnswer bookingRulesAnswerOf<T>(
+  List<CalendarBookingRule<T>> others,
+  CalendarOverlapCandidate<T> candidate,
+  CalendarBookingReader<T> reader,
+  CalendarNow now,
+  String? excludedId,
+) {
+  if (others.isEmpty) {
+    return CalendarBookingAnswer.admitted;
+  }
+  final ask = CalendarBookingAsk<T>(candidate: candidate, now: now);
+  List<CalendarScheduleProblem>? refusals;
+  List<CalendarScheduleWarning>? warnings;
+  for (final rule in others) {
+    final answer = bookingRuleAnswerOf<T>(rule, ask, reader, excludedId);
+    if (answer == null) {
+      continue;
+    }
+    if (answer.refusals.isNotEmpty) {
+      (refusals ??= <CalendarScheduleProblem>[]).addAll(answer.refusals);
+    }
+    if (answer.warnings.isNotEmpty) {
+      (warnings ??= <CalendarScheduleWarning>[]).addAll(answer.warnings);
+    }
+  }
+  if (refusals == null && warnings == null) {
+    return CalendarBookingAnswer.admitted;
+  }
+  return CalendarBookingAnswer(
+    refusals: refusals == null
+        ? const <CalendarScheduleProblem>[]
+        : List<CalendarScheduleProblem>.unmodifiable(refusals),
+    warnings: warnings == null
+        ? const <CalendarScheduleWarning>[]
+        : List<CalendarScheduleWarning>.unmodifiable(warnings),
+  );
+}
+
+/// [rule]'s answer of [ask], reading through [reader] less the entry
+/// [excludedId] names; null where the rule does not apply, its
+/// [CalendarBookingRule.rangeOf] being null. Where [reader] has not read a
+/// civil day of the range ([CalendarBookingReader.isRead]), the answer is
+/// a refusal of a [CalendarScheduleUnreadDays] of the first and the last
+/// such day, and [CalendarBookingRule.answerOf] is not asked; otherwise
+/// that answer, of the entries booked over the range
+/// ([CalendarBookedEntries]) on the candidate's resources the range names,
+/// or on all of them where it names none.
+CalendarBookingAnswer? bookingRuleAnswerOf<T>(
+  CalendarBookingRule<T> rule,
+  CalendarBookingAsk<T> ask,
+  CalendarBookingReader<T> reader,
+  String? excludedId,
+) {
+  final range = rule.rangeOf(ask);
+  if (range == null) {
+    return null;
+  }
+  final unread = unreadDaysOf(reader, range.start, range.end);
+  if (unread != null) {
+    return CalendarBookingAnswer(
+      refusals: <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(unread.first, unread.last),
+      ],
+    );
+  }
+  return rule.answerOf(
+    ask,
+    CalendarBookedEntries<T>(
+      reader,
+      range,
+      resources: _resourcesToRead(ask.candidate.resources, range.resources),
+      excludedId: excludedId,
+    ),
+  );
+}
+
+/// The resources a rule's range reads: [booked], the candidate's, where
+/// the range names none ([named] null); [named] where the candidate books
+/// each of them; and otherwise a set of those of [named] the candidate
+/// books, built only then.
+Set<CalendarResource> _resourcesToRead(
+  Set<CalendarResource> booked,
+  Set<CalendarResource>? named,
+) {
+  if (named == null) {
+    return booked;
+  }
+  if (booked.containsAll(named)) {
+    return named;
+  }
+  return <CalendarResource>{
+    for (final resource in named)
+      if (booked.contains(resource)) resource,
+  };
 }
 
 /// The first slot [rules] give from [start] alone, as

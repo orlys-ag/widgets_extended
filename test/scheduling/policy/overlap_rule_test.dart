@@ -12,6 +12,7 @@ import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_schedule.dart';
 import 'package:widgets_extended/scheduling/policy/booking.dart';
+import 'package:widgets_extended/scheduling/policy/booking_rules.dart';
 import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
 import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_check.dart';
@@ -182,4 +183,81 @@ void main() {
     // Setup sanity: with no reader the day's first slot is free.
     expect(rules.firstSlot(rules.createStartOn(day, earlier)), isNotNull);
   }, skip: true);
+
+  test("OL10 firstSlot asked as Agenda's gap row asks it, told the time and "
+      "reading the store, builds as many candidates and examines as many "
+      "booked entries as it does over the policy's own overlap asks", () {
+    final store = storeOf(<CalendarEntry<String>>[
+      booking("onA", at(0), at(1), <CalendarResource>{roomA}),
+      booking("onB", at(1), at(2), <CalendarResource>{roomB}),
+      booking("nobody", at(2), at(3), const <CalendarResource>{}),
+    ]);
+    final capacity = CalendarCapacityRule<String, Room>(capacity: 1);
+    const perRoom = NoResourceOverlapsPolicy<String, Room>();
+    const noOverlaps = NoOverlapsPolicy<String>();
+    final cases =
+        <
+          String,
+          ({
+            CalendarEditPolicy<String> policy,
+            DateTime slot,
+            int candidates,
+            int visits,
+          })
+        >{
+          "no overlaps": (
+            policy: noOverlaps,
+            slot: at(3),
+            candidates: 12,
+            visits: 0,
+          ),
+          "per room": (
+            policy: perRoom,
+            slot: at(1),
+            candidates: 4,
+            visits: 5,
+          ),
+          "no overlaps and a capacity": (
+            policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+              noOverlaps,
+              capacity,
+            ]),
+            slot: at(3),
+            candidates: 13,
+            visits: 1,
+          ),
+          "per room and a capacity": (
+            policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+              perRoom,
+              capacity,
+            ]),
+            slot: at(1),
+            candidates: 5,
+            visits: 6,
+          ),
+        };
+    for (final MapEntry(key: name, value: expected) in cases.entries) {
+      final rules = rulesOf(expected.policy);
+      final earliest = rules.earliestStartOn(day, earlier);
+      final shown = store.entriesOn(day).map((shown) {
+        return shown.entry;
+      });
+      final candidates = debugOverlapCandidateCount;
+      final visits = debugBookedEntryVisitCount;
+      final slot = rules.firstSlot(
+        earliest,
+        clearOf: shown,
+        resources: <CalendarResource>{roomA},
+        booked: store,
+        now: earlier,
+      );
+      expect(slot?.start, expected.slot, reason: name);
+      expect(
+        debugOverlapCandidateCount - candidates,
+        expected.candidates,
+        reason: name,
+      );
+      expect(debugBookedEntryVisitCount - visits, expected.visits, reason: name);
+    }
+  });
 }
