@@ -6,6 +6,9 @@
 /// reads it from a caching store over the data source's.
 library;
 
+import 'dart:ui' show Color;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/policy/booking.dart'
@@ -16,11 +19,116 @@ import 'package:widgets_extended/scheduling/scheduling.dart';
 import 'package:widgets_extended/scheduling/store/held_availability.dart'
     show debugHeldAvailabilityLookupCount;
 
-import '../policy/booking_doubles.dart' show Stylist;
+import '../policy/booking_doubles.dart' show Room, Stylist;
 import '../policy/booking_scale_test.dart' show earlier, scaleEntries;
 import '../zones.dart';
 import 'availability_source_doubles.dart' show HeldAvailabilitySource;
 import 'calendar_slot_search_test.dart' show RecordingStore;
+
+/// A host's reader forwarding to [store], as a reader holding entries and
+/// overriding neither `visitBooked` nor `visitEntries` does: their defaults
+/// read through its [entriesBetween], which adds the length of each list
+/// it answers to [yielded], and its [entriesOn] of a day is its
+/// [entriesBetween] of that day alone.
+final class CountingEntriesReader extends CalendarEntryReader<String> {
+  CountingEntriesReader(this.store);
+
+  final MemoryCalendarStore<String> store;
+
+  int yielded = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    store.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    store.removeListener(listener);
+  }
+
+  @override
+  Location? get zone {
+    return store.zone;
+  }
+
+  @override
+  List<CalendarShownEntry<String>> entriesOn(DateTime day) {
+    return entriesBetween(day, day);
+  }
+
+  @override
+  List<CalendarShownEntry<String>> entriesBetween(
+    DateTime first,
+    DateTime last,
+  ) {
+    final shown = store.entriesBetween(first, last);
+    yielded += shown.length;
+    return shown;
+  }
+
+  @override
+  bool dayHasShownEntries(DateTime day) {
+    return store.dayHasShownEntries(day);
+  }
+
+  @override
+  bool isPending(String id) {
+    return store.isPending(id);
+  }
+
+  @override
+  CalendarEntry<String>? storedEntry(String id) {
+    return store.storedEntry(id);
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    return store.isRead(day);
+  }
+
+  @override
+  bool readFailed(DateTime day) {
+    return store.readFailed(day);
+  }
+
+  @override
+  bool isStale(DateTime day) {
+    return store.isStale(day);
+  }
+
+  @override
+  void prefetch(DateTime first, DateTime last) {
+    store.prefetch(first, last);
+  }
+
+  @override
+  void retry([DateTime? first, DateTime? last]) {
+    store.retry(first, last);
+  }
+}
+
+/// Room a, which SX4's entries book.
+const Room roomA = Room("a");
+
+/// SX4's days, 2026-12-07 to 2026-12-11: the first four hold 52
+/// back-to-back 15-minute entries on [roomA] from 06:00 to 19:00, and the
+/// fifth 48 from 06:00 to 18:00.
+List<CalendarEntry<String>> sx4Entries() {
+  return <CalendarEntry<String>>[
+    for (var offset = 0; offset < 5; offset++)
+      for (var index = 0; index < (offset < 4 ? 52 : 48); index++)
+        CalendarEntry<String>(
+          id: "d$offset-$index",
+          start: DateTime(2026, 12, 7 + offset, 6, 15 * index),
+          end: DateTime(2026, 12, 7 + offset, 6, 15 * (index + 1)),
+          title: "d$offset-$index",
+          color: const Color(0xFF336699),
+          payload: "d$offset-$index",
+          resources: <CalendarResource>{roomA},
+        ),
+  ];
+}
 
 void main() {
   setUpAll(ensureZones);
@@ -364,6 +472,61 @@ void main() {
       } else {
         expect(moved, 0, reason: "resource $r");
       }
+    }
+  });
+
+  group("SX4 the search over five full days of Room a reads each lane-day "
+      "at most once, its visits and its reader's yields at most three times "
+      "the days' entries", () {
+    final earlierNow = CalendarNow(
+      time: DateTime(2026, 11, 30, 7),
+      today: DateTime(2026, 11, 30),
+    );
+    for (final (name, policy) in <(String, CalendarEditPolicy<String>)>[
+      ("per room", const NoResourceOverlapsPolicy<String, Room>()),
+    ]) {
+      test("SX4 $name: the AC1 day's 18:00", () async {
+        final store = MemoryCalendarStore<String>(entries: sx4Entries());
+        addTearDown(store.dispose);
+        final reader = CountingEntriesReader(store);
+        // Setup sanity: the five days hold 256 entries.
+        expect(
+          store.entriesBetween(DateTime(2026, 12, 7), DateTime(2026, 12, 11)),
+          hasLength(256),
+        );
+        final search = CalendarStoreSlotSearch<String>(
+          reader: reader,
+          rules: CalendarEditRules<String>(
+            policy: policy,
+            hours: CalendarDayHours(6 * 60, 19 * 60),
+            slotMinutes: 15,
+          ),
+          now: () {
+            return earlierNow;
+          },
+        );
+        final visits = debugBookedEntryVisitCount;
+        final slots = await search.searchSlots(
+          CalendarSlotQuery(
+            length: const Duration(minutes: 30),
+            resources: const <CalendarResource>[roomA],
+            from: DateTime(2026, 12, 7),
+            days: 5,
+            count: 1,
+          ),
+        );
+        expect(slots, <CalendarSlot>[
+          CalendarSlot(
+            start: DateTime(2026, 12, 11, 18),
+            end: DateTime(2026, 12, 11, 18, 30),
+            resource: roomA,
+          ),
+        ]);
+        expect(
+          debugBookedEntryVisitCount - visits + reader.yielded,
+          lessThanOrEqualTo(3 * 256),
+        );
+      }, skip: true);
     }
   });
 }

@@ -1576,4 +1576,28 @@ void main() {
       );
     }
   });
+
+  test("SY28 the barrel shows the start limits and the ask a booking rule "
+      "answers them of", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarBookingRule"));
+    expect(
+      <String>[
+        for (final name in const <String>[
+          "CalendarStartLimits",
+          "CalendarStartAsk",
+        ])
+          if (!shown.contains(name)) name,
+      ],
+      isEmpty,
+    );
+  }, skip: true);
 }
