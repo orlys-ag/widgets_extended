@@ -14,10 +14,10 @@ import '../dates/calendar_dates.dart';
 import '../entries/calendar_data_source.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
+import '../policy/availability_rules.dart';
 import '../policy/booking.dart';
 import '../policy/edit_policy.dart';
 import '../policy/edit_rules.dart';
-import '../policy/slot_walk.dart';
 import 'calendar_store.dart';
 
 /// A search for the first free slots of a length: [searchSlots] answers a
@@ -455,11 +455,13 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
     int last,
     _SearchReader<T> booked,
   ) {
-    final lanes = <_Lane<T>>[
+    final bookingRules = rules.bookingRules;
+    final lanes = <_Lane>[
       if (query.resources.isEmpty)
-        _Lane<T>(null)
+        _Lane(null, null, null)
       else
-        for (final resource in query.resources) _Lane<T>(resource),
+        for (final resource in query.resources)
+          _laneOf(resource, bookingRules, now),
     ];
     final length = query.length;
     final minutes = length.inMinutes;
@@ -484,7 +486,7 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
               for (final shown in reader.entriesOn(day)) shown.entry,
             ];
 
-      ({DateTime start, DateTime end})? nextOf(_Lane<T> lane) {
+      ({DateTime start, DateTime end})? nextOf(_Lane lane) {
         final windows = lane.windows;
         while (lane.window < windows.length) {
           final window = windows[lane.window];
@@ -519,7 +521,6 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
               resources: lane.booking,
               booked: booked,
               now: now,
-              walk: lane.walk,
             );
             if (slot != null) {
               return slot;
@@ -530,30 +531,21 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
         return null;
       }
 
-      // One walk per lane of the day, whose one read and limits serve each
-      // window and cursor step, and whose limits give the lane's windows,
-      // notice floor and horizon.
       for (final lane in lanes) {
-        final walk = slotWalkOf<T>(
-          rules,
-          day,
-          clearOf: clearOf,
-          resources: lane.booking,
-          booked: booked,
-          now: now,
-        );
-        lane.walk = walk;
         lane.windows =
-            walk.open ??
+            availabilityWindowsOf(
+              bookingRules,
+              lane.booking ?? const <CalendarResource>{},
+              day,
+              reader: booked,
+            ) ??
             <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
-        lane.noticeFloor = walk.notBefore;
-        lane.lastHorizonStart = walk.notAfter;
         lane.window = 0;
         lane.cursor = null;
         lane.head = nextOf(lane);
       }
       while (slots.length < query.count) {
-        _Lane<T>? earliest;
+        _Lane? earliest;
         for (final lane in lanes) {
           final head = lane.head;
           if (head != null &&
@@ -578,14 +570,28 @@ final class CalendarStoreSlotSearch<T> extends CalendarSlotSearch {
     }
     return slots;
   }
+
+  /// The lane of [resource] at [now]: the notice's floor and the horizon's
+  /// last start the window rules of [bookingRules] give a create booking it
+  /// ([bookingWindowBoundsOf]).
+  _Lane _laneOf(
+    CalendarResource resource,
+    List<CalendarBookingRule<T>> bookingRules,
+    CalendarNow now,
+  ) {
+    final bounds = bookingWindowBoundsOf(bookingRules, <CalendarResource>{
+      resource,
+    }, now);
+    return _Lane(resource, bounds.noticeFloor, bounds.lastStart);
+  }
 }
 
-/// One lane of a pass: the slots booking [resource], or none, and on the
-/// day searched its [walk], the starts the walk's limits admit, its
+/// One lane of a pass: the slots booking [resource], or none, with the
+/// starts its booking windows admit, and on the day searched its
 /// [windows], the one it searches, its [cursor] past the last slot it
 /// gave and its next slot, [head].
-final class _Lane<T> {
-  _Lane(this.resource)
+final class _Lane {
+  _Lane(this.resource, this.noticeFloor, this.lastHorizonStart)
     : booking = resource == null
           ? null
           : Set<CalendarResource>.unmodifiable(<CalendarResource>{resource});
@@ -595,14 +601,11 @@ final class _Lane<T> {
   /// The resources a slot of the lane books.
   final Set<CalendarResource>? booking;
 
-  /// The walk of the day searched, made of the day's arguments.
-  SlotWalk<T>? walk;
+  /// The earliest start the booking windows' notices admit, or null.
+  final DateTime? noticeFloor;
 
-  /// The earliest start the walk's limits admit, or null.
-  DateTime? noticeFloor;
-
-  /// The last start the walk's limits admit, or null.
-  DateTime? lastHorizonStart;
+  /// The last start the booking windows' horizons admit, or null.
+  final DateTime? lastHorizonStart;
 
   List<({DateTime start, DateTime end})> windows =
       const <({DateTime start, DateTime end})>[];
