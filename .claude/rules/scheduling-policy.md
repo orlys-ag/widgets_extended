@@ -109,7 +109,9 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **A range over unread days.** Before asking a rule's `answerOf`, the
   edit rules test each civil day of its range with the reader's `isRead`;
   an unread day refuses the change as `CalendarScheduleUnreadDays`, asking
-  the rule nothing more. The overlap questions test the days of the
+  the rule nothing more, but for the schedule check's ask of the overlap
+  rule, which also lists that rule's refusals of the check's overlaps. The
+  overlap questions test the days of the
   overlap rule's range, the change's own times, the same way wherever they
   read through a reader: a timed change booking a resource under
   `refusesOverlapsByResource`, and every timed change under any other
@@ -163,8 +165,11 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   overlaps and its next free range read only the entries booked on the
   schedule's resources, through the booking reader it is given or else
   from its others; otherwise they read its others alone, whatever reader
-  it is given. Each read leaves out the stored entry, and each overlap is
-  asked through the edit rules' overlap rule with one candidate booking the
+  it is given. Each read leaves out the stored entry. Its unread days and
+  refused overlaps are the edit rules' overlap rule's answer through the
+  booking path's report form, over a reader of its overlaps that visits
+  each whatever its days, its unread days those of the booking reader
+  where it is given: each overlap is asked with one candidate booking the
   schedule's resources, as `firstSlot` asks each pair of its walk. It
   reports the other booking rules' refusals after the refused overlaps,
   through the booking path, and their warnings beside the problems.

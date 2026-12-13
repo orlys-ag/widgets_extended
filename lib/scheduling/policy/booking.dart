@@ -19,8 +19,9 @@ import 'schedule_problem.dart';
 
 /// The entries the booked reads have examined, in a debug build: each
 /// entry a [CalendarBookingReader.visitBooked] or a
-/// [CalendarBookingReader.visitEntries] looks at, visited or passed over.
-/// Tests read differences.
+/// [CalendarBookingReader.visitEntries] looks at, visited or passed over,
+/// but an [EntriesBookingReader]'s, which count none. Tests read
+/// differences.
 int debugBookedEntryVisitCount = 0;
 
 /// Adds one to [debugBookedEntryVisitCount] in a debug build.
@@ -63,10 +64,14 @@ abstract base class CalendarBookingReader<T> {
   /// day of [start] to [end] ([CalendarDates.lastDayNumberOf]), each once,
   /// in no set order, up to the first for which [visit] returns true, and
   /// returns whether one did. Calls it with none for an empty [resources].
+  /// The module's own `EntriesBookingReader`, over the entries a schedule
+  /// check found sharing its times, visits each entry it holds booked on
+  /// one of [resources] whatever its days.
   ///
   /// [start] and [end] are on the reader's clock, as its entries' times
   /// are. Each entry examined to find them counts once in
-  /// `debugBookedEntryVisitCount`, in a debug build.
+  /// `debugBookedEntryVisitCount`, in a debug build, but an
+  /// `EntriesBookingReader`'s, which count none.
   bool visitBooked(
     Set<CalendarResource> resources,
     DateTime start,
@@ -78,11 +83,14 @@ abstract base class CalendarBookingReader<T> {
   /// day from [start]'s day to the last day of [start] to [end]
   /// ([CalendarDates.lastDayNumberOf]), whatever its resources, an entry
   /// booked on none included, each once, in no set order, up to the first
-  /// for which [visit] returns true, and returns whether one did.
+  /// for which [visit] returns true, and returns whether one did. The
+  /// module's own `EntriesBookingReader`, over the entries a schedule check
+  /// found sharing its times, visits each entry it holds whatever its days.
   ///
   /// [start] and [end] are on the reader's clock, as its entries' times
   /// are. Each entry examined to find them counts once in
-  /// `debugBookedEntryVisitCount`, in a debug build.
+  /// `debugBookedEntryVisitCount`, in a debug build, but an
+  /// `EntriesBookingReader`'s, which count none.
   ///
   /// Here it visits nothing and returns false, so a rule whose range reads
   /// every entry ([CalendarBookingRange.everyEntry]) reads none through a
@@ -204,14 +212,78 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
   }
 }
 
-/// Whether [entry] is booked on one of [resources], testing the smaller
-/// set's members against the larger. Not shown: the readers' own test.
+/// A reader over entries already found, which visits each of them, in the
+/// order given, whatever the days asked: its [visitBooked] each booked on
+/// one of the resources asked, and its [visitEntries] each. Neither counts
+/// in [debugBookedEntryVisitCount], so the entries count only as the read
+/// that found them counted them. Its [isRead] answers as the reader of the
+/// days given, and is true for every day where none is; it visits no
+/// availability. Not shown.
+///
+/// The schedule check (`CalendarScheduleCheck`) asks its overlap rule
+/// through it, over the entries it found sharing its times: on a clock
+/// going back across midnight, one of them may have no part in the days
+/// of the times, as an entry from the next day's start does beside a range
+/// in the later pass of the day's repeated stretch, so a reader keeping to
+/// those days would leave it out.
+final class EntriesBookingReader<T> extends CalendarBookingReader<T> {
+  /// The reader of [entries], held as given and copied nothing of, whose
+  /// [isRead] asks [readDays].
+  EntriesBookingReader(
+    Iterable<CalendarEntry<T>> entries, {
+    CalendarBookingReader<T>? readDays,
+  }) : _entries = entries,
+       _readDays = readDays;
+
+  final Iterable<CalendarEntry<T>> _entries;
+
+  final CalendarBookingReader<T>? _readDays;
+
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    if (resources.isEmpty) {
+      return false;
+    }
+    for (final entry in _entries) {
+      if (entryBooksAny(entry, resources) && visit(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    for (final entry in _entries) {
+      if (visit(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    final readDays = _readDays;
+    return readDays == null || readDays.isRead(day);
+  }
+}
+
 /// The first and the last of the civil days from [start]'s to the last
 /// that [start] to [end] covers that [reader] has not read
 /// ([CalendarBookingReader.isRead]), each a day start on [start]'s clock;
 /// null where it has read every one of them. Each day is asked once.
-({DateTime first, DateTime last})? unreadDaysOf<T>(
-  CalendarBookingReader<T> reader,
+({DateTime first, DateTime last})? unreadDaysOf(
+  CalendarBookingReader<Object?> reader,
   DateTime start,
   DateTime end,
 ) {
@@ -234,6 +306,8 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
   return (first: firstUnread, last: lastUnread!);
 }
 
+/// Whether [entry] is booked on one of [resources], testing the smaller
+/// set's members against the larger. Not shown: the readers' own test.
 bool entryBooksAny<T>(CalendarEntry<T> entry, Set<CalendarResource> resources) {
   final booked = entry.resources;
   if (booked.isEmpty) {

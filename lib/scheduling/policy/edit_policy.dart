@@ -1046,9 +1046,9 @@ final class CalendarStartAsk<T> {
 /// where it is told the time), the schedule check, a calendar's views at
 /// each gate, crossing and create of a timed change, and the conflict
 /// report (`CalendarStoreConflictReport`) of each entry as it stands. The
-/// edit rules and the report ask a [CalendarOverlapRule] over their policy
-/// first; `firstSlot`, the schedule check and the views, which answer the
-/// overlap questions apart, ask every other rule
+/// edit rules, the schedule check and the report ask a
+/// [CalendarOverlapRule] over their policy first; `firstSlot` and the
+/// views, which answer the overlap questions apart, ask every other rule
 /// (`CalendarEditRules.otherBookingRules`). It is asked only of a timed
 /// change or create, never of an all-day one, which shares time with
 /// nothing.
@@ -1056,7 +1056,9 @@ final class CalendarStartAsk<T> {
 /// A null [rangeOf] means the rule does not apply: it reads nothing and is
 /// asked no [answerOf]. A range holding a day the reader has not read
 /// (`CalendarBookingReader.isRead`) refuses the change with a
-/// [CalendarScheduleUnreadDays] without asking [answerOf]; a rule that
+/// [CalendarScheduleUnreadDays] without asking [answerOf], but where the
+/// schedule check asks the [CalendarOverlapRule], which then also lists
+/// its refusals over the entries the reader holds; a rule that
 /// reads the reader's availability, as a `CalendarAvailabilityRule` whose
 /// `fromReader` is true does, answers that refusal itself for a read day
 /// whose availability the reader does not know. So a host whose

@@ -1089,6 +1089,12 @@ CalendarBookingAnswer bookingRulesAnswerOf<T>(
 /// or on all of them where it names none, or of every entry over it where
 /// it reads every entry. Given [answering], it asks that in place of the
 /// rule's `answerOf`, once the range's days are read.
+///
+/// Where [report] is true, the report form the schedule check asks of the
+/// overlap rule, a range over an unread day answers that refusal and then
+/// the refusals and warnings `answerOf` answers of the entries [reader]
+/// holds over the range; where every day is read the two forms answer
+/// alike.
 CalendarBookingAnswer? bookingRuleAnswerOf<T>(
   CalendarBookingRule<T> rule,
   CalendarBookingAsk<T> ask,
@@ -1099,13 +1105,14 @@ CalendarBookingAnswer? bookingRuleAnswerOf<T>(
     CalendarBookedEntries<T> booked,
   )?
   answering,
+  bool report = false,
 }) {
   final range = rule.rangeOf(ask);
   if (range == null) {
     return null;
   }
   final unread = unreadDaysOf(reader, range.start, range.end);
-  if (unread != null) {
+  if (unread != null && !report) {
     return CalendarBookingAnswer(
       refusals: <CalendarScheduleProblem>[
         CalendarScheduleUnreadDays(unread.first, unread.last),
@@ -1118,9 +1125,21 @@ CalendarBookingAnswer? bookingRuleAnswerOf<T>(
     resources: bookedResourcesOf(ask.candidate.resources, range.resources),
     excludedId: excludedId,
   );
-  return answering == null
+  final answer = answering == null
       ? rule.answerOf(ask, booked)
       : answering(ask, booked);
+  if (unread == null) {
+    return answer;
+  }
+  return CalendarBookingAnswer(
+    refusals: List<CalendarScheduleProblem>.unmodifiable(
+      <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(unread.first, unread.last),
+        ...answer.refusals,
+      ],
+    ),
+    warnings: answer.warnings,
+  );
 }
 
 /// The walk of [day], a day start on its clock, under [rules]: of their

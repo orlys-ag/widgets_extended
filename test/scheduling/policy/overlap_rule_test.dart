@@ -7,6 +7,7 @@ library;
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/dates/calendar_dates.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_resource.dart';
@@ -21,6 +22,7 @@ import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
 import 'package:widgets_extended/scheduling/policy/slot_walk.dart';
 import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart';
 
+import '../zones.dart';
 import 'booking_doubles.dart';
 
 /// The day the tests book on, a Monday after both test zones' 2026
@@ -170,6 +172,8 @@ final class HostOverlaps extends CalendarEditPolicy<String> {
 }
 
 void main() {
+  setUpAll(ensureZones);
+
   test("OL1 rules over the per-resource policy alone list one booking rule, "
       "and bookingAnswerOf refuses a create sharing the stored entry's room "
       "and time, and admits one on another room or on none", () {
@@ -805,5 +809,139 @@ void main() {
         CalendarScheduleUnreadDays(day, day),
       ],
     );
+  });
+
+  test("OL12 under NoOverlapsPolicy the check of a change and of a create "
+      "running into a day its reader has not read lists the unread days and "
+      "then the refused overlap of the day read, and bookingAnswerOf the "
+      "unread days alone", () {
+    final rules = rulesOf(const NoOverlapsPolicy<String>());
+    final nextDay = CalendarDates.addDays(day, 1);
+    final moved = booking("moved", at(14), at(15), <CalendarResource>{roomA});
+    final reader = CalendarBookingReader<String>.of(
+      <CalendarEntry<String>>[stored, moved],
+      first: day,
+      last: day,
+    );
+    // Setup sanity: the reader has read the day and not the next.
+    expect(reader.isRead(day), isTrue);
+    expect(reader.isRead(nextDay), isFalse);
+    final start = at(10, 30);
+    final end = DateTime(2026, 12, 8, 0, 30);
+    final schedule = CalendarSchedule.of(start, end, isAllDay: false);
+    final cases =
+        <
+          ({
+            String name,
+            CalendarScheduleCheck<String> check,
+            CalendarOverlapCandidate<String> candidate,
+          })
+        >[
+          (
+            name: "the move of moved",
+            check: CalendarScheduleCheck<String>(
+              schedule: schedule,
+              rules: rules,
+              now: earlier,
+              others: <CalendarEntry<String>>[stored, moved],
+              entry: moved,
+              booked: reader,
+            ),
+            candidate: CalendarOverlapCandidate<String>(
+              start: start,
+              end: end,
+              entry: moved,
+            ),
+          ),
+          (
+            name: "a create on Room a",
+            check: CalendarScheduleCheck<String>(
+              schedule: schedule,
+              rules: rules,
+              now: earlier,
+              others: <CalendarEntry<String>>[stored],
+              resources: <CalendarResource>{roomA},
+              booked: reader,
+            ),
+            candidate: create(start, end, <CalendarResource>{roomA}),
+          ),
+        ];
+    for (final (:name, :check, :candidate) in cases) {
+      // Setup sanity: the check's overlaps are the stored entry alone, the
+      // change's leaving out the entry it moves by its id.
+      expect(check.overlaps, <CalendarEntry<String>>[stored], reason: name);
+      expect(check.problems, <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(nextDay, nextDay),
+        CalendarScheduleOverlapRefused<String>(stored),
+      ], reason: name);
+      expect(
+        rules.bookingAnswerOf(candidate, reader, earlier).refusals,
+        <CalendarScheduleProblem>[CalendarScheduleUnreadDays(nextDay, nextDay)],
+        reason: name,
+      );
+    }
+  });
+
+  test("OL14 on a clock going back across midnight the check of a "
+      "later-pass create lists the refused overlap of an entry of the next "
+      "day alone", () {
+    // St. John's goes back from 00:01 NDT on 2010-11-07, 02:31Z, to 23:01
+    // NST of Nov 6, and reads Nov 7's 00:00 again at 03:30Z.
+    final stJohns = tz.getLocation("America/St_Johns");
+    DateTime inStJohns(int hour, int minute) {
+      return tz.TZDateTime.from(
+        DateTime.utc(2010, 11, 7, hour, minute),
+        stJohns,
+      );
+    }
+
+    final nov6 = CalendarDates.dayNumber(DateTime(2010, 11, 6));
+    final nov7 = CalendarDates.dayNumber(DateTime(2010, 11, 7));
+    // From Nov 7's day start to 01:00 there, booked on Room a.
+    final next = booking(
+      "next",
+      inStJohns(2, 30),
+      inStJohns(4, 30),
+      <CalendarResource>{roomA},
+    );
+    // Nov 6's 23:15 to 23:30 in the later pass of the stretch it repeats.
+    final start = inStJohns(2, 45);
+    final end = inStJohns(3, 0);
+    // Setup sanity: next's days are Nov 7 alone, and the create's Nov 6
+    // alone, so no day of the create's times holds a part of next.
+    expect(CalendarDates.dayNumber(next.start), nov7);
+    expect(CalendarDates.lastDayNumberOf(next.start, next.end), nov7);
+    expect(CalendarDates.dayNumber(start), nov6);
+    expect(CalendarDates.lastDayNumberOf(start, end), nov6);
+    final now = CalendarNow(
+      time: tz.TZDateTime(stJohns, 2010, 11, 1, 12),
+      today: tz.TZDateTime(stJohns, 2010, 11, 1),
+    );
+    final cases =
+        <
+          ({CalendarEditPolicy<String> policy, Set<CalendarResource> resources})
+        >[
+          (
+            policy: const NoOverlapsPolicy<String>(),
+            resources: const <CalendarResource>{},
+          ),
+          (
+            policy: const NoResourceOverlapsPolicy<String, Room>(),
+            resources: <CalendarResource>{roomA},
+          ),
+        ];
+    for (final (:policy, :resources) in cases) {
+      final check = CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(start, end, isAllDay: false),
+        rules: rulesOf(policy),
+        now: now,
+        others: <CalendarEntry<String>>[next],
+        resources: resources,
+      );
+      expect(check.overlaps, <CalendarEntry<String>>[next], reason: "$policy");
+      expect(check.problems, <CalendarScheduleProblem>[
+        CalendarScheduleOverlapRefused<String>(next),
+      ], reason: "$policy");
+    }
   });
 }
