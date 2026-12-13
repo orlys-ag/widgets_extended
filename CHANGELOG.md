@@ -251,7 +251,10 @@ they write over days read through the source and asking no booking window of
 an occurrence past a rolling horizon. A write naming an occurrence the store
 does not hold fails with a `CalendarOccurrenceMissingException`, and one on an
 occurrence of a series another write is writing with a
-`CalendarWritePendingException`. The zoned constructor throws an
+`CalendarWritePendingException`. A series write still waiting on a read or a
+write when the store's zone is set fails with a `StateError` within that set,
+which ends its occurrence's pending mark and its series' lock under the set's
+one notification. The zoned constructor throws an
 `ArgumentError` naming `dataSource` for a negative `rollingHorizonDays`, and
 the unnamed one for a source that is also a `CalendarZonedSeriesSource`.
 `CalendarStore` gains `conflictPolicy`, null by default, and

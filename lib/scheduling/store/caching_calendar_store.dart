@@ -190,8 +190,13 @@ typedef _SeriesLock = ({String named, int? sentAt});
 /// ([CachingCalendarStore._seriesAnswerOf]).
 final class _SeriesAnswer<T> {
   /// The occurrences of each series the read takes, over its days on the
-  /// store's clock, applied with its entries by the read's per-id rules.
-  final List<CalendarEntry<T>> occurrences = <CalendarEntry<T>>[];
+  /// store's clock, each with the clock of the value it comes from: the
+  /// read's send for a value the read answered, and the clock of the later
+  /// value it takes in that value's place
+  /// ([CachingCalendarStore._laterSeriesTime]). Each is applied with the
+  /// read's entries by the read's per-id rules, at that clock.
+  final List<({CalendarEntry<T> occurrence, int at})> occurrences =
+      <({CalendarEntry<T> occurrence, int at})>[];
 
   /// The records the read sets once applied, by series id: each value with
   /// the clock it is set at ([CachingCalendarStore._setRecord]).
@@ -222,9 +227,20 @@ final class _SeriesAnswer<T> {
         ({List<CalendarEntry<T>> made, List<({int first, int last})> failed})
       >{};
 
-  /// The occurrences whose read days the read leaves changed, where it
-  /// contradicts a write's answer it is checked against.
-  final List<CalendarEntry<T>> contradicted = <CalendarEntry<T>>[];
+  /// The series whose write's answer, which the read is checked against,
+  /// the read contradicts, by id: the value the read answered, or none
+  /// where it left the series out
+  /// ([CachingCalendarStore._markContestedSeries]).
+  final Map<String, List<CalendarSeries<T>>> contradicted =
+      <String, List<CalendarSeries<T>>>{};
+
+  /// Adds [made] to [occurrences], each at the clock [at] of the value
+  /// that made it.
+  void addOccurrences(List<CalendarEntry<T>> made, int at) {
+    for (final occurrence in made) {
+      occurrences.add((occurrence: occurrence, at: at));
+    }
+  }
 }
 
 /// A write of a series on a store over a series source, from its call to
@@ -232,11 +248,7 @@ final class _SeriesAnswer<T> {
 /// entry ([_OccurrenceWrite]), each sending one
 /// [CalendarZonedSeriesSource.writeSeries].
 sealed class _WriteOfSeries<T> {
-  _WriteOfSeries({required this.zoneCommits, required this.named, this.key});
-
-  /// The store's zone commits at the call
-  /// ([CachingCalendarStore._zoneCommits]).
-  final int zoneCommits;
+  _WriteOfSeries({required this.named, this.key});
 
   /// The id of the occurrence the write names; null for a create of a
   /// series.
@@ -271,13 +283,8 @@ sealed class _WriteOfSeries<T> {
 /// [CachingCalendarStore.updateOccurrences] or
 /// [CachingCalendarStore.deleteOccurrences]), from its call to its end.
 final class _SeriesWrite<T> extends _WriteOfSeries<T> {
-  _SeriesWrite({
-    required this.rules,
-    required super.zoneCommits,
-    this.series,
-    this.edit,
-    this.delete,
-  }) : super(named: edit?.entry.id ?? delete?.id);
+  _SeriesWrite({required this.rules, this.series, this.edit, this.delete})
+    : super(named: edit?.entry.id ?? delete?.id);
 
   /// The rules each occurrence the write writes is checked under.
   final CalendarSeriesRules<T> rules;
@@ -316,7 +323,6 @@ enum _OccurrenceWriteKind { create, update, move, delete }
 /// call to its end.
 final class _OccurrenceWrite<T> extends _WriteOfSeries<T> {
   _OccurrenceWrite({
-    required super.zoneCommits,
     required String super.named,
     required CalendarOccurrenceKey super.key,
     required this.kind,
@@ -1125,9 +1131,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   final Map<Completer<void>, Set<Completer<void>>> _writeWaits =
       <Completer<void>, Set<Completer<void>>>{};
 
-  /// The commits of [prepareZone] that changed the zone, which a write of a
-  /// series takes at its call and tests after each wait.
-  int _zoneCommits = 0;
+  /// The writes of series waiting in [_awaitSeriesWrite] for their waits
+  /// to end. A zone change fails each within the call that sets the zone,
+  /// so its mark and its lock end there, under that call's one
+  /// notification; the wait's later end then resumes nothing.
+  final Set<_WriteOfSeries<T>> _awaitingSeriesWrites = <_WriteOfSeries<T>>{};
 
   /// The reads in flight, in the order they were sent.
   final List<_Read> _reads = <_Read>[];
@@ -2371,6 +2379,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// so the days it covers here are left changed, to be read again; so are
   /// those with a change announced while the read was in flight.
   ///
+  /// An occurrence of a later value the read takes in place of its own
+  /// answer of a series ([_SeriesAnswer.occurrences]) is the store's own,
+  /// applied at that value's clock rather than the read's: an entry time
+  /// set after that clock keeps what the store holds, and one covering a
+  /// day a read sent after that clock filled leaves the days it covers here
+  /// changed. A stamp between the read's send and that clock, as of the
+  /// held occurrence a write's answer forgot as it moved the occurrence onto
+  /// days not yet open, does not keep the value's occurrence from them.
+  ///
   /// The answer of a write sent before the read and stored since it was
   /// sent stays, though the read may contradict it, as it can whichever of
   /// the two answers first: where the read answers the entry otherwise, or
@@ -2437,38 +2454,42 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     final answered = <String>{};
     final updated = <CalendarEntry<T>>[];
-    for (final entry in <CalendarEntry<T>>[
-      ...entries,
-      ...?seriesAnswer?.occurrences,
-    ]) {
+    // Takes [entry] as of the clock [taken]: the read's send for what the
+    // read answered, or a later value's clock for an occurrence of the
+    // value the read takes in place of its own, which is the store's own
+    // and so no answer of the source a write's answer is checked against.
+    void take(CalendarEntry<T> entry, int taken) {
       final id = entry.id!;
       answered.add(id);
       final time = _entryTimes[id];
-      if (time != null && time.at > at) {
+      if (time != null && time.at > taken) {
+        if (taken != at) {
+          return;
+        }
         if (_checksRead(time, at)) {
           final held = _index.stored(id);
           if (_differs(held, entry)) {
             _markBoth(held, entry);
           }
-          continue;
+          return;
         }
         if (time.forgottenBy == null) {
-          continue;
+          return;
         }
         final beneath = time.beneath;
         if (beneath != null && beneath.at > at) {
           if (!_checksRead(beneath, at)) {
-            continue;
+            return;
           }
           // The entry held under the write's stamp is forgotten, by a read
           // that filled its days, so only this read's entry is read again.
           if (!(_newestFillAt > at && _filledAfter(entry, at))) {
             _markBoth(null, entry);
-            continue;
+            return;
           }
         }
       }
-      if (_newestFillAt > at && _filledAfter(entry, at)) {
+      if (_newestFillAt > taken && _filledAfter(entry, taken)) {
         final first = math.max(
           CalendarDates.dayNumber(entry.start),
           read.first,
@@ -2483,12 +2504,21 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             _markDayChanged(day, record, _clock);
           }
         }
-        continue;
+        return;
       }
-      _setTime(id, at);
+      _setTime(id, taken);
       if (_differs(_index.stored(id), entry)) {
         updated.add(entry);
       }
+    }
+
+    for (final entry in entries) {
+      take(entry, at);
+    }
+    for (final (:occurrence, at: taken)
+        in seriesAnswer?.occurrences ??
+            const <({CalendarEntry<Never> occurrence, int at})>[]) {
+      take(occurrence, taken);
     }
     if (updated.isNotEmpty) {
       _index.putAll(updated);
@@ -2638,11 +2668,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   ///   later value in place of the read's, or stays removed, and so does a
   ///   series the read did not answer whose record or stamp is that late,
   ///   joining the answer; the value keeps the clock of what set it, a
-  ///   record set at the stamp's clock where it has none. Where that value
-  ///   is a write's answer the read is checked against and the read
-  ///   answers it otherwise, or leaves out one making an occurrence on a
-  ///   day the read fills, the read days of the occurrences of either are
-  ///   left changed;
+  ///   record set at the stamp's clock where it has none. Where that value,
+  ///   or that removal, is a write's answer the read is checked against and
+  ///   the read answers it otherwise, or leaves out one making an
+  ///   occurrence on a day the read fills, the days, read or under a read
+  ///   in flight, of the occurrences of either are left changed
+  ///   ([_markContestedSeries]);
   /// - each other answered series sets its record at the read's send where
   ///   it makes an occurrence on the read's days, has a record or has an
   ///   occurrence the index holds; a value other than the record's, or one
@@ -2684,16 +2715,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final later = _laterSeriesTime(id, at);
       if (later != null) {
         final laterValue = later.value;
+        if (later.checksRead && _seriesDiffers(laterValue, value)) {
+          result.contradicted[id] = <CalendarSeries<T>>[value];
+        }
         if (laterValue == null) {
           continue;
         }
         final occurrences = overRead(laterValue);
-        if (later.checksRead && _seriesDiffers(laterValue, value)) {
-          result.contradicted
-            ..addAll(_heldOccurrences(id))
-            ..addAll(overRead(value));
-        }
-        result.occurrences.addAll(occurrences);
+        result.addOccurrences(occurrences, later.at);
         if (record == null && occurrences.isNotEmpty) {
           result.records[id] = (value: laterValue, at: later.at);
         }
@@ -2706,7 +2735,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         continue;
       }
       if (record != null && !_seriesDiffers(record.value, value)) {
-        result.occurrences.addAll(occurrences);
+        result.addOccurrences(occurrences, at);
         result.records[id] = (value: value, at: at);
         continue;
       }
@@ -2726,7 +2755,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         }
         continue;
       }
-      result.occurrences.addAll(occurrences);
+      result.addOccurrences(occurrences, at);
       result.outside[id] = outside;
       result.records[id] = (value: value, at: at);
     }
@@ -2741,14 +2770,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       taken.add(id);
       final occurrences = overRead(laterValue);
-      result.occurrences.addAll(occurrences);
+      result.addOccurrences(occurrences, later.at);
       if (later.checksRead &&
           occurrences.any((occurrence) {
             return _fillsDayOf(read, occurrence);
           })) {
-        result.contradicted
-          ..addAll(_heldOccurrences(id))
-          ..addAll(occurrences);
+        result.contradicted[id] = <CalendarSeries<T>>[];
       }
       if (_series[id] == null && occurrences.isNotEmpty) {
         result.records[id] = (value: laterValue, at: later.at);
@@ -2847,8 +2874,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     var changed = false;
     if (answer.contradicted.isNotEmpty) {
       final tick = ++_clock;
-      for (final occurrence in answer.contradicted) {
-        _markDaysOf(occurrence, tick);
+      for (final MapEntry(key: id, value: values)
+          in answer.contradicted.entries) {
+        _markContestedSeries(id, values, tick);
       }
     }
     for (final MapEntry(key: id, value: outOfDate) in answer.dropped.entries) {
@@ -2876,7 +2904,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     for (final MapEntry(key: id, value: outside) in answer.outside.entries) {
       final ownIds = <String>{
-        for (final occurrence in answer.occurrences)
+        for (final (:occurrence, at: _) in answer.occurrences)
           if (occurrence.occurrenceKey?.seriesId == id) occurrence.id!,
       };
       final madeIds = <String>{};
@@ -2923,8 +2951,19 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// index holds of it, on every day: as the answer of [read], if given,
   /// forgets an entry, leaving the read days outside it changed, and with
   /// [mark] as the [_Day.droppedAt] of each read day it forgot one on.
+  ///
+  /// As [read]'s answer it also removes the series' stamp older than
+  /// [read]'s send ([_seriesTimes]), which the drop supersedes, so a read
+  /// sent before that stamp that answers after [read] takes no value from
+  /// it ([_laterSeriesTime]) and brings back no record.
   void _dropSeries(String id, _Read? read, int mark) {
     _series.remove(id);
+    if (read != null) {
+      final stamp = _seriesTimes[id];
+      if (stamp != null && stamp.at < read.sentAt) {
+        _seriesTimes.remove(id);
+      }
+    }
     for (final occurrenceId in List<String>.of(_index.occurrenceIdsOf(id))) {
       final entry = _index.forget(occurrenceId);
       if (entry == null) {
@@ -3828,7 +3867,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: zoned.id!,
           key: key,
           kind: _OccurrenceWriteKind.create,
@@ -3943,7 +3981,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.update,
@@ -4018,7 +4055,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _occurrenceWritten(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.move,
@@ -4070,7 +4106,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (key != null) {
       return _startOccurrenceWrite(
         _OccurrenceWrite<T>(
-          zoneCommits: _zoneCommits,
           named: id,
           key: key,
           kind: _OccurrenceWriteKind.delete,
@@ -4140,9 +4175,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.createSeries(series, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, series: series),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, series: series));
   }
 
   /// Over a [CalendarZonedSeriesSource], writes [edit] through it, as the
@@ -4180,9 +4213,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.updateOccurrences(edit, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, edit: edit),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, edit: edit));
   }
 
   /// Over a [CalendarZonedSeriesSource], deletes the occurrences [delete]
@@ -4201,9 +4232,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.deleteOccurrences(delete, rules);
     }
-    return _startSeriesWrite(
-      _SeriesWrite<T>(rules: rules, zoneCommits: _zoneCommits, delete: delete),
-    );
+    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, delete: delete));
   }
 
   /// Runs the call of [write], a series write over a series source: its
@@ -4716,20 +4745,29 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Resumes [write] once each of [waits] has completed, or at the first
   /// that fails, with its error; [checked], the days of the runs a series
   /// write's check read for, then count as read for the rest of the check.
+  /// A write a zone change failed while it waited
+  /// ([_awaitingSeriesWrites]) is not resumed.
   void _awaitSeriesWrite(
     _WriteOfSeries<T> write,
     List<Future<void>> waits, [
     List<int> checked = const <int>[],
   ]) {
+    _awaitingSeriesWrites.add(write);
     unawaited(
       Future.wait<void>(waits, eagerError: true).then<void>(
         (_) {
+          if (!_awaitingSeriesWrites.remove(write)) {
+            return;
+          }
           if (write case _SeriesWrite<T>(:final covered)) {
             covered.addAll(checked);
           }
           _resumeSeriesWrite(write, null, null);
         },
         onError: (Object error, StackTrace stackTrace) {
+          if (!_awaitingSeriesWrites.remove(write)) {
+            return;
+          }
           _resumeSeriesWrite(write, error, stackTrace);
         },
       ),
@@ -4738,8 +4776,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Resumes [write] after a wait, in one call into the store: fails it
   /// with [error], the wait's, where given; with a [StateError] where the
-  /// store was disposed or its zone set since the call; and where the
-  /// call's refusals then refuse it. Where its series has no record, it
+  /// store was disposed since the call; and where the call's refusals then
+  /// refuse it. A zone change fails a waiting write itself
+  /// ([_awaitingSeriesWrites]), which is then not resumed. Where its series has no record, it
   /// reads the days around the key's date again and waits on them;
   /// otherwise it checks a series write, and sends a write of one
   /// occurrence's entry.
@@ -4757,15 +4796,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _failSeriesWrite(
           write,
           StateError("The store was disposed while a write of a series waited."),
-        );
-        return;
-      }
-      if (_zoneCommits != write.zoneCommits) {
-        _failSeriesWrite(
-          write,
-          StateError(
-            "The store's zone changed while a write of a series waited.",
-          ),
         );
         return;
       }
@@ -5393,7 +5423,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// day that a read sent since [sentAt], and since its record's clock,
   /// filled, which so left the series out, is kept as the store holds it,
   /// at the clock of what set it, with none of the answer's occurrences of
-  /// it, and the read days of both values' occurrences are left changed.
+  /// it, and the days, read or under a read in flight, of both values'
+  /// occurrences are left changed ([_markContestedSeries]).
   /// Every other answered value becomes its series' record, or a removal
   /// drops it, at a new tick of the clock, applied over the open days as
   /// an announced put or removal is, each occurrence stamped at that tick
@@ -5411,7 +5442,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final id = value.id!;
       final occurrences = made[index];
       if (_seriesAnswerContradicted(id, value, occurrences, sentAt)) {
-        _markKeptSeries(id, occurrences);
+        _markContestedSeries(id, <CalendarSeries<T>>[value], ++_clock);
         continue;
       }
       changed = _seriesDiffers(_series[id]?.value, value) || changed;
@@ -5425,7 +5456,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final id = removed.id!;
       final later = _laterSeriesTime(id, sentAt);
       if (later != null && later.value != null) {
-        _markKeptSeries(id, const <Never>[]);
+        _markContestedSeries(id, const <Never>[], ++_clock);
         continue;
       }
       changed = _series.remove(id) != null || changed;
@@ -5468,16 +5499,50 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         });
   }
 
-  /// Leaves changed, at a new tick of the clock, the read days of the
-  /// occurrences the index holds of the series [id], which the store
-  /// keeps, and of [answered], a write's answer's that contradicts them.
-  void _markKeptSeries(String id, List<CalendarEntry<T>> answered) {
-    final at = ++_clock;
+  /// Leaves changed at the clock [at] every day, read or under a read in
+  /// flight, on which the series [id] has or may have an occurrence while
+  /// a write's answer of it and a read or a change are at odds, the store
+  /// keeping one of them and [others], the values of the rest, being what
+  /// the source may hold instead: each day of an occurrence the index holds
+  /// of it, and of each occurrence that its record, its stamp and each of
+  /// [others] make over the read days and the days of the reads in flight
+  /// ([_markChanged]). So a read in flight, which fills its days with what
+  /// the store keeps, leaves them changed too, to be read again, as are the
+  /// read days. An expansion that throws over a run of those days is
+  /// reported through [FlutterError.reportError], and the run left changed
+  /// whole.
+  void _markContestedSeries(
+    String id,
+    List<CalendarSeries<T>> others,
+    int at,
+  ) {
     for (final occurrence in _heldOccurrences(id)) {
       _markDaysOf(occurrence, at);
     }
-    for (final occurrence in answered) {
-      _markDaysOf(occurrence, at);
+    final values = <CalendarSeries<T>>{
+      ?_series[id]?.value,
+      ?_seriesTimes[id]?.value,
+      ...others,
+    };
+    if (values.isEmpty) {
+      return;
+    }
+    final runs = _runsOf(<int>{
+      ..._days.keys,
+      for (final read in _reads)
+        for (var day = read.first; day <= read.last; day++) day,
+    });
+    for (final value in values) {
+      for (final (:first, :last) in runs) {
+        try {
+          for (final occurrence in _occurrencesOver(value, first, last)) {
+            _markDaysOf(occurrence, at);
+          }
+        } on Object catch (exception, stack) {
+          _reportSeriesError(exception, stack);
+          _markChanged(first, last, at);
+        }
+      }
     }
   }
 
@@ -5815,7 +5880,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// nothing, and answers the function that puts them in place: every read
   /// in flight goes stale and hands its wait to the read of the shown range,
   /// which is sent first, and then each other re-read span goes out, all in
-  /// the background, and the listeners are notified once. Coverage comes
+  /// the background; each write of a series still waiting on a read or on
+  /// writes in flight fails with a [StateError], its occurrence's pending
+  /// mark and its series' lock ending; and the listeners are notified once. Coverage comes
   /// from runs of consecutive days under the old zone: a day [next]'s clock
   /// reads wholly inside the instants a run of read days covers, whose date
   /// lies in that run, stays read; every other day of a run of open days,
@@ -5886,7 +5953,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final others = _rereadSpans(spans);
     return () {
       _batch(() {
-        _zoneCommits++;
         final waiters = <Completer<void>>[];
         final checks = <Completer<void>>[];
         for (final stale in _reads) {
@@ -5911,6 +5977,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           check.completeError(zoneError);
         }
         _failWriteWaits(zoneError);
+        final awaiting = List<_WriteOfSeries<T>>.of(_awaitingSeriesWrites);
+        _awaitingSeriesWrites.clear();
+        for (final write in awaiting) {
+          _failSeriesWrite(write, zoneError);
+        }
         _failedDays.clear();
         _allChangedAt = ++_clock;
         _newestFillAt = 0;
