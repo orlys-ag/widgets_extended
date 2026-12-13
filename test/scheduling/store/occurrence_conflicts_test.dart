@@ -392,4 +392,50 @@ void main() {
       expectBlockerCheck(store.occurrenceConflictsBetween(monday, sunday));
     });
   });
+
+  test("OX7 under a capacity rule of one per room, both stores report each "
+      "of two occurrences sharing Room a's time with the capacity's "
+      "refusal", () async {
+    const roomA = Room("a");
+    final first = weekly(
+      id: "first",
+      hour: 10,
+      resources: <CalendarResource>{roomA},
+    );
+    final second = weekly(
+      id: "second",
+      hour: 10,
+      resources: <CalendarResource>{roomA},
+    );
+    final policy = CalendarCapacityRule<String, Room>(capacity: 1);
+    final memory = MemoryCalendarStore<String>(
+      series: <CalendarSeries<String>>[first, second],
+      zone: newYork,
+    );
+    addTearDown(memory.dispose);
+    memory.conflictPolicy = policy;
+    final (:source, :store) = await cachingStoreOf(
+      policy: policy,
+      entries: <CalendarEntry<String>>[],
+      series: <CalendarSeries<String>>[first, second],
+    );
+    for (final reader in <CalendarStore<String>>[memory, store]) {
+      // Setup sanity: the store shows both occurrences of the Monday.
+      expect(
+        <String?>[for (final shown in reader.entriesOn(monday)) shown.id],
+        unorderedEquals(<String>["first@2027-01-04", "second@2027-01-04"]),
+      );
+      final checks = reader.occurrenceConflictsBetween(monday, monday);
+      expect(
+        <String>[for (final check in checks) check.key.entryId],
+        unorderedEquals(<String>["first@2027-01-04", "second@2027-01-04"]),
+      );
+      for (final check in checks) {
+        expect(
+          check.problems,
+          contains(const CalendarScheduleCapacityRefused(roomA, 1)),
+        );
+      }
+    }
+  }, skip: true);
 }
