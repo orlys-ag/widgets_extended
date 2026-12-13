@@ -73,8 +73,9 @@ final class CalendarScheduleCheck<T> {
   ///
   /// The schedule books [resources], or where that is null the stored
   /// entry's, or none, and its overlap with each entry is asked with one
-  /// candidate of its times, the stored entry and [resources]
-  /// ([CalendarEditPolicy.mayOverlap]). Where the edit rules'
+  /// candidate of its times, the stored entry and [resources], through the
+  /// rules' overlap rule ([CalendarEditRules.overlapRule]), which asks the
+  /// policy's [CalendarEditPolicy.mayOverlap]. Where the edit rules'
   /// [CalendarEditRules.refusesOverlapsByResource] is true, the overlap
   /// questions read only the entries booked on [resources]: through
   /// [booked] where it is given, and otherwise those of [others] so booked.
@@ -82,6 +83,10 @@ final class CalendarScheduleCheck<T> {
   /// check given [booked] and no [others] refuses no overlap there: a host
   /// whose policy may answer false passes the entries to test as [others]
   /// beside [booked]. Each read leaves out the stored entry, by its id.
+  /// Under either answer, a timed schedule the overlap rule names a range
+  /// for, one booking a resource under the per-resource answer and any one
+  /// otherwise, is refused where [booked] has not read a day of its times
+  /// ([problems]).
   CalendarScheduleCheck({
     required this.schedule,
     required this.rules,
@@ -121,8 +126,9 @@ final class CalendarScheduleCheck<T> {
   /// The reader of the entries booked on [resources]: the overlap
   /// questions read through it only where
   /// [CalendarEditRules.refusesOverlapsByResource] is true, and read the
-  /// others in its place otherwise; the booking rules read through it
-  /// wherever it is given ([problems]). Null to read the others alone.
+  /// others in its place otherwise; the overlap rule's day test and the
+  /// booking rules read through it wherever it is given ([problems]). Null
+  /// to read the others alone.
   final CalendarBookingReader<T>? booked;
 
   final Iterable<CalendarEntry<T>> _others;
@@ -158,12 +164,16 @@ final class CalendarScheduleCheck<T> {
   /// skipped, end skipped, outside the hours; for a new entry past day or
   /// before the earliest start, and for a stored one the policy's refusals
   /// of the change in the order it gives them
-  /// ([CalendarEditPolicy.refusalsOf]); then, for a timed schedule booking
-  /// a resource whose overlap questions read through [booked], where it
-  /// has not read a day of the schedule's times, a
-  /// [CalendarScheduleUnreadDays] of the first and the last such day, as a
-  /// booking rule's range over them is refused; then each refused overlap,
-  /// of the entries it has read; then,
+  /// ([CalendarEditPolicy.refusalsOf]); then, for a timed schedule the
+  /// rules' overlap rule ([CalendarEditRules.overlapRule]) names a range
+  /// for, one booking a resource under
+  /// [CalendarEditRules.refusesOverlapsByResource] and any one otherwise,
+  /// where [booked] is given and has not read a day of the schedule's
+  /// times, a [CalendarScheduleUnreadDays] of the first and the last such
+  /// day, as the overlap rule's range over them is refused; then a
+  /// [CalendarScheduleOverlapRefused] for each of [overlaps] the overlap
+  /// rule refuses, in their order, so the refused overlaps of the days
+  /// read come after the unread days; then,
   /// for a timed schedule where [timesChecked], the refusals of the rules'
   /// booking rules beside their overlap rule
   /// ([CalendarEditRules.otherBookingRules]) in their order, asked as
@@ -306,8 +316,10 @@ final class CalendarScheduleCheck<T> {
   /// The search books [resources], so where the rules'
   /// [CalendarEditRules.refusesOverlapsByResource] the other entries it
   /// tests, as [overlaps] reads them, are only those booked on them, never
-  /// the stored entry at its stored times, and a range on a day [booked]
-  /// has not read is not free where it books a resource.
+  /// the stored entry at its stored times; and a range on a day [booked]
+  /// has not read is not free where the rules' overlap rule names a range
+  /// for it ([CalendarEditRules.firstSlot]): where it books a resource
+  /// under that answer, and wherever the rules refuse overlaps otherwise.
   late final CalendarSchedule? nextFree = _findNextFree();
 
   CalendarSchedule? _findNextFree() {
@@ -559,20 +571,23 @@ final class CalendarScheduleCheck<T> {
       );
     }
 
+    // The overlap rule's range is the schedule's own times, so the days it
+    // tests are those of the times, and its pair test is asked of
+    // [overlaps], which read the entries they read without the rule.
+    final overlapRule = rules.overlapRule;
     final bookedReader = booked;
     if (!isAllDay &&
-        !rules.allowsOverlaps &&
-        rules.refusesOverlapsByResource &&
+        overlapRule != null &&
         bookedReader != null &&
-        resources.isNotEmpty) {
+        overlapRuleReads<T>(overlapRule, resources)) {
       final unread = unreadDaysOf(bookedReader, times.start, times.end);
       if (unread != null) {
         found.add(CalendarScheduleUnreadDays(unread.first, unread.last));
       }
     }
-    if (!rules.allowsOverlaps && overlaps.isNotEmpty) {
+    if (overlapRule != null && overlaps.isNotEmpty) {
       for (final other in overlaps) {
-        if (!policy.mayOverlap(candidateOfTimes(), other)) {
+        if (refusesSharing<T>(overlapRule, candidateOfTimes(), other)) {
           found.add(CalendarScheduleOverlapRefused<T>(other));
         }
       }

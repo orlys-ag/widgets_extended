@@ -299,7 +299,13 @@ new `otherBookingRules`; so `admitsBooking` and `bookingAnswerOf` now
 answer overlap refusals, an unread day of the change's times among them,
 listing the unread days a later rule names again once, and take
 `withOverlapRule: false` to ask the other rules alone, as the views and
-the kit's entry form do. The kit's entry form no
+the kit's entry form do. The schedule check and `firstSlot` ask each pair
+through the overlap rule, so under `NoOverlapsPolicy`, as under the
+per-resource policy, a check through a reader that has not read a day of
+its times is refused as `CalendarScheduleUnreadDays`, before the overlaps
+it refuses on the days read, and `firstSlot` takes no slot there: Agenda's
+adds, Month's long press and `CalendarController.createOn` refuse such a
+day. The kit's entry form no
 longer shows the unread-days message under Start: after the frame it reads
 the days its check names unread and checks again as they arrive, and a Save
 meanwhile waits for them, busy, then checks again; where a read of one of

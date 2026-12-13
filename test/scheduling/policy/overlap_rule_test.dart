@@ -236,7 +236,7 @@ void main() {
     );
     // Setup sanity: with no reader the day's first slot is free.
     expect(rules.firstSlot(rules.createStartOn(day, earlier)), isNotNull);
-  }, skip: true);
+  });
 
   test("OL4 the rule's range is the candidate's own times, over its "
       "resources under the per-resource answer and over every entry "
@@ -497,6 +497,117 @@ void main() {
     expect(() {
       windowless.bookingRules.add(window);
     }, throwsUnsupportedError);
+  });
+
+  test("OL8 under NoOverlapsPolicy the check of a schedule over a day its "
+      "reader has not read lists those days before the refused overlaps of "
+      "the day read, and under the per-resource policy with a capacity "
+      "rule it lists the overlap refusals before the rule's, and an unread "
+      "day once", () {
+    final nextDay = CalendarDates.addDays(day, 1);
+    final late = booking("late", at(22), at(23), const <CalendarResource>{});
+    final firstDayOnly = CalendarBookingReader<String>.of(
+      <CalendarEntry<String>>[late],
+      first: day,
+      last: day,
+    );
+    // Setup sanity: the reader has read the first day alone.
+    expect(firstDayOnly.isRead(day), isTrue);
+    expect(firstDayOnly.isRead(nextDay), isFalse);
+    final acrossMidnight = CalendarScheduleCheck<String>(
+      schedule: CalendarSchedule.of(
+        at(22, 30),
+        DateTime(2026, 12, 8, 0, 30),
+        isAllDay: false,
+      ),
+      rules: rulesOf(const NoOverlapsPolicy<String>()),
+      now: earlier,
+      others: <CalendarEntry<String>>[late],
+      booked: firstDayOnly,
+    );
+    expect(acrossMidnight.problems, <CalendarScheduleProblem>[
+      CalendarScheduleUnreadDays(nextDay, nextDay),
+      CalendarScheduleOverlapRefused<String>(late),
+    ]);
+
+    final rules = rulesOf(
+      CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        CalendarCapacityRule<String, Stylist>(capacity: 1),
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+      ]),
+    );
+    final onA = booking("onA", at(10), at(11), <CalendarResource>{stylistA});
+    CalendarScheduleCheck<String> checkThrough(
+      CalendarBookingReader<String> booked,
+    ) {
+      return CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(at(10, 30), at(11, 30), isAllDay: false),
+        rules: rules,
+        now: earlier,
+        resources: <CalendarResource>{stylistA},
+        booked: booked,
+      );
+    }
+
+    expect(
+      checkThrough(storeOf(<CalendarEntry<String>>[onA])).problems,
+      <CalendarScheduleProblem>[
+        CalendarScheduleOverlapRefused<String>(onA),
+        const CalendarScheduleCapacityRefused(stylistA, 1),
+      ],
+    );
+    expect(
+      checkThrough(
+        CalendarBookingReader<String>.of(
+          const <CalendarEntry<String>>[],
+          first: dayBefore,
+          last: dayBefore,
+        ),
+      ).problems,
+      <CalendarScheduleProblem>[CalendarScheduleUnreadDays(day, day)],
+    );
+  });
+
+  test("OL9 under NoOverlapsPolicy firstSlot reading a reader that has read "
+      "the day takes the slot it takes with none, and createSlotOn under a "
+      "per-pair policy holds the first slot whose sharing entries it "
+      "allows", () {
+    final rules = rulesOf(const NoOverlapsPolicy<String>());
+    final early = booking("early", at(0), at(1), const <CalendarResource>{});
+    final entries = <CalendarEntry<String>>[early];
+    final start = rules.createStartOn(day, earlier);
+    final unread = rules.firstSlot(start, clearOf: entries);
+    // Setup sanity: the entry keeps the day's first slot from the create.
+    expect(unread?.start, at(1));
+    expect(
+      rules.firstSlot(
+        start,
+        clearOf: entries,
+        booked: CalendarBookingReader<String>.of(
+          entries,
+          first: day,
+          last: day,
+        ),
+      ),
+      unread,
+    );
+
+    final perPair = rulesOf(HostOverlaps());
+    final held = perPair.createSlotOn(
+      day,
+      earlier,
+      entries: <CalendarEntry<String>>[
+        booking("stored", at(0), at(12), <CalendarResource>{roomA}),
+        booking(
+          "allowed",
+          at(12),
+          DateTime(2026, 12, 8),
+          <CalendarResource>{roomA},
+        ),
+      ],
+      resources: <CalendarResource>{roomA},
+    );
+    expect(held, (start: at(12), end: at(12, 15)));
   });
 
   test("OL10 firstSlot asked as Agenda's gap row asks it, told the time and "

@@ -1252,7 +1252,7 @@ void main() {
       expect(source.created.single.start, dayAt(nextWednesday, 10));
       expect(source.created.single.end, dayAt(nextWednesday, 11));
       expect(formFinder(), findsNothing);
-    }, skip: name == "no overlaps");
+    });
 
     testWidgets("KS12 $name: a Save waiting on the read of its day shows the "
         "overlap the read brings, sends nothing, and takes input again", (
@@ -1297,7 +1297,7 @@ void main() {
       );
       expect(saveBusy(), findsNothing);
       expect(isEnabled(tester, formButton("Cancel")), isTrue);
-    }, skip: name == "no overlaps");
+    });
 
     testWidgets("KS13 $name: a Save whose day's read fails sends nothing and "
         "says the availability could not be checked, with a Retry that "
@@ -1335,7 +1335,7 @@ void main() {
       expect(source.held.length, greaterThan(reads));
       expect(heldReadOf(source, nextWednesday), greaterThanOrEqualTo(reads));
       expect(find.text(strings.scheduleUncheckedMessage), findsNothing);
-    }, skip: name == "no overlaps");
+    });
 
     testWidgets("KS16 $name: a form whose schedule runs into a day the store "
         "has not read reads it, names no unread days, and shows the refused "
@@ -1361,7 +1361,7 @@ void main() {
       expect(readsDay(source, nextMonday), isTrue);
       expect(find.text(strings.overlapHeading(1, 1)), findsOneWidget);
       expect(find.text(strings.scheduleUnreadDaysMessage), findsNothing);
-    }, skip: name == "no overlaps");
+    });
   }
 
   testWidgets("KS14 under the per-resource policy and a buffer of an hour, "

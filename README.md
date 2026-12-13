@@ -485,8 +485,15 @@ rule nothing, so a weekly cap whose week starts on another weekday than
 the calendar's refuses near the edges of the shown range.
 There Week's and Day's moves, resizes and creates are refused, Agenda
 offers no add button, and `CalendarController.createOn` and Month's long
-press report the hours' first step. The kit's entry form reads the days its
-check names and checks again as they arrive, a Save meanwhile waiting for
+press report the hours' first step. Under `NoOverlapsPolicy`, or a policy
+of your own that refuses overlaps whatever the resources, a check through a
+reader that has not read a day of the change's times is refused the same
+way, a `CalendarScheduleUnreadDays` before the overlaps it refuses on the
+days read, so Agenda's adds, Month's long press and
+`CalendarController.createOn` answer such a day as above, while Week's and
+Day's gestures, which test overlaps themselves, do not. The kit's entry
+form reads the days its check names and checks again as they arrive, a
+Save meanwhile waiting for
 them; where a read fails, Save says the availability could not be checked,
 with a Retry. Give the store a `readAhead` that covers the days your rules
 reach past the ones the calendar shows. A read-ahead reads only around the

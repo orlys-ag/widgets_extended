@@ -85,13 +85,15 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
 - **A range over unread days.** Before asking a rule's `answerOf`, the
   edit rules test each civil day of its range with the reader's `isRead`;
   an unread day refuses the change as `CalendarScheduleUnreadDays`, asking
-  the rule nothing more. The overlap questions test the days of a timed
-  change booking a resource the same way wherever they read through a
-  reader under `refusesOverlapsByResource`: the schedule check refuses an
-  unread day as `CalendarScheduleUnreadDays`, before its refused
-  overlaps, and `firstSlot` takes no slot on one. The policy layer reads
-  nothing: reading those days is the store's, through its read-ahead or a
-  host's prefetch.
+  the rule nothing more. The overlap questions test the days of the
+  overlap rule's range, the change's own times, the same way wherever they
+  read through a reader: a timed change booking a resource under
+  `refusesOverlapsByResource`, and every timed change under any other
+  answer refusing overlaps. The schedule check refuses an unread day as
+  `CalendarScheduleUnreadDays` before its refused overlaps of the days
+  read, under every overlap policy, and `firstSlot` takes no slot on one.
+  The policy layer reads nothing: reading those days is the store's,
+  through its read-ahead or a host's prefetch.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
   and its answers on overlaps, `allowsOverlaps` and
@@ -125,9 +127,10 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   schedule's resources, through the booking reader it is given or else
   from its others; otherwise they read its others alone, whatever reader
   it is given. Each read leaves out the stored entry, and each overlap is
-  asked with one candidate booking the schedule's resources. It reports
-  the booking rules' refusals after the refused overlaps, and their
-  warnings beside the problems.
+  asked through the edit rules' overlap rule with one candidate booking the
+  schedule's resources, as `firstSlot` asks each pair of its walk. It
+  reports the other booking rules' refusals after the refused overlaps,
+  through the booking path, and their warnings beside the problems.
 - **The history lock** keeps the past as it is: before its boundary, the
   start of today or the time of day now rounded up to a whole minute, no
   entry moves, resizes or is created. An entry that ends at the boundary or

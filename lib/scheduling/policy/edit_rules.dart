@@ -141,9 +141,10 @@ final class CalendarEarliestStart {
 ///
 /// It reads [CalendarEditPolicy.dayLimit] and
 /// [CalendarEditPolicy.allowsOverlaps] once, when it is made, and no answer
-/// of its own reads them again, while [firstSlot] asks
-/// [CalendarEditPolicy.mayOverlap] where [allowsOverlaps] is false, whose
-/// default answers [CalendarEditPolicy.allowsOverlaps]. It holds no
+/// of its own reads them again, while [firstSlot] asks each pair through
+/// [overlapRule] where [allowsOverlaps] is false, which asks the policy's
+/// [CalendarEditPolicy.mayOverlap], whose default answers
+/// [CalendarEditPolicy.allowsOverlaps]. It holds no
 /// entries: an answer that tests entries takes them. Where [allowsOverlaps]
 /// is false, [admitsBooking] and [bookingAnswerOf] ask [overlapRule], one
 /// over the policy, first among the booking rules, so they refuse a change
@@ -539,13 +540,13 @@ final class CalendarEditRules<T> {
   /// slot's time blocks the slot, unasked. Where it is false the slot is the
   /// first that no entry of [clearOf] shares, where one is; where none is,
   /// the first whose sharing entries [policy] all lets it share
-  /// ([CalendarEditPolicy.mayOverlap]); and null where neither is. It asks
-  /// about the entries sharing a slot's time in turn, up to the first it
-  /// refuses, with one candidate of the slot's times and no entry per slot
-  /// it asks about, and asks nothing once it holds a slot whose sharing
-  /// entries the policy all allows. So under a policy that does not
-  /// override [CalendarEditPolicy.mayOverlap], whose default then answers
-  /// false, every such entry blocks the slot too.
+  /// ([CalendarEditPolicy.mayOverlap], asked through [overlapRule]); and
+  /// null where neither is. It asks about the entries sharing a slot's time
+  /// in turn, up to the first it refuses, with one candidate of the slot's
+  /// times and no entry per slot it asks about, and asks nothing once it
+  /// holds a slot whose sharing entries the policy all allows. So under a
+  /// policy that does not override [CalendarEditPolicy.mayOverlap], whose
+  /// default then answers false, every such entry blocks the slot too.
   ///
   /// A slot is [lengthMinutes] of wall-clock time, [slotMinutes] where it
   /// is null, and the search steps by [slotMinutes] whatever its length
@@ -592,10 +593,12 @@ final class CalendarEditRules<T> {
   /// only those booked on [resources]: those [booked] visits over the slot
   /// (`CalendarBookingReader.visitBooked`), or with no [booked] those of
   /// [clearOf] booked on one of them; every other entry is absent to the
-  /// search, so a create booked on no resource takes the first slot. A
-  /// slot on a day [booked] has not read ([CalendarBookingReader.isRead])
-  /// is not free for a create booking a resource, as a booking rule's range
-  /// over that day is refused as unread. The
+  /// search, so a create booked on no resource takes the first slot. Where
+  /// [overlapRule] names a range for the create, under
+  /// [refusesOverlapsByResource] one booking a resource and under any other
+  /// answer every create, a slot on a day [booked] has not read
+  /// ([CalendarBookingReader.isRead]) is not free, as the overlap rule's
+  /// range over that day is refused as unread. The
   /// entry [excludedId] names, a stored entry the create's times change,
   /// is never tested, by the overlap test or by a rule's reads. Where
   /// [changing] is given, the search is for a slot of that stored entry's
@@ -759,6 +762,14 @@ final class CalendarEditRules<T> {
         ? _secondPassOf(start, reading, from)
         : null;
     final byResource = refusesOverlapsByResource;
+    final overlapRule = this.overlapRule;
+    // Whether a slot meeting a day [booked] has not read is not free: where
+    // the overlap rule names a range for the create, its own times, as the
+    // booking path refuses a range over an unread day.
+    final guarded =
+        booked != null &&
+        overlapRule != null &&
+        overlapRuleReads<T>(overlapRule, created);
     // The first slot whose sharing entries the policy all allows, which the
     // scan holds while it looks on for a slot no entry shares.
     ({DateTime start, DateTime end})? held;
@@ -789,7 +800,8 @@ final class CalendarEditRules<T> {
       if (held != null || allowsOverlaps && !sharesWhereAllowed) {
         return true;
       }
-      if (!allowsOverlaps && !policy.mayOverlap(candidateOfSlot(), other)) {
+      if (overlapRule != null &&
+          refusesSharing<T>(overlapRule, candidateOfSlot(), other)) {
         return true;
       }
       sharesAllowed = true;
@@ -821,13 +833,14 @@ final class CalendarEditRules<T> {
         slotEnd = end;
         candidate = null;
         sharesAllowed = false;
-        final blocked = !byResource
-            ? clearOf.any(blocks)
-            : booked != null
-            ? created.isNotEmpty &&
-                  (unreadDaysOf(booked, start, end) != null ||
-                      booked.visitBooked(created, start, end, blocks))
-            : clearOf.any(blocksBooked);
+        final blocked =
+            (guarded && unreadDaysOf(booked, start, end) != null) ||
+            (!byResource
+                ? clearOf.any(blocks)
+                : booked != null
+                ? created.isNotEmpty &&
+                      booked.visitBooked(created, start, end, blocks)
+                : clearOf.any(blocksBooked));
         if (blocked) {
           return false;
         }
@@ -870,8 +883,9 @@ final class CalendarEditRules<T> {
   ///
   /// The search books [resources], reads through [booked] and is told
   /// [now], as [firstSlot] states, so each slot it takes is one the rules
-  /// admit: it passes over a slot [otherBookingRules] refuse, and under
-  /// [refusesOverlapsByResource] over one on a day [booked] has not read.
+  /// admit: it passes over a slot [otherBookingRules] refuse, and where
+  /// [overlapRule] names a range for the create over one on a day [booked]
+  /// has not read.
   /// Null where the rules admit no slot from that start, as on a day the
   /// policy closes, one whose entries leave no slot the policy lets a
   /// create share, or one whose slots the booking rules all refuse.
