@@ -115,8 +115,9 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   `refusesOverlapsByResource`, and every timed change under any other
   answer refusing overlaps. The schedule check refuses an unread day as
   `CalendarScheduleUnreadDays` before its refused overlaps of the days
-  read, under every overlap policy, and `firstSlot` takes no slot on one.
-  The policy layer reads nothing: reading those days is the store's,
+  read, under every overlap policy, and `firstSlot` takes no slot on one:
+  its walk asks `isRead` of each day a slot meets once, at the first slot
+  meeting it. The policy layer reads nothing: reading those days is the store's,
   through its read-ahead or a host's prefetch.
 - **The edit rules** (`CalendarEditRules`) join a policy with the hours and
   the slot length a calendar schedules in, reading the policy's day limit
@@ -135,8 +136,18 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   `CalendarScheduleUnreadDays` equal to the overlap rule's once; with
   `withOverlapRule: false` they ask the others alone, as a caller that
   tests overlaps itself does. `firstSlot` asks the others only where told
-  the time. `rulesWithoutBookingWindows`, internal to the module, makes
-  of rules the same rules less the `CalendarBookingWindowRule`s of their
+  the time. Its walk of a day, which the slot search keeps for a resource's
+  day, reads the entries its slots are tested against once, at its first
+  slot reaching the entry test, of the walk's day alone, and tests each
+  later slot of that day alone against those of them sharing it, in the
+  order the read gave them; a slot reaching another day is tested against
+  its own read. It asks each other rule's start limits before its first
+  slot and passes over, asking nothing, each slot they name, and asks them
+  again at the rule's first refusal whose range holds the day, answering
+  that refusal, in place of `answerOf`, at each later slot meeting their
+  `closed` where the rule's range holds the day.
+  `rulesWithoutBookingWindows`, internal to the module, makes of rules the
+  same rules less the `CalendarBookingWindowRule`s of their
   booking rules, every other booking rule kept in order, which a caching
   store's series check asks of an occurrence past its series source's
   rolling booking horizon; a window refuses only through its range hook,

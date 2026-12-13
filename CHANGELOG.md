@@ -113,8 +113,16 @@ horizon of days after today, and refuses with `CalendarScheduleTooSoon` and
 it books anew, leave a resource they hold nothing for unlimited, and read the
 change's own times, so a day the reader has not read refuses as
 `CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` passes over, asking
-nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
+nothing, each slot the rules' start limits name, and `CalendarTimeOff` and
 `CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
+On a clock going back across midnight, `firstSlot`, `createSlotOn` and the
+schedule check's `nextFree` may now answer a slot of the day's repeated
+stretch's later pass, past the next day's start, which every rule admits and
+which they passed over beside an availability rule's windows, a booking
+window's floor or its horizon's last start; and they and the slot search, on
+a clock other than a booking window's, may now answer a slot after the
+window's horizon's last start at which the window's clock, gone back across
+midnight, reads its horizon's last day again.
 A booking rule's `CalendarBookingRule.startLimitsOf`, null by default,
 answers the `CalendarStartLimits` it puts on the starts of the slots a
 `CalendarStartAsk` names, naming only slots its `answerOf` refuses: a
@@ -134,7 +142,9 @@ being one the rules admit and no entry shares; `CalendarStoreSlotSearch` is
 the default over a reader and the edit rules, which searches each resource
 within the hours its availability rules give and its booking windows admit,
 reads the unread days it needs through the reader and waits for them, and
-fails at once on a day it needs whose read failed. `CalendarView.slotSearch`
+fails at once on a day it needs whose read failed. It tests a resource's
+day's slots against the entries sharing them through one read of that day's
+bookings. `CalendarView.slotSearch`
 takes an app's own search, which `CalendarController.searchSlots` asks, or
 the default where it is null, and the kit's `CalendarWorkspace` takes a
 `slotSearch` for its calendar. `CalendarKitLocalizations` gains

@@ -185,6 +185,7 @@ void main() {
     final lastDay = firstDay + 13;
     final answers = <List<CalendarSlot>>[];
     final visits = <int>[];
+    final candidates = <int>[];
     for (final store in <RecordingStore>[
       RecordingStore(entries: entries),
       RecordingStore(entries: ofThree),
@@ -232,15 +233,26 @@ void main() {
         for (final call in store.booked) ...call.resources,
       }, searched.toSet());
       expect(visited, expected);
-      expect(
-        debugOverlapCandidateCount - candidatesBefore,
-        store.booked.length,
-      );
+      // Each searched resource's day is read at most once, by its lane-day's
+      // walk.
+      final readDays = <(CalendarResource, int)>{};
+      for (final call in store.booked) {
+        expect(
+          readDays.add((
+            call.resources.single,
+            CalendarDates.dayNumber(call.start),
+          )),
+          isTrue,
+          reason: "$call",
+        );
+      }
+      candidates.add(debugOverlapCandidateCount - candidatesBefore);
     }
     expect(answers.first, isNotEmpty);
     expect(answers.first.length, lessThan(1000));
     expect(answers.last, answers.first);
     expect(visits.last, visits.first);
+    expect(candidates.last, candidates.first);
   });
 
   test("SX2 the availability rule over 200 resources reads only the asked "
@@ -484,8 +496,11 @@ void main() {
     );
     for (final (name, policy) in <(String, CalendarEditPolicy<String>)>[
       ("per room", const NoResourceOverlapsPolicy<String, Room>()),
+      ("no overlaps", const NoOverlapsPolicy<String>()),
+      ("capacity", CalendarCapacityRule<String, Room>(capacity: 1)),
     ]) {
-      test("SX4 $name: the AC1 day's 18:00", () async {
+      test("SX4 $name: the slot search past four full days examines and "
+          "yields at most 3 times their entries", () async {
         final store = MemoryCalendarStore<String>(entries: sx4Entries());
         addTearDown(store.dispose);
         final reader = CountingEntriesReader(store);
@@ -526,7 +541,7 @@ void main() {
           debugBookedEntryVisitCount - visits + reader.yielded,
           lessThanOrEqualTo(3 * 256),
         );
-      }, skip: true);
+      });
     }
   });
 }

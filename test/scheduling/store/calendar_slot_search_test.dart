@@ -14,6 +14,7 @@ import 'package:widgets_extended/scheduling/policy/edit_policy.dart'
     show debugOverlapCandidateCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 
+import '../policy/availability_rule_test.dart' show AsksAsGiven;
 import '../policy/booking_doubles.dart';
 import '../zones.dart';
 import 'caching_calendar_store_test.dart'
@@ -247,6 +248,36 @@ final class ClosedTuesday extends CalendarEditPolicy<String> {
       return null;
     }
     return day;
+  }
+}
+
+/// A rule asking [inner] each of its three questions and answering as it
+/// does, recording in [asked] the start of each candidate its [answerOf] is
+/// asked of.
+final class RecordsAnswers extends CalendarBookingRule<String> {
+  RecordsAnswers(this.inner);
+
+  final CalendarBookingRule<String> inner;
+
+  final List<DateTime> asked = <DateTime>[];
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return inner.rangeOf(ask);
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    asked.add(ask.candidate.start);
+    return inner.answerOf(ask, booked);
+  }
+
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<String> ask) {
+    return inner.startLimitsOf(ask);
   }
 }
 
@@ -1481,14 +1512,167 @@ void main() {
         for (var minute = 10 * 60; minute <= 15 * 60; minute += 15)
           slotOf(on(1, 0, minute), on(1, 1, minute), room),
       ]);
-      // Each start of the hours from 08:00 to 17:00, the last a 60-minute slot
-      // has, is tested once.
-      expect(store.booked, hasLength(37));
+      // The room's day is read once, by the lane-day's walk that tests each
+      // start of the hours from 08:00 to 17:00, the last a 60-minute slot
+      // has.
+      expect(store.booked, hasLength(1));
       // Only the two walks that meet the room's entries ask the policy, once
       // each, on the first slot they share.
       expect(debugOverlapCandidateCount - candidates, 2);
     },
   );
+  test("SR18 a search's later slot of a resource's day, from a start inside "
+      "the stretches a buffer rule's refusal closed in an earlier slot's "
+      "search, answers as under a rule asking the buffer rule as given, "
+      "asking its answerOf less", () async {
+    final store = MemoryCalendarStore<String>(
+      entries: <CalendarEntry<String>>[
+        booking("first", on(1, 10), on(1, 10, 30), <CalendarResource>{
+          stylistA,
+        }),
+        booking("second", on(1, 11, 30), on(1, 12), <CalendarResource>{
+          stylistA,
+        }),
+      ],
+    );
+    addTearDown(store.dispose);
+    final buffer = CalendarBufferRule<String, Stylist>(
+      buffer: const Duration(minutes: 15),
+    );
+    Future<(List<CalendarSlot>, List<DateTime>)> searchUnder(
+      CalendarBookingRule<String> rule,
+    ) async {
+      final recording = RecordsAnswers(rule);
+      final slots = await searchOf(
+        store,
+        rulesOf(<CalendarEditPolicy<String>>[recording], hours: stretch(9, 14)),
+      ).searchSlots(queryOfA(minutes: 15, days: 1, count: 6));
+      return (slots, recording.asked);
+    }
+
+    final (slots, asked) = await searchUnder(buffer);
+    final (given, askedAsGiven) = await searchUnder(
+      AsksAsGiven<String>(buffer),
+    );
+    // Setup sanity: the search under the rule asked as given answers six
+    // slots, the sixth slot's search starting at 11:15, inside the stretch
+    // 11:15 to 12:15 that the refusal of 09:45, in the fourth slot's
+    // search, closes beside 09:45 to 10:45; and it asks the rule of 10:30,
+    // 11:15 and 12:00, which those stretches hold.
+    expect(given, <CalendarSlot>[
+      slotOf(on(1, 9), on(1, 9, 15), stylistA),
+      slotOf(on(1, 9, 15), on(1, 9, 30), stylistA),
+      slotOf(on(1, 9, 30), on(1, 9, 45), stylistA),
+      slotOf(on(1, 10, 45), on(1, 11), stylistA),
+      slotOf(on(1, 11), on(1, 11, 15), stylistA),
+      slotOf(on(1, 12, 15), on(1, 12, 30), stylistA),
+    ]);
+    expect(askedAsGiven, <DateTime>[
+      on(1, 9),
+      on(1, 9, 15),
+      on(1, 9, 30),
+      on(1, 9, 45),
+      on(1, 10, 30),
+      on(1, 10, 45),
+      on(1, 11),
+      on(1, 11, 15),
+      on(1, 12),
+      on(1, 12, 15),
+      on(1, 12, 30),
+    ]);
+    expect(slots, given);
+    expect(asked, <DateTime>[
+      on(1, 9),
+      on(1, 9, 15),
+      on(1, 9, 30),
+      on(1, 9, 45),
+      on(1, 10, 45),
+      on(1, 11),
+      on(1, 12, 15),
+      on(1, 12, 30),
+    ]);
+  });
+
+  test("SR17 on UTC's clock, beside a window naming St_Johns whose last day "
+      "is Nov 6 there, the search answers 02:45Z of UTC's Nov 7, which "
+      "St_Johns' clock reads as Nov 6 23:15", () async {
+    final stJohns = tz.getLocation("America/St_Johns");
+    // Setup sanity: St_Johns' clock reads 02:30Z as Nov 7 and 02:45Z as Nov
+    // 6.
+    expect(
+      tz.TZDateTime.from(DateTime.utc(2010, 11, 7, 2, 30), stJohns).day,
+      7,
+    );
+    expect(
+      tz.TZDateTime.from(DateTime.utc(2010, 11, 7, 2, 45), stJohns).day,
+      6,
+    );
+    final store = MemoryCalendarStore<String>(zone: tz.UTC);
+    addTearDown(store.dispose);
+    final now = CalendarNow(
+      time: tz.TZDateTime(tz.UTC, 2010, 11, 1, 12),
+      today: tz.TZDateTime(tz.UTC, 2010, 11, 1),
+    );
+    final rules = CalendarEditRules<String>(
+      policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+        const NoOverlapsPolicy<String>(),
+        CalendarBookingWindowRule<String>(
+          resources: <CalendarResource, CalendarBookingWindow>{
+            const Room("a"): CalendarBookingWindow(
+              horizonDays: 5,
+              zone: stJohns,
+            ),
+          },
+        ),
+      ]),
+      hours: stretch(2, 3, startMinute: 30, endMinute: 30),
+      slotMinutes: 15,
+    );
+    final slots = await searchOf(store, rules, now: now).searchSlots(
+      CalendarSlotQuery(
+        length: const Duration(minutes: 15),
+        resources: const <CalendarResource>[Room("a")],
+        from: tz.TZDateTime(tz.UTC, 2010, 11, 7),
+        days: 2,
+        count: 1,
+      ),
+    );
+    for (final slot in slots) {
+      expect(
+        rules
+            .bookingAnswerOf(
+              CalendarOverlapCandidate<String>(
+                start: slot.start,
+                end: slot.end,
+                resources: <CalendarResource>{const Room("a")},
+              ),
+              store,
+              now,
+            )
+            .refusals,
+        isEmpty,
+        reason: "the booking path admits the slot from ${slot.start}",
+      );
+    }
+    expect(
+      <(int, int, CalendarResource?)>[
+        for (final slot in slots)
+          (
+            slot.start.microsecondsSinceEpoch,
+            slot.end.microsecondsSinceEpoch,
+            slot.resource,
+          ),
+      ],
+      <(int, int, CalendarResource?)>[
+        (
+          DateTime.utc(2010, 11, 7, 2, 45).microsecondsSinceEpoch,
+          DateTime.utc(2010, 11, 7, 3).microsecondsSinceEpoch,
+          const Room("a"),
+        ),
+      ],
+    );
+  });
+
   test("SR15 a search reads on only while it lacks slots: a failed day past "
       "the days its answer needs fails nothing and is not read, and each "
       "read on spans twice the days of the one before", () async {

@@ -346,8 +346,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   each day from the later of the query's first day and today, each
   resource in the windows its availability rules admit, those of a
   `fromReader` rule within the availability the reader holds, and its
-  booking windows bound, and answers the slots in the order of their
-  starts, ties in the query's resource order. It reads in rounds through the reader's
+  booking windows bound, each read from the start limits of one slot walk
+  of the edit rules per resource and day, through which it tests that
+  day's slots, so it reads that resource's day of bookings once, and
+  answers the slots in the order of their starts, ties in the query's
+  resource order. It reads in rounds through the reader's
   own members, and only the days its answer needs: each round searches the
   read days from its first day up to the first it cannot, and where they
   hold fewer slots than the query's count, prefetches from that day over a

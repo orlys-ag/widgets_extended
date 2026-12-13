@@ -375,9 +375,11 @@ DateTime _horizonBoundOf(
 /// rule reads no reader.
 ///
 /// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
-/// whose start it refuses. On a day it leaves a create no slot, such as a resource's
-/// day off, `CalendarEditRules.createSlotOn` gives its fallback, the hours'
-/// first slot from the earliest start, which asks no rule, as it does
+/// its start limits ([startLimitsOf]) name, one meeting an instant of the
+/// day its availabilities leave out. On a day they leave a create no slot,
+/// such as a resource's day off, `CalendarEditRules.createSlotOn` gives its
+/// fallback, the hours' first slot from the earliest start, which asks no
+/// rule, as it does
 /// wherever the booking rules admit no slot: a create there takes a time
 /// this rule refuses, which `CalendarScheduleCheck` reports.
 ///
@@ -744,7 +746,8 @@ int _todayOnZone(CalendarNow now, Location zone) {
 /// `CalendarScheduleUnreadDays` and [answerOf] visits no entry.
 ///
 /// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
-/// whose start it refuses, and `CalendarEditRules.createSlotOn` gives its
+/// its start limits ([startLimitsOf]) name, one starting before a notice's
+/// floor or past a horizon, and `CalendarEditRules.createSlotOn` gives its
 /// fallback on a day within a resource's notice or past its horizon, as
 /// [CalendarAvailabilityRule] states.
 ///

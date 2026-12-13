@@ -38,6 +38,7 @@ import 'package:widgets_extended/scheduling/policy/edit_policy.dart';
 import 'package:widgets_extended/scheduling/policy/edit_rules.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_check.dart';
 import 'package:widgets_extended/scheduling/policy/schedule_problem.dart';
+import 'package:widgets_extended/scheduling/policy/slot_walk.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart';
 import 'package:widgets_extended/scheduling/store/calendar_store.dart';
 
@@ -2539,8 +2540,8 @@ void main() {
 
   testWidgets("RV19 under the per-resource policy and a counted weekly cap "
       "at its cap, building Agenda's one gap of G slots asks the rule G "
-      "times and examines A's entries of the gap's day and its week's days "
-      "once per slot each", (tester) async {
+      "times and examines A's entries of the gap's day once and its week's "
+      "days once per slot", (tester) async {
     final hours = CalendarDayHours(9 * 60, 10 * 60);
     final counting = CountingRule(WeeklyHoursCap());
     final weekA = <CalendarEntry<String>>[
@@ -2585,7 +2586,7 @@ void main() {
     final onWeek = zeroOf(entries, monday, CalendarDates.addDays(monday, 6));
     expect(slots, 4);
     expect(counting.rangeAsks.value - asked, slots);
-    expect(debugBookedEntryVisitCount - visits, slots * (onDay + onWeek));
+    expect(debugBookedEntryVisitCount - visits, onDay + slots * onWeek);
   });
 
   for (final saturdayEntry in const <bool>[false, true]) {
@@ -2858,8 +2859,12 @@ void main() {
     expect(expected, greaterThanOrEqualTo(5));
     expect(weekendRows, greaterThanOrEqualTo(2));
     var before = debugOverlapCandidateCount;
+    final timelines = debugSlotWalkTimelineCount;
     await tickTo(tester, host, at(monday, 6, 1));
     expect(debugOverlapCandidateCount - before, expected);
+    // Each weekday row's walk answers at its first slot reaching the entry
+    // test, and each weekend row's tests none, so none sorts its read.
+    expect(debugSlotWalkTimelineCount - timelines, 0);
 
     host.policy.value = perStylist;
     await tester.pumpAndSettle();

@@ -1112,6 +1112,18 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
   /// [CalendarStartLimits.notAfter] bound the asked day's starts; an ask of
   /// no day ([CalendarStartAsk.day] null) asks, alone, bounds that hold on
   /// every day whatever the rule's entries.
+  ///
+  /// `CalendarEditRules.firstSlot`, `CalendarEditRules.createSlotOn` and the
+  /// slot search ask it, where they are told the time and the rules are not
+  /// empty, of each rule once before a walk's first slot, with no
+  /// [CalendarStartAsk.refused], and once more, with it given, at the first
+  /// refusal this rule's [answerOf] answers in the walk whose range holds
+  /// the walk's day; a range over a day the reader has not read is refused
+  /// before [answerOf] is asked, so it is no such refusal. The walk passes
+  /// over, asking nothing, every slot the first answer names, and over a
+  /// slot meeting the second's [CalendarStartLimits.closed], where this
+  /// rule's range holds the walk's day, it asks [rangeOf] and tests the
+  /// range's days but not [answerOf].
   CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
     return null;
   }
