@@ -3,8 +3,10 @@
 /// write is checked under ([CalendarSeriesRules]), an edit of an
 /// occurrence and those it reaches ([CalendarOccurrenceEdit]), a delete of
 /// them ([CalendarOccurrenceDelete]), the check of one occurrence
-/// ([CalendarOccurrenceCheck]), and what a write stored
-/// ([CalendarSeriesWrite]).
+/// ([CalendarOccurrenceCheck]), what a write stored
+/// ([CalendarSeriesWrite]), and what a store takes of an edit or a delete
+/// before it writes ([CalendarOccurrenceEditOptions],
+/// [CalendarOccurrenceDeleteOptions]).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -109,20 +111,31 @@ final class CalendarSeriesRules<T> {
 /// occurrence as the store shows it; a change of times gives the series
 /// [entry]'s start minute, wall length and kind, and moves its dates by
 /// the days [entry]'s start date lies from the occurrence's original date.
+///
+/// A given [rule] and [ending] apply from the written series' first date:
+/// an ending after a count counts the dates from there. Where
+/// [repeatFromOccurrence] is true they are stated from the edited
+/// occurrence on instead: the series written makes, from the
+/// occurrence's moved date on, the dates [rule] and [ending] make for a
+/// series first on that date, and a write whose series would not make
+/// that date is refused.
 @immutable
 final class CalendarOccurrenceEdit<T> {
   /// The edit of the occurrence [entry]'s id names over [scope], with
-  /// [rule] and [ending] where given.
+  /// [rule] and [ending] where given, stated from the edited occurrence on
+  /// where [repeatFromOccurrence].
   ///
   /// Throws an [ArgumentError], in every build, naming `entry` for an
-  /// entry with no id, and naming `rule` or `ending` for one given with
+  /// entry with no id, naming `rule` or `ending` for one given with
   /// [CalendarEditScope.thisOccurrence], which changes no series' rule or
-  /// ending.
+  /// ending, and naming `repeatFromOccurrence` where it is true and no
+  /// [rule] or no [ending] is given.
   CalendarOccurrenceEdit({
     required this.entry,
     required this.scope,
     this.rule,
     this.ending,
+    this.repeatFromOccurrence = false,
   }) {
     if (entry.id == null) {
       throw ArgumentError.value(entry, "entry", "An edit's entry has an id");
@@ -143,6 +156,13 @@ final class CalendarOccurrenceEdit<T> {
         );
       }
     }
+    if (repeatFromOccurrence && (rule == null || ending == null)) {
+      throw ArgumentError.value(
+        repeatFromOccurrence,
+        "repeatFromOccurrence",
+        "A repeat stated from the occurrence on gives a rule and an ending",
+      );
+    }
   }
 
   /// The occurrence's entry as edited.
@@ -157,14 +177,26 @@ final class CalendarOccurrenceEdit<T> {
 
   /// The ending the series takes, or null to keep its ending, an ending
   /// on a date moved with its dates where the edit moves them and gives no
-  /// rule.
+  /// rule. An ending after a count given counts from the written series'
+  /// first date, or where [repeatFromOccurrence] from the edited
+  /// occurrence's moved date.
   final CalendarRecurrenceEnd? ending;
+
+  /// Whether [rule] and [ending] are stated from the edited occurrence on:
+  /// the series written makes, from the occurrence's moved date on, the
+  /// dates they make for a series first on that date, its count of the
+  /// dates before it added to an ending after a count, and a write whose
+  /// series would not make that date, or whose ending on a date lies
+  /// before it, is refused with an [ArgumentError] naming `edit`. False by
+  /// default, where they apply from the written series' first date.
+  final bool repeatFromOccurrence;
 
   @override
   String toString() {
     return "CalendarOccurrenceEdit(${entry.id}, ${scope.name}"
         "${rule == null ? "" : ", $rule"}"
-        "${ending == null ? "" : ", $ending"})";
+        "${ending == null ? "" : ", $ending"}"
+        "${repeatFromOccurrence ? ", from the occurrence" : ""})";
   }
 }
 
@@ -266,5 +298,139 @@ final class CalendarSeriesWrite<T> {
     return "CalendarSeriesWrite($series"
         "${removed.isEmpty ? "" : ", removed $removed"}"
         "${warnings.isEmpty ? "" : ", warned $warnings"})";
+  }
+}
+
+/// What a store takes of an edit of a series' occurrence before it writes
+/// it (`CalendarStore.occurrenceEditOptions`): the [scopes] it writes the
+/// edit under, whether a repeat changed from the occurrence is written
+/// ([mayChangeRule]), the days the write moves the series' dates by
+/// ([movedDays]), and the series' repeat from the occurrence on ([rule],
+/// [ending]), which a repeat field shows. Compared by value.
+@immutable
+final class CalendarOccurrenceEditOptions {
+  /// The options of an edit the store writes under [scopes], with
+  /// [mayChangeRule], [movedDays], [rule] and [ending].
+  CalendarOccurrenceEditOptions({
+    required Set<CalendarEditScope> scopes,
+    required this.mayChangeRule,
+    required this.movedDays,
+    required this.rule,
+    required this.ending,
+  }) : scopes = Set<CalendarEditScope>.unmodifiable(<CalendarEditScope>[
+         for (final scope in CalendarEditScope.values)
+           if (scopes.contains(scope)) scope,
+       ]);
+
+  /// The scopes under which the store's `updateOccurrences` of the edit
+  /// is not refused before its check, in [CalendarEditScope.values]' order;
+  /// unmodifiable. [CalendarEditScope.thisOccurrence] is among them where
+  /// the edit gives no rule and no ending; each needs the rules' current
+  /// time and the edit's entry on the store's clock, and the two wider
+  /// scopes also need the history lock to leave a date of the series open,
+  /// a rule given or the series' rule moving by [movedDays], that rule
+  /// making the scope's first written date, which the ending does not end
+  /// before, and, for an edit stated from the occurrence on, that rule
+  /// making the occurrence's moved date for a series first on that date.
+  final Set<CalendarEditScope> scopes;
+
+  /// Whether every [CalendarEditScope.thisAndFollowing] edit of the same
+  /// entry stated from the occurrence on
+  /// ([CalendarOccurrenceEdit.repeatFromOccurrence]), giving a rule that
+  /// makes the entry's start date on the store's clock and an ending not
+  /// before it, is not refused before its check: the rules' current time
+  /// and the entry are on the store's clock, the history lock leaves the
+  /// occurrence's own date open, and that date moved by [movedDays] is the
+  /// entry's start date.
+  final bool mayChangeRule;
+
+  /// The days the write moves the series' dates by: 0 where the entry's
+  /// start, end and kind are the occurrence's as the store shows it, or
+  /// where the store's clock cannot hold the entry, and otherwise the
+  /// entry's start date on the series' clock, an all-day start's own
+  /// date, less the occurrence's original date.
+  final int movedDays;
+
+  /// The series' rule from the occurrence on, as a write of the entry
+  /// giving no rule leaves it: moved by [movedDays] where that is not 0
+  /// and the rule moves (`CalendarRecurrenceRule.shiftedBy`), and the
+  /// series' own otherwise.
+  final CalendarRecurrenceRule rule;
+
+  /// The series' ending from the occurrence's original date on: an ending
+  /// after a count less the dates the series makes before that date, at
+  /// least 1; an ending on a date, moved by [movedDays] where [rule] is
+  /// moved, and as held otherwise; and never as held. An edit giving a
+  /// repeat in this frame states it from the occurrence on
+  /// ([CalendarOccurrenceEdit.repeatFromOccurrence]).
+  final CalendarRecurrenceEnd ending;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarOccurrenceEditOptions &&
+        setEquals(other.scopes, scopes) &&
+        other.mayChangeRule == mayChangeRule &&
+        other.movedDays == movedDays &&
+        other.rule == rule &&
+        other.ending == ending;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(
+      Object.hashAll(scopes),
+      mayChangeRule,
+      movedDays,
+      rule,
+      ending,
+    );
+  }
+
+  @override
+  String toString() {
+    return "CalendarOccurrenceEditOptions("
+        "${scopes.map((scope) {
+          return scope.name;
+        }).join(", ")}, "
+        "${mayChangeRule ? "may change the rule" : "keeps the rule"}, "
+        "moved $movedDays days, $rule, $ending)";
+  }
+}
+
+/// What a store takes of a delete of a series' occurrence before it
+/// deletes (`CalendarStore.occurrenceDeleteOptions`): the [scopes] it
+/// deletes under. Compared by value.
+@immutable
+final class CalendarOccurrenceDeleteOptions {
+  /// The options of a delete the store makes under [scopes].
+  CalendarOccurrenceDeleteOptions({required Set<CalendarEditScope> scopes})
+    : scopes = Set<CalendarEditScope>.unmodifiable(<CalendarEditScope>[
+        for (final scope in CalendarEditScope.values)
+          if (scopes.contains(scope)) scope,
+      ]);
+
+  /// The scopes under which the store's `deleteOccurrences` is not refused
+  /// before its check, in [CalendarEditScope.values]' order; unmodifiable.
+  /// [CalendarEditScope.thisOccurrence] is among them where the rules'
+  /// current time is on the store's clock, and the other two where the
+  /// history lock also leaves a date of the series open.
+  final Set<CalendarEditScope> scopes;
+
+  @override
+  bool operator ==(Object other) {
+    return other is CalendarOccurrenceDeleteOptions &&
+        setEquals(other.scopes, scopes);
+  }
+
+  @override
+  int get hashCode {
+    return Object.hashAll(scopes);
+  }
+
+  @override
+  String toString() {
+    return "CalendarOccurrenceDeleteOptions(${scopes.map((scope) {
+      return scope.name;
+    }).join(", ")})";
   }
 }
