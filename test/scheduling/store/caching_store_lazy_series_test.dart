@@ -1036,11 +1036,15 @@ void main() {
 
     test("a write in flight", () async {
       final rises = <int>[];
+      final openingBuilds = <int>[];
       for (final answers in <bool>[false, true]) {
         var series = d();
         final (:source, :store) = answering(() {
           return <CalendarSeries<String>>[series];
         });
+        // A day of block 653, which no call below derives, so the series
+        // stays owed there through the reads after the owing ones.
+        store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
         source.holdsWrites = true;
         unawaited(
           store
@@ -1062,8 +1066,16 @@ void main() {
         final derivations = debugSeriesDerivationCount;
         store.entriesOn(date(2026, 12, 7));
         rises.add(debugSeriesDerivationCount - derivations);
+        store.entriesOn(date(2026, 12, 21));
+        // A read opening 2027-01-04, in block 650, now derived: its own
+        // day's expansion, then, per earlier generation kept, one of the
+        // opened day and its take's occurrence of that date.
+        final builds = debugOccurrenceBuildCount;
+        store.prefetch(date(2027, 1, 4), date(2027, 1, 4));
+        openingBuilds.add(debugOccurrenceBuildCount - builds);
       }
       expect(rises, <int>[3, 1]);
+      expect(openingBuilds, <int>[5, 1]);
     });
   });
 
