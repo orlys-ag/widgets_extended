@@ -440,7 +440,13 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   its clock across the store's zone changes. It answers each occurrence as
   an entry, filed by blocks of 32 days as its reads reach them into an
   index beside its entries', and a store holding no series answers every
-  read from its entries' index alone. Its `entries` never answer an
+  read from its entries' index alone. A booked read files, over its days'
+  blocks, only the series whose occurrences may book one of its resources,
+  by their own resources or an own change's, and every other read every
+  held series. So a booked read neither expands nor throws for a series
+  booking none of its resources, and its visits take the occurrences in
+  the order the store filed them, which the reads before it set. Its
+  `entries` never answer an
   occurrence, and its constructor and both setters refuse an entry whose
   id names an occurrence of a held series. `create`, `update`,
   `requestMove` and `requestDelete` of an occurrence's entry apply to that

@@ -28,8 +28,9 @@ typedef CalendarSeriesChanged<T> =
     void Function(CalendarSeries<T>? old, CalendarSeries<T>? series);
 
 /// The blocks of days the in-memory stores' reads have filed occurrences
-/// over, in a debug build: one for each block of 32 days a read files,
-/// whatever series the store holds. Tests read differences.
+/// over, in a debug build: one for each block of 32 days a read files for
+/// every held series, whatever series the store holds, and one for each
+/// block and resource a booked read files. Tests read differences.
 int debugSeriesBlockFileCount = 0;
 
 /// Adds one to [debugSeriesBlockFileCount] in a debug build.
@@ -59,7 +60,12 @@ void noteSeriesLookup() {
 /// It answers each occurrence of a series ([CalendarSeries]) as an entry
 /// carrying its `CalendarEntry.occurrenceKey`, beside its entries, filing
 /// the occurrences of the blocks of days its reads reach; a store holding
-/// no series answers every read from its entries alone.
+/// no series answers every read from its entries alone. A booked read
+/// ([visitBooked]) files the occurrences of the series that may book one
+/// of its resources, by their own resources or an own change's, throws
+/// what the rule of such a series throws, and visits the occurrences in
+/// the order the store filed them, which the reads before it set; every
+/// other read files every held series over its blocks.
 ///
 /// It runs the check every store runs, the hours on a create, an update
 /// and a move, and refuses no write for sharing time with another entry.
@@ -106,6 +112,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
     final held = _checkedSeries(series);
     _fill(_checked(entries, held.keys.toSet()));
     _series.addAll(held);
+    _indexSeries();
   }
 
   /// The days of a block the reads file occurrences by, a power of two so
@@ -150,6 +157,20 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
   /// holds.
   final Map<String, Set<String>> _filedIds = <String, Set<String>>{};
 
+  /// For each resource, the ids of the held series an occurrence of which
+  /// may book it ([_resourcesOf]), in the order the store took them; a
+  /// resource none may book has no set.
+  final Map<CalendarResource, Set<String>> _seriesByResource =
+      <CalendarResource, Set<String>>{};
+
+  /// For each resource, the numbers of the blocks a booked read has filed
+  /// the occurrences of its series over ([_fileBookedBlocks]). With
+  /// [_filedBlocks], they keep this: for each block of either,
+  /// [_occurrences] holds every occurrence booking the resource with a
+  /// part in it, of every held series.
+  final Map<CalendarResource, Set<int>> _bookedBlocks =
+      <CalendarResource, Set<int>>{};
+
   /// Every entry the store holds as an entry, never an occurrence of a
   /// series, in no set order; unmodifiable.
   List<CalendarEntry<T>> get entries {
@@ -193,6 +214,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
     _series
       ..clear()
       ..addAll(held);
+    _indexSeries();
     _forgetOccurrences();
     notifyListeners();
   }
@@ -308,7 +330,118 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
   void _forgetOccurrences() {
     _occurrences.clear();
     _filedBlocks.clear();
+    _bookedBlocks.clear();
     _filedIds.clear();
+  }
+
+  /// The resources an occurrence of [series] may book: its own and those
+  /// of each of its own changes that gives them.
+  static Set<CalendarResource> _resourcesOf<T>(CalendarSeries<T> series) {
+    final changes = seriesChangesByDay(series);
+    if (changes.isEmpty) {
+      return series.resources;
+    }
+    return <CalendarResource>{
+      ...series.resources,
+      for (final change in changes.values) ...?change.resources,
+    };
+  }
+
+  /// Builds [_seriesByResource] anew from the held series, in held order.
+  void _indexSeries() {
+    _seriesByResource.clear();
+    for (final MapEntry(key: id, value: series) in _series.entries) {
+      for (final resource in _resourcesOf(series)) {
+        (_seriesByResource[resource] ??= <String>{}).add(id);
+      }
+    }
+  }
+
+  /// Takes the series [id] out of the set of each of [resources], removing
+  /// a set it empties.
+  void _unindexSeries(String id, Set<CalendarResource> resources) {
+    for (final resource in resources) {
+      final ids = _seriesByResource[resource];
+      if (ids != null && ids.remove(id) && ids.isEmpty) {
+        _seriesByResource.remove(resource);
+      }
+    }
+  }
+
+  /// Files the occurrences of the series that may book one of [resources]
+  /// ([_seriesByResource]) over each block of [_blockDays] days from the
+  /// day numbered [first]'s to [last]'s that neither [_filedBlocks] nor
+  /// the resource's [_bookedBlocks] holds, resource by resource: expands
+  /// them, puts those [_occurrences] does not hold, each once, with one
+  /// [CalendarEntryIndex.putAll], and only then marks the blocks under each
+  /// resource, so a throw from a rule's hook leaves the blocks unmarked and
+  /// the index as it was. Returns at once, having looked up the blocks
+  /// alone, where [_filedBlocks] holds each of them, and files and marks
+  /// nothing for a resource no held series may book. Notifies nothing.
+  void _fileBookedBlocks(Set<CalendarResource> resources, int first, int last) {
+    final firstBlock = first >> _blockShift;
+    final lastBlock = last >> _blockShift;
+    var block = firstBlock;
+    while (block <= lastBlock && _filedBlocks.contains(block)) {
+      block++;
+    }
+    if (block > lastBlock) {
+      return;
+    }
+    List<CalendarEntry<T>>? found;
+    Set<String>? foundIds;
+    List<(CalendarResource, List<int>)>? marks;
+    final zone = this.zone;
+    for (final resource in resources) {
+      final ids = _seriesByResource[resource];
+      if (ids == null) {
+        continue;
+      }
+      final booked = _bookedBlocks[resource];
+      List<int>? unfiled;
+      for (var block = firstBlock; block <= lastBlock; block++) {
+        if (!_filedBlocks.contains(block) &&
+            !(booked?.contains(block) ?? false)) {
+          (unfiled ??= <int>[]).add(block);
+        }
+      }
+      if (unfiled == null) {
+        continue;
+      }
+      found ??= <CalendarEntry<T>>[];
+      foundIds ??= <String>{};
+      for (final (:first, :last) in _runsOf(unfiled)) {
+        for (final id in ids) {
+          for (final entry in occurrencesOverDays(
+            _series[id]!,
+            first,
+            last,
+            zone,
+          )) {
+            final entryId = entry.id!;
+            // A series two of the resources may book is expanded for each.
+            if (_occurrences.stored(entryId) == null && foundIds.add(entryId)) {
+              found.add(entry);
+            }
+          }
+        }
+      }
+      (marks ??= <(CalendarResource, List<int>)>[]).add((resource, unfiled));
+    }
+    if (found == null || marks == null) {
+      return;
+    }
+    _occurrences.putAll(found);
+    for (final entry in found) {
+      (_filedIds[entry.occurrenceKey!.seriesId] ??= <String>{}).add(entry.id!);
+    }
+    for (final (resource, blocks) in marks) {
+      final booked = _bookedBlocks[resource] ??= <int>{};
+      for (final block in blocks) {
+        booked.add(block);
+        noteSeriesBlockFile();
+      }
+    }
   }
 
   /// Files the occurrences of every held series over each block of
@@ -519,8 +652,11 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
 
   /// Visits the entries, then the occurrences, booked on [resources] from
   /// the store's filings of each resource, examining none booked on none
-  /// of them. Throws what a series' rule throws while the store files the
-  /// occurrences of the days' blocks, filing none.
+  /// of them. It files the occurrences of the series that may book one of
+  /// [resources] alone, and visits them in the order the store filed them,
+  /// which the reads before it set. Throws what such a series' rule throws
+  /// while the store files the occurrences of the days' blocks, filing
+  /// none.
   @override
   bool visitBooked(
     Set<CalendarResource> resources,
@@ -533,7 +669,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
     if (_series.isEmpty) {
       return _index.visitBooked(resources, first, last, visit);
     }
-    _fileBlocks(first, last);
+    _fileBookedBlocks(resources, first, last);
     return _index.visitBooked(resources, first, last, visit) ||
         _occurrences.visitBooked(resources, first, last, visit);
   }
@@ -830,7 +966,8 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
   /// files again before anything changes, so a throw from a rule's hook
   /// leaves the store as it was; then holds its series, forgets the
   /// filings of the series it replaces or removes and files their
-  /// occurrences again over the filed blocks, or for a write of one
+  /// occurrences again over the blocks filed for every series and those a
+  /// booked read filed for a resource they may book, or for a write of one
   /// occurrence ([SeriesEdit.onlyDate]) that occurrence alone, keeping the
   /// series' other filed occurrences as they are, and holds its detached
   /// entries. Then notifies once, and reports each series it changes, in
@@ -851,7 +988,6 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
         refiled.add(occurrence);
       }
     } else {
-      final runs = _filedRuns();
       for (final part in edit.parts) {
         final before = part.before;
         if (before != null) {
@@ -861,7 +997,11 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
         if (after == null) {
           continue;
         }
-        for (final (:first, :last) in runs) {
+        final blocks = <int>{..._filedBlocks};
+        for (final resource in _resourcesOf(after)) {
+          blocks.addAll(_bookedBlocks[resource] ?? const <int>{});
+        }
+        for (final (:first, :last) in _runsOf(blocks)) {
           refiled.addAll(occurrencesOverDays(after, first, last, zone));
         }
       }
@@ -870,11 +1010,24 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
       final before = part.before;
       final after = part.after;
       if (before != null && (after == null || after.id != before.id)) {
-        _series.remove(before.id);
+        final held = _series.remove(before.id);
+        if (held != null) {
+          _unindexSeries(before.id!, _resourcesOf(held));
+        }
         _filedIds.remove(before.id);
       }
       if (after != null) {
-        _series[after.id!] = after;
+        final id = after.id!;
+        final held = _series[id];
+        _series[id] = after;
+        final resources = _resourcesOf(after);
+        if (held != null) {
+          _unindexSeries(id, _resourcesOf(held).difference(resources));
+        }
+        // A set already holding the id keeps its place there.
+        for (final resource in resources) {
+          (_seriesByResource[resource] ??= <String>{}).add(id);
+        }
       }
     }
     for (final id in forgotten) {
@@ -900,10 +1053,10 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
     }
   }
 
-  /// The runs of consecutive filed blocks, each as its first and last day
-  /// numbers, in order.
-  List<({int first, int last})> _filedRuns() {
-    final blocks = _filedBlocks.toList()..sort();
+  /// The runs of consecutive blocks of [filed], each as its first and last
+  /// day numbers, in order.
+  List<({int first, int last})> _runsOf(Iterable<int> filed) {
+    final blocks = filed.toList()..sort();
     final runs = <({int first, int last})>[];
     var index = 0;
     while (index < blocks.length) {

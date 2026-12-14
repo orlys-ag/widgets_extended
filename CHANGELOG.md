@@ -386,6 +386,16 @@ answers, the repeat field showing the repeat it answers from the occurrence
 on, and state each repeat they send from the occurrence on, so a rule changed
 from a later occurrence of a series ending after a count writes, under each
 offered scope, the dates the repeat field showed from that occurrence on.
+- Changed what a booked read of a `MemoryCalendarStore` holding series files:
+its `visitBooked` files, over the blocks of days it reads, only the series
+whose occurrences may book one of its resources, by the series' own resources
+or those of one of its own changes, where it filed every held series, so its
+cost no longer grows with the series booking other resources. So a booked read
+neither expands nor throws for a series booking none of its resources, and it
+visits the occurrences in the order the store filed them, which the reads
+before it set, where it visited each block's in the order the store holds its
+series. A range read and a `visitEntries` still expand every held series over
+their blocks and throw what any held series' rule throws.
 - Changed the order of a change's refusals: `CalendarOverlapRule` and
 `CalendarBufferRule` list their refusals of one change, and
 `CalendarScheduleCheck.overlaps` its overlaps, in `compareCalendarEntries`'
