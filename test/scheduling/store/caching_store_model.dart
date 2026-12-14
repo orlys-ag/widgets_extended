@@ -22,7 +22,11 @@ import 'package:flutter/foundation.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/scheduling/entries/calendar_entry.dart'
     show deviceEntryOf, zonedEntryOf;
+import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
+    show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
+    show debugSeriesDerivationCount;
 
 import '../zones.dart';
 
@@ -220,6 +224,45 @@ class Problem {
 const Color _color = Color(0xFF3060C0);
 const List<String> _titles = <String>["A", "B"];
 
+/// A rule making the dates of the rule it wraps, [inner], declaring no
+/// `==`, so a series holding one equals only a series holding the same
+/// instance: a source whose host rule kind has no value equality answers
+/// each read a value other than `==` to the one before.
+final class OpaqueRule extends CalendarRecurrenceRule {
+  const OpaqueRule(this.inner);
+
+  final CalendarRecurrenceRule inner;
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    return inner.firstDayFrom(first, day);
+  }
+
+  @override
+  int countBefore(int first, int day) {
+    return inner.countBefore(first, day);
+  }
+
+  @override
+  CalendarRecurrenceRule? shiftedBy(int days) {
+    final shifted = inner.shiftedBy(days);
+    return shifted == null ? null : OpaqueRule(shifted);
+  }
+}
+
+/// The rule an [OpaqueRule] wraps, or [rule].
+CalendarRecurrenceRule innerOf(CalendarRecurrenceRule rule) {
+  return rule is OpaqueRule ? rule.inner : rule;
+}
+
+/// Whether [a] and [b] are `==` once each [OpaqueRule] is unwrapped.
+bool sameSeries(CalendarSeries<String>? a, CalendarSeries<String>? b) {
+  if (a == null || b == null) {
+    return a == b;
+  }
+  return a.copyWith(rule: innerOf(a.rule)) == b.copyWith(rule: innerOf(b.rule));
+}
+
 bool coversDays(CalendarEntry<String> entry, int first, int last) {
   return CalendarDates.dayNumber(entry.start) <= last &&
       CalendarDates.lastDayNumberOf(entry.start, entry.end) >= first;
@@ -412,6 +455,14 @@ class FuzzSource implements CalendarDataSource<String> {
     if (others.isNotEmpty && run.rng.nextDouble() < 0.1) {
       run.count("path:series-read-answers-another");
       answer.add(others[run.rng.nextInt(others.length)]);
+    }
+    if (run.options.opaqueSeries && answer.isNotEmpty && run.rng.nextBool()) {
+      run.count("path:series-answer-opaque");
+      run.opaqueAnswered = true;
+      return <CalendarSeries<String>>[
+        for (final value in answer)
+          value.copyWith(rule: OpaqueRule(innerOf(value.rule))),
+      ];
     }
     return answer;
   }
@@ -983,7 +1034,20 @@ class FuzzOptions {
     this.zonedSource = false,
     this.availability = false,
     this.series = false,
-  }) : assert(!series || zonedSource, "A series source is zoned");
+    this.opaqueSeries = false,
+    this.skipSnaps = false,
+  }) : assert(!series || zonedSource, "A series source is zoned"),
+       assert(!opaqueSeries || series, "Opaque series are a source's series");
+
+  /// Whether the series source answers, on half its series reads, each
+  /// series as a new value of an [OpaqueRule], which equals no value
+  /// before it.
+  final bool opaqueSeries;
+
+  /// Whether one call in three into a store not disposed runs with no
+  /// snapshot before it and no check after it, so a call after it starts
+  /// on what that call left underived.
+  final bool skipSnaps;
 
   /// Whether the source, a zoned one, holds series, which other clients
   /// put, change and remove, and the store writes by scope
@@ -1113,6 +1177,14 @@ class FuzzRun {
       <(Future<void>, List<bool>)>[];
   final Set<String> knownIds = <String>{};
   int step = 0;
+
+  /// Whether the source has answered a read with series of an
+  /// [OpaqueRule] ([FuzzOptions.opaqueSeries]).
+  bool opaqueAnswered = false;
+
+  /// The series whose last answer the store heard from a read was of an
+  /// [OpaqueRule].
+  final Set<String> opaqueLast = <String>{};
 
   /// The reads whose failure fails a refresh: a refresh's own, and the read
   /// of the shown range a zone change sends while one waits.
@@ -1296,8 +1368,26 @@ class FuzzRun {
   }
 
   StoreSnapshot snap() {
+    final builds = debugOccurrenceBuildCount;
+    final shown = store.entriesBetween(date(vFirst), date(vLast));
+    if (options.opaqueSeries) {
+      if (debugOccurrenceBuildCount != builds) {
+        count("path:series-derived-in-read");
+      }
+      if (opaqueAnswered) {
+        for (var d = vFirst; d <= vLast; d++) {
+          if (!store.isRead(date(d)) &&
+              store.entriesOn(date(d)).any((one) {
+                return one.entry.occurrenceKey != null;
+              })) {
+            count("path:series-open-unread-shown");
+            break;
+          }
+        }
+      }
+    }
     return StoreSnapshot(
-      store.entriesBetween(date(vFirst), date(vLast)),
+      shown,
       store.status,
       store.loadError,
       <bool>[for (var d = vFirst; d <= vLast; d++) store.isRead(date(d))],
@@ -1312,6 +1402,22 @@ class FuzzRun {
   /// promises and the invariants after it.
   void _call(String name, void Function() action) {
     log("[$step] $name");
+    if (options.skipSnaps && !disposed && rng.nextInt(3) == 0) {
+      // A caller's own check after the call, as [_refuseDeviceZone]'s,
+      // reads this call's notifications.
+      notifications = 0;
+      final derivations = debugSeriesDerivationCount;
+      action();
+      if (debugSeriesDerivationCount != derivations &&
+          !_readAnswer.hasMatch(name)) {
+        count("path:series-derived-by-call");
+      }
+      micro.drain();
+      if (options.series) {
+        _matchSeriesWrites();
+      }
+      return;
+    }
     final before = disposed ? null : snap();
     notifications = 0;
     action();
@@ -1355,6 +1461,11 @@ class FuzzRun {
     }
     _checkInvariants();
   }
+
+  /// The names of the calls that answer a read's call.
+  static final RegExp _readAnswer = RegExp(
+    r"^(read|availability read|series read) .* answers ",
+  );
 
   void _checkInvariants() {
     inFlight.removeWhere((id, write) {
@@ -1994,6 +2105,9 @@ class FuzzRun {
         ReadCall.availability => "availability",
         ReadCall.series => "${[for (final value in read.series) value.id]}",
       };
+      if (kind == ReadCall.series && options.opaqueSeries && !stale) {
+        _noteOpaqueAnswer(read);
+      }
       _call("$call ${read.first}..${read.last} answers $answer", () {
         switch (kind) {
           case ReadCall.entries:
@@ -2426,6 +2540,31 @@ class FuzzRun {
     }
   }
 
+  /// Notes, of the series [read] answers, each of an [OpaqueRule] whose
+  /// last answer the store heard was of one too, while a read sent before
+  /// [read] or a write is in flight.
+  void _noteOpaqueAnswer(PendingRead read) {
+    final sent = source.readLog.indexOf(read);
+    final earlier =
+        inFlight.isNotEmpty ||
+        source.writes.isNotEmpty ||
+        source.reads.any((other) {
+          return other != read &&
+              other.epoch == epoch &&
+              source.readLog.indexOf(other) < sent;
+        });
+    for (final value in read.series) {
+      final id = value.id!;
+      if (value.rule is! OpaqueRule) {
+        opaqueLast.remove(id);
+        continue;
+      }
+      if (!opaqueLast.add(id) && earlier) {
+        count("path:series-reowed-kept");
+      }
+    }
+  }
+
   /// Checks, after the final reads, that the store's record of each series
   /// making a live occurrence on a read, unmarked day, by the source's
   /// value or by the record's, is the source's value: the reads of those
@@ -2449,7 +2588,7 @@ class FuzzRun {
       final id = "r$n";
       final held = source.series[id];
       final record = store.storedSeries(id);
-      if (record == held) {
+      if (sameSeries(record, held)) {
         continue;
       }
       if ((held != null && onReadDay(held)) ||

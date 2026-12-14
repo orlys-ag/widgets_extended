@@ -1056,11 +1056,14 @@ dates the series makes before the occurrence's date, as a repeat field shows
 them. `occurrenceDeleteOptions` answers, for a `CalendarOccurrenceDelete`, a
 `CalendarOccurrenceDeleteOptions` of the `scopes` under which
 `deleteOccurrences` would not refuse it before checking it.
-Each answers synchronously from the steps the write runs, changing nothing,
-reading nothing through a source and asking no booking rule, and is null where
-the store may hold no series or holds no live occurrence of the id, a caching
-store also where it holds no record of the series. A rule and an ending an
-edit gives apply from the written series' first date; with
+Each answers synchronously from the steps the write runs, changing nothing
+beyond what the store's own reads do, reading nothing through a source and
+asking no booking rule: it reads the occurrence as `storedEntry` does, which in
+a caching store may report a series rule's throw and, after the call, read
+again the days that throw leaves without the series' occurrences. Each is null
+where the store may hold no series or holds no live occurrence of the id, a
+caching store also where it holds no record of the series. A rule and an
+ending an edit gives apply from the written series' first date; with
 `repeatFromOccurrence: true` they are stated from the edited occurrence on, as
 the answer states them: the series written makes, from the occurrence's moved
 date on, the dates they make for a series first on that date, and a write

@@ -132,8 +132,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `CalendarSeriesWrite` of each series it stores, changes or ends, and in
   its `removed` each series it removes whole, as held before it. Before
   it writes, a store answers `occurrenceEditOptions` of an edit and
-  `occurrenceDeleteOptions` of a delete, synchronously, changing nothing,
-  reading no source and asking no booking rule: the scopes under which
+  `occurrenceDeleteOptions` of a delete, synchronously, changing nothing
+  beyond what the store's own reads do, as the series bullet states of a
+  caching store over a series source, reading no source and asking no
+  booking rule: the scopes under which
   its write is not refused before its check, whatever the scope asked,
   and for an edit whether a repeat stated from the occurrence on may
   change the rule, the days the write moves the series' dates by, and the
@@ -254,41 +256,59 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   range that is changed, unmarked and under no read in flight, and false
   for every shown day, whose changed days the store reads again itself.
 - **Series over a series source.** A caching store over a
-  `CalendarZonedDataSource` that is also a `CalendarZonedSeriesSource`
-  holds series: `allowsSeries` is true, and each read makes a third call,
-  `readSeries`, given the same `CalendarZonedRead`, after the
-  availability call where there is one and on the same terms, the read
-  finishing with every answer or at the first failure. A read's series
-  answer is its occurrences on its days, each answered as an entry keyed
-  by the series' id and original date and filed as the read's entries
-  are, applied per series id by the read's rules, a series the store
-  heard of since the read's send taking that later value. The store keeps
-  a record per series, its value and the clock of what set it: a read, at
-  its send, for each series it answers that makes an occurrence on its
-  days, has a record or has an occurrence the index holds; a write's
-  answer; or a put. Every occurrence the store holds is one of a series it
-  holds a record of, which `storedSeries` answers. Where a read would set
-  a record to another value, or set one the store does not hold, it tests
-  the value over every read day its occurrences cover, one expansion
-  per run of read days outside the read, so a read answering each series
-  `==` to the store's copy costs the expansion of its own days, while one
-  answering a series otherwise rebuilds it over every read day held; a
-  throw of that expansion over a run outside the read is reported through
-  `FlutterError.reportError` and the run marked changed. Where the value
-  makes a live occurrence on a day a read sent later filled, the value is
-  out of date, and so is any record; and a read leaving out a series that
-  makes a live occurrence on a day it opens shows that record out of date,
-  at the cost of expanding the series over the days the read opens,
-  a throw there reported. A record shown out of date is dropped with every
-  occurrence of its series, forgotten on every day, the read days outside
-  the read it lay on marked changed and each read day it lay on taking the
-  drop's clock as the day's drop mark, so they are read again; a drop
-  counts as a change of the read, which notifies. A `CalendarSeriesPut`
-  and a `CalendarSeriesRemoved` are applied without a read, stamped at a
-  new tick, a put of a series naming no zone, holding a plain own time or
-  whose expansion throws storing nothing and taken as every entry changed,
-  as is an entry put or removal naming an occurrence; a store over no
-  series source ignores both. The series writes over such a store lock the
+  `CalendarZonedDataSource` that is also a `CalendarZonedSeriesSource` holds
+  series: `allowsSeries` is true, and each read makes a third call,
+  `readSeries`, given the same `CalendarZonedRead`, after the availability
+  call where there is one and on the same terms, the read finishing with
+  every answer or at the first failure. A read's series answer is its
+  occurrences on its days, each answered as an entry keyed by the series' id
+  and original date and filed as the read's entries are, applied per series
+  id by the read's rules, a series the store heard of since the read's send
+  taking that later value. The store keeps a record per series, its value,
+  which supersedes the reads sent before what set it: a read, for each
+  series it answers that makes an occurrence on its days, has a record or
+  has an occurrence the index holds; a write's answer; or a put. Every
+  occurrence the store holds is one of a series it holds a record of, which
+  `storedSeries` answers. A read answering a series otherwise than `==` to
+  the store's copy, or one the store does not hold, shows that value on
+  every day it has read from the read's own call on; on each block of 32
+  read days outside the read, the store works the value's occurrences out
+  in the first later call reading that block, the value being owed there
+  until then. A read costs the
+  expansion of its own days, and where it opens days, of the opened runs
+  holding its first or last day for each value still owed there; each other
+  block of 32 days costs, in the first later call reading it, the expansion
+  of that block's days for each value owed there. Every call reading a
+  series' occurrences, among them a booked read, a lookup by id, the options
+  queries, a conflict report, the slot search, a series write's check and a
+  zone change, first works out those it reads, and changes nothing else a
+  host reads but as follows: a throw of an expansion over days outside the
+  read is reported through `FlutterError.reportError` within the call that
+  works out their block, once per block, and those days are taken as
+  changed, and so read again, from a call of the store's own right after it,
+  a shown one at once. The store reports none over days it never expands the
+  value over: a value a read withholds or whose read fails, over the read
+  days outside it that no later read filled, and a value a later read
+  replaces while no read or write sent before that later read is in flight,
+  over the blocks no call worked out before the replacement, whose days it
+  neither reports stale nor reads again. A value is tested over the days
+  reads sent after it filled: where it makes a live occurrence on such a
+  day, the value is out of date, and so is any record. A read leaving out a
+  series whose record makes a live occurrence on a day it fills shows that
+  record out of date, tested over the entries held on the days it fills,
+  then by expanding the record over the days it opens, a throw there
+  reported; a read failing its answer's check tests no record. A read
+  leaving a value owed notifies once, though its days' occurrences equal the
+  held ones. A record shown out of date is dropped with every occurrence of
+  its series, forgotten on every day, and the read days it lay on are read
+  again, a series write reading them before it checks over them; a drop
+  counts as a change of the read, which notifies. A `CalendarSeriesPut` and
+  a `CalendarSeriesRemoved` are applied without a read and supersede what a
+  read sent before them answers of the series, a put of a series naming no
+  zone, holding a plain own time or whose expansion throws storing nothing
+  and taken as every entry changed, as is an entry put or removal naming an
+  occurrence; a store over no series source ignores both.
+  The series writes over such a store lock the
   series they name by its id, a `createSeries` with a given id locking
   that id, from the call to the end, refusing at its call a write on
   another occurrence of a locked series, and a create of a series under a
@@ -323,7 +343,8 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `writeSeries` at its own clock, a series it adds with no id and its
   detached entries with none, every time a `TZDateTime` of the store's
   zone, and decides the answer per series: one a change announced or a
-  read sent since contradicts keeps the record, at its record's clock,
+  read sent since contradicts keeps the record, which still supersedes
+  the reads sent before what set it,
   with the days of both values read again; any other is recorded at a new
   tick and its occurrences stored, the shown range's changed days read
   once after the whole answer. A source's refusal fails the write in the
@@ -361,14 +382,16 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   and each completes with the occurrence of the key's date in the
   answered series. Any other write goes to the entries source, its entry
   sent and stored without an occurrence key. A zone
-  change keeps the records, carries the drop marks to the re-keyed days,
+  change keeps the records, carries to the re-keyed days which of them a
+  drop or a withheld value emptied since their fill,
   and reads the occurrences again with the days; a zone change or
   `dispose` fails a write of a series that is waiting with a
   `StateError`.
 - **Booked reads.** Both stores answer `visitBooked` from their index,
   which files each resource's entries per open day beside the day lists,
   and its pending entries beside the pending list, so a read examines only
-  the entries of the resources it is given, on the days it reads; and
+  the entries of the resources it is given, on the days it reads, but
+  where the series bullet states a derivation; and
   `visitEntries` from the same index's day lists and pending list,
   examining every entry of the days it reads, an entry filed under several
   of them visited once; the in-memory store holding a series visits its
@@ -420,10 +443,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `CalendarStoreConflictReport` is the default over any reader and a
   policy, whose overlap answers and booking rules it reads once, when made,
   and joins as the edit rules do, the overlap rule first. Worked out when
-  asked and changing nothing, it asks each timed entry `entriesBetween`
-  shows over the query's days, an occurrence always and a plain entry where
-  the query says so, with a part in a day of them the reader has read, as
-  shown, a pending move's requested entry in place of its stored one, of
+  asked and changing nothing beyond what its reader's own reads do, a
+  caching store's doing what the series bullet states, it asks each timed
+  entry `entriesBetween` shows over the query's days, an occurrence always
+  and a plain entry where the query says so, with a part in a day of them
+  the reader has read, as shown, a pending move's requested entry in place
+  of its stored one, of
   those rules through the reader as a change keeping its own times and
   resources, its own id left out of the reads, at the time its clock gives,
   read once per call. It answers each entry with a refusal, in the reader's

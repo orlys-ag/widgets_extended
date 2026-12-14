@@ -442,6 +442,29 @@ they named the first that rule visited.
 same barrels, orders an entry with no id, a create's draft, before one with an
 id where the two tie on start, end and title, and two with none as equal,
 where it threw.
+- Changed what a series read costs a `CachingCalendarStore` over a series
+source: a read answering a series otherwise than `==` to the store's copy costs
+the expansion of its own days, plus, where it opens days, that of the opened
+runs holding its first or last day for each value still owed there, where it
+cost the expansion of every read day the store held. Each other 32-day block
+costs, in the first later call that reads it, the expansion of that block for
+each value owed there where the call reads the block's days, a booked read, a
+conflict report, a slot search and a series write's check included, and of the
+one series it names where the call reads one occurrence, a lookup by id and an
+options query included, the call reporting a throw of that expansion within it.
+A series put, a drop, a write's answer or a contested series expands the series
+it names over the blocks not yet worked out for it, and a zone change every owed
+series. A read leaving records unanswered costs the entries on its filled days.
+A read leaving a value owed notifies though its other days' occurrences equal
+the held ones. A rule's throw there is reported in the call that works out the
+block, once per block, its days marked changed in a call of the store's own
+right after it, and only over days the store expands the value over, so a value
+a read withholds or whose read fails reports none over the read days outside the
+read that no later read filled, nor does a value a later read replaces, while no
+read or write sent before that later read is in flight, over the blocks no call
+worked out before it. A read failing its answer's check reports no throw of a
+record it leaves unanswered, and `visitBooked` visits the occurrences a call
+works out in the order it works them out.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

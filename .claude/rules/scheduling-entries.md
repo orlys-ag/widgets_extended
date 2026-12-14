@@ -105,18 +105,18 @@ The contract of `CalendarEntry<T>`, `CalendarResource`, `CalendarCreateRange`, `
   the clock of the store writing through it, 0 or more, or null where it
   books every occurrence when the series is stored. A
   `CachingCalendarStore.zoned` over the zoned data source that also
-  implements it asks `readSeries` in the same read as the entries, given
-  the same `CalendarZonedRead`, a failure of any call failing the read, and
+  implements it asks `readSeries` in the same read as the entries, given the
+  same `CalendarZonedRead`, a failure of any call failing the read, and
   writes its series writes through `writeSeries`; a read answering each
-  series `==` to the store's copy costs the expansion of its own days,
-  while one answering a series otherwise, as each read does of a source
-  whose payload type or host rule kind has no value equality, rebuilds
-  that series over every read day the store holds. Times pass on named
-  clocks only: every series it answers or announces names a zone, its own
-  changes' times are `TZDateTime`s taken at their instants, and every time
-  a write sends is a `TZDateTime` of the store's zone; a series' civil
-  dates are the plain dates `CalendarSeries` holds, read by year, month
-  and day.
+  series `==` to the store's copy costs the expansion of its own days, and
+  one answering a series otherwise, as each read does of a source whose
+  payload type or host rule kind has no value equality, costs what
+  `scheduling-store.md`'s series bullet states of it.
+  Times pass on named clocks only: every series it answers or announces
+  names a zone, its own changes' times are `TZDateTime`s taken at their
+  instants, and every time a write sends is a `TZDateTime` of the store's
+  zone; a series' civil dates are the plain dates `CalendarSeries` holds,
+  read by year, month and day.
 - **Source changes**: a `CalendarSourceChange` is a change the source
   announces, an entry put or removed, a series put whole or removed by its
   id (`CalendarSeriesPut`, `CalendarSeriesRemoved`), a range of days

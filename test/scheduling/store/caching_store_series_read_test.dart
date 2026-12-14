@@ -200,20 +200,6 @@ int dayOf(DateTime day) {
   return CalendarDates.dayNumber(day);
 }
 
-/// Records each error [FlutterError.reportError] reports until the test
-/// ends.
-List<Object> recordReportedErrors() {
-  final errors = <Object>[];
-  final onError = FlutterError.onError;
-  FlutterError.onError = (details) {
-    errors.add(details.exception);
-  };
-  addTearDown(() {
-    FlutterError.onError = onError;
-  });
-  return errors;
-}
-
 /// A source answering within the call, its series from [seriesOf].
 HeldZonedSeriesSource answeringSource(
   List<CalendarSeries<String>> Function(CalendarZonedRead read) seriesOf,
@@ -461,8 +447,8 @@ void main() {
     });
   });
 
-  test("CSR7 a read applies a value other than the record's over the other "
-      "read days, building their dates once", () {
+  test("CSR7 a value other than the record's builds its read's own dates, "
+      "and shows on the other read days from the read's call on", () {
     final again = weekly();
     final retro = weekly(title: "Retro");
     final tuesdays = weekly(
@@ -494,7 +480,7 @@ void main() {
     store.prefetch(date(2026, 12, 21), date(2026, 12, 27));
     expect(source.readsNow.length - reads, 1);
     expect(source.calls - calls, 2);
-    expect(debugOccurrenceBuildCount - before, 3);
+    expect(debugOccurrenceBuildCount - before, 1);
     expect(shownOn(store, date(2026, 12, 7)).single.title, "Retro");
     expect(shownOn(store, date(2026, 12, 14)).single.title, "Retro");
     expect(store.isStale(date(2026, 12, 14)), isFalse);
@@ -506,7 +492,7 @@ void main() {
     store.prefetch(date(2026, 12, 28), date(2027, 1, 3));
     expect(source.readsNow.length - reads, 1);
     expect(source.calls - calls, 2);
-    expect(debugOccurrenceBuildCount - before, 4);
+    expect(debugOccurrenceBuildCount - before, 1);
     for (final day in <int>[7, 14, 21]) {
       expect(shownOn(store, date(2026, 12, day)), isEmpty);
     }
@@ -649,8 +635,8 @@ void main() {
     expect(plainStore.storedSeries("standup"), isNull);
   });
 
-  test("CSR13 a series whose values compare by identity alone is rebuilt "
-      "over the read days held, at one read per prefetch", () {
+  test("CSR13 a series whose values compare by identity alone builds each "
+      "read's own dates, at one read per prefetch", () {
     final source = FreshSeriesSource(() {
       return objectStandup(Object(), OpaqueMondays());
     });
@@ -664,7 +650,7 @@ void main() {
     final before = debugOccurrenceBuildCount;
     store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
     expect(source.reads, 2);
-    expect(debugOccurrenceBuildCount - before, 2);
+    expect(debugOccurrenceBuildCount - before, 1);
     expect(source.seriesReads, 2);
     expect(store.isStale(date(2026, 12, 14)), isFalse);
     expect(
@@ -739,7 +725,7 @@ void main() {
       final before = debugOccurrenceBuildCount;
       earlier.answer(series: <CalendarSeries<String>>[retro]);
       await settle();
-      expect(debugOccurrenceBuildCount - before, 3);
+      expect(debugOccurrenceBuildCount - before, 2);
       expect(store.storedSeries("standup"), isNull);
       for (final day in <int>[7, 14, 21]) {
         expect(shownOn(store, date(2026, 12, day)), isEmpty);
@@ -1043,7 +1029,7 @@ void main() {
     final before = debugOccurrenceBuildCount;
     later.answer();
     await settle();
-    expect(debugOccurrenceBuildCount - before, 1);
+    expect(debugOccurrenceBuildCount - before, 2);
     expect(store.storedSeries("standup"), isNull);
     for (final day in <int>[7, 14, 21]) {
       expect(shownOn(store, date(2026, 12, day)), isEmpty);
@@ -1099,14 +1085,48 @@ void main() {
     expect(store.readFailed(date(2026, 12, 7)), isFalse);
     expect(shownOn(store, date(2026, 12, 7)).single.id, "standup@2026-12-07");
     expect(store.storedSeries("standup"), throwing);
+    expect(errors.whereType<StateError>(), hasLength(1));
+    expect(store.isStale(date(2026, 12, 14)), isFalse);
+    expect(heldReadsOf(source), hasLength(reads));
+    expect(shownOn(store, date(2026, 12, 14)), isEmpty);
     expect(errors.whereType<StateError>(), hasLength(2));
+    await settle();
     expect(store.isStale(date(2026, 12, 14)), isTrue);
     sent = heldReadsOf(source);
     expect(sent, hasLength(reads + 1));
     expect(daysOf(sent.last.read), (
-      first: date(2026, 12, 8),
+      first: date(2026, 12, 13),
       last: date(2026, 12, 13),
     ));
+  });
+
+  test("CSR25 a value whose expansion throws on one block of the read days "
+      "outside its read shows its occurrences on another", () async {
+    final errors = recordReportedErrors();
+    var series = weekly(first: date(2026, 11, 23));
+    final source = answeringSource((read) {
+      return <CalendarSeries<String>>[series];
+    });
+    final store = seriesStoreOf(source);
+    store.show(date(2026, 11, 30), date(2026, 12, 20));
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "standup");
+    series = weekly(
+      first: date(2026, 11, 23),
+      title: "Retitled",
+      rule: ThrowsPastRule(dayOf(date(2026, 12, 12))),
+    );
+    store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+    expect(errors.whereType<StateError>(), isEmpty);
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "Retitled");
+    expect(shownOn(store, date(2026, 12, 14)), isEmpty);
+    expect(errors.whereType<StateError>(), hasLength(1));
+    await settle();
+    expect(daysOf(source.seriesReadsNow.last), (
+      first: date(2026, 12, 13),
+      last: date(2026, 12, 20),
+    ));
+    expect(shownOn(store, date(2026, 11, 30)).single.title, "Retitled");
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "Retitled");
   });
 
   test("CSR20 a drop outside the read's days notifies though the read "
