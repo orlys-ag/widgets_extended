@@ -19,8 +19,9 @@ import 'schedule_problem.dart';
 
 /// The entries the booked reads have examined, in a debug build: each
 /// entry a [CalendarBookingReader.visitBooked] or a
-/// [CalendarBookingReader.visitEntries] looks at, visited or passed over.
-/// Tests read differences.
+/// [CalendarBookingReader.visitEntries] looks at, visited or passed over,
+/// but an [EntriesBookingReader]'s, which count none. Tests read
+/// differences.
 int debugBookedEntryVisitCount = 0;
 
 /// Adds one to [debugBookedEntryVisitCount] in a debug build.
@@ -63,10 +64,14 @@ abstract base class CalendarBookingReader<T> {
   /// day of [start] to [end] ([CalendarDates.lastDayNumberOf]), each once,
   /// in no set order, up to the first for which [visit] returns true, and
   /// returns whether one did. Calls it with none for an empty [resources].
+  /// The module's own `EntriesBookingReader`, over the entries a schedule
+  /// check found sharing its times, visits each entry it holds booked on
+  /// one of [resources] whatever its days.
   ///
   /// [start] and [end] are on the reader's clock, as its entries' times
   /// are. Each entry examined to find them counts once in
-  /// `debugBookedEntryVisitCount`, in a debug build.
+  /// `debugBookedEntryVisitCount`, in a debug build, but an
+  /// `EntriesBookingReader`'s, which count none.
   bool visitBooked(
     Set<CalendarResource> resources,
     DateTime start,
@@ -78,11 +83,14 @@ abstract base class CalendarBookingReader<T> {
   /// day from [start]'s day to the last day of [start] to [end]
   /// ([CalendarDates.lastDayNumberOf]), whatever its resources, an entry
   /// booked on none included, each once, in no set order, up to the first
-  /// for which [visit] returns true, and returns whether one did.
+  /// for which [visit] returns true, and returns whether one did. The
+  /// module's own `EntriesBookingReader`, over the entries a schedule check
+  /// found sharing its times, visits each entry it holds whatever its days.
   ///
   /// [start] and [end] are on the reader's clock, as its entries' times
   /// are. Each entry examined to find them counts once in
-  /// `debugBookedEntryVisitCount`, in a debug build.
+  /// `debugBookedEntryVisitCount`, in a debug build, but an
+  /// `EntriesBookingReader`'s, which count none.
   ///
   /// Here it visits nothing and returns false, so a rule whose range reads
   /// every entry ([CalendarBookingRange.everyEntry]) reads none through a
@@ -204,14 +212,78 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
   }
 }
 
-/// Whether [entry] is booked on one of [resources], testing the smaller
-/// set's members against the larger. Not shown: the readers' own test.
+/// A reader over entries already found, which visits each of them, in the
+/// order given, whatever the days asked: its [visitBooked] each booked on
+/// one of the resources asked, and its [visitEntries] each. Neither counts
+/// in [debugBookedEntryVisitCount], so the entries count only as the read
+/// that found them counted them. Its [isRead] answers as the reader of the
+/// days given, and is true for every day where none is; it visits no
+/// availability. Not shown.
+///
+/// The schedule check (`CalendarScheduleCheck`) asks its overlap rule
+/// through it, over the entries it found sharing its times: on a clock
+/// going back across midnight, one of them may have no part in the days
+/// of the times, as an entry from the next day's start does beside a range
+/// in the later pass of the day's repeated stretch, so a reader keeping to
+/// those days would leave it out.
+final class EntriesBookingReader<T> extends CalendarBookingReader<T> {
+  /// The reader of [entries], held as given and copied nothing of, whose
+  /// [isRead] asks [readDays].
+  EntriesBookingReader(
+    Iterable<CalendarEntry<T>> entries, {
+    CalendarBookingReader<T>? readDays,
+  }) : _entries = entries,
+       _readDays = readDays;
+
+  final Iterable<CalendarEntry<T>> _entries;
+
+  final CalendarBookingReader<T>? _readDays;
+
+  @override
+  bool visitBooked(
+    Set<CalendarResource> resources,
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    if (resources.isEmpty) {
+      return false;
+    }
+    for (final entry in _entries) {
+      if (entryBooksAny(entry, resources) && visit(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  bool visitEntries(
+    DateTime start,
+    DateTime end,
+    bool Function(CalendarEntry<T> entry) visit,
+  ) {
+    for (final entry in _entries) {
+      if (visit(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  bool isRead(DateTime day) {
+    final readDays = _readDays;
+    return readDays == null || readDays.isRead(day);
+  }
+}
+
 /// The first and the last of the civil days from [start]'s to the last
 /// that [start] to [end] covers that [reader] has not read
 /// ([CalendarBookingReader.isRead]), each a day start on [start]'s clock;
 /// null where it has read every one of them. Each day is asked once.
-({DateTime first, DateTime last})? unreadDaysOf<T>(
-  CalendarBookingReader<T> reader,
+({DateTime first, DateTime last})? unreadDaysOf(
+  CalendarBookingReader<Object?> reader,
   DateTime start,
   DateTime end,
 ) {
@@ -234,6 +306,8 @@ final class _ListBookingReader<T> extends CalendarBookingReader<T> {
   return (first: firstUnread, last: lastUnread!);
 }
 
+/// Whether [entry] is booked on one of [resources], testing the smaller
+/// set's members against the larger. Not shown: the readers' own test.
 bool entryBooksAny<T>(CalendarEntry<T> entry, Set<CalendarResource> resources) {
   final booked = entry.resources;
   if (booked.isEmpty) {
@@ -268,11 +342,8 @@ final class CalendarBookingRange {
   ///
   /// Throws an [ArgumentError], in every build, naming `end` where [end]
   /// is not after [start].
-  CalendarBookingRange({
-    required this.start,
-    required this.end,
-    this.resources,
-  }) : readsEveryEntry = false {
+  CalendarBookingRange({required this.start, required this.end, this.resources})
+    : readsEveryEntry = false {
     _checkEnd(start, end);
   }
 
@@ -345,6 +416,137 @@ final class CalendarBookingRange {
         "${resources == null ? "" : ", over $resources"}"
         "${readsEveryEntry ? ", over every entry" : ""})";
   }
+}
+
+/// The slots a booking rule's limits name, which an asker passes over
+/// without asking the rule's `CalendarBookingRule.answerOf`: every slot
+/// starting before [notBefore]; of the asked day, every slot starting after
+/// [notAfter], or for an ask of no day, every slot starting on a later
+/// civil day than the one [notAfter]'s clock reads at it, each start's day
+/// read on that clock, a `TZDateTime`'s zone or the device's for a local
+/// time; and every slot of the asked day meeting a stretch of [closed], a
+/// start before the stretch's end and an end after its start. [notBefore],
+/// [closed] and, for an asked day, [notAfter] are compared as instants.
+///
+/// Which slots a rule may name is `CalendarBookingRule.startLimitsOf`'s to
+/// say.
+///
+/// Compared by [notBefore] as an instant, by [notAfter] as an instant and
+/// by its clock, since two on different clocks name different slots for an
+/// ask of no day, each null equal only to null, and by [closed] stretch by
+/// stretch in order, each start and end as an instant.
+@immutable
+final class CalendarStartLimits {
+  /// The limits of [notBefore], [notAfter] and [closed], each stretch of
+  /// [closed] held in the order given in an unmodifiable copy.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `notAfter` for a
+  /// plain UTC time, a UTC time that is no `TZDateTime`, which names no
+  /// clock, and naming `closed` for a stretch whose end is not after its
+  /// start.
+  CalendarStartLimits({
+    this.notBefore,
+    this.notAfter,
+    Iterable<({DateTime start, DateTime end})> closed = const <Never>[],
+  }) : closed = List<({DateTime start, DateTime end})>.unmodifiable(closed) {
+    final notAfter = this.notAfter;
+    if (notAfter != null) {
+      refusePlainUtc(notAfter, "notAfter");
+    }
+    for (final stretch in this.closed) {
+      if (!stretch.end.isAfter(stretch.start)) {
+        throw ArgumentError.value(
+          stretch,
+          "closed",
+          "A closed stretch ends after its start",
+        );
+      }
+    }
+  }
+
+  /// The earliest start the rule admits; null for none.
+  final DateTime? notBefore;
+
+  /// The latest start the rule admits on the asked day, or with no day
+  /// asked, a time of the last civil day its clock reads on which it
+  /// admits a start; null for none.
+  final DateTime? notAfter;
+
+  /// The stretches of the asked day no slot the rule admits meets;
+  /// unmodifiable.
+  final List<({DateTime start, DateTime end})> closed;
+
+  static bool _sameInstant(DateTime? a, DateTime? b) {
+    return a == null ? b == null : b != null && a.isAtSameMomentAs(b);
+  }
+
+  /// Whether [a] and [b] are the same instant on the same clock, each a
+  /// local time or a `TZDateTime`, which the constructor holds [notAfter]
+  /// to, so [zoneOf] throws for neither.
+  static bool _sameInstantOnClock(DateTime? a, DateTime? b) {
+    return _sameInstant(a, b) && (a == null || zoneOf(a) == zoneOf(b!));
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CalendarStartLimits ||
+        !_sameInstant(other.notBefore, notBefore) ||
+        !_sameInstantOnClock(other.notAfter, notAfter) ||
+        other.closed.length != closed.length) {
+      return false;
+    }
+    for (var index = 0; index < closed.length; index++) {
+      final stretch = closed[index];
+      final otherStretch = other.closed[index];
+      if (!stretch.start.isAtSameMomentAs(otherStretch.start) ||
+          !stretch.end.isAtSameMomentAs(otherStretch.end)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode {
+    final notAfter = this.notAfter;
+    return Object.hash(
+      notBefore?.microsecondsSinceEpoch,
+      notAfter?.microsecondsSinceEpoch,
+      notAfter == null ? null : zoneOf(notAfter),
+      Object.hashAll(<int>[
+        for (final stretch in closed) ...<int>[
+          stretch.start.microsecondsSinceEpoch,
+          stretch.end.microsecondsSinceEpoch,
+        ],
+      ]),
+    );
+  }
+
+  @override
+  String toString() {
+    return "CalendarStartLimits(notBefore: $notBefore, notAfter: $notAfter, "
+        "closed: ${<String>[for (final stretch in closed) "${stretch.start} to ${stretch.end}"]})";
+  }
+}
+
+/// The resources a booking rule's range reads: [booked], the change's,
+/// where the range names none ([named] null); [named] where the change
+/// books each of them; and otherwise a set of those of [named] the change
+/// books, built only then.
+Set<CalendarResource> bookedResourcesOf(
+  Set<CalendarResource> booked,
+  Set<CalendarResource>? named,
+) {
+  if (named == null) {
+    return booked;
+  }
+  if (booked.containsAll(named)) {
+    return named;
+  }
+  return <CalendarResource>{
+    for (final resource in named)
+      if (booked.contains(resource)) resource,
+  };
 }
 
 /// The entries booked over a booking rule's range, which the rule visits

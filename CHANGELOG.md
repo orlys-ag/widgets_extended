@@ -113,8 +113,33 @@ horizon of days after today, and refuses with `CalendarScheduleTooSoon` and
 it books anew, leave a resource they hold nothing for unlimited, and read the
 change's own times, so a day the reader has not read refuses as
 `CalendarScheduleUnreadDays`. `CalendarEditRules.firstSlot` passes over, asking
-nothing, each slot whose start either rule refuses, and `CalendarTimeOff` and
+nothing, each slot the rules' start limits name, and `CalendarTimeOff` and
 `CalendarExtraHours` keep an unmodifiable copy of the stretches they are given.
+On a clock going back across midnight, `firstSlot`, `createSlotOn` and the
+schedule check's `nextFree` may now answer a slot of the day's repeated
+stretch's later pass, past the next day's start, which every rule admits and
+which they passed over beside an availability rule's windows, a booking
+window's floor or its horizon's last start; and they and the slot search, on
+a clock other than a booking window's, may now answer a slot after the
+window's horizon's last start at which the window's clock, gone back across
+midnight, reads its horizon's last day again.
+A booking rule's `CalendarBookingRule.startLimitsOf`, null by default,
+answers the `CalendarStartLimits` it puts on the starts of the slots a
+`CalendarStartAsk` names, naming only slots its `answerOf` refuses: a
+`notBefore` before which no slot starts, a `notAfter` after which no slot of
+the asked day starts, or for an ask of no day past whose civil day on its
+clock none does, and `closed` stretches of the asked day that no slot meets.
+The availability rule closes a create's day outside its availability, the
+window rule bounds a create's starts by its notice and its horizon, each
+window's bound held on the clock it counts its days on, and, asked after a
+refusal, the capacity rule closes the stretches of the day its resource's
+bookings fill to its capacity and the buffer rule each of the day's bookings
+widened by its buffer.
+A booking rule's `CalendarBookingRule.appliesPastRollingHorizon`, true by
+default and false for `CalendarBookingWindowRule`, answers whether a caching
+store's series check asks it of an occurrence past its series source's
+rolling horizon, and that check asks the first occurrence past the booking
+rules' last start that their start limits answer asked of no day.
 A `CalendarSlotSearch` answers a
 `CalendarSlotQuery` with the first free `CalendarSlot`s of a length booking
 one of a set of resources, or none, in the order of their starts, a free slot
@@ -122,7 +147,9 @@ being one the rules admit and no entry shares; `CalendarStoreSlotSearch` is
 the default over a reader and the edit rules, which searches each resource
 within the hours its availability rules give and its booking windows admit,
 reads the unread days it needs through the reader and waits for them, and
-fails at once on a day it needs whose read failed. `CalendarView.slotSearch`
+fails at once on a day it needs whose read failed. It tests a resource's
+day's slots against the entries sharing them through one read of that day's
+bookings. `CalendarView.slotSearch`
 takes an app's own search, which `CalendarController.searchSlots` asks, or
 the default where it is null, and the kit's `CalendarWorkspace` takes a
 `slotSearch` for its calendar. `CalendarKitLocalizations` gains
@@ -247,7 +274,8 @@ its id, which a store over no series source ignores. A
 and answers their occurrences as entries, and its series writes and its
 `create`, `update`, `requestMove` and `requestDelete` of an occurrence's entry
 each send the source one write, the series writes checking the occurrences
-they write over days read through the source and asking no booking window of
+they write over days read through the source and asking no booking rule
+whose `appliesPastRollingHorizon` is false, a booking window among them, of
 an occurrence past a rolling horizon. A write naming an occurrence the store
 does not hold fails with a `CalendarOccurrenceMissingException`, and one on an
 occurrence of a series another write is writing with a

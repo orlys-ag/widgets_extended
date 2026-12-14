@@ -1,6 +1,8 @@
 /// A caching store over a series source that books each occurrence as it
-/// comes within a rolling horizon: its series check asks no booking window
-/// of an occurrence past that horizon, and every other rule as before.
+/// comes within a rolling horizon: its series check asks no booking rule
+/// answering `appliesPastRollingHorizon` false, a booking window among
+/// them, of an occurrence past that horizon, and every other rule as
+/// before.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +83,40 @@ List<String> mondaysWith(DateTime first, DateTime last, String problem) {
       "standup@${CalendarDates.isoDate(CalendarDates.dateOfDayNumber(day))} "
           "$problem",
   ];
+}
+
+/// A rule refusing every create with [CalendarScheduleRefused], whose range
+/// is the candidate's own times over no resource, and which a series
+/// source with a rolling horizon applies itself.
+final class RefusesCreates extends CalendarBookingRule<String> {
+  const RefusesCreates();
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return CalendarBookingRange(
+      start: ask.candidate.start,
+      end: ask.candidate.end,
+      resources: const <CalendarResource>{},
+    );
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    if (ask.candidate.entry != null) {
+      return CalendarBookingAnswer.admitted;
+    }
+    return const CalendarBookingAnswer(
+      refusals: <CalendarScheduleProblem>[CalendarScheduleRefused()],
+    );
+  }
+
+  @override
+  bool get appliesPastRollingHorizon {
+    return false;
+  }
 }
 
 void main() {
@@ -200,6 +236,23 @@ void main() {
         rulesOf(windowOf(CalendarBookingWindow(horizonDays: 7))),
       ),
       refusing(<String>["standup@2026-12-14 CalendarScheduleTooFar"]),
+    );
+    expect(source.seriesWrites, isEmpty);
+  });
+
+  test("RH6 past the rolling horizon the check asks no rule answering "
+      "appliesPastRollingHorizon false", () async {
+    final source = sourceOf(rollingHorizonDays: 14);
+    final store = week1StoreOf(source);
+    await expectLater(
+      store.createSeries(standup, rulesOf(const RefusesCreates())),
+      refusing(
+        mondaysWith(
+          date(2026, 12, 7),
+          date(2026, 12, 14),
+          "CalendarScheduleRefused",
+        ),
+      ),
     );
     expect(source.seriesWrites, isEmpty);
   });

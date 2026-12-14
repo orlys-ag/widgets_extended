@@ -12,8 +12,8 @@ import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_schedule.dart';
 import '../entries/calendar_series.dart';
-import '../policy/availability_rules.dart';
 import '../policy/booking.dart';
+import '../policy/edit_policy.dart';
 import '../policy/edit_rules.dart';
 import '../policy/schedule_check.dart';
 import '../policy/schedule_problem.dart';
@@ -310,9 +310,10 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
 /// reaches is asked through a [CalendarScheduleCheck] of its times, on the
 /// store's clock: the first written; each starting from the later of today
 /// and the first's day through [CalendarSeriesRules.horizonDays] days; and,
-/// where `bookingWindowBoundsOf` gives the series' resources a last start,
-/// the first starting after it. Its entry is the stored occurrence it
-/// replaces, and the reader leaves it out, so no occurrence meets itself.
+/// where the booking rules give the series' resources a last start
+/// ([_lastStartOf]), the first starting after it. Its entry is the stored
+/// occurrence it replaces, and the reader leaves it out, so no occurrence
+/// meets itself.
 /// The first written and the one past the last start, where they start
 /// outside those days, are asked with no other entry and no reader, so the
 /// check reads no day outside them.
@@ -333,9 +334,11 @@ final class SeriesCheckReader<T> extends CalendarBookingReader<T> {
 /// Given [rollingDays], as a store over a series source that books each
 /// occurrence as it comes within that many civil days after today asks,
 /// an occurrence starting on the store's clock after the day today plus
-/// [rollingDays] is asked under [rules] less their booking windows
-/// ([rulesWithoutBookingWindows]), and the occurrence after a last start
-/// is asked only where it starts on a day up to today plus [rollingDays].
+/// [rollingDays] is asked under [rules] less their booking rules answering
+/// `CalendarBookingRule.appliesPastRollingHorizon` false, a booking window
+/// among them ([rulesPastRollingHorizon]), and the occurrence after a last
+/// start is asked only where it starts on a day up to today plus
+/// [rollingDays].
 /// Without it every occurrence is asked under [rules].
 ///
 /// Answers the checks with problems in [refused] and the others with
@@ -361,7 +364,7 @@ checkSeriesEdit<T>({
   final rollingLast = rollingDays == null ? null : today + rollingDays;
   final rollingRules = rollingDays == null
       ? editRules
-      : rulesWithoutBookingWindows<T>(editRules);
+      : rulesPastRollingHorizon<T>(editRules);
   final zone = store.zone;
   final writings = <SeriesPartWriting<T>>[
     for (final part in edit.parts) SeriesPartWriting<T>(part),
@@ -410,11 +413,7 @@ checkSeriesEdit<T>({
       seriesZone: after.zone,
       today: today,
       horizonDays: rules.horizonDays,
-      lastStart: bookingWindowBoundsOf(
-        editRules.bookingRules,
-        after.resources,
-        now,
-      ).lastStart,
+      lastStart: _lastStartOf<T>(editRules.bookingRules, after.resources, now),
       lastPastDay: rollingLast,
     );
     for (final day in checked.days) {
@@ -507,11 +506,11 @@ checkSeriesEdit<T>({
         seriesZone: origin.zone,
         today: today,
         horizonDays: rules.horizonDays,
-        lastStart: bookingWindowBoundsOf(
+        lastStart: _lastStartOf<T>(
           editRules.bookingRules,
           origin.resources,
           now,
-        ).lastStart,
+        ),
         lastPastDay: rollingLast,
       );
       for (final day in checked.days) {
@@ -540,6 +539,48 @@ checkSeriesEdit<T>({
   refused.sort(byStart);
   warned.sort(byStart);
   return (refused: refused, warned: warned);
+}
+
+/// The last start [rules] admit of a create booking [resources] at [now]
+/// on every day: each rule's [CalendarStartLimits.notAfter] of a
+/// [CalendarStartAsk] of no day, through a reader holding nothing, read by
+/// its day as the last instant before its clock first reads the day after
+/// the one it reads at it, the earliest of those; null where no rule
+/// answers one. Each is read by its day before the earliest is taken, as
+/// two on different clocks name the starts of different days.
+DateTime? _lastStartOf<T>(
+  List<CalendarBookingRule<T>> rules,
+  Set<CalendarResource> resources,
+  CalendarNow now,
+) {
+  if (rules.isEmpty) {
+    return null;
+  }
+  final ask = CalendarStartAsk<T>(
+    day: null,
+    resources: resources,
+    now: now,
+    reader: CalendarBookingReader<T>.of(
+      const <Never>[],
+      first: now.today,
+      last: now.today,
+    ),
+  );
+  DateTime? lastStart;
+  for (final rule in rules) {
+    final notAfter = rule.startLimitsOf(ask)?.notAfter;
+    if (notAfter == null) {
+      continue;
+    }
+    final last = CalendarDates.addDays(
+      notAfter,
+      1,
+    ).subtract(const Duration(microseconds: 1));
+    if (lastStart == null || last.isBefore(lastStart)) {
+      lastStart = last;
+    }
+  }
+  return lastStart;
 }
 
 /// The day numbers, on a series' clock, of the occurrences a check asks

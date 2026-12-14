@@ -348,6 +348,7 @@ void main() {
           "CalendarBookingReader",
           "CalendarScheduleUnreadDays",
           "CalendarScheduleWarning",
+          "CalendarStartLimits",
         },
         "lib/scheduling/policy/booking_rules.dart": <String>{
           "CalendarBufferRule",
@@ -364,6 +365,7 @@ void main() {
           "CalendarOverlapCandidate",
           "CalendarOverlapRule",
           "CalendarResizeEdges",
+          "CalendarStartAsk",
           "DayLimitPolicy",
           "NoOverlapsPolicy",
           "NoResourceOverlapsPolicy",
@@ -1117,8 +1119,9 @@ void main() {
   });
 
   test("SY16 the barrel shows the resources, the per-resource policy, the "
-      "booking rules, their reader, ranges, answers and warnings, and the "
-      "refusals of the shipped rules and of unread days", () {
+      "booking rules, their reader, ranges, answers and warnings, their "
+      "start limits and the ask of them, and the refusals of the shipped "
+      "rules and of unread days", () {
     schedulingFiles();
     final shown = <String>{
       for (final export in exportsOf(
@@ -1144,6 +1147,8 @@ void main() {
       "CalendarScheduleUnreadDays",
       "CalendarScheduleBufferRefused",
       "CalendarScheduleCapacityRefused",
+      "CalendarStartLimits",
+      "CalendarStartAsk",
     ];
     expect(<String>[
       for (final name in booking)
@@ -1230,6 +1235,7 @@ void main() {
         path: "lib/scheduling/policy/availability_rules.dart",
         name: "CalendarBookingWindow",
       ),
+      (path: "lib/scheduling/policy/booking.dart", name: "CalendarStartLimits"),
       (
         path: "lib/scheduling/store/calendar_slot_search.dart",
         name: "CalendarSlotQuery",
@@ -1557,9 +1563,9 @@ void main() {
     }
   });
 
-  test("SY27 the schedule check, the edit rules and the store ask no "
-      "policy's mayOverlap, comments included, while the edit policy's file "
-      "does", () {
+  test("SY27 the schedule check, the edit rules, the slot walk and the "
+      "store ask no policy's mayOverlap, comments included, while the edit "
+      "policy's file does", () {
     schedulingFiles();
     const asking = "lib/scheduling/policy/edit_policy.dart";
     // Setup sanity: the scan finds the ask where the module makes it.
@@ -1567,6 +1573,7 @@ void main() {
     for (final path in const <String>[
       "lib/scheduling/policy/schedule_check.dart",
       "lib/scheduling/policy/edit_rules.dart",
+      "lib/scheduling/policy/slot_walk.dart",
       "lib/scheduling/store/calendar_store.dart",
     ]) {
       expect(
@@ -1575,5 +1582,44 @@ void main() {
         reason: path,
       );
     }
+  });
+
+  test("SY28 the barrel shows the start limits and the start ask", () {
+    schedulingFiles();
+    final shown = <String>{
+      for (final export in exportsOf(
+        File(barrelPath).readAsStringSync(),
+        barrelPath,
+      ))
+        ...?export.shown,
+    };
+    // Setup sanity: the scan reads the barrel's show clauses.
+    expect(shown, contains("CalendarBookingRule"));
+    expect(<String>[
+      for (final name in const <String>[
+        "CalendarStartLimits",
+        "CalendarStartAsk",
+      ])
+        if (!shown.contains(name)) name,
+    ], isEmpty);
+  });
+
+  test("SY29 the slot walk's file names nothing of the edit rules' file in a "
+      "directive, and the edit rules' file imports it, so the two hold no "
+      "import cycle", () {
+    const slotWalk = "lib/scheduling/policy/slot_walk.dart";
+    const editRules = "lib/scheduling/policy/edit_rules.dart";
+    Set<String> targetsOf(String path) {
+      return <String>{
+        for (final uri in directiveUris(File(path).readAsStringSync()))
+          if (!Uri.parse(uri).hasScheme) Uri.parse(path).resolve(uri).path,
+      };
+    }
+
+    final fromWalk = targetsOf(slotWalk);
+    // Setup sanity: the scan reads the slot walk's relative imports.
+    expect(fromWalk, contains("lib/scheduling/policy/edit_policy.dart"));
+    expect(fromWalk, isNot(contains(editRules)));
+    expect(targetsOf(editRules), contains(slotWalk));
   });
 }

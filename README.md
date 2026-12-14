@@ -439,8 +439,14 @@ ahead, and every path that reports a change hands it to you: `CalendarMoveReques
 workspace's `onMoveWarnings`. The module ships `CalendarBufferRule`, which
 keeps a buffer between two bookings of a resource of its kind, and
 `CalendarCapacityRule`, which caps the bookings of such a resource that
-share an instant. `CalendarEditPolicy.all` joins rules with other policies,
-and `CalendarScheduleCheck` answers a schedule under them:
+share an instant. A rule may also answer `startLimitsOf`, null by default:
+the `CalendarStartLimits` it puts on the starts of the slots a
+`CalendarStartAsk` names, a `notBefore` before which no slot starts, a
+`notAfter` after which no slot of the asked day starts, or with no day asked
+past whose civil day none does, and `closed` stretches of the asked day no
+slot meets; it names only slots its `answerOf` refuses.
+`CalendarEditPolicy.all` joins rules with other policies, and
+`CalendarScheduleCheck` answers a schedule under them:
 
 ```dart
 const ana = Stylist("ana");
@@ -1062,7 +1068,9 @@ its check needs; a source that checks them too refuses a write by failing with
 a `CalendarSeriesRefusedException` of the occurrences that conflict, and the
 write fails with it, storing nothing of the write. A source that books each
 occurrence only as its day comes within some days of today declares them as
-`rollingHorizonDays`, and past them the store's check asks no booking window.
+`rollingHorizonDays`, and past them the store's check asks no booking rule
+whose `appliesPastRollingHorizon` is false, a booking window among them, and
+every other rule as of any occurrence.
 A write naming an occurrence the store does not hold, once the store has read
 the days around its date, fails with a `CalendarOccurrenceMissingException`.
 An id of an occurrence's form, `<series id>@<yyyy-mm-dd>`, names an

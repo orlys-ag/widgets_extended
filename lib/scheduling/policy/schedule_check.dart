@@ -571,25 +571,25 @@ final class CalendarScheduleCheck<T> {
       );
     }
 
-    // The overlap rule's range is the schedule's own times, so the days it
-    // tests are those of the times, and its pair test is asked of
-    // [overlaps], which read the entries they read without the rule.
+    // The overlap rule's range is the schedule's own times, so the days the
+    // booking path tests are those of the times, on [booked] where given.
+    // Its report form lists them unread and then the rule's refusals of
+    // [overlaps], which read the entries the rule reads, each visited in
+    // order whatever its days. With no overlap and no [booked] the report
+    // has nothing to list: every day counts as read and no entry is asked.
     final overlapRule = rules.overlapRule;
-    final bookedReader = booked;
     if (!isAllDay &&
         overlapRule != null &&
-        bookedReader != null &&
-        overlapRuleReads<T>(overlapRule, resources)) {
-      final unread = unreadDaysOf(bookedReader, times.start, times.end);
-      if (unread != null) {
-        found.add(CalendarScheduleUnreadDays(unread.first, unread.last));
-      }
-    }
-    if (overlapRule != null && overlaps.isNotEmpty) {
-      for (final other in overlaps) {
-        if (refusesSharing<T>(overlapRule, candidateOfTimes(), other)) {
-          found.add(CalendarScheduleOverlapRefused<T>(other));
-        }
+        (overlaps.isNotEmpty || booked != null)) {
+      final answer = bookingRuleAnswerOf<T>(
+        overlapRule,
+        CalendarBookingAsk<T>(candidate: candidateOfTimes(), now: now),
+        EntriesBookingReader<T>(overlaps, readDays: booked),
+        entry?.id,
+        report: true,
+      );
+      if (answer != null) {
+        found.addAll(answer.refusals);
       }
     }
     if (!isAllDay && rules.otherBookingRules.isNotEmpty) {

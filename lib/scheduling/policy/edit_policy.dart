@@ -914,6 +914,125 @@ final class CalendarBookingAsk<T> {
   }
 }
 
+/// What a booking rule's start limits are asked of
+/// ([CalendarBookingRule.startLimitsOf]): the slots of [day] booking
+/// [resources] that change [entry], or create one where it is null, at
+/// [now], read through [reader] less the entry [excludedId]; or, with no
+/// [day], the bounds on every day alone. A later release tells a rule more
+/// as a field of it.
+///
+/// Compared by [day] as an instant and by its clock, a `TZDateTime`'s zone
+/// or the device's for a local time, which a rule may read, null equal
+/// only to null; [resources] as a set, [now], [entry], [excludedId] and
+/// [refused] by `==`, and [reader] by identity.
+@immutable
+final class CalendarStartAsk<T> {
+  /// The ask about the slots of [day] booking [resources] at [now], read
+  /// through [reader]; each held as given.
+  ///
+  /// Throws an [ArgumentError], in every build, naming `day` for a plain
+  /// UTC time, a UTC time that is no `TZDateTime`, which names no clock.
+  CalendarStartAsk({
+    required this.day,
+    required this.resources,
+    required this.now,
+    required this.reader,
+    this.entry,
+    this.excludedId,
+    this.refused,
+  }) {
+    final day = this.day;
+    if (day != null) {
+      refusePlainUtc(day, "day");
+    }
+  }
+
+  /// The civil day whose slots are asked about, a day start on the
+  /// reader's clock; or null for an ask of the bounds on every day alone,
+  /// [CalendarStartLimits.notBefore] and [CalendarStartLimits.notAfter].
+  final DateTime? day;
+
+  /// What each slot books, held as given.
+  final Set<CalendarResource> resources;
+
+  /// The time the rules are asked at.
+  final CalendarNow now;
+
+  /// The reader the asker reads through.
+  final CalendarBookingReader<T> reader;
+
+  /// The stored entry each slot changes; null for a create.
+  final CalendarEntry<T>? entry;
+
+  /// The stored entry every read leaves out.
+  final String? excludedId;
+
+  /// The candidate of a slot whose ask this rule's
+  /// [CalendarBookingRule.answerOf] refused, where the asker asks after that
+  /// refusal; null in every other ask.
+  final CalendarOverlapCandidate<T>? refused;
+
+  /// The entries booked over [range] as the booking path hands
+  /// [CalendarBookingRule.answerOf] them: on those of [resources] the range
+  /// names, all of them where it names none, or every entry for a range over
+  /// every entry ([CalendarBookingRange.everyEntry]), the entry [excludedId]
+  /// names left out. It tests no day.
+  CalendarBookedEntries<T> bookedOver(CalendarBookingRange range) {
+    return CalendarBookedEntries<T>(
+      reader,
+      range,
+      resources: bookedResourcesOf(resources, range.resources),
+      excludedId: excludedId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! CalendarStartAsk<T>) {
+      return false;
+    }
+    final day = this.day;
+    final otherDay = other.day;
+    // The constructor refuses a plain UTC day, so [zoneOf] throws for
+    // neither.
+    return (day == null
+            ? otherDay == null
+            : otherDay != null &&
+                  day.isAtSameMomentAs(otherDay) &&
+                  zoneOf(day) == zoneOf(otherDay)) &&
+        setEquals(other.resources, resources) &&
+        other.now == now &&
+        identical(other.reader, reader) &&
+        other.entry == entry &&
+        other.excludedId == excludedId &&
+        other.refused == refused;
+  }
+
+  @override
+  int get hashCode {
+    final day = this.day;
+    return Object.hash(
+      day?.microsecondsSinceEpoch,
+      day == null ? null : zoneOf(day),
+      Object.hashAllUnordered(resources),
+      now,
+      identityHashCode(reader),
+      entry,
+      excludedId,
+      refused,
+    );
+  }
+
+  @override
+  String toString() {
+    final day = this.day;
+    return "CalendarStartAsk("
+        "${day == null ? "no day" : CalendarDates.isoDate(day)}, $resources, "
+        "$now, ${entry ?? "a create"}"
+        "${refused == null ? "" : ", refused $refused"})";
+  }
+}
+
 /// A policy that limits bookings through one range hook: around each timed
 /// change or create it names a range ([rangeOf]), and answers from the
 /// entries booked on the change's resources over it ([answerOf]), with
@@ -927,9 +1046,9 @@ final class CalendarBookingAsk<T> {
 /// where it is told the time), the schedule check, a calendar's views at
 /// each gate, crossing and create of a timed change, and the conflict
 /// report (`CalendarStoreConflictReport`) of each entry as it stands. The
-/// edit rules and the report ask a [CalendarOverlapRule] over their policy
-/// first; `firstSlot`, the schedule check and the views, which answer the
-/// overlap questions apart, ask every other rule
+/// edit rules, the schedule check and the report ask a
+/// [CalendarOverlapRule] over their policy first; `firstSlot` and the
+/// views, which answer the overlap questions apart, ask every other rule
 /// (`CalendarEditRules.otherBookingRules`). It is asked only of a timed
 /// change or create, never of an all-day one, which shares time with
 /// nothing.
@@ -937,7 +1056,9 @@ final class CalendarBookingAsk<T> {
 /// A null [rangeOf] means the rule does not apply: it reads nothing and is
 /// asked no [answerOf]. A range holding a day the reader has not read
 /// (`CalendarBookingReader.isRead`) refuses the change with a
-/// [CalendarScheduleUnreadDays] without asking [answerOf]; a rule that
+/// [CalendarScheduleUnreadDays] without asking [answerOf], but where the
+/// schedule check asks the [CalendarOverlapRule], which then also lists
+/// its refusals over the entries the reader holds; a rule that
 /// reads the reader's availability, as a `CalendarAvailabilityRule` whose
 /// `fromReader` is true does, answers that refusal itself for a read day
 /// whose availability the reader does not know. So a host whose
@@ -980,6 +1101,48 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
     CalendarBookingAsk<T> ask,
     CalendarBookedEntries<T> booked,
   );
+
+  /// The limits ([CalendarStartLimits]) this rule answers for the slots
+  /// [ask] names, each slot they name being one an asker passes over
+  /// without asking [answerOf]; null, the default, names none.
+  ///
+  /// Every answer names only slots [answerOf] refuses: one asked with no
+  /// [CalendarStartAsk.refused] the slots [CalendarStartLimits] states, and
+  /// one asked with it given only the slots meeting its
+  /// [CalendarStartLimits.closed] at which this rule's range ([rangeOf])
+  /// holds the asked day. [CalendarStartLimits.notBefore] and
+  /// [CalendarStartLimits.notAfter] bound the asked day's starts; an ask of
+  /// no day ([CalendarStartAsk.day] null) asks, alone, bounds that hold on
+  /// every day whatever the rule's entries.
+  ///
+  /// `CalendarEditRules.firstSlot`, `CalendarEditRules.createSlotOn` and the
+  /// slot search ask it, where they are told the time and the rules are not
+  /// empty, of each rule once before a walk's first slot, with no
+  /// [CalendarStartAsk.refused], and once more, with it given, at the first
+  /// refusal this rule's [answerOf] answers in the walk whose range holds
+  /// the walk's day; a range over a day the reader has not read is refused
+  /// before [answerOf] is asked, so it is no such refusal. The walk passes
+  /// over, asking nothing, every slot the first answer names, and over a
+  /// slot meeting the second's [CalendarStartLimits.closed], where this
+  /// rule's range holds the walk's day, it asks [rangeOf] and tests the
+  /// range's days but not [answerOf]. A store's series check asks it with
+  /// no day, through a reader holding nothing, and reads
+  /// [CalendarStartLimits.notAfter] alone, by its day: past its horizon
+  /// days (`CalendarSeriesRules.horizonDays`) it asks the first occurrence
+  /// starting after the last instant before [CalendarStartLimits.notAfter]'s
+  /// clock first reads the day after the one it reads at it.
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    return null;
+  }
+
+  /// Whether a caching store's series check asks this rule of an
+  /// occurrence starting after its series source's rolling horizon
+  /// (`CalendarZonedSeriesSource.rollingHorizonDays`); true, the default.
+  /// False for a rule the source applies itself as each occurrence comes
+  /// within that horizon, as a `CalendarBookingWindowRule` answers.
+  bool get appliesPastRollingHorizon {
+    return true;
+  }
 }
 
 /// The booking rule of a [policy]'s overlap answers: it refuses a timed

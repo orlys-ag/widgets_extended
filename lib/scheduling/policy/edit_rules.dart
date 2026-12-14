@@ -10,10 +10,10 @@ import 'package:flutter/foundation.dart';
 import '../dates/calendar_dates.dart';
 import '../entries/calendar_entry.dart';
 import '../entries/calendar_resource.dart';
-import 'availability_rules.dart';
 import 'booking.dart';
 import 'edit_policy.dart';
 import 'schedule_problem.dart';
+import 'slot_walk.dart';
 
 /// Where a new entry may start on [day]: [earliest], what
 /// [CalendarEditPolicy.earliestStartOn] answered for it, and the times a
@@ -161,7 +161,8 @@ final class CalendarEarliestStart {
 /// answers the calendar gives.
 ///
 /// Two compare equal where their type arguments, policies, hours and slot
-/// lengths do, and where both or neither leave out the booking windows.
+/// lengths do, and where both or neither leave out the booking rules
+/// answering `CalendarBookingRule.appliesPastRollingHorizon` false.
 @immutable
 final class CalendarEditRules<T> {
   /// The rules of [policy] in [hours] and slots of [slotMinutes], reading
@@ -220,7 +221,7 @@ final class CalendarEditRules<T> {
     this.refusesOverlapsByResource,
     ({CalendarOverlapRule<T>? overlapRule, List<CalendarBookingRule<T>> others})
     joined, {
-    bool withoutBookingWindows = false,
+    bool pastRollingHorizon = false,
   }) : overlapRule = joined.overlapRule,
        otherBookingRules = joined.others,
        bookingRules = joined.overlapRule == null
@@ -229,7 +230,7 @@ final class CalendarEditRules<T> {
                joined.overlapRule!,
                ...joined.others,
              ]),
-       _withoutBookingWindows = withoutBookingWindows {
+       _pastRollingHorizon = pastRollingHorizon {
     if (!CalendarDates.slotMinuteChoices.contains(slotMinutes)) {
       throw ArgumentError.value(
         slotMinutes,
@@ -299,12 +300,14 @@ final class CalendarEditRules<T> {
   /// [bookingAnswerOf], and [firstSlot] asks them where it is told the
   /// time. In the rules a caching store's series check asks of an
   /// occurrence past its series source's rolling booking horizon, those
-  /// less its `CalendarBookingWindowRule`s.
+  /// less each answering `CalendarBookingRule.appliesPastRollingHorizon`
+  /// false.
   final List<CalendarBookingRule<T>> otherBookingRules;
 
-  /// Whether these rules leave out the `CalendarBookingWindowRule`s of
-  /// [policy]'s booking rules ([rulesWithoutBookingWindows]).
-  final bool _withoutBookingWindows;
+  /// Whether these rules leave out the booking rules of [policy] answering
+  /// `CalendarBookingRule.appliesPastRollingHorizon` false
+  /// ([rulesPastRollingHorizon]).
+  final bool _pastRollingHorizon;
 
   /// The rules of [policy] in [hours] and slots of [slotMinutes]: these
   /// rules where all three equal theirs; where only [policy] does, these
@@ -339,7 +342,7 @@ final class CalendarEditRules<T> {
       allowsOverlaps,
       refusesOverlapsByResource,
       (overlapRule: overlapRule, others: otherBookingRules),
-      withoutBookingWindows: _withoutBookingWindows,
+      pastRollingHorizon: _pastRollingHorizon,
     );
   }
 
@@ -617,20 +620,18 @@ final class CalendarEditRules<T> {
   /// With no [now] no rule is asked. Each slot tested builds at most one
   /// candidate, shared by its overlap and rule asks.
   ///
-  /// Where it asks the rules for a create, with no [changing], a slot whose
-  /// start the [CalendarAvailabilityRule]s and [CalendarBookingWindowRule]s
-  /// among [otherBookingRules] refuse is passed over before anything is
-  /// asked of it, [admits] included, as those rules refuse it whatever its
-  /// end: one
-  /// outside every range of the day their availabilities admit a start of a
-  /// create booking [resources] in, before the latest floor their notices
-  /// give one of [resources], or after the last start the earliest of their
-  /// horizons admits. An availability rule whose
-  /// [CalendarAvailabilityRule.fromReader] is true limits those ranges by
-  /// the availability its reader, [booked] or the reader over [clearOf],
-  /// holds over the day (`CalendarBookingReader.visitAvailability`), and
-  /// leaves no start where the reader does not know it. On a day they leave
-  /// no such start, it tests no slot.
+  /// Where it asks the rules, it asks each of [otherBookingRules] its start
+  /// limits ([CalendarBookingRule.startLimitsOf]) once before the first
+  /// slot, and passes over, before anything is asked of it, [admits]
+  /// included, a slot they name, which the rule refuses: one starting before
+  /// the latest `notBefore`, after the earliest `notAfter`, or meeting a
+  /// stretch of a rule's `closed`. Where they leave no start of the day,
+  /// nor of a later pass its clock reads past the next day's start, it
+  /// tests no slot. It asks a rule's limits once more at the first refusal
+  /// its [CalendarBookingRule.answerOf] answers whose range holds the day,
+  /// and over a later slot meeting their `closed`, where the rule's range
+  /// holds the day, asks the rule's range and tests its days but answers
+  /// that refusal in place of [CalendarBookingRule.answerOf].
   ///
   /// Throws an [ArgumentError], in every build, for a [lengthMinutes] or
   /// an [elapsedMinutes] under 1, and for an [elapsedMinutes] given beside
@@ -694,6 +695,7 @@ final class CalendarEditRules<T> {
     DateTime? lastStart,
     bool takesShared = true,
     bool sharesWhereAllowed = false,
+    SlotWalk<T>? walk,
   }) {
     if (lengthMinutes != null && lengthMinutes < 1) {
       throw ArgumentError.value(lengthMinutes, "lengthMinutes", "is under 1");
@@ -716,42 +718,25 @@ final class CalendarEditRules<T> {
     }
     final created = resources ?? const <CalendarResource>{};
     final excluded = changing?.id ?? excludedId;
-    final ruled = now != null && otherBookingRules.isNotEmpty;
-    final ruleReader = !ruled
-        ? null
-        : booked ??
-              CalendarBookingReader<T>.of(
-                clearOf,
-                first: start.day,
-                last: start.day,
-              );
-    // The starts the module's availability and window rules leave a
-    // create, the availability rules reading [ruleReader]'s availability
-    // where they read a reader: they refuse each slot of a create from any
-    // other start, whatever its end, so the walk passes over such a slot
-    // unasked, and a day they leave no start on holds no slot. A change
-    // keeping its start or its times asks them less, so a change's walk
-    // asks them at each slot.
-    final prefilters = ruled && changing == null;
-    final windows = prefilters
-        ? availabilityWindowsOf(
-            otherBookingRules,
-            created,
-            start.day,
-            reader: ruleReader,
-          )
-        : null;
-    final bounds = prefilters
-        ? bookingWindowBoundsOf(otherBookingRules, created, now)
-        : null;
-    final noticeFloor = bounds?.noticeFloor;
-    final horizonStart = bounds?.lastStart;
+    final slotWalk =
+        walk ??
+        slotWalkOf<T>(
+          this,
+          start.day,
+          clearOf: clearOf,
+          resources: created,
+          booked: booked,
+          now: now,
+          changing: changing,
+          excludedId: excluded,
+        );
+    final limitsLast = slotWalk.notAfter;
     final walkLastStart =
-        horizonStart == null ||
-            (lastStart != null && lastStart.isBefore(horizonStart))
+        limitsLast == null ||
+            (lastStart != null && lastStart.isBefore(limitsLast))
         ? lastStart
-        : horizonStart;
-    if (!_leavesAStart(start.day, windows, noticeFloor, walkLastStart)) {
+        : limitsLast;
+    if (!slotWalk.leavesAStart(lastStart)) {
       return null;
     }
     final floor = occurrence == null
@@ -761,15 +746,7 @@ final class CalendarEditRules<T> {
     final secondPass = throughSecondPass
         ? _secondPassOf(start, reading, from)
         : null;
-    final byResource = refusesOverlapsByResource;
     final overlapRule = this.overlapRule;
-    // Whether a slot meeting a day [booked] has not read is not free: where
-    // the overlap rule names a range for the create, its own times, as the
-    // booking path refuses a range over an unread day.
-    final guarded =
-        booked != null &&
-        overlapRule != null &&
-        overlapRuleReads<T>(overlapRule, created);
     // The first slot whose sharing entries the policy all allows, which the
     // scan holds while it looks on for a slot no entry shares.
     ({DateTime start, DateTime end})? held;
@@ -808,10 +785,6 @@ final class CalendarEditRules<T> {
       return false;
     }
 
-    bool blocksBooked(CalendarEntry<T> other) {
-      return entryBooksAny(other, created) && blocks(other);
-    }
-
     final free = firstReadableSlot(
       start.day,
       math.max(math.max(from ?? hours.start, hours.start), floor),
@@ -823,30 +796,21 @@ final class CalendarEditRules<T> {
       secondPass: secondPass,
       lastStart: walkLastStart,
       isFree: (start, end) {
-        if (noticeFloor != null && start.isBefore(noticeFloor)) {
-          return false;
-        }
-        if (windows != null && !_startsIn(windows, start)) {
+        if (!slotWalk.admitsStart(start, end) ||
+            slotWalk.unreadAt(start, end)) {
           return false;
         }
         slotStart = start;
         slotEnd = end;
         candidate = null;
         sharesAllowed = false;
-        final blocked =
-            (guarded && unreadDaysOf(booked, start, end) != null) ||
-            (!byResource
-                ? clearOf.any(blocks)
-                : booked != null
-                ? created.isNotEmpty &&
-                      booked.visitBooked(created, start, end, blocks)
-                : clearOf.any(blocksBooked));
-        if (blocked) {
+        if (slotWalk.blocked(start, end, blocks)) {
           return false;
         }
         if (admits != null && !admits(start, end)) {
           return false;
         }
+        final ruleReader = slotWalk.ruleReader;
         if (ruleReader != null &&
             !bookingRulesAdmit<T>(
               null,
@@ -855,6 +819,7 @@ final class CalendarEditRules<T> {
               ruleReader,
               now!,
               excluded,
+              walk: slotWalk,
             )) {
           return false;
         }
@@ -982,12 +947,12 @@ final class CalendarEditRules<T> {
         other.policy == policy &&
         other.hours == hours &&
         other.slotMinutes == slotMinutes &&
-        other._withoutBookingWindows == _withoutBookingWindows;
+        other._pastRollingHorizon == _pastRollingHorizon;
   }
 
   @override
   int get hashCode {
-    return Object.hash(policy, hours, slotMinutes, _withoutBookingWindows);
+    return Object.hash(policy, hours, slotMinutes, _pastRollingHorizon);
   }
 
   @override
@@ -999,19 +964,24 @@ final class CalendarEditRules<T> {
 /// Whether neither [overlapRule], where given, nor a rule of [others]
 /// refuses the timed change or create [candidate] at [now], reading through
 /// [reader] less the entry [excludedId] names: the booking path
-/// [CalendarEditRules.admitsBooking] and [CalendarEditRules.firstSlot]
-/// take. It asks [overlapRule] first, then [others] in order, up to the
+/// [CalendarEditRules.admitsBooking] takes, and the one
+/// [CalendarEditRules.firstSlot] and the slot search take with their
+/// [walk]. It asks [overlapRule] first, then [others] in order, up to the
 /// first that refuses, each as [bookingRuleAnswerOf] does, and with no
-/// rules answers true, reading nothing. A rule that throws throws out of
-/// it.
+/// rules answers true, reading nothing. Given [walk], whose rules are
+/// [others], it asks the rule at each index with the walk's stand-in for
+/// its `answerOf` ([SlotWalk.answeringOf]). A rule that throws throws out
+/// of it.
 bool bookingRulesAdmit<T>(
   CalendarOverlapRule<T>? overlapRule,
   List<CalendarBookingRule<T>> others,
   CalendarOverlapCandidate<T> candidate,
   CalendarBookingReader<T> reader,
   CalendarNow now,
-  String? excludedId,
-) {
+  String? excludedId, {
+  SlotWalk<T>? walk,
+}) {
+  assert(walk == null || identical(walk.rules, others));
   if (overlapRule == null && others.isEmpty) {
     return true;
   }
@@ -1022,8 +992,14 @@ bool bookingRulesAdmit<T>(
       return false;
     }
   }
-  for (final rule in others) {
-    final answer = bookingRuleAnswerOf<T>(rule, ask, reader, excludedId);
+  for (var index = 0; index < others.length; index++) {
+    final answer = bookingRuleAnswerOf<T>(
+      others[index],
+      ask,
+      reader,
+      excludedId,
+      answering: walk?.answeringOf(index),
+    );
     if (answer != null && answer.refuses) {
       return false;
     }
@@ -1111,54 +1087,90 @@ CalendarBookingAnswer bookingRulesAnswerOf<T>(
 /// that answer, of the entries booked over the range
 /// ([CalendarBookedEntries]) on the candidate's resources the range names,
 /// or on all of them where it names none, or of every entry over it where
-/// it reads every entry.
+/// it reads every entry. Given [answering], it asks that in place of the
+/// rule's `answerOf`, once the range's days are read.
+///
+/// Where [report] is true, the report form the schedule check asks of the
+/// overlap rule, a range over an unread day answers that refusal and then
+/// the refusals and warnings `answerOf` answers of the entries [reader]
+/// holds over the range; where every day is read the two forms answer
+/// alike.
 CalendarBookingAnswer? bookingRuleAnswerOf<T>(
   CalendarBookingRule<T> rule,
   CalendarBookingAsk<T> ask,
   CalendarBookingReader<T> reader,
-  String? excludedId,
-) {
+  String? excludedId, {
+  CalendarBookingAnswer Function(
+    CalendarBookingAsk<T> ask,
+    CalendarBookedEntries<T> booked,
+  )?
+  answering,
+  bool report = false,
+}) {
   final range = rule.rangeOf(ask);
   if (range == null) {
     return null;
   }
   final unread = unreadDaysOf(reader, range.start, range.end);
-  if (unread != null) {
+  if (unread != null && !report) {
     return CalendarBookingAnswer(
       refusals: <CalendarScheduleProblem>[
         CalendarScheduleUnreadDays(unread.first, unread.last),
       ],
     );
   }
-  return rule.answerOf(
-    ask,
-    CalendarBookedEntries<T>(
-      reader,
-      range,
-      resources: _resourcesToRead(ask.candidate.resources, range.resources),
-      excludedId: excludedId,
+  final booked = CalendarBookedEntries<T>(
+    reader,
+    range,
+    resources: bookedResourcesOf(ask.candidate.resources, range.resources),
+    excludedId: excludedId,
+  );
+  final answer = answering == null
+      ? rule.answerOf(ask, booked)
+      : answering(ask, booked);
+  if (unread == null) {
+    return answer;
+  }
+  return CalendarBookingAnswer(
+    refusals: List<CalendarScheduleProblem>.unmodifiable(
+      <CalendarScheduleProblem>[
+        CalendarScheduleUnreadDays(unread.first, unread.last),
+        ...answer.refusals,
+      ],
     ),
+    warnings: answer.warnings,
   );
 }
 
-/// The resources a rule's range reads: [booked], the candidate's, where
-/// the range names none ([named] null); [named] where the candidate books
-/// each of them; and otherwise a set of those of [named] the candidate
-/// books, built only then.
-Set<CalendarResource> _resourcesToRead(
-  Set<CalendarResource> booked,
-  Set<CalendarResource>? named,
-) {
-  if (named == null) {
-    return booked;
-  }
-  if (booked.containsAll(named)) {
-    return named;
-  }
-  return <CalendarResource>{
-    for (final resource in named)
-      if (booked.contains(resource)) resource,
-  };
+/// The walk of [day], a day start on its clock, under [rules]: of their
+/// [CalendarEditRules.overlapRule], [CalendarEditRules.otherBookingRules]
+/// and [CalendarEditRules.refusesOverlapsByResource], for a create booking
+/// [resources], none where it is null, or a change of [changing], testing
+/// [clearOf] or reading through [booked], told [now], the entry
+/// [changing]'s id or else [excludedId] names left out. Through it
+/// [CalendarEditRules.firstSlot] and the slot search make every walk.
+SlotWalk<T> slotWalkOf<T>(
+  CalendarEditRules<T> rules,
+  DateTime day, {
+  Iterable<CalendarEntry<T>> clearOf = const <Never>[],
+  Set<CalendarResource>? resources,
+  CalendarBookingReader<T>? booked,
+  CalendarNow? now,
+  CalendarEntry<T>? changing,
+  String? excludedId,
+}) {
+  return SlotWalk<T>(
+    day: day,
+    resources: resources ?? const <CalendarResource>{},
+    clearOf: clearOf,
+    booked: booked,
+    now: now,
+    overlapRule: rules.overlapRule,
+    rules: rules.otherBookingRules,
+    byResource: rules.refusesOverlapsByResource,
+    changing: changing,
+    excludedId: changing?.id ?? excludedId,
+  );
 }
 
 /// The first slot [rules] give from [start] alone, as
@@ -1175,6 +1187,11 @@ Set<CalendarResource> _resourcesToRead(
 /// shares in the order of their starts, the walks together testing each
 /// start once.
 ///
+/// Given [walk], a walk of [start]'s day made of the same arguments
+/// ([slotWalkOf]), it tests its slots through that walk, which keeps its
+/// one read and its limits across the calls that hand it, each starting
+/// past the last slot the one before answered.
+///
 /// Throws the [ArgumentError] [CalendarEditRules.firstSlot] throws for an
 /// [elapsedMinutes] under 1, in every build.
 ({DateTime start, DateTime end})? firstSlotStartingBy<T>(
@@ -1187,6 +1204,7 @@ Set<CalendarResource> _resourcesToRead(
   Set<CalendarResource>? resources,
   CalendarBookingReader<T>? booked,
   CalendarNow? now,
+  SlotWalk<T>? walk,
 }) {
   return rules._firstSlot(
     start,
@@ -1198,60 +1216,24 @@ Set<CalendarResource> _resourcesToRead(
     now: now,
     lastStart: lastStart,
     takesShared: false,
+    walk: walk,
   );
 }
 
-/// Whether a start on [day] lies in one of [windows], the whole day where
-/// they are null, no earlier than [floor] and no later than [last], each
-/// where given.
-bool _leavesAStart(
-  DateTime day,
-  List<({DateTime start, DateTime end})>? windows,
-  DateTime? floor,
-  DateTime? last,
-) {
-  if (windows == null && floor == null && last == null) {
-    return true;
-  }
-  for (final window
-      in windows ??
-          <({DateTime start, DateTime end})>[
-            (start: day, end: CalendarDates.addDays(day, 1)),
-          ]) {
-    final from = floor != null && floor.isAfter(window.start)
-        ? floor
-        : window.start;
-    if (from.isBefore(window.end) && (last == null || !from.isAfter(last))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/// Whether [start] lies in one of [windows], each from its start to its
-/// end, end exclusive.
-bool _startsIn(List<({DateTime start, DateTime end})> windows, DateTime start) {
-  for (final window in windows) {
-    if (!start.isBefore(window.start) && start.isBefore(window.end)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/// [rules] less the `CalendarBookingWindowRule`s of their
-/// [CalendarEditRules.bookingRules], the rules a caching store's series
-/// check asks of an occurrence past its series source's rolling booking
-/// horizon: [rules] itself where none of them is one, and otherwise rules
-/// of [rules]' policy, hours and slots, with the day limit, the answers
-/// on overlaps and the [CalendarEditRules.overlapRule] [rules] read,
-/// holding their other booking rules in order. A window refuses only
-/// through its range hook, which those booking rules surface, so these
-/// rules ask the policy every other question as [rules] do; they equal no
-/// rules the constructor makes.
-CalendarEditRules<T> rulesWithoutBookingWindows<T>(CalendarEditRules<T> rules) {
-  if (!rules.otherBookingRules.any((rule) {
-    return rule is CalendarBookingWindowRule<T>;
+/// [rules] less the booking rules of their
+/// [CalendarEditRules.otherBookingRules] answering
+/// [CalendarBookingRule.appliesPastRollingHorizon] false, such as a
+/// `CalendarBookingWindowRule`, the rules a caching store's series check
+/// asks of an occurrence past its series source's rolling booking horizon:
+/// [rules] itself where none answers false, and otherwise rules of
+/// [rules]' policy, hours and slots, with the day limit, the answers on
+/// overlaps and the [CalendarEditRules.overlapRule] [rules] read, holding
+/// their other booking rules in order. Only those booking rules' answers
+/// are left out: these rules ask the policy every other question as
+/// [rules] do, and they equal no rules the constructor makes.
+CalendarEditRules<T> rulesPastRollingHorizon<T>(CalendarEditRules<T> rules) {
+  if (rules.otherBookingRules.every((rule) {
+    return rule.appliesPastRollingHorizon;
   })) {
     return rules;
   }
@@ -1266,10 +1248,10 @@ CalendarEditRules<T> rulesWithoutBookingWindows<T>(CalendarEditRules<T> rules) {
       overlapRule: rules.overlapRule,
       others: List<CalendarBookingRule<T>>.unmodifiable(
         rules.otherBookingRules.where((rule) {
-          return rule is! CalendarBookingWindowRule<T>;
+          return rule.appliesPastRollingHorizon;
         }),
       ),
     ),
-    withoutBookingWindows: true,
+    pastRollingHorizon: true,
   );
 }

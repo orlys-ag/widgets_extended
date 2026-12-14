@@ -73,8 +73,12 @@ final class CalendarSeriesRules<T> {
 
   /// The days, from the later of today and the first occurrence the write
   /// changes, whose occurrences the write's check asks; the first such
-  /// occurrence and the first a booking window's horizon refuses are asked
-  /// wherever they lie.
+  /// occurrence is asked wherever it lies, and so is the first starting
+  /// after the booking rules' last start: the earliest, over each
+  /// `CalendarStartLimits.notAfter` their
+  /// `CalendarBookingRule.startLimitsOf` answers asked of no day, of the
+  /// last instant before that `notAfter`'s clock first reads the day after
+  /// the one it reads at it.
   final int horizonDays;
 
   @override

@@ -48,61 +48,46 @@ CalendarBookingRange _ownTimesOf<T>(CalendarOverlapCandidate<T> candidate) {
   );
 }
 
-/// The instant ranges of [day], to the next day's start, in which every
-/// [CalendarAvailabilityRule] of [rules] admits the start of a create
-/// booking [resources]: each such rule's calendar availability and the one
-/// it gives each of [resources], intersected, in order and disjoint; null
-/// where no such rule limits the create. A start outside them is one an
-/// asked availability does not hold, so such a rule refuses every create
-/// from it, whatever its end.
-///
-/// For a rule whose [CalendarAvailabilityRule.fromReader] is true, the
-/// ranges are also intersected, within each stretch [reader] visits over
-/// the day (`CalendarBookingReader.visitAvailability`), with the calendar
-/// availability that stretch holds and the one it holds for each of
-/// [resources], and keep no instant of a stretch whose availability
-/// [reader] does not know, from which the rule refuses every create; the
-/// instants no stretch covers are left as they were. Ranges that meet at a
-/// stretch's bound are joined, so each range is maximal, as
-/// [CalendarAvailability.rangesOn]'s are. With no [reader], or for a rule
-/// whose `fromReader` is false, no reader is read.
-List<({DateTime start, DateTime end})>? availabilityWindowsOf<T>(
-  Iterable<CalendarBookingRule<T>> rules,
+/// The instant ranges of [day], to [dayEnd], the next day's start, in
+/// which [rule] admits the start of a create booking [resources], in order
+/// and disjoint: its calendar availability and the one it gives each of
+/// [resources], intersected, and where its
+/// [CalendarAvailabilityRule.fromReader] is true and [reader] is given,
+/// limited by the availability [reader] holds over the day
+/// ([_readerWindows]); null where nothing limits the create. A start
+/// outside them is one an asked availability does not hold, so [rule]
+/// refuses every create from it, whatever its end.
+List<({DateTime start, DateTime end})>? _availabilityWindowsOf<T>(
+  CalendarAvailabilityRule<T> rule,
   Set<CalendarResource> resources,
-  DateTime day, {
+  DateTime day,
+  DateTime dayEnd,
   CalendarBookingReader<T>? reader,
-}) {
-  List<({DateTime start, DateTime end})>? windows;
-  final dayEnd = CalendarDates.addDays(day, 1);
-  List<({DateTime start, DateTime end})> wholeDay() {
-    return <({DateTime start, DateTime end})>[(start: day, end: dayEnd)];
-  }
-
-  List<({DateTime start, DateTime end})> limited(
+) {
+  List<({DateTime start, DateTime end})>? limited;
+  List<({DateTime start, DateTime end})> limitedBy(
     CalendarAvailability availability,
   ) {
-    return _intersected(windows ?? wholeDay(), availability.rangesOn(day));
+    return _intersected(
+      limited ?? <({DateTime start, DateTime end})>[(start: day, end: dayEnd)],
+      availability.rangesOn(day),
+    );
   }
 
-  for (final rule in rules) {
-    if (rule is! CalendarAvailabilityRule<T>) {
-      continue;
-    }
-    final calendar = rule.calendar;
-    if (calendar != null) {
-      windows = limited(calendar);
-    }
-    for (final resource in resources) {
-      final own = rule.resources[resource];
-      if (own != null) {
-        windows = limited(own);
-      }
-    }
-    if (rule.fromReader && reader != null) {
-      windows = _readerWindows(windows, reader, resources, day, dayEnd);
+  final calendar = rule.calendar;
+  if (calendar != null) {
+    limited = limitedBy(calendar);
+  }
+  for (final resource in resources) {
+    final own = rule.resources[resource];
+    if (own != null) {
+      limited = limitedBy(own);
     }
   }
-  return windows;
+  if (rule.fromReader && reader != null) {
+    limited = _readerWindows(limited, reader, resources, day, dayEnd);
+  }
+  return limited;
 }
 
 /// [windows], the ranges of [day] to [dayEnd] so far, or null where nothing
@@ -205,55 +190,83 @@ List<({DateTime start, DateTime end})> _intersected(
   return both;
 }
 
-/// The bounds the [CalendarBookingWindowRule]s of [rules] put on the start
-/// of a create booking [resources] at [now]: the latest floor a window's
-/// notice gives one of [resources], and the last start the earliest of
-/// their horizons admits, the last instant of its last day, on the clock
-/// of the zone a window names or else on [now]'s, read on [now]'s clock;
-/// each null where no window gives one. Such a rule refuses every create
-/// starting before that floor or after that last start.
-({DateTime? noticeFloor, DateTime? lastStart}) bookingWindowBoundsOf<T>(
-  Iterable<CalendarBookingRule<T>> rules,
+/// The limits [rule] puts on the starts of a create booking [resources] at
+/// [now], of [day] or, where it is null, of no day: the latest floor the
+/// notice of one of [resources]' windows gives, and the earliest of the
+/// bounds their horizons give ([_horizonBoundOf]), the first in
+/// [resources]' order where two give one instant, held on the clock of the
+/// window giving it; each null where no window gives one.
+({DateTime? notBefore, DateTime? notAfter}) _windowLimitsOf<T>(
+  CalendarBookingWindowRule<T> rule,
   Set<CalendarResource> resources,
   CalendarNow now,
+  DateTime? day,
 ) {
-  DateTime? noticeFloor;
-  DateTime? lastStart;
-  for (final rule in rules) {
-    if (rule is! CalendarBookingWindowRule<T>) {
+  DateTime? notBefore;
+  DateTime? notAfter;
+  for (final resource in resources) {
+    final window = rule.resources[resource];
+    if (window == null) {
       continue;
     }
-    for (final resource in resources) {
-      final window = rule.resources[resource];
-      if (window == null) {
-        continue;
-      }
-      final floor = now.time.add(window.notice);
-      if (noticeFloor == null || floor.isAfter(noticeFloor)) {
-        noticeFloor = floor;
-      }
-      final horizon = window.horizonDays;
-      if (horizon != null) {
-        final zone = window.zone;
-        final last = zone == null
-            ? CalendarDates.addDays(
-                now.today,
-                horizon + 1,
-              ).subtract(const Duration(microseconds: 1))
-            : CalendarDates.inZone(
-                CalendarDates.dateOfDayNumber(
-                  _todayOnZone(now, zone) + horizon + 1,
-                  zone: zone,
-                ).subtract(const Duration(microseconds: 1)),
-                zone: zoneOf(now.time),
-              );
-        if (lastStart == null || last.isBefore(lastStart)) {
-          lastStart = last;
-        }
+    final floor = now.time.add(window.notice);
+    if (notBefore == null || floor.isAfter(notBefore)) {
+      notBefore = floor;
+    }
+    final horizon = window.horizonDays;
+    if (horizon != null) {
+      final bound = _horizonBoundOf(window.zone, horizon, now, day);
+      if (notAfter == null || bound.isBefore(notAfter)) {
+        notAfter = bound;
       }
     }
   }
-  return (noticeFloor: noticeFloor, lastStart: lastStart);
+  return (notBefore: notBefore, notAfter: notAfter);
+}
+
+/// The last start a window of [horizon] days, counted on [zone]'s clock or
+/// with no [zone] on `CalendarNow.time`'s, admits of a create of [day], or
+/// where it is null of any day, at [now], held on that clock. With H that
+/// clock's last day the horizon holds and L the instant before that clock
+/// first reads the day after H: L for no [day], and for a [day] of that
+/// clock past H, every start of which lies on a day past H; and for any
+/// other [day] the last instant that clock reads a day up to H, which is L
+/// but where the clock goes back across midnight at H's end, so that the
+/// second pass of H's repeated stretch
+/// ([CalendarDates.repeatedStretchOf]) starts at or after the day after
+/// H's start, where it is the end of that pass less a microsecond: a start
+/// of another clock's day, or of H, may lie in that pass, which reads H.
+DateTime _horizonBoundOf(
+  Location? zone,
+  int horizon,
+  CalendarNow now,
+  DateTime? day,
+) {
+  final int last;
+  final DateTime lastDay;
+  final DateTime after;
+  if (zone == null) {
+    last = CalendarDates.dayNumber(now.today) + horizon;
+    lastDay = CalendarDates.addDays(now.today, horizon);
+    after = CalendarDates.addDays(now.today, horizon + 1);
+  } else {
+    last = _todayOnZone(now, zone) + horizon;
+    lastDay = CalendarDates.dateOfDayNumber(last, zone: zone);
+    after = CalendarDates.dateOfDayNumber(last + 1, zone: zone);
+  }
+  final bound = after.subtract(const Duration(microseconds: 1));
+  if (day == null ||
+      (zoneOf(day, "day") == (zone ?? zoneOf(now.time)) &&
+          CalendarDates.dayNumber(day) > last)) {
+    return bound;
+  }
+  final back = CalendarDates.clockGoesBackOn(lastDay);
+  if (back == null || back.isBefore(after)) {
+    return bound;
+  }
+  return back
+      .add(CalendarDates.repeatedStretchOf(lastDay))
+      .subtract(const Duration(microseconds: 1));
 }
 
 /// A rule that limits bookings to availability: each resource [resources]
@@ -288,9 +301,11 @@ List<({DateTime start, DateTime end})> _intersected(
 /// rule reads no reader.
 ///
 /// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
-/// whose start it refuses. On a day it leaves a create no slot, such as a resource's
-/// day off, `CalendarEditRules.createSlotOn` gives its fallback, the hours'
-/// first slot from the earliest start, which asks no rule, as it does
+/// its start limits ([startLimitsOf]) name, one meeting an instant of the
+/// day its availabilities leave out. On a day they leave a create no slot,
+/// such as a resource's day off, `CalendarEditRules.createSlotOn` gives its
+/// fallback, the hours' first slot from the earliest start, which asks no
+/// rule, as it does
 /// wherever the booking rules admit no slot: a create there takes a time
 /// this rule refuses, which `CalendarScheduleCheck` reports.
 ///
@@ -483,6 +498,48 @@ final class CalendarAvailabilityRule<T> extends CalendarBookingRule<T> {
     );
   }
 
+  /// For a create of [CalendarStartAsk.day] asked with no
+  /// [CalendarStartAsk.refused], as [CalendarStartLimits.closed] with no
+  /// bound, the stretches of that day's own instants, from its start to the
+  /// next day's, outside every instant the asked availabilities leave a
+  /// create of [CalendarStartAsk.resources]: [calendar]'s, each asked
+  /// resource's, and where [fromReader] is true those the ask's reader
+  /// holds over the day, a stretch whose availability the reader does not
+  /// know left to none, as [answerOf] refuses a change meeting an instant
+  /// they do not hold. Null where none of them limits the create, for a
+  /// change, for an ask after a refusal, and for an ask of no day, which
+  /// reads no availability.
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    final day = ask.day;
+    if (day == null || ask.entry != null || ask.refused != null) {
+      return null;
+    }
+    final dayEnd = CalendarDates.addDays(day, 1);
+    final windows = _availabilityWindowsOf(
+      this,
+      ask.resources,
+      day,
+      dayEnd,
+      ask.reader,
+    );
+    if (windows == null) {
+      return null;
+    }
+    final closed = <({DateTime start, DateTime end})>[];
+    var from = day;
+    for (final window in windows) {
+      if (from.isBefore(window.start)) {
+        closed.add((start: from, end: window.start));
+      }
+      from = window.end;
+    }
+    if (from.isBefore(dayEnd)) {
+      closed.add((start: from, end: dayEnd));
+    }
+    return CalendarStartLimits(closed: closed);
+  }
+
   @override
   bool operator ==(Object other) {
     return other.runtimeType == runtimeType &&
@@ -614,7 +671,8 @@ int _todayOnZone(CalendarNow now, Location zone) {
 /// `CalendarScheduleUnreadDays` and [answerOf] visits no entry.
 ///
 /// `CalendarEditRules.firstSlot` passes over, unasked, each slot of a create
-/// whose start it refuses, and `CalendarEditRules.createSlotOn` gives its
+/// its start limits ([startLimitsOf]) name, one starting before a notice's
+/// floor or past a horizon, and `CalendarEditRules.createSlotOn` gives its
 /// fallback on a day within a resource's notice or past its horizon, as
 /// [CalendarAvailabilityRule] states.
 ///
@@ -716,6 +774,47 @@ final class CalendarBookingWindowRule<T> extends CalendarBookingRule<T> {
     return CalendarBookingAnswer(
       refusals: List<CalendarScheduleProblem>.unmodifiable(found),
     );
+  }
+
+  /// For a create asked with no [CalendarStartAsk.refused], of a day or of
+  /// none: as [CalendarStartLimits.notBefore], the latest floor the notice
+  /// of one of [CalendarStartAsk.resources]' windows gives, as [answerOf]
+  /// refuses a start before it; and as [CalendarStartLimits.notAfter], the
+  /// earliest of the bounds their horizons give, the first in the asked
+  /// resources' order where two give one instant, each computed and held
+  /// on the clock its window counts its days on
+  /// ([CalendarBookingWindow.zone]): with H that clock's last day the
+  /// horizon holds, the last start it admits, the instant before that
+  /// clock first reads the day after H, for an ask of no day and for an
+  /// ask of a day of that clock past H; and for any other ask the last
+  /// instant that clock reads a day up to H, which is that last start but
+  /// where the clock goes back across midnight at H's end, reading H again
+  /// after the next day's start. So each names only starts [answerOf]
+  /// refuses, on a day past H. Null where no asked resource has a window,
+  /// for a change, and for an ask after a refusal.
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<T> ask) {
+    if (ask.entry != null || ask.refused != null) {
+      return null;
+    }
+    final limits = _windowLimitsOf(this, ask.resources, ask.now, ask.day);
+    if (limits.notBefore == null && limits.notAfter == null) {
+      return null;
+    }
+    return CalendarStartLimits(
+      notBefore: limits.notBefore,
+      notAfter: limits.notAfter,
+    );
+  }
+
+  /// False: a series source with a rolling horizon
+  /// (`CalendarZonedSeriesSource.rollingHorizonDays`) books each occurrence
+  /// as it comes within that horizon, so it applies the windows there
+  /// itself, and a caching store's series check asks this rule of no
+  /// occurrence starting after it.
+  @override
+  bool get appliesPastRollingHorizon {
+    return false;
   }
 
   @override

@@ -773,8 +773,10 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// flight that fills them, and checks every other day, a changed one
 /// included, over the store's copy. Where the source declares a rolling
 /// booking horizon ([CalendarZonedSeriesSource.rollingHorizonDays]), the
-/// check asks no booking window of an occurrence starting past it. It then
-/// sends one
+/// check asks no booking rule answering
+/// `CalendarBookingRule.appliesPastRollingHorizon` false, a booking window
+/// among them, of an occurrence starting past it, and every other rule as
+/// of any occurrence. It then sends one
 /// [CalendarZonedSeriesSource.writeSeries] of what the edit stores, a
 /// series it adds naming no id, and decides the answer per series as a
 /// write's answer is decided per entry: a series a change announced or a
@@ -950,10 +952,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   ///
   /// Where [dataSource] declares a rolling booking horizon
   /// ([CalendarZonedSeriesSource.rollingHorizonDays]), which the store
-  /// reads once, here, its series writes' check asks no
-  /// `CalendarBookingWindowRule` of an occurrence starting on the store's
-  /// clock after that many days past the check's today, and every other
-  /// rule as of any occurrence.
+  /// reads once, here, its series writes' check asks no booking rule
+  /// answering `CalendarBookingRule.appliesPastRollingHorizon` false, a
+  /// `CalendarBookingWindowRule` among them, of an occurrence starting on
+  /// the store's clock after that many days past the check's today, and
+  /// every other rule as of any occurrence.
   ///
   /// Throws an [ArgumentError], in every build, naming `dataSource` for a
   /// [dataSource] that is also a [CalendarDataSource] or a
@@ -1027,9 +1030,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// The series source's rolling booking horizon, read once at
   /// construction: past that many days after today the series writes'
-  /// check asks no booking window. Null over a source that books every
-  /// occurrence when a series is stored, and over one that answers no
-  /// series.
+  /// check asks no booking rule answering
+  /// `CalendarBookingRule.appliesPastRollingHorizon` false, a booking window
+  /// among them, and every other rule as of any occurrence. Null over a
+  /// source that books every occurrence when a series is stored, and over
+  /// one that answers no series.
   final int? _rollingHorizonDays;
 
   /// The subscription to the changes the source announces, if any.

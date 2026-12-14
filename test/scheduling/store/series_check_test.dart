@@ -55,6 +55,52 @@ List<String> mondaysWith(DateTime first, DateTime last, String problem) {
   ];
 }
 
+/// A rule of the test's own admitting a create only up to [last]'s civil
+/// day on [last]'s clock: it refuses with [CalendarScheduleRefused] a
+/// create starting on a later day of that clock, its range being the
+/// candidate's own times over no resource, and its start limits answer,
+/// for a create asked of no day, [last] as `notAfter`, an instant of that
+/// last admitted day.
+final class LastDay extends CalendarBookingRule<String> {
+  const LastDay(this.last);
+
+  /// An instant of the last admitted day, on the clock the rule counts its
+  /// days on.
+  final tz.TZDateTime last;
+
+  @override
+  CalendarBookingRange? rangeOf(CalendarBookingAsk<String> ask) {
+    return CalendarBookingRange(
+      start: ask.candidate.start,
+      end: ask.candidate.end,
+      resources: const <CalendarResource>{},
+    );
+  }
+
+  @override
+  CalendarBookingAnswer answerOf(
+    CalendarBookingAsk<String> ask,
+    CalendarBookedEntries<String> booked,
+  ) {
+    final start = tz.TZDateTime.from(ask.candidate.start, last.location);
+    if (ask.candidate.entry != null ||
+        CalendarDates.dayNumber(start) <= CalendarDates.dayNumber(last)) {
+      return CalendarBookingAnswer.admitted;
+    }
+    return const CalendarBookingAnswer(
+      refusals: <CalendarScheduleProblem>[CalendarScheduleRefused()],
+    );
+  }
+
+  @override
+  CalendarStartLimits? startLimitsOf(CalendarStartAsk<String> ask) {
+    if (ask.day != null || ask.entry != null) {
+      return null;
+    }
+    return CalendarStartLimits(notAfter: last);
+  }
+}
+
 void main() {
   setUpAll(ensureZones);
 
@@ -470,6 +516,60 @@ void main() {
     await store.createSeries(
       weekly(first: ny(2026, 12, 14, 9)),
       rulesOf(EveryEntryRule(), horizonDays: 7),
+    );
+  });
+
+  test("SK11 past the horizon the first occurrence asked is the first past "
+      "the booking rules' last start, each rule's bound read by its civil "
+      "day on its own clock before the earliest is taken", () async {
+    final tokyo = tz.getLocation("Asia/Tokyo");
+    final lastDay = LastDay(tz.TZDateTime(newYork, 2027, 4, 12));
+    final rules = rulesOf(lastDay, horizonDays: 90);
+    // Setup sanity: the rule admits its last day's occurrence and refuses
+    // the next.
+    List<CalendarScheduleProblem> refusalsAt(DateTime start) {
+      return rules.editRules
+          .bookingAnswerOf(
+            CalendarOverlapCandidate<String>(
+              start: start,
+              end: start.add(const Duration(hours: 1)),
+              resources: <CalendarResource>{stylistA},
+            ),
+            storeOf(),
+            rules.now,
+          )
+          .refusals;
+    }
+
+    expect(refusalsAt(ny(2027, 4, 12, 9)), isEmpty);
+    expect(refusalsAt(ny(2027, 4, 19, 9)), const <CalendarScheduleProblem>[
+      CalendarScheduleRefused(),
+    ]);
+    await expectLater(
+      storeOf().createSeries(weekly(), rules),
+      refusing(<String>["2027-04-19 CalendarScheduleRefused"]),
+    );
+
+    // Two rules on different clocks: New York's from 2027-04-12 00:00
+    // there, 04:00Z, and Tokyo's from 2027-04-12 23:00 there, 14:00Z, a
+    // later instant on an earlier day's end, Tokyo's 2027-04-13 00:00,
+    // 15:00Z. Read by its day, Tokyo's bound is the earlier, so the first
+    // occurrence asked past it is 2027-04-12 12:00 New York, 16:00Z, which
+    // Tokyo's clock reads as 2027-04-13.
+    final tokyoDay = LastDay(tz.TZDateTime(tokyo, 2027, 4, 12, 23));
+    expect(tz.TZDateTime.from(ny(2027, 4, 12, 12), tokyo).day, 13);
+    await expectLater(
+      storeOf().createSeries(
+        weekly(hour: 12),
+        rulesOf(
+          CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+            lastDay,
+            tokyoDay,
+          ]),
+          horizonDays: 90,
+        ),
+      ),
+      refusing(<String>["2027-04-12 CalendarScheduleRefused"]),
     );
   });
 }
