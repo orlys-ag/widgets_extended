@@ -66,10 +66,20 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   with what the source stored, or fails to its caller; a failed move,
   resize or delete shows the stored entry again.
 - **Series writes.** `createSeries`, `updateOccurrences` and
-  `deleteOccurrences` fail with an `UnsupportedError` by default, and the
-  in-memory store overrides them, its `createSeries` holding a series
-  naming no zone as its constructor does, as does the caching store over a
-  series source. `updateOccurrences` takes a
+  `deleteOccurrences` fail with an `UnsupportedError` by default. A store
+  that commits within the call, the in-memory store or a host's own, mixes
+  in `CalendarSeriesTemplate`, whose writes run within the call the
+  pipeline every store shares (the rules' clock, the taken id or the
+  live occurrence, the whole-series lock, the edit), then the store's
+  check of the edit (`seriesEditChecks`, by default the check over the
+  store's own reads, each day read where its `isRead` says so), then its
+  synchronous `commitSeriesEdit` of the checked `CalendarSeriesEdit`, so a
+  refused write commits nothing and no write plans before the one before
+  it has committed; its `createSeries` holds a series naming no zone as
+  naming the store's. The caching store over a series source runs the
+  same pipeline from its write coordinator, at the call and after every
+  wait, with its own refusal of a write in flight. `updateOccurrences`
+  takes a
   `CalendarOccurrenceEdit`, the edited occurrence's entry with its scope
   and an optional rule and ending, and changes each field in which the
   entry differs from the occurrence shown; `deleteOccurrences` takes a
@@ -109,9 +119,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   while warnings
   come in `CalendarSeriesWrite.warnings`. A write completes with a
   `CalendarSeriesWrite` of each series it stores, changes or ends, and in
-  its `removed` each series it removes whole, as held before it. The
-  in-memory store gives a series it adds the next `series-<n>` that no
-  held series has and no held entry's id names as an occurrence's.
+  its `removed` each series it removes whole, as held before it. A store
+  on the template gives a series it adds the next `series-<n>` that no
+  held series has and no held entry's id names as an occurrence's, and an
+  entry it detaches the next `entry-<n>` no held entry has, each counting
+  up across the store's life, and a refused write takes no number.
 - **Freshness.** `invalidate` and `refresh` take entries to have changed at
   their source, so the store answers those days anew.
 - **The caching store** reads through a data source by days, a

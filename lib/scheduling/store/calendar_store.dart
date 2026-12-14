@@ -18,6 +18,7 @@ import '../policy/edit_policy.dart';
 import '../policy/edit_rules.dart';
 import 'calendar_conflict_report.dart';
 import 'calendar_series_write.dart';
+import 'series_edits.dart';
 
 /// The days the walks of a [CalendarEntryIndex] over a span of days have
 /// looked at, in a debug build: each day of the span, where a walk steps
@@ -2087,6 +2088,27 @@ final class _Filed<T> {
     }
     return false;
   }
+}
+
+/// The live occurrence [id] names in [store], as its reads hold it: the
+/// series [CalendarStore.storedSeries] answers for the key's series id
+/// and the occurrence [CalendarStore.storedEntry] answers for [id]; null
+/// where [id] names no occurrence's key, the store holds no series of its
+/// id, or no live occurrence of it.
+SeriesOccurrence<T>? heldOccurrenceOf<T>(CalendarStore<T> store, String id) {
+  final key = occurrenceKeyOfId(id);
+  if (key == null) {
+    return null;
+  }
+  final series = store.storedSeries(key.seriesId);
+  if (series == null) {
+    return null;
+  }
+  final shown = store.storedEntry(id);
+  if (shown == null) {
+    return null;
+  }
+  return (series: series, key: key, shown: shown);
 }
 
 /// Throws an [ArgumentError] naming `last` where [last]'s day comes before

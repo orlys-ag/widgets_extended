@@ -8,12 +8,11 @@ import '../entries/calendar_entry.dart';
 import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
-import '../policy/schedule_problem.dart';
+import 'calendar_series_template.dart';
 import 'calendar_series_write.dart';
 import 'calendar_store.dart';
 import 'series_check.dart';
 import 'series_edits.dart';
-import 'series_writes.dart';
 
 /// Receives each change of an entry a [MemoryCalendarStore] holds as an
 /// entry: the [old] entry and the new [entry], [old] null for a create and
@@ -84,7 +83,8 @@ void noteSeriesLookup() {
 /// availability, so its [visitAvailability] visits nothing; a host on
 /// in-memory entries gives an availability rule its availability as
 /// values.
-base class MemoryCalendarStore<T> extends CalendarStore<T> {
+base class MemoryCalendarStore<T> extends CalendarStore<T>
+    with CalendarSeriesTemplate<T> {
   /// A store holding [entries] and [series], each with an id no other of
   /// its kind has, each entry taken to the store's zone where it has one,
   /// and each series naming no zone held as naming the store's zone where
@@ -149,14 +149,6 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
   /// For each held series' id, the ids of its occurrences [_occurrences]
   /// holds.
   final Map<String, Set<String>> _filedIds = <String, Set<String>>{};
-
-  /// The number of the next `entry-<n>` id [create] gives a draft with
-  /// none, or a series write an entry it detaches; it only counts up.
-  int _nextId = 1;
-
-  /// The number of the next `series-<n>` id [createSeries] gives a series
-  /// with none, or a split the series it adds; it only counts up.
-  int _nextSeriesId = 1;
 
   /// Every entry the store holds as an entry, never an occurrence of a
   /// series, in no set order; unmodifiable.
@@ -683,13 +675,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         zoned,
       )!;
     }
-    while (id == null) {
-      final next = "entry-$_nextId";
-      _nextId++;
-      if (_index.stored(next) == null) {
-        id = next;
-      }
-    }
+    id ??= takeEntryId();
     final created = _plainEntryOf(
       zoned.id == id ? zoned : zoned.copyWith(id: id),
     );
@@ -934,179 +920,59 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return runs;
   }
 
-  /// Checks [edit] under [rules] over the store as it would leave it,
-  /// throwing a [CalendarSeriesRefusedException] where the check refuses an
-  /// occurrence, and else applies it; answers the checks with warnings.
-  List<CalendarOccurrenceCheck> _checkAndApply(
-    SeriesEdit<T> edit,
+  /// Applies [edit], checked: holds its series and its detached entries,
+  /// files their occurrences again over the filed blocks, notifies once,
+  /// then reports each series it changes, in date order, through
+  /// [onSeriesChanged] and each entry it detaches through [onChanged].
+  @override
+  @protected
+  void commitSeriesEdit(CalendarSeriesEdit<T> edit) {
+    _applyEdit(seriesEditInside(edit));
+  }
+
+  /// The checks of [edit] over the store's index and the held series it
+  /// leaves as they are, beside its own, so the check files nothing in the
+  /// store.
+  @override
+  @protected
+  List<CalendarOccurrenceCheck> seriesEditChecks(
+    CalendarSeriesEdit<T> edit,
     CalendarSeriesRules<T> rules,
   ) {
+    final inside = seriesEditInside(edit);
     final changed = <String>{
-      for (final part in edit.parts)
-        if (part.before != null) part.before!.id!,
+      for (final part in inside.parts) ?part.before?.id,
     };
     final checks = checkSeriesEdit<T>(
-      edit: edit,
+      edit: inside,
       rules: rules,
       store: this,
-      entries: _index,
+      stored: SeriesCheckStored<T>.index(_index),
       unchanged: <CalendarSeries<T>>[
         for (final series in _series.values)
           if (!changed.contains(series.id)) series,
       ],
     );
-    if (checks.refused.isNotEmpty) {
-      throw CalendarSeriesRefusedException(checks.refused);
-    }
-    _applyEdit(edit);
-    return checks.warned;
-  }
-
-  /// Stores [series], naming it the next `series-<n>` no held series has,
-  /// counting from 1, where it has no id, and holding it as naming the
-  /// store's zone where it names none and the store has one; checks each
-  /// occurrence it writes under [rules] over their horizon
-  /// ([CalendarSeriesRules.horizonDays]) and completes with it, notifying
-  /// once and reporting it through [onSeriesChanged].
-  ///
-  /// Fails with a [CalendarSeriesRefusedException] naming the occurrences
-  /// the check refuses, and with an [ArgumentError] naming `series` for an
-  /// id a held series has, or one whose occurrences' ids a held entry has,
-  /// and naming `rules` where its current time is not on the store's clock,
-  /// changing nothing and notifying nothing.
-  @override
-  Future<CalendarSeriesWrite<T>> createSeries(
-    CalendarSeries<T> series,
-    CalendarSeriesRules<T> rules,
-  ) async {
-    return _writeSeries(SeriesWriteRequest<T>.create(series, rules));
-  }
-
-  /// Writes [edit] over the live occurrence of a held series its entry's id
-  /// names and those its scope reaches: with
-  /// [CalendarEditScope.thisOccurrence] as [update] does; otherwise in
-  /// place from the series' first date, and else ending the series before
-  /// the edit's first date and adding a series from it under the next
-  /// `series-<n>`, from the later of the occurrence's date, or the series'
-  /// first for [CalendarEditScope.all], and the first date the history
-  /// lock leaves open. Own changes move with the series' dates, and one
-  /// with times on a date the changed series no longer makes becomes a
-  /// plain entry under the next `entry-<n>`. Checks each occurrence it
-  /// writes under [rules] over their horizon, and completes with each
-  /// series it stored, changed or ended and the checks with warnings,
-  /// notifying once, then reporting each series through [onSeriesChanged]
-  /// and each entry it detaches through [onChanged].
-  ///
-  /// Fails with a [CalendarSeriesRefusedException] naming the occurrences
-  /// the check refuses, or the edited occurrence as
-  /// [CalendarScheduleLocked] where the history lock leaves no date of its
-  /// series open; with an [ArgumentError] naming `edit` for an id that
-  /// names no live occurrence of a held series, naming `rule` where the
-  /// series' rule, given or moved, does not make its new first date or
-  /// cannot move, and naming `rules` where its current time is not on the
-  /// store's clock; and with what the payload's `==` throws, changing
-  /// nothing and notifying nothing.
-  @override
-  Future<CalendarSeriesWrite<T>> updateOccurrences(
-    CalendarOccurrenceEdit<T> edit,
-    CalendarSeriesRules<T> rules,
-  ) async {
-    return _writeSeries(SeriesWriteRequest<T>.edit(edit, rules));
-  }
-
-  /// Deletes the live occurrence of a held series [delete]'s id names and
-  /// those its scope reaches: with [CalendarEditScope.thisOccurrence] it
-  /// cancels the occurrence, as [requestDelete] does; otherwise, from the
-  /// later of the occurrence's date, or the series' first for
-  /// [CalendarEditScope.all], and the first date the history lock leaves
-  /// open, it removes the series where that is its first date and ends it
-  /// on the date before otherwise. Asks [rules]' policy whether each
-  /// occurrence it removes that the horizon reaches may be deleted
-  /// (`CalendarEditPolicy.mayDelete`), and completes with each series it
-  /// changed or ended in [CalendarSeriesWrite.series] and each it removed
-  /// in [CalendarSeriesWrite.removed], notifying once, then reporting each
-  /// series through [onSeriesChanged].
-  ///
-  /// Fails with a [CalendarSeriesRefusedException] naming each occurrence
-  /// the policy refuses, or the occurrence where the history lock leaves no
-  /// date of its series open, as [CalendarScheduleLocked], with an
-  /// [ArgumentError] naming `delete` for an id that names no live
-  /// occurrence of a held series and naming `rules` where its current time
-  /// is not on the store's clock, changing nothing and notifying nothing.
-  @override
-  Future<CalendarSeriesWrite<T>> deleteOccurrences(
-    CalendarOccurrenceDelete delete,
-    CalendarSeriesRules<T> rules,
-  ) async {
-    return _writeSeries(SeriesWriteRequest<T>.delete(delete, rules));
-  }
-
-  /// Runs [request] through the pipeline every store shares
-  /// ([planSeriesWrite]), then checks its edit and applies it
-  /// ([_checkAndApply]), and answers what it stored. The series and the
-  /// entries the edit adds take the next `series-<n>` and `entry-<n>` that
-  /// no held series, held entry or held entry's id naming an occurrence
-  /// has, the store counting up from them once the edit is applied, so a
-  /// refused write uses up no number.
-  CalendarSeriesWrite<T> _writeSeries(SeriesWriteRequest<T> request) {
-    late final named = _seriesIdsNamedByEntries();
-    final seriesIds = NumberedIds(
-      "series",
-      next: _nextSeriesId,
-      taken: (id) {
-        return _series.containsKey(id) || named.contains(id);
-      },
-    );
-    final entryIds = NumberedIds(
-      "entry",
-      next: _nextId,
-      taken: (id) {
-        return _index.stored(id) != null;
-      },
-    );
-    final edit = planSeriesWrite<T>(
-      request: request,
-      zone: zone,
-      resolve: () {
-        return _liveOccurrence(request.occurrenceId!, request.argumentName);
-      },
-      seriesHeld: _series.containsKey,
-      seriesIdsNamedByEntries: () {
-        return named;
-      },
-      nextSeriesId: seriesIds.take,
-      nextEntryId: entryIds.take,
-    )!;
-    final warned = _checkAndApply(edit, request.rules);
-    _nextSeriesId = seriesIds.next;
-    _nextId = entryIds.next;
-    return _writeOf(edit, warned);
+    return <CalendarOccurrenceCheck>[...checks.refused, ...checks.warned];
   }
 
   /// The series ids the held entries' ids name as occurrences'
   /// (`CalendarOccurrenceKey.entryId`).
-  Set<String> _seriesIdsNamedByEntries() {
+  @override
+  @protected
+  Set<String> seriesIdsNamedByEntries() {
     return <String>{
       for (final entry in _index.storedEntries)
         ?occurrenceKeyOfId(entry.id!)?.seriesId,
     };
   }
 
-  /// What [edit] stored, as a series write completes with it: each series
-  /// it stores, changes or ends, as stored, each it removes whole, as held
-  /// before it, and the checks [warned] of.
-  CalendarSeriesWrite<T> _writeOf(
-    SeriesEdit<T> edit,
-    List<CalendarOccurrenceCheck> warned,
-  ) {
-    return CalendarSeriesWrite<T>(
-      series: <CalendarSeries<T>>[for (final part in edit.parts) ?part.after],
-      removed: <CalendarSeries<T>>[
-        for (final part in edit.parts)
-          if (part.after == null) ?part.before,
-      ],
-      warnings: warned,
-    );
+  /// Whether a held entry has [id], read from the store's entries alone,
+  /// so the look counts no occurrence lookup ([debugSeriesLookupCount]).
+  @override
+  @protected
+  bool entryIdTaken(String id) {
+    return _index.stored(id) != null;
   }
 
   /// Stores [entry] in place of [old], notifies, then reports the change.

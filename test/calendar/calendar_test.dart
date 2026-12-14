@@ -295,6 +295,8 @@ void main() {
       CalendarOccurrenceDelete,
       CalendarOccurrenceCheck,
       CalendarSeriesWrite,
+      CalendarSeriesEdit,
+      CalendarSeriesTemplate,
       CalendarStoreException,
       CalendarHoursException,
       CalendarWritePendingException,

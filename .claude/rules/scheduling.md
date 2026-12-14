@@ -38,7 +38,8 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource`,
   `CalendarBookingReader`, `CalendarBookingRule`,
   `CalendarScheduleWarning`, `CalendarDatedHours`, `CalendarSlotSearch`,
-  `CalendarConflictReport` and `CalendarRecurrenceRule` are `base`,
+  `CalendarConflictReport`, `CalendarRecurrenceRule` and the mixin
+  `CalendarSeriesTemplate`, which a host's store mixes in, are `base`,
   `CalendarDataSource`, `CalendarAvailabilitySource`,
   `CalendarZonedDataSource`, `CalendarZonedAvailabilitySource` and
   `CalendarZonedSeriesSource` are `interface`s, and every other class is
@@ -50,7 +51,7 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarOccurrenceChange` and `CalendarSeries`, and the series writes'
   `CalendarSeriesRules`, `CalendarOccurrenceEdit`,
   `CalendarOccurrenceDelete`, `CalendarOccurrenceCheck`,
-  `CalendarSeriesWrite` and
+  `CalendarSeriesWrite`, `CalendarSeriesEdit` and
   `CalendarSeriesRefusedException`, the series source's
   `CalendarZonedSeriesSourceWrite`, `CalendarSeriesPut` and
   `CalendarSeriesRemoved`, `CalendarOccurrenceMissingException`, and the

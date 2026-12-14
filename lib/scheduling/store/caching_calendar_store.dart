@@ -4670,7 +4670,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         edit: edit,
         rules: write.rules,
         store: this,
-        entries: _index,
+        stored: SeriesCheckStored<T>.index(_index),
         unchanged: const <Never>[],
         reads: reads,
         rollingDays: _rollingHorizonDays,
