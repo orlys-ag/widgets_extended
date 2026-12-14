@@ -18,6 +18,7 @@ import '../policy/edit_policy.dart';
 import '../policy/edit_rules.dart';
 import 'calendar_conflict_report.dart';
 import 'calendar_series_write.dart';
+import 'series_edits.dart';
 
 /// The days the walks of a [CalendarEntryIndex] over a span of days have
 /// looked at, in a debug build: each day of the span, where a walk steps
@@ -1045,6 +1046,76 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
     CalendarSeriesRules<T> rules,
   ) async {
     throw UnsupportedError("This store holds no series");
+  }
+
+  /// What this store takes of [edit] before it writes it: the scopes under
+  /// which its [updateOccurrences] of the edit is not refused before its
+  /// check, whatever the edit's own scope, whether a repeat changed from
+  /// the occurrence may be written, the days the write moves the series'
+  /// dates by, and the series' repeat from the occurrence on, as
+  /// [CalendarOccurrenceEditOptions] states them. Null where the store may
+  /// hold no series ([allowsSeries]) or holds no live occurrence of the
+  /// id [edit]'s entry has.
+  ///
+  /// It answers what the store takes once no write is in flight, works the
+  /// answer out when asked, synchronously, and changes nothing: it reads
+  /// nothing through a source, asks no booking rule, files nothing and
+  /// notifies nothing. Neither answer reads [rules]'
+  /// [CalendarSeriesRules.horizonDays], which bounds only a write's check,
+  /// so a caller may ask with any horizon.
+  ///
+  /// By default it answers what the writes of `CalendarSeriesTemplate`
+  /// take, over the occurrence [storedSeries] and [storedEntry] answer;
+  /// a store whose series writes are its own overrides it to answer what
+  /// they take. Throws what [rules]' policy throws.
+  CalendarOccurrenceEditOptions? occurrenceEditOptions(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) {
+    if (!allowsSeries) {
+      return null;
+    }
+    final occurrence = heldOccurrenceOf<T>(this, edit.entry.id!);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceEditOptionsOf<T>(
+      occurrence: occurrence,
+      edit: edit,
+      rules: rules,
+      zone: zone,
+    );
+  }
+
+  /// What this store takes of [delete] before it deletes: the scopes
+  /// under which its [deleteOccurrences] is not refused before its check,
+  /// whatever the delete's own scope, as [CalendarOccurrenceDeleteOptions]
+  /// states them. Null where the store may hold no series ([allowsSeries])
+  /// or holds no live occurrence of [delete]'s id.
+  ///
+  /// It answers as [occurrenceEditOptions] does: once no write is in
+  /// flight, synchronously, changing nothing and reading no source, and
+  /// with any horizon, which it does not read. By default it answers what
+  /// the writes of `CalendarSeriesTemplate` take, over the occurrence
+  /// [storedSeries] and [storedEntry] answer; a store whose series writes
+  /// are its own overrides it to answer what they take. Throws what
+  /// [rules]' policy throws.
+  CalendarOccurrenceDeleteOptions? occurrenceDeleteOptions(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<T> rules,
+  ) {
+    if (!allowsSeries) {
+      return null;
+    }
+    final occurrence = heldOccurrenceOf<T>(this, delete.id);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceDeleteOptionsOf<T>(
+      occurrence: occurrence,
+      rules: rules,
+      zone: zone,
+    );
   }
 
   /// Deletes the occurrence [delete] names and those its scope reaches,
@@ -2087,6 +2158,27 @@ final class _Filed<T> {
     }
     return false;
   }
+}
+
+/// The live occurrence [id] names in [store], as its reads hold it: the
+/// series [CalendarStore.storedSeries] answers for the key's series id
+/// and the occurrence [CalendarStore.storedEntry] answers for [id]; null
+/// where [id] names no occurrence's key, the store holds no series of its
+/// id, or no live occurrence of it.
+SeriesOccurrence<T>? heldOccurrenceOf<T>(CalendarStore<T> store, String id) {
+  final key = occurrenceKeyOfId(id);
+  if (key == null) {
+    return null;
+  }
+  final series = store.storedSeries(key.seriesId);
+  if (series == null) {
+    return null;
+  }
+  final shown = store.storedEntry(id);
+  if (shown == null) {
+    return null;
+  }
+  return (series: series, key: key, shown: shown);
 }
 
 /// Throws an [ArgumentError] naming `last` where [last]'s day comes before

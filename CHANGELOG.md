@@ -352,6 +352,40 @@ default over any `CalendarEntryReader` and a policy, and a store's
 `occurrenceConflictsBetween` now answers through it: it asks every booking
 rule of its `conflictPolicy`, and under `NoOverlapsPolicy` reports pairs
 sharing no resource and occurrences booked on none.
+- Added the series write template and the occurrence options query to
+`scheduling`. A host's own `CalendarStore` that stores a write within the call
+mixes in `CalendarSeriesTemplate`, a `base` mixin, and implements its
+`commitSeriesEdit`, which stores a `CalendarSeriesEdit`, the series a write
+stores, changes or ends, those it removes whole and the plain entries it
+detaches, and notifies: its `createSeries`, `updateOccurrences` and
+`deleteOccurrences` then refuse, check and store as those of
+`MemoryCalendarStore`, which now writes through the template, while
+`CachingCalendarStore` runs the same steps from its own write coordinator.
+`CalendarStore` gains `occurrenceEditOptions` and `occurrenceDeleteOptions`,
+which answer before a write, synchronously, changing nothing, reading no
+source and asking no booking rule, the scopes under which its
+`updateOccurrences` of a `CalendarOccurrenceEdit`, or its `deleteOccurrences`
+of a `CalendarOccurrenceDelete`, is not refused before its check: a
+`CalendarOccurrenceEditOptions` also answers whether a repeat changed from the
+occurrence may be written, the days the write moves the series' dates by, and
+the series' rule and ending from the occurrence on, and a
+`CalendarOccurrenceDeleteOptions` the scopes alone; each is null where the
+store may hold no series or holds no live occurrence of the id.
+`CalendarOccurrenceEdit` takes `repeatFromOccurrence`, false by default: where
+it is true, the edit's rule and ending are stated from the edited occurrence
+on, an ending after a count gaining the dates the series makes before it, and
+a write whose series would not make the occurrence's moved date, or whose
+ending on a date lies before it, is refused with an `ArgumentError` naming
+`edit`; the constructor throws an `ArgumentError` naming
+`repeatFromOccurrence`, in every build, where it is true and no rule or no
+ending is given. `CalendarEntry.onClockOf` answers an entry on a zone's clock,
+or the device's, as a store on that clock holds it, and null where that clock
+cannot hold it. The kit's entry form and workspace offer, for an occurrence's
+edit, move or delete, the scopes and the rule change the store's options query
+answers, the repeat field showing the repeat it answers from the occurrence
+on, and state each repeat they send from the occurrence on, so a rule changed
+from a later occurrence of a series ending after a count writes, under each
+offered scope, the dates the repeat field showed from that occurrence on.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

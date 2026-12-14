@@ -25,7 +25,8 @@
 /// series or a [CachingCalendarStore] reading and writing through a
 /// [CalendarDataSource] or a [CalendarZonedDataSource], with the series
 /// writes by scope ([CalendarEditScope], [CalendarOccurrenceEdit],
-/// [CalendarOccurrenceDelete]) and their check ([CalendarSeriesRules]);
+/// [CalendarOccurrenceDelete]) and their check ([CalendarSeriesRules]),
+/// which a host's own store runs through [CalendarSeriesTemplate];
 /// and the slot
 /// search, the first free slots of a length ([CalendarSlotSearch]). The
 /// calendar, `CalendarView`, builds on it.
@@ -151,12 +152,16 @@ export 'policy/schedule_problem.dart'
 export 'store/caching_calendar_store.dart' show CachingCalendarStore;
 export 'store/calendar_conflict_report.dart'
     show CalendarConflictQuery, CalendarConflictReport, CalendarEntryConflict;
+export 'store/calendar_series_template.dart'
+    show CalendarSeriesEdit, CalendarSeriesTemplate;
 export 'store/calendar_series_write.dart'
     show
         CalendarEditScope,
         CalendarOccurrenceCheck,
         CalendarOccurrenceDelete,
+        CalendarOccurrenceDeleteOptions,
         CalendarOccurrenceEdit,
+        CalendarOccurrenceEditOptions,
         CalendarSeriesRules,
         CalendarSeriesWrite;
 export 'store/calendar_slot_search.dart'

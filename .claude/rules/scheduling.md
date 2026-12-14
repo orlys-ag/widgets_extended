@@ -38,7 +38,8 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarStoreException`, `CalendarSourceChange`, `CalendarResource`,
   `CalendarBookingReader`, `CalendarBookingRule`,
   `CalendarScheduleWarning`, `CalendarDatedHours`, `CalendarSlotSearch`,
-  `CalendarConflictReport` and `CalendarRecurrenceRule` are `base`,
+  `CalendarConflictReport`, `CalendarRecurrenceRule` and the mixin
+  `CalendarSeriesTemplate`, which a host's store mixes in, are `base`,
   `CalendarDataSource`, `CalendarAvailabilitySource`,
   `CalendarZonedDataSource`, `CalendarZonedAvailabilitySource` and
   `CalendarZonedSeriesSource` are `interface`s, and every other class is
@@ -50,8 +51,10 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarOccurrenceChange` and `CalendarSeries`, and the series writes'
   `CalendarSeriesRules`, `CalendarOccurrenceEdit`,
   `CalendarOccurrenceDelete`, `CalendarOccurrenceCheck`,
-  `CalendarSeriesWrite` and
-  `CalendarSeriesRefusedException`, the series source's
+  `CalendarSeriesWrite`, `CalendarSeriesEdit`,
+  `CalendarSeriesRefusedException` and the answers of a store's options
+  query, `CalendarOccurrenceEditOptions` and
+  `CalendarOccurrenceDeleteOptions`, the series source's
   `CalendarZonedSeriesSourceWrite`, `CalendarSeriesPut` and
   `CalendarSeriesRemoved`, `CalendarOccurrenceMissingException`, and the
   availability's repeating hours `CalendarRepeatingHours`, which are
@@ -62,7 +65,8 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   class, which can never gain a value or a subtype. A new ability of a data
   source is a new interface. Package timezone's `Location` is the one foreign
   type on the public surface: a store's zone, an availability's zone, a
-  series' zone, a booking window's zone, the
+  series' zone, a booking window's zone, the zone
+  `CalendarEntry.onClockOf` takes an entry to, the
   `zone` parameter of each `CalendarDates` helper and `CalendarSchedule`
   method that takes one, the zone of a `CalendarZonedRead` and of the two
   zoned change kinds, `CalendarZonedDaysChanged` and

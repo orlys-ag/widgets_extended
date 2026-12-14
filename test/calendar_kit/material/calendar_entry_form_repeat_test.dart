@@ -287,8 +287,8 @@ void main() {
   });
 
   testWidgets("OF6 a weekday added from an occurrence offers This and "
-      "following items alone, which ends the series and starts a new one "
-      "on the new days", (tester) async {
+      "following items and All items, and the first ends the series and "
+      "starts a new one on the new days", (tester) async {
     final store = suchAStore();
     addTearDown(store.dispose);
     await pumpFormOpener(tester, repeatEditOf(store, "standup@2026-12-14"));
@@ -296,7 +296,7 @@ void main() {
     await tapAndSettle(tester, saveButton());
     expect(dialogButton("This and following items"), findsOneWidget);
     expect(dialogButton("This item"), findsNothing);
-    expect(dialogButton("All items"), findsNothing);
+    expect(dialogButton("All items"), findsOneWidget);
     await tapAndSettle(tester, dialogButton("This and following items"));
     expect(
       store.storedSeries("standup")!.ending,
@@ -395,9 +395,9 @@ void main() {
     expect(opened, store.storedEntry(opened.id!));
   });
 
-  testWidgets("OF12 and OF13 an occurrence moved on its own, or of a series "
-      "on another clock than the store's, shows its repeat with no menu and "
-      "no panel", (tester) async {
+  testWidgets("OF12 and OF13 an occurrence moved on its own to another date, "
+      "or of a series on another clock than the store's whose dates differ "
+      "there, shows its repeat with no menu and no panel", (tester) async {
     final store = suchAStore();
     addTearDown(store.dispose);
     final shown = store.storedEntry("standup@2026-12-14")!;
@@ -427,10 +427,14 @@ void main() {
 
     final zoned = MemoryCalendarStore<String>(
       series: <CalendarSeries<String>>[standup],
-      zone: tz.getLocation("America/New_York"),
+      zone: tz.getLocation("Pacific/Auckland"),
     );
     addTearDown(zoned.dispose);
     zoned.zone = tz.getLocation("Europe/London");
+    // Setup sanity: the series keeps Auckland's clock, on which the
+    // occurrence of Monday 2026-12-14 starts on Sunday on London's.
+    expect(zoned.storedSeries("standup")!.zone!.name, "Pacific/Auckland");
+    expect(zoned.storedEntry("standup@2026-12-14")!.start.day, 13);
     await pumpFormOpener(tester, repeatEditOf(zoned, "standup@2026-12-14"));
     expect(find.text("Weekly on Monday"), findsOneWidget);
     expect(find.byKey(repeatMenuKey), findsNothing);
@@ -462,7 +466,7 @@ void main() {
       if (choiceOpen) {
         await tapAndSettle(tester, saveButton());
         expect(dialogButton("This and following items"), findsOneWidget);
-        expect(dialogButton("All items"), findsNothing);
+        expect(dialogButton("All items"), findsOneWidget);
       }
       time = DateTime(2026, 12, 14, 9, 1);
       await tester.pump(const Duration(minutes: 1));

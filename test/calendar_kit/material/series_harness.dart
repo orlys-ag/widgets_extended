@@ -51,12 +51,37 @@ final CalendarSeries<String> standup = CalendarSeries<String>(
 
 /// An in-memory store that adds to [calls] the name of each write member
 /// called on it, as the call is made and before the store's own body runs,
-/// so a call the store refuses is recorded too.
+/// so a call the store refuses is recorded too, and to [asks] each call of
+/// its options query.
 base class RecordingSeriesStore extends MemoryCalendarStore<String> {
   RecordingSeriesStore({super.entries, super.series, super.hours, super.zone});
 
   /// The write members called, in order.
   final List<String> calls = <String>[];
+
+  /// Each `occurrenceEditOptions` or `occurrenceDeleteOptions` call, in
+  /// order: the horizon of the rules it was asked with, and the length of
+  /// [calls] when it was asked.
+  final List<({int horizonDays, int callsBefore})> asks =
+      <({int horizonDays, int callsBefore})>[];
+
+  @override
+  CalendarOccurrenceEditOptions? occurrenceEditOptions(
+    CalendarOccurrenceEdit<String> edit,
+    CalendarSeriesRules<String> rules,
+  ) {
+    asks.add((horizonDays: rules.horizonDays, callsBefore: calls.length));
+    return super.occurrenceEditOptions(edit, rules);
+  }
+
+  @override
+  CalendarOccurrenceDeleteOptions? occurrenceDeleteOptions(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<String> rules,
+  ) {
+    asks.add((horizonDays: rules.horizonDays, callsBefore: calls.length));
+    return super.occurrenceDeleteOptions(delete, rules);
+  }
 
   @override
   Future<CalendarEntry<String>> create(CalendarEntry<String> draft) {
@@ -132,14 +157,17 @@ CalendarNow wednesdayNoon() {
 
 /// Pumps a workspace over [store] in a `MaterialApp`'s `Scaffold`, as
 /// `pumpWorkspace` does, on a tall surface, showing [view] on Monday
-/// 2026-12-14 in [workspaceSettings] or [settings], its clock pinned at
-/// [wednesdayNoonTime], under the controller [controllerOf] gives with
+/// 2026-12-14 in [workspaceSettings] or [settings], its clock [clock] and
+/// its today [today], by default pinned at [wednesdayNoonTime] on
+/// 2026-12-02, under the controller [controllerOf] gives with
 /// [editPolicyOf], which it answers, offering a repeat where
 /// [offersRepeat], its series writes checked over [seriesHorizonDays],
 /// under [calendarTheme] and [kitTheme] where given.
 Future<CalendarWorkspaceController<String>> pumpSeriesWorkspace(
   WidgetTester tester,
   CalendarStore<String> store, {
+  DateTime Function() clock = wednesdayNoonTime,
+  DateTime? today,
   CalendarViewKind view = CalendarViewKind.week,
   CalendarSettings? settings,
   CalendarEditPolicy<String> Function(CalendarSettings settings)? editPolicyOf,
@@ -162,8 +190,8 @@ Future<CalendarWorkspaceController<String>> pumpSeriesWorkspace(
   await pumpWorkspace(
     tester,
     controller,
-    clock: wednesdayNoonTime,
-    today: DateTime(2026, 12, 2),
+    clock: clock,
+    today: today ?? DateTime(2026, 12, 2),
     onMoveWarnings: onMoveWarnings,
     offersRepeat: offersRepeat,
     seriesHorizonDays: seriesHorizonDays,
@@ -326,6 +354,21 @@ Finder saveButton() {
 /// Taps [finder] and settles.
 Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Opens the Agenda card menu of [id] and taps its Delete.
+Future<void> openAgendaDelete(WidgetTester tester, String id) async {
+  await tester.tap(cardMenuOf(id));
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(
+      of: find.byWidgetPredicate((widget) {
+        return widget is PopupMenuItem;
+      }),
+      matching: find.text("Delete"),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 

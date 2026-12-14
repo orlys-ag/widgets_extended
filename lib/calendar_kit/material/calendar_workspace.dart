@@ -716,11 +716,16 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
     );
   }
 
-  /// The rules a series write through [controller] is checked under now:
-  /// its edit policy, its store's hours and its settings' step.
+  /// The rules a series write or an options ask through [controller] is
+  /// checked under now, over [horizonDays] days: its edit policy, its
+  /// store's hours and its settings' step. A write passes
+  /// [CalendarWorkspace.seriesHorizonDays]; an ask, which reads no horizon,
+  /// passes [CalendarSeriesRules.defaultHorizonDays], so no ask throws for
+  /// a horizon under 1.
   CalendarSeriesRules<T> _seriesRulesOf(
-    CalendarWorkspaceController<T> controller,
-  ) {
+    CalendarWorkspaceController<T> controller, {
+    required int horizonDays,
+  }) {
     return calendarKitSeriesRulesOf(
       controller.store,
       editRules: CalendarEditRules<T>(
@@ -729,7 +734,24 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
         slotMinutes: controller.settings.snapMinutes,
       ),
       now: _now(),
-      horizonDays: widget.seriesHorizonDays,
+      horizonDays: horizonDays,
+    );
+  }
+
+  /// What [controller]'s store takes now of an edit of an occurrence to
+  /// [entry]'s times and fields (`CalendarStore.occurrenceEditOptions`),
+  /// asked with no rule; null where it holds no live occurrence of
+  /// [entry]'s id.
+  CalendarOccurrenceEditOptions? _editOptionsOf(
+    CalendarWorkspaceController<T> controller,
+    CalendarEntry<T> entry,
+  ) {
+    return controller.store.occurrenceEditOptions(
+      CalendarOccurrenceEdit<T>(entry: entry, scope: CalendarEditScope.all),
+      _seriesRulesOf(
+        controller,
+        horizonDays: CalendarSeriesRules.defaultHorizonDays,
+      ),
     );
   }
 
@@ -759,13 +781,15 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
   /// [CalendarWorkspace.onMoveWarnings] read before the write, where the
   /// workspace still shows the controller the request came through. For an
   /// occurrence it first asks which occurrences the move reaches, among
-  /// the scopes the store writes as asked ([calendarKitEditScopesOf]), and
-  /// writes the occurrence the store then shows with the request's times
-  /// and kind through [calendarKitWriteOccurrence]; it writes nothing where
-  /// the choice is cancelled or the workspace no longer shows the
-  /// controller, and says the entry was not saved where the store then
-  /// holds the series or the occurrence no longer, or no longer writes the
-  /// picked scope as asked.
+  /// the scopes the store's options query answers for the requested entry
+  /// ([_editOptionsOf]), This item alone where it answers null, and writes
+  /// the occurrence the store then shows with the request's times and kind
+  /// through [calendarKitWriteOccurrence]; it writes nothing where the
+  /// choice is cancelled or the workspace no longer shows the controller,
+  /// and says the entry was not saved where the store answers no scope,
+  /// or, asked again once a scope is picked, the store then shows the
+  /// occurrence no longer, answers null or no longer answers the picked
+  /// scope.
   Future<void> _move(CalendarMoveRequest<T> request) async {
     final controller = widget.controller;
     final delegate = widget.delegate;
@@ -776,21 +800,23 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       if (key == null) {
         await store.requestMove(request.requested);
       } else {
+        final scopes =
+            _editOptionsOf(controller, request.requested)?.scopes ??
+            const <CalendarEditScope>{CalendarEditScope.thisOccurrence};
+        if (scopes.isEmpty) {
+          _showMessage(_strings.saveFailedMessage);
+          return;
+        }
         final scope = await showCalendarKitEditScopeChoice(
           context,
           motion: _kitTheme.dialogMotion,
-          scopes: calendarKitEditScopesOf(
-            series: store.storedSeries(key.seriesId),
-            shown: request.entry,
-            edited: request.requested,
-          ),
+          scopes: scopes,
         );
         if (scope == null || !_shows(controller)) {
           return;
         }
-        final series = store.storedSeries(key.seriesId);
         final shown = store.storedEntry(request.entry.id!);
-        if (series == null || shown == null) {
+        if (shown == null) {
           _showMessage(_strings.saveFailedMessage);
           return;
         }
@@ -800,12 +826,8 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
           end: requested.end,
           isAllDay: requested.isAllDay,
         );
-        final offered = calendarKitEditScopesOf(
-          series: series,
-          shown: shown,
-          edited: edited,
-        );
-        if (!offered.contains(scope)) {
+        final options = _editOptionsOf(controller, edited);
+        if (options == null || !options.scopes.contains(scope)) {
           _showMessage(_strings.saveFailedMessage);
           return;
         }
@@ -814,7 +836,10 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
           shown: shown,
           edited: edited,
           scope: scope,
-          rules: _seriesRulesOf(controller),
+          rules: _seriesRulesOf(
+            controller,
+            horizonDays: widget.seriesHorizonDays,
+          ),
         );
       }
     } on Object catch (error) {
@@ -836,9 +861,12 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
   /// request came through, where Delete was pressed and the workspace still
   /// shows that controller, and says why where the delete fails. For an
   /// occurrence it asks which occurrences the delete reaches in place of
-  /// the confirmation, deletes those through [calendarKitDeleteOccurrence],
-  /// and deletes nothing, saying so, where the store then holds the series
-  /// or the occurrence no longer.
+  /// the confirmation, among the scopes the store's options query
+  /// (`CalendarStore.occurrenceDeleteOptions`) answers, This item alone
+  /// where it answers null, deletes those through
+  /// [calendarKitDeleteOccurrence], and deletes nothing, saying so, where
+  /// the store answers no scope, or then holds the series or the
+  /// occurrence no longer.
   Future<void> _confirmDelete(CalendarEntry<T> entry) async {
     final controller = widget.controller;
     final delegate = widget.delegate;
@@ -855,10 +883,25 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
         return;
       }
     } else {
+      final scopes =
+          store
+              .occurrenceDeleteOptions(
+                CalendarOccurrenceDelete(id: id, scope: CalendarEditScope.all),
+                _seriesRulesOf(
+                  controller,
+                  horizonDays: CalendarSeriesRules.defaultHorizonDays,
+                ),
+              )
+              ?.scopes ??
+          const <CalendarEditScope>{CalendarEditScope.thisOccurrence};
+      if (scopes.isEmpty) {
+        _showMessage(_strings.deleteFailedMessage);
+        return;
+      }
       scope = await showCalendarKitEditScopeChoice(
         context,
         motion: _kitTheme.dialogMotion,
-        scopes: calendarKitDeleteScopesOf(store.storedSeries(key.seriesId)),
+        scopes: scopes,
         deletes: true,
       );
       if (scope == null || !_shows(controller)) {
@@ -878,7 +921,10 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
           store,
           id: id,
           scope: scope,
-          rules: _seriesRulesOf(controller),
+          rules: _seriesRulesOf(
+            controller,
+            horizonDays: widget.seriesHorizonDays,
+          ),
         );
       }
     } on Object catch (error) {

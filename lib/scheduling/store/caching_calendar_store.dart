@@ -19,6 +19,7 @@ import 'calendar_store.dart';
 import 'held_availability.dart';
 import 'series_check.dart';
 import 'series_edits.dart';
+import 'series_writes.dart';
 
 /// One read in flight, over the store's own [CalendarDates.dayNumber]s
 /// [first] to [last], on the clock the store reads: a
@@ -267,28 +268,30 @@ sealed class _WriteOfSeries<T> {
 /// [CachingCalendarStore.updateOccurrences] or
 /// [CachingCalendarStore.deleteOccurrences]), from its call to its end.
 final class _SeriesWrite<T> extends _WriteOfSeries<T> {
-  _SeriesWrite({required this.rules, this.series, this.edit, this.delete})
-    : super(named: edit?.entry.id ?? delete?.id);
+  _SeriesWrite(this.request) : super(named: request.occurrenceId);
+
+  /// The write asked: a create, an edit or a delete, under its rules.
+  final SeriesWriteRequest<T> request;
 
   /// The rules each occurrence the write writes is checked under.
-  final CalendarSeriesRules<T> rules;
+  CalendarSeriesRules<T> get rules {
+    return request.rules;
+  }
 
   /// The series a create adds; null for an edit or a delete.
-  final CalendarSeries<T>? series;
-
-  /// The edit an update writes; null otherwise.
-  final CalendarOccurrenceEdit<T>? edit;
-
-  /// The delete a delete writes; null otherwise.
-  final CalendarOccurrenceDelete? delete;
+  CalendarSeries<T>? get series {
+    return request.series;
+  }
 
   /// What the write's future completes with.
   final Completer<CalendarSeriesWrite<T>> done =
       Completer<CalendarSeriesWrite<T>>();
 
-  /// The edit computed since the call or the last wait, which every wait
-  /// clears, so the edit is computed again from the records the store
-  /// then holds, its provisional ids picked anew.
+  /// The edit the shared pipeline computed at the call or after the last
+  /// wait ([CachingCalendarStore._planSeriesWrite]), which runs again after
+  /// every wait, so the edit is computed again from the records the store
+  /// then holds, its provisional ids picked anew; null where the write
+  /// waits on the reads around the key's date.
   SeriesEdit<T>? computed;
 
   /// The days of the runs the check sent or took a read for, once those
@@ -3942,7 +3945,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.createSeries(series, rules);
     }
-    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, series: series));
+    return _startSeriesWrite(
+      _SeriesWrite<T>(SeriesWriteRequest<T>.create(series, rules)),
+    );
   }
 
   /// Over a [CalendarZonedSeriesSource], writes [edit] through it, as the
@@ -3980,7 +3985,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.updateOccurrences(edit, rules);
     }
-    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, edit: edit));
+    return _startSeriesWrite(
+      _SeriesWrite<T>(SeriesWriteRequest<T>.edit(edit, rules)),
+    );
   }
 
   /// Over a [CalendarZonedSeriesSource], deletes the occurrences [delete]
@@ -3999,40 +4006,96 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries) {
       return super.deleteOccurrences(delete, rules);
     }
-    return _startSeriesWrite(_SeriesWrite<T>(rules: rules, delete: delete));
+    return _startSeriesWrite(
+      _SeriesWrite<T>(SeriesWriteRequest<T>.delete(delete, rules)),
+    );
+  }
+
+  /// What the store's [updateOccurrences] takes of [edit] once no write is
+  /// in flight, as [CalendarStore.occurrenceEditOptions] states it, over
+  /// the occurrence as the store shows it and its series' record, as the
+  /// write resolves them. Null after [dispose], over a source that answers
+  /// no series, for an id that names no occurrence, and where the store
+  /// holds no record of the series or its record makes no live occurrence
+  /// of the key's date: the write would read or refuse there, and the
+  /// query reads nothing.
+  @override
+  CalendarOccurrenceEditOptions? occurrenceEditOptions(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) {
+    final occurrence = _heldOccurrence(edit.entry.id!);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceEditOptionsOf<T>(
+      occurrence: occurrence,
+      edit: edit,
+      rules: rules,
+      zone: zone,
+    );
+  }
+
+  /// What the store's [deleteOccurrences] takes of [delete] once no write
+  /// is in flight, as [CalendarStore.occurrenceDeleteOptions] states it,
+  /// over the occurrence the write resolves; null where
+  /// [occurrenceEditOptions] answers null.
+  @override
+  CalendarOccurrenceDeleteOptions? occurrenceDeleteOptions(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<T> rules,
+  ) {
+    final occurrence = _heldOccurrence(delete.id);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceDeleteOptionsOf<T>(
+      occurrence: occurrence,
+      rules: rules,
+      zone: zone,
+    );
+  }
+
+  /// The live occurrence [id] names as a series write resolves it: its
+  /// series' record and the occurrence as the store shows it
+  /// ([_shownOccurrence]); null after [dispose], over a source that answers
+  /// no series, and where [id] names no occurrence's key, the store holds
+  /// no record of its series, or the record makes no live occurrence of
+  /// it.
+  SeriesOccurrence<T>? _heldOccurrence(String id) {
+    if (_disposed || !_source.readsSeries) {
+      return null;
+    }
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return null;
+    }
+    final record = _series[key.seriesId];
+    if (record == null) {
+      return null;
+    }
+    final shown = _shownOccurrence(key, record.value);
+    if (shown == null) {
+      return null;
+    }
+    return (series: record.value, key: key, shown: shown);
   }
 
   /// Runs the call of [write], a series write over a series source: its
-  /// refusals, then, once they pass, takes the store for it: locks the
-  /// series it names and marks its occurrence pending, waits on the writes
-  /// in flight at the call and on the reads around the key's date where
-  /// the series has no record ([_awaitSeriesWrite]), and checks it
-  /// ([_checkSeriesWrite]), within the call where it waits on nothing.
+  /// refusal after [dispose], then the shared pipeline
+  /// ([_planSeriesWrite]), then, once its refusals pass, takes the store
+  /// for it: locks the series it names and marks its occurrence pending,
+  /// waits on the writes in flight at the call and on the reads around the
+  /// key's date where the series has no record ([_awaitSeriesWrite]), and
+  /// checks it ([_checkSeriesWrite]), within the call where it waits on
+  /// nothing.
   Future<CalendarSeriesWrite<T>> _startSeriesWrite(_SeriesWrite<T> write) {
     if (_disposed) {
       return _refuse(_disposedError());
     }
-    final rules = write.rules;
-    if (zoneOf(rules.now.time) != zone) {
-      return _refuse(
-        ArgumentError.value(
-          rules,
-          "rules",
-          "A series write's current time is on the store's clock",
-        ),
-      );
-    }
     final List<int>? toRead;
     try {
-      final refusal = _seriesWriteRefusal(write, atCall: true);
-      final error = refusal.error;
-      if (error != null) {
-        return _refuse(error);
-      }
-      toRead = refusal.toRead;
-      if (toRead == null) {
-        _seriesEditOf(write);
-      }
+      toRead = _planSeriesWrite(write, atCall: true);
     } on Object catch (error) {
       return _refuse(error);
     }
@@ -4068,125 +4131,155 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return write.done.future;
   }
 
-  /// The refusal of [write] by the store as it now is, or the days around
-  /// the key's date it reads first where the series it names has no
-  /// record ([_occurrenceDaysToRead]); at the call ([atCall]) also the
-  /// refusal of a series a write of a series writes. In order: an id that
-  /// names no occurrence's key, with an [ArgumentError] naming `edit` or
-  /// `delete`; an occurrence of a series of no record and no such day to
-  /// read, or whose record makes no live occurrence of it, with a
-  /// [CalendarOccurrenceMissingException]; a create's id a record holds or
-  /// whose occurrences' ids a held entry has, with an [ArgumentError]
-  /// naming `series`; a series under a write, with a
-  /// [CalendarWritePendingException] of the occurrence that write names;
-  /// and a history lock leaving no date of the series open, with a
+  /// Runs [write] through the pipeline every store shares
+  /// ([planSeriesWrite]) over the store as it now is, keeping the edit it
+  /// computes in [_SeriesWrite.computed] and the occurrence it names as
+  /// the store shows it in [_SeriesWrite.shown], where that has none yet;
+  /// answers the days around the key's date to read first where the series
+  /// it names has no record ([_occurrenceDaysToRead]), computing nothing,
+  /// and null otherwise. A series the edit adds names the next
+  /// `series-<n>` and an entry it detaches the next `entry-<n>`, counting
+  /// from 1, that no record, held entry or tracked id has as it is
+  /// computed, each provisional ([_SeriesWrite.provisional]), so none names
+  /// a series a read recorded while the write waited.
+  ///
+  /// Throws, in order: an [ArgumentError] naming `rules` where the rules'
+  /// current time is on another clock than the store's; for a create, an
+  /// [ArgumentError] naming `series` for an id a record holds or whose
+  /// occurrences' ids a held entry has, then, at the call ([atCall]), a
+  /// [CalendarWritePendingException] where a write in flight locks that
+  /// id; for an edit or a delete, an [ArgumentError] naming `edit` or
+  /// `delete` for an id that names no occurrence's key, a
+  /// [CalendarOccurrenceMissingException] for an occurrence of a series of
+  /// no record and no such day to read, or whose record makes no live
+  /// occurrence of it, then, at the call, a
+  /// [CalendarWritePendingException] of the occurrence a write in flight
+  /// on its series names, or of the occurrence where it is pending, and a
   /// [CalendarSeriesRefusedException] naming the occurrence as
-  /// [CalendarScheduleLocked]. Where all pass, an edit's or a delete's
-  /// occurrence is as the store shows it, which [write] keeps where it has
-  /// none yet.
-  ({Object? error, List<int>? toRead}) _seriesWriteRefusal(
-    _SeriesWrite<T> write, {
-    required bool atCall,
-  }) {
-    final series = write.series;
-    if (series != null) {
-      final given = series.id;
-      if (given == null) {
-        return (error: null, toRead: null);
-      }
-      if (_seriesIdTaken(given)) {
-        return (
-          error: ArgumentError.value(
-            given,
-            "series",
-            _series.containsKey(given)
-                ? "A series has this id."
-                : "An entry has the id of an occurrence of this series.",
-          ),
-          toRead: null,
-        );
-      }
-      final lock = atCall ? _seriesLocks[given] : null;
-      if (lock != null) {
-        return (
-          error: CalendarWritePendingException(lock.named),
-          toRead: null,
-        );
-      }
-      return (error: null, toRead: null);
-    }
-    final id = write.named!;
-    final key = occurrenceKeyOfId(id);
-    if (key == null) {
-      return (
-        error: ArgumentError.value(
-          id,
-          write.edit == null ? "delete" : "edit",
-          "No occurrence has this id.",
-        ),
-        toRead: null,
-      );
-    }
-    write.key = key;
-    final record = _series[key.seriesId];
+  /// [CalendarScheduleLocked] where a history lock leaves no date of the
+  /// series open; and what computing the edit throws.
+  List<int>? _planSeriesWrite(_SeriesWrite<T> write, {required bool atCall}) {
+    write.computed = null;
+    final provisional = write.provisional..clear();
+    late final named = _seriesIdsNamedByEntries();
+    final seriesIds = _newSeriesIds(() {
+      return named;
+    }, provisional);
+    final entryIds = NumberedIds(
+      "entry",
+      taken: (id) {
+        return provisional.contains(id) || _index.stored(id) != null;
+      },
+    );
+    final request = write.request;
     List<int>? toRead;
-    CalendarEntry<T>? shown;
-    if (record == null) {
-      toRead = _occurrenceDaysToRead(occurrenceKeyDay(key));
-      if (toRead.isEmpty) {
-        return (error: CalendarOccurrenceMissingException(id), toRead: null);
-      }
-    } else {
-      shown = _shownOccurrence(key, record.value);
-      if (shown == null) {
-        return (error: CalendarOccurrenceMissingException(id), toRead: null);
-      }
+    CalendarEntry<T>? found;
+    final edit = planSeriesWrite<T>(
+      request: request,
+      zone: zone,
+      resolve: () {
+        final id = write.named!;
+        final key = occurrenceKeyOfId(id);
+        if (key == null) {
+          throw ArgumentError.value(
+            id,
+            request.argumentName,
+            "No occurrence has this id.",
+          );
+        }
+        write.key = key;
+        final record = _series[key.seriesId];
+        if (record == null) {
+          final days = _occurrenceDaysToRead(occurrenceKeyDay(key));
+          if (days.isEmpty) {
+            throw CalendarOccurrenceMissingException(id);
+          }
+          toRead = days;
+          return null;
+        }
+        final shown = _shownOccurrence(key, record.value);
+        if (shown == null) {
+          throw CalendarOccurrenceMissingException(id);
+        }
+        found = shown;
+        return (series: record.value, key: key, shown: shown);
+      },
+      seriesHeld: _series.containsKey,
+      seriesIdsNamedByEntries: () {
+        return named;
+      },
+      nextSeriesId: () {
+        final id = seriesIds.take();
+        provisional.add(id);
+        return id;
+      },
+      nextEntryId: () {
+        final id = entryIds.take();
+        provisional.add(id);
+        return id;
+      },
+      heldRefusal: atCall
+          ? () {
+              return _heldSeriesWriteRefusal(write);
+            }
+          : null,
+      shownAtCall: write.shown,
+    );
+    if (edit == null) {
+      return toRead;
     }
-    if (atCall) {
-      final lock = _seriesLocks[key.seriesId];
-      if (lock != null) {
-        return (
-          error: CalendarWritePendingException(lock.named),
-          toRead: null,
-        );
-      }
-      if (_index.isPending(id)) {
-        return (error: CalendarWritePendingException(id), toRead: null);
-      }
-    }
-    if (record == null || shown == null) {
-      return (error: null, toRead: toRead);
-    }
-    final scope = write.edit?.scope ?? write.delete!.scope;
-    if (scope != CalendarEditScope.thisOccurrence) {
-      final boundary = lockBoundaryOf<T>(write.rules.editRules, write.rules.now);
-      if (boundary != null && lockStartDayOf(record.value, boundary) == null) {
-        return (
-          error: CalendarSeriesRefusedException(<CalendarOccurrenceCheck>[
-            CalendarOccurrenceCheck(
-              key: key,
-              start: shown.start,
-              end: shown.end,
-              problems: const <CalendarScheduleProblem>[
-                CalendarScheduleLocked(),
-              ],
-            ),
-          ]),
-          toRead: null,
-        );
-      }
-    }
-    write.shown ??= shown;
-    return (error: null, toRead: null);
+    write.shown ??= found;
+    write.computed = edit;
+    return null;
   }
 
-  /// Whether a record holds the series id [id], or a held entry's id names
-  /// an occurrence of a series of that id.
-  bool _seriesIdTaken(String id) {
-    return _series.containsKey(id) ||
-        _index.storedEntries.any((entry) {
-          return occurrenceKeyOfId(entry.id!)?.seriesId == id;
-        });
+  /// The refusal, at its call, of [write], whose occurrence's key the
+  /// store has read, where a write in flight holds what it writes: a
+  /// [CalendarWritePendingException] of the occurrence a write in flight
+  /// on its series names, or for a create of the series of its given id;
+  /// and of [write]'s occurrence where it is pending. Null where none
+  /// does.
+  Object? _heldSeriesWriteRefusal(_SeriesWrite<T> write) {
+    final created = write.series;
+    final lockedId = created == null ? write.key!.seriesId : created.id;
+    final lock = lockedId == null ? null : _seriesLocks[lockedId];
+    if (lock != null) {
+      return CalendarWritePendingException(lock.named);
+    }
+    final id = write.named;
+    if (id != null && _index.isPending(id)) {
+      return CalendarWritePendingException(id);
+    }
+    return null;
+  }
+
+  /// The series ids the held entries' ids name as occurrences'
+  /// (`CalendarOccurrenceKey.entryId`).
+  Set<String> _seriesIdsNamedByEntries() {
+    return <String>{
+      for (final entry in _index.storedEntries)
+        ?occurrenceKeyOfId(entry.id!)?.seriesId,
+    };
+  }
+
+  /// The `series-<n>` ids, counting from 1, that no record has, no
+  /// occurrence the index tracks names, no id of [named] holds and
+  /// [provisional] does not hold; [named], the series ids the held
+  /// entries' ids name, is read at the first id no record or tracked
+  /// occurrence takes.
+  NumberedIds _newSeriesIds(
+    Set<String> Function() named,
+    Set<String> provisional,
+  ) {
+    return NumberedIds(
+      "series",
+      taken: (id) {
+        return provisional.contains(id) ||
+            _series.containsKey(id) ||
+            _index.occurrenceIdsOf(id).isNotEmpty ||
+            named().contains(id);
+      },
+    );
   }
 
   /// The occurrence [key] names as the store shows it: the index's, and
@@ -4200,15 +4293,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (stored != null) {
       return stored;
     }
-    final occurrence = series.occurrenceOn(key.date);
-    if (occurrence == null) {
-      return null;
-    }
-    try {
-      return zonedEntryOf(occurrence, zone);
-    } on ArgumentError {
-      return null;
-    }
+    return series.occurrenceOn(key.date)?.onClockOf(zone);
   }
 
   /// The key of the occurrence a write of [id] names, which takes the
@@ -4566,49 +4651,69 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         );
         return;
       }
-      final ({Object? error, List<int>? toRead}) refusal;
-      try {
-        refusal = switch (write) {
-          _SeriesWrite<T>() => _seriesWriteRefusal(write, atCall: false),
-          _OccurrenceWrite<T>() => _occurrenceWriteRefusal(
-            write,
-            atCall: false,
-          ),
-        };
-      } on Object catch (thrown, stack) {
-        _failSeriesWrite(write, thrown, stack);
-        return;
-      }
-      final refused = refusal.error;
-      if (refused != null) {
-        _failSeriesWrite(write, refused);
-        return;
-      }
-      final toRead = refusal.toRead;
-      if (toRead != null) {
-        _awaitSeriesWrite(write, _takeReads(toRead));
-        return;
-      }
       switch (write) {
         case _SeriesWrite<T>():
-          write.computed = null;
-          _checkSeriesWrite(write);
+          _resumeSeriesEdit(write);
         case _OccurrenceWrite<T>():
-          final adding = _addingWritesBefore(write);
-          if (adding.isNotEmpty) {
-            _awaitAddingWrites(write, adding);
-            return;
-          }
-          final SeriesEdit<T> edit;
-          try {
-            edit = _occurrenceEditOf(write);
-          } on Object catch (thrown, stack) {
-            _failSeriesWrite(write, thrown, stack);
-            return;
-          }
-          _sendSeriesWrite(write, edit, const <CalendarOccurrenceCheck>[]);
+          _resumeOccurrenceWrite(write);
       }
     });
+  }
+
+  /// Resumes [write], a series write, after a wait: runs the shared
+  /// pipeline again ([_planSeriesWrite]), failing the write where it
+  /// refuses it, waiting on the reads around the key's date where its
+  /// series still has no record, and else checking it.
+  void _resumeSeriesEdit(_SeriesWrite<T> write) {
+    final List<int>? toRead;
+    try {
+      toRead = _planSeriesWrite(write, atCall: false);
+    } on Object catch (thrown, stack) {
+      _failSeriesWrite(write, thrown, stack);
+      return;
+    }
+    if (toRead != null) {
+      _awaitSeriesWrite(write, _takeReads(toRead));
+      return;
+    }
+    _checkSeriesWrite(write);
+  }
+
+  /// Resumes [write], a write of one occurrence's entry, after a wait:
+  /// fails it where the call's refusals then refuse it, waits on the reads
+  /// around the key's date where its series has no record, and on the
+  /// writes adding series before it, and else sends it.
+  void _resumeOccurrenceWrite(_OccurrenceWrite<T> write) {
+    final ({Object? error, List<int>? toRead}) refusal;
+    try {
+      refusal = _occurrenceWriteRefusal(write, atCall: false);
+    } on Object catch (thrown, stack) {
+      _failSeriesWrite(write, thrown, stack);
+      return;
+    }
+    final refused = refusal.error;
+    if (refused != null) {
+      _failSeriesWrite(write, refused);
+      return;
+    }
+    final toRead = refusal.toRead;
+    if (toRead != null) {
+      _awaitSeriesWrite(write, _takeReads(toRead));
+      return;
+    }
+    final adding = _addingWritesBefore(write);
+    if (adding.isNotEmpty) {
+      _awaitAddingWrites(write, adding);
+      return;
+    }
+    final SeriesEdit<T> edit;
+    try {
+      edit = _occurrenceEditOf(write);
+    } on Object catch (thrown, stack) {
+      _failSeriesWrite(write, thrown, stack);
+      return;
+    }
+    _sendSeriesWrite(write, edit, const <CalendarOccurrenceCheck>[]);
   }
 
   /// Runs [write]'s check over the store ([checkSeriesEdit]) given the
@@ -4616,7 +4721,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// run of them and waits; otherwise fails the write where the check
   /// refuses an occurrence, and sends it where it does not.
   void _checkSeriesWrite(_SeriesWrite<T> write) {
-    final SeriesEdit<T> edit;
+    final edit = write.computed!;
     final SeriesCheckReads<T> reads;
     final ({
       List<CalendarOccurrenceCheck> refused,
@@ -4624,7 +4729,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     })
     checks;
     try {
-      edit = _seriesEditOf(write);
       reads = SeriesCheckReads<T>(
         hidden: <String>{
           for (final part in edit.parts) ?part.before?.id,
@@ -4637,7 +4741,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         edit: edit,
         rules: write.rules,
         store: this,
-        entries: _index,
+        stored: SeriesCheckStored<T>.index(_index),
         unchanged: const <Never>[],
         reads: reads,
         rollingDays: _rollingHorizonDays,
@@ -4672,114 +4776,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       return true;
     }
     return availability && _readsAvailability && _failedDays.containsKey(day);
-  }
-
-  /// [write]'s edit, computed from the record of the series it names, or
-  /// for a create from its series, once since the call or the last wait
-  /// ([_SeriesWrite.computed]); a series added names the next `series-<n>`
-  /// and a detached entry the next `entry-<n>` that no record, held entry
-  /// or tracked id has as it is computed, each provisional
-  /// ([_SeriesWrite.provisional]), so none names a series a read recorded
-  /// while the write waited.
-  ///
-  /// Throws what [editOfOccurrence], [editOfOccurrences],
-  /// [deleteOfOccurrences] and [zonedEntryOf] throw.
-  SeriesEdit<T> _seriesEditOf(_SeriesWrite<T> write) {
-    final computed = write.computed;
-    if (computed != null) {
-      return computed;
-    }
-    write.provisional.clear();
-    final created = write.series;
-    if (created != null) {
-      return write.computed = _createEditOf(write, created);
-    }
-    final key = write.key!;
-    final record = _series[key.seriesId]!.value;
-    final shown = write.shown!;
-    final edit = write.edit;
-    final SeriesEdit<T> next;
-    if (edit != null && edit.scope == CalendarEditScope.thisOccurrence) {
-      next = editOfOccurrence<T>(
-        series: record,
-        date: key.date,
-        shown: shown,
-        written: zonedEntryOf(edit.entry, zone),
-      );
-    } else if (edit != null) {
-      next = editOfOccurrences<T>(
-        series: record,
-        shown: shown,
-        edit: edit,
-        boundary: lockBoundaryOf<T>(write.rules.editRules, write.rules.now),
-        nextSeriesId: () {
-          return _provisionalSeriesId(write.provisional);
-        },
-        nextEntryId: () {
-          return _provisionalEntryId(write.provisional);
-        },
-        zone: zone,
-      );
-    } else {
-      final delete = write.delete!;
-      next = deleteOfOccurrences<T>(
-        series: record,
-        date: key.date,
-        scope: delete.scope,
-        boundary: delete.scope == CalendarEditScope.thisOccurrence
-            ? null
-            : lockBoundaryOf<T>(write.rules.editRules, write.rules.now),
-      );
-    }
-    write.computed = next;
-    return next;
-  }
-
-  /// The edit of a create of [series]: under its id, or a provisional one
-  /// where it has none, and naming the store's zone where it names none.
-  SeriesEdit<T> _createEditOf(_SeriesWrite<T> write, CalendarSeries<T> series) {
-    final id = series.id ?? _provisionalSeriesId(write.provisional);
-    final held = series.id == id && series.zone != null
-        ? series
-        : series.copyWith(id: id, zone: series.zone ?? zone);
-    return SeriesEdit<T>(
-      parts: <SeriesEditPart<T>>[
-        seriesEditPartOf<T>(before: null, after: held, origin: null, delta: 0),
-      ],
-    );
-  }
-
-  /// The next `series-<n>`, counting from 1, that no record has, no
-  /// occurrence the index tracks names, no held entry's id names as an
-  /// occurrence's and [taken] does not hold; added to [taken]. The held
-  /// entries are walked once, not once per candidate.
-  String _provisionalSeriesId(Set<String> taken) {
-    final named = <String>{
-      for (final entry in _index.storedEntries)
-        ?occurrenceKeyOfId(entry.id!)?.seriesId,
-    };
-    for (var number = 1; ; number++) {
-      final id = "series-$number";
-      if (!taken.contains(id) &&
-          !_series.containsKey(id) &&
-          !named.contains(id) &&
-          _index.occurrenceIdsOf(id).isEmpty) {
-        taken.add(id);
-        return id;
-      }
-    }
-  }
-
-  /// The next `entry-<n>`, counting from 1, that no held entry has and
-  /// [taken] does not hold; added to [taken].
-  String _provisionalEntryId(Set<String> taken) {
-    for (var number = 1; ; number++) {
-      final id = "entry-$number";
-      if (!taken.contains(id) && _index.stored(id) == null) {
-        taken.add(id);
-        return id;
-      }
-    }
   }
 
   /// Sends [edit], [write]'s edit, checked for a series write, as one
@@ -4987,7 +4983,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             "series the write sends no id of, where it adds none.",
           );
         }
-        added ??= _provisionalSeriesId(<String>{});
+        late final named = _seriesIdsNamedByEntries();
+        added ??= _newSeriesIds(() {
+          return named;
+        }, const <String>{}).take();
         key = CalendarOccurrenceKey(seriesId: added, date: key.date);
       }
       refused.add(
@@ -5107,11 +5106,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       );
       return;
     }
-    try {
-      write.done.complete(zonedEntryOf(occurrence, zone));
-    } on ArgumentError {
-      write.done.complete(write.written);
-    }
+    write.done.complete(occurrence.onClockOf(zone) ?? write.written);
   }
 
   /// Throws a [StateError] where [answer] is not what the series source

@@ -408,11 +408,17 @@ void main() {
           "CalendarConflictReport",
           "CalendarEntryConflict",
         },
+        "lib/scheduling/store/calendar_series_template.dart": <String>{
+          "CalendarSeriesEdit",
+          "CalendarSeriesTemplate",
+        },
         "lib/scheduling/store/calendar_series_write.dart": <String>{
           "CalendarEditScope",
           "CalendarOccurrenceCheck",
           "CalendarOccurrenceDelete",
+          "CalendarOccurrenceDeleteOptions",
           "CalendarOccurrenceEdit",
+          "CalendarOccurrenceEditOptions",
           "CalendarSeriesRules",
           "CalendarSeriesWrite",
         },
@@ -494,6 +500,7 @@ void main() {
       "CalendarSlotSearch",
       "CalendarConflictReport",
       "CalendarRecurrenceRule",
+      "CalendarSeriesTemplate",
     };
     const interfaces = <String>{
       "CalendarDataSource",
@@ -509,8 +516,12 @@ void main() {
       ))
         ...export.shown!,
     };
+    final mixinDeclaration = RegExp(
+      r"^((?:base\s+)?)mixin\s+(\w+)",
+      multiLine: true,
+    );
     final otherDeclaration = RegExp(
-      r"^(?:enum|typedef|mixin|extension\s+type)\s+(\w+)"
+      r"^(?:enum|typedef|extension\s+type)\s+(\w+)"
       r"|^(?:const|final)\s+(?:[\w<>?, ]+\s+)?(\w+)\s*="
       r"|^[A-Za-z][\w<>?, ]*\s+(\w+)(?:<[^>(]*>)?\(",
       multiLine: true,
@@ -532,6 +543,13 @@ void main() {
             : modifiers.contains("interface")
             ? "interface"
             : "open";
+      }
+      for (final match in mixinDeclaration.allMatches(source)) {
+        final name = match.group(2)!;
+        declared.add(name);
+        if (match.group(1)!.isNotEmpty) {
+          kindOf[name] = "base";
+        }
       }
       for (final match in otherDeclaration.allMatches(source)) {
         final name = (match.group(1) ?? match.group(2) ?? match.group(3))!;

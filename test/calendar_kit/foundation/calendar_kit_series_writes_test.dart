@@ -1,8 +1,6 @@
-/// The kit's series writes: the rules on the store's clock, the scopes it
-/// offers beside the store's refusals, the seam's store calls and the
-/// occurrence it answers, whether an occurrence's form may change its
-/// repeat beside the store's lock, and the repeat a series holds from an
-/// occurrence on.
+/// The kit's series writes: the rules on the store's clock, the seam's
+/// store calls and the occurrence it answers, and the store's options of a
+/// write the seam sends across days whose clocks skip or repeat an hour.
 library;
 
 import 'dart:ui' show Color;
@@ -10,26 +8,10 @@ import 'dart:ui' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:widgets_extended/calendar_kit/foundation/calendar_kit_series_writes.dart';
-import 'package:widgets_extended/scheduling/dates/calendar_recurrence.dart'
-    show debugRecurrencePeriodCount;
-import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
-    show debugOccurrenceBuildCount;
 import 'package:widgets_extended/widgets_extended.dart';
 
 import '../../scheduling/store/series_source_doubles.dart' as doubles;
 import '../../scheduling/zones.dart';
-
-/// A rule kind of the test's own that makes every seventh day from the
-/// first and does not override `shiftedBy`.
-final class EverySeventhDay extends CalendarRecurrenceRule {
-  const EverySeventhDay();
-
-  @override
-  int? firstDayFrom(int first, int day) {
-    final from = day > first ? day : first;
-    return first + ((from - first + 6) ~/ 7) * 7;
-  }
-}
 
 /// An in-memory store that records the name of each write member called
 /// on it, and each edit and delete its series writes receive.
@@ -187,11 +169,6 @@ CalendarEntry<String> movedTo(CalendarEntry<String> entry, DateTime start) {
   );
 }
 
-/// A matcher of an [ArgumentError] naming `rule`.
-final Matcher refusesRule = throwsA(
-  isA<ArgumentError>().having((error) => error.name, "name", "rule"),
-);
-
 const Set<CalendarEditScope> everyScope = <CalendarEditScope>{
   CalendarEditScope.thisOccurrence,
   CalendarEditScope.thisAndFollowing,
@@ -227,193 +204,6 @@ void main() {
     final plain = rulesOf(MemoryCalendarStore<String>());
     expect(plain.now.time, isNot(isA<tz.TZDateTime>()));
     expect(plain.now.time, DateTime(2026, 12, 2, 12));
-  });
-
-  test("KW2 the kit offers the scopes the store writes as asked, and each "
-      "offered scope is written while each withheld one is refused", () async {
-    final standup = seriesOf();
-    final store = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[standup],
-    );
-    final shown = store.storedEntry("standup@2026-12-14")!;
-    final monthly = seriesOf(
-      first: DateTime(2026, 12, 14),
-      rule: CalendarMonthlyWeekdayRecurrence(weekday: 0, ordinal: 2),
-    );
-    final monthlyShown = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[monthly],
-    ).storedEntry("standup@2026-12-14")!;
-    final seventh = seriesOf(
-      first: DateTime(2026, 12, 14),
-      rule: const EverySeventhDay(),
-    );
-    final seventhShown = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[seventh],
-    ).storedEntry("standup@2026-12-14")!;
-    final ownStore = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[standup],
-    );
-    await ownStore.updateOccurrences(
-      CalendarOccurrenceEdit<String>(
-        entry: movedTo(shown, DateTime(2026, 12, 15, 9)),
-        scope: CalendarEditScope.thisOccurrence,
-      ),
-      rulesOf(ownStore),
-    );
-    final ownSeries = ownStore.storedSeries("standup")!;
-    final ownShown = ownStore.storedEntry("standup@2026-12-14")!;
-    // Setup sanity: the occurrence of 2026-12-14 moved on its own.
-    expect(ownShown.start, DateTime(2026, 12, 15, 9));
-
-    final dayMove = movedTo(shown, DateTime(2026, 12, 15, 9));
-    final before = debugOccurrenceBuildCount;
-    expect(
-      calendarKitEditScopesOf(
-        series: standup,
-        shown: shown,
-        edited: shown.copyWith(title: "Daily"),
-      ),
-      everyScope,
-    );
-    expect(
-      calendarKitEditScopesOf(series: standup, shown: shown, edited: dayMove),
-      everyScope,
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: standup,
-        shown: shown,
-        edited: shown.copyWith(end: DateTime(2026, 12, 14, 10, 30)),
-      ),
-      everyScope,
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: standup,
-        shown: shown,
-        edited: shown,
-        repeatChanged: true,
-      ),
-      <CalendarEditScope>{CalendarEditScope.thisAndFollowing},
-    );
-    expect(
-      calendarKitEditScopesOf<String>(
-        series: null,
-        shown: shown,
-        edited: dayMove,
-      ),
-      <CalendarEditScope>{CalendarEditScope.thisOccurrence},
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: monthly,
-        shown: monthlyShown,
-        edited: movedTo(monthlyShown, DateTime(2026, 12, 15, 9)),
-      ),
-      <CalendarEditScope>{CalendarEditScope.thisOccurrence},
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: monthly,
-        shown: monthlyShown,
-        edited: movedTo(monthlyShown, DateTime(2026, 12, 21, 9)),
-      ),
-      everyScope,
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: seventh,
-        shown: seventhShown,
-        edited: seventhShown.copyWith(title: "Daily"),
-      ),
-      everyScope,
-    );
-    expect(
-      calendarKitEditScopesOf(
-        series: seventh,
-        shown: seventhShown,
-        edited: movedTo(seventhShown, DateTime(2026, 12, 15, 9)),
-      ),
-      <CalendarEditScope>{CalendarEditScope.thisOccurrence},
-    );
-    expect(calendarKitDeleteScopesOf(standup), everyScope);
-    expect(calendarKitDeleteScopesOf<String>(null), <CalendarEditScope>{
-      CalendarEditScope.thisOccurrence,
-    });
-    expect(
-      calendarKitMovedDays(
-        ownSeries,
-        shown: ownShown,
-        start: ownShown.start,
-        end: ownShown.end,
-        isAllDay: false,
-      ),
-      0,
-    );
-    expect(
-      calendarKitMovedDays(
-        ownSeries,
-        shown: ownShown,
-        start: DateTime(2026, 12, 16, 9),
-        end: DateTime(2026, 12, 16, 10),
-        isAllDay: false,
-      ),
-      2,
-    );
-    expect(debugOccurrenceBuildCount, before);
-
-    /// Writes [edited] of [series]' occurrence of 2026-12-14 over [scope]
-    /// with no rule on a fresh store holding [series].
-    Future<CalendarSeriesWrite<String>> write(
-      CalendarSeries<String> series,
-      CalendarEntry<String> Function(CalendarEntry<String> shown) edited,
-      CalendarEditScope scope,
-    ) {
-      final fresh = MemoryCalendarStore<String>(
-        series: <CalendarSeries<String>>[series],
-      );
-      final held = fresh.storedEntry("standup@2026-12-14")!;
-      return fresh.updateOccurrences(
-        CalendarOccurrenceEdit<String>(entry: edited(held), scope: scope),
-        rulesOf(fresh),
-      );
-    }
-
-    for (final scope in everyScope) {
-      await write(standup, (held) {
-        return movedTo(held, DateTime(2026, 12, 15, 9));
-      }, scope);
-      await write(monthly, (held) {
-        return movedTo(held, DateTime(2026, 12, 21, 9));
-      }, scope);
-      await write(seventh, (held) {
-        return held.copyWith(title: "Daily");
-      }, scope);
-    }
-    await write(monthly, (held) {
-      return movedTo(held, DateTime(2026, 12, 15, 9));
-    }, CalendarEditScope.thisOccurrence);
-    for (final scope in <CalendarEditScope>[
-      CalendarEditScope.thisAndFollowing,
-      CalendarEditScope.all,
-    ]) {
-      final kept = await write(ownSeries, (held) {
-        return held.copyWith(title: "Daily");
-      }, scope);
-      expect(kept.series.last.rule, standup.rule, reason: "$scope");
-      await expectLater(
-        write(monthly, (held) {
-          return movedTo(held, DateTime(2026, 12, 15, 9));
-        }, scope),
-        refusesRule,
-      );
-      await expectLater(
-        write(seventh, (held) {
-          return movedTo(held, DateTime(2026, 12, 15, 9));
-        }, scope),
-        refusesRule,
-      );
-    }
   });
 
   group("KW3", () {
@@ -616,207 +406,6 @@ void main() {
     });
   });
 
-  test("KW4 an occurrence's repeat may change where the store writes a "
-      "rule from its date, and the store writes or refuses a rule beside "
-      "each answer", () async {
-    final store = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[seriesOf()],
-    );
-    const lock = HistoryLockPolicy<String>(lockEarlierToday: true);
-    final locked = editRulesOf(store, lock);
-    final early = CalendarNow(
-      time: DateTime(2026, 12, 14, 8, 58),
-      today: DateTime(2026, 12, 14),
-    );
-    final late = CalendarNow(
-      time: DateTime(2026, 12, 14, 9, 1),
-      today: DateTime(2026, 12, 14),
-    );
-    final series = store.storedSeries("standup")!;
-    final fourteenth = store.storedEntry("standup@2026-12-14")!;
-    final seventh = store.storedEntry("standup@2026-12-07")!;
-    bool mayChange(
-      CalendarStore<String> store,
-      CalendarSeries<String> series,
-      CalendarEntry<String> shown,
-      CalendarNow now, [
-      CalendarEditRules<String>? rules,
-    ]) {
-      return calendarKitRepeatMayChange(
-        store,
-        series: series,
-        shown: shown,
-        editRules: rules ?? locked,
-        now: now,
-      );
-    }
-
-    expect(mayChange(store, series, fourteenth, wednesdayNoon), isTrue);
-    expect(mayChange(store, series, fourteenth, early), isTrue);
-    expect(mayChange(store, series, fourteenth, late), isFalse);
-    expect(mayChange(store, series, seventh, early), isFalse);
-    expect(
-      mayChange(store, series, seventh, early, editRulesOf(store)),
-      isTrue,
-    );
-
-    final ownStore = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[seriesOf()],
-    );
-    await ownStore.updateOccurrences(
-      CalendarOccurrenceEdit<String>(
-        entry: movedTo(fourteenth, DateTime(2026, 12, 15, 9)),
-        scope: CalendarEditScope.thisOccurrence,
-      ),
-      rulesOf(ownStore),
-    );
-    final ownShown = ownStore.storedEntry("standup@2026-12-14")!;
-    expect(
-      mayChange(
-        ownStore,
-        ownStore.storedSeries("standup")!,
-        ownShown,
-        wednesdayNoon,
-      ),
-      isFalse,
-    );
-
-    final zoned = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[seriesOf()],
-      zone: newYork,
-    );
-    expect(
-      mayChange(
-        zoned,
-        zoned.storedSeries("standup")!,
-        zoned.storedEntry("standup@2026-12-14")!,
-        wednesdayNoon,
-      ),
-      isTrue,
-    );
-    zoned.zone = london;
-    expect(
-      mayChange(
-        zoned,
-        zoned.storedSeries("standup")!,
-        zoned.storedEntry("standup@2026-12-14")!,
-        wednesdayNoon,
-      ),
-      isFalse,
-    );
-
-    /// Writes [shown] of a fresh copy of [held]'s series with [rule] over
-    /// `thisAndFollowing` under [policy] at [now].
-    Future<CalendarSeriesWrite<String>> write(
-      CalendarSeries<String> held,
-      CalendarEntry<String> shown,
-      CalendarRecurrenceRule rule,
-      CalendarNow now, [
-      CalendarEditPolicy<String> policy = lock,
-    ]) {
-      final fresh = MemoryCalendarStore<String>(
-        series: <CalendarSeries<String>>[held],
-      );
-      return fresh.updateOccurrences(
-        CalendarOccurrenceEdit<String>(
-          entry: shown,
-          scope: CalendarEditScope.thisAndFollowing,
-          rule: rule,
-        ),
-        calendarKitSeriesRulesOf(
-          fresh,
-          editRules: editRulesOf(fresh, policy),
-          now: now,
-          horizonDays: CalendarSeriesRules.defaultHorizonDays,
-        ),
-      );
-    }
-
-    final mondaysAndWednesdays = CalendarWeeklyRecurrence(
-      weekdays: CalendarWeekdaySet.of(const <int>[0, 2]),
-    );
-    final written = await write(
-      series,
-      fourteenth,
-      mondaysAndWednesdays,
-      wednesdayNoon,
-    );
-    expect(written.series.last.rule, mondaysAndWednesdays);
-    expect(written.series.last.firstDate, DateTime(2026, 12, 14));
-    final unlocked = await write(
-      series,
-      seventh,
-      mondaysAndWednesdays,
-      early,
-      const UnrestrictedEditPolicy<String>(),
-    );
-    expect(unlocked.series.last.rule, mondaysAndWednesdays);
-    await expectLater(
-      write(series, fourteenth, CalendarMonthlyRecurrence(day: 14), late),
-      refusesRule,
-    );
-    await expectLater(
-      write(
-        ownStore.storedSeries("standup")!,
-        ownShown,
-        CalendarWeeklyRecurrence(
-          weekdays: CalendarWeekdaySet.of(const <int>[1]),
-        ),
-        wednesdayNoon,
-      ),
-      refusesRule,
-    );
-  });
-
-  test("KW5 a series' repeat from an occurrence on counts its ending from "
-      "that occurrence as the store does, and is null where the series "
-      "makes no date from it on", () async {
-    final ten = seriesOf(ending: CalendarRecurrenceEnd.afterCount(10));
-    final before = debugOccurrenceBuildCount;
-    expect(
-      calendarKitRepeatFrom(ten, DateTime(2026, 12, 21)),
-      CalendarRepeat(
-        rule: ten.rule,
-        ending: CalendarRecurrenceEnd.afterCount(8),
-      ),
-    );
-    expect(debugOccurrenceBuildCount, before);
-    final store = MemoryCalendarStore<String>(
-      series: <CalendarSeries<String>>[ten],
-    );
-    final shown = store.storedEntry("standup@2026-12-21")!;
-    final write = await store.updateOccurrences(
-      CalendarOccurrenceEdit<String>(
-        entry: shown.copyWith(title: "Daily"),
-        scope: CalendarEditScope.thisAndFollowing,
-      ),
-      rulesOf(store),
-    );
-    expect(write.series.last.ending, CalendarRecurrenceEnd.afterCount(8));
-
-    final never = seriesOf();
-    expect(
-      calendarKitRepeatFrom(never, DateTime(2026, 12, 21)),
-      CalendarRepeat(rule: never.rule),
-    );
-    final until = seriesOf(
-      ending: CalendarRecurrenceEnd.onDate(DateTime(2027, 1, 31)),
-    );
-    expect(
-      calendarKitRepeatFrom(until, DateTime(2026, 12, 21)),
-      CalendarRepeat(rule: until.rule, ending: until.ending),
-    );
-    final two = seriesOf(ending: CalendarRecurrenceEnd.afterCount(2));
-    expect(calendarKitRepeatFrom(two, DateTime(2026, 12, 21)), isNull);
-    expect(
-      calendarKitRepeatFrom(two, DateTime(2026, 12, 14)),
-      CalendarRepeat(
-        rule: two.rule,
-        ending: CalendarRecurrenceEnd.afterCount(1),
-      ),
-    );
-  });
-
   test("KW6 across the days whose clocks skip or repeat an hour in "
       "America/Havana and America/Santiago, the store's move of a series' "
       "dates and its count are civil days", () async {
@@ -840,32 +429,28 @@ void main() {
     );
     final shown = store.storedEntry("late@2026-03-07")!;
     final edited = movedTo(shown, tz.TZDateTime(havana, 2026, 3, 8, 1, 30));
-    expect(
-      calendarKitMovedDays(
-        saturdays,
-        shown: shown,
-        start: edited.start,
-        end: edited.end,
-        isAllDay: false,
+    final rules = rulesOf(
+      store,
+      now: CalendarNow(
+        time: DateTime(2026, 2, 1, 12),
+        today: DateTime(2026, 2, 1),
       ),
-      1,
     );
-    expect(
-      calendarKitEditScopesOf(series: saturdays, shown: shown, edited: edited),
-      everyScope,
-    );
+    final options = store.occurrenceEditOptions(
+      CalendarOccurrenceEdit<String>(
+        entry: edited,
+        scope: CalendarEditScope.all,
+      ),
+      rules,
+    )!;
+    expect(options.movedDays, 1);
+    expect(options.scopes, everyScope);
     final answer = await calendarKitWriteOccurrence(
       store,
       shown: shown,
       edited: edited,
       scope: CalendarEditScope.all,
-      rules: rulesOf(
-        store,
-        now: CalendarNow(
-          time: DateTime(2026, 2, 1, 12),
-          today: DateTime(2026, 2, 1),
-        ),
-      ),
+      rules: rules,
     );
     expect(answer.occurrenceKey!.date, DateTime(2026, 3, 8));
     expect(answer, store.storedEntry("late@2026-03-08"));
@@ -889,41 +474,22 @@ void main() {
       color: blue,
       payload: "Daily",
     );
-    expect(
-      calendarKitRepeatFrom(daily, DateTime(2026, 4, 5)),
-      CalendarRepeat(
-        rule: daily.rule,
-        ending: CalendarRecurrenceEnd.afterCount(3),
-      ),
+    final santiagoStore = MemoryCalendarStore<String>(
+      series: <CalendarSeries<String>>[daily],
+      zone: santiago,
     );
-  });
-
-  test("KW7 a series' repeat from an occurrence on reads the series' count, "
-      "examining as many periods at its 500th occurrence as at its 3rd", () {
-    final thousand = seriesOf(ending: CalendarRecurrenceEnd.afterCount(1000));
-    final repeats = <CalendarRepeat?>[];
-    final periods = <int>[];
-    for (final occurrence in const <int>[3, 500]) {
-      final before = debugRecurrencePeriodCount;
-      repeats.add(
-        calendarKitRepeatFrom(
-          thousand,
-          DateTime(2026, 12, 7 + 7 * (occurrence - 1)),
-        ),
-      );
-      periods.add(debugRecurrencePeriodCount - before);
-    }
-    expect(repeats, <CalendarRepeat?>[
-      CalendarRepeat(
-        rule: thousand.rule,
-        ending: CalendarRecurrenceEnd.afterCount(998),
-      ),
-      CalendarRepeat(
-        rule: thousand.rule,
-        ending: CalendarRecurrenceEnd.afterCount(501),
-      ),
-    ]);
-    expect(periods.last, periods.first);
-    expect(periods, <int>[2, 2]);
+    final fifth = santiagoStore.storedEntry("daily@2026-04-05")!;
+    expect(
+      santiagoStore
+          .occurrenceEditOptions(
+            CalendarOccurrenceEdit<String>(
+              entry: fifth,
+              scope: CalendarEditScope.all,
+            ),
+            rulesOf(santiagoStore),
+          )!
+          .ending,
+      CalendarRecurrenceEnd.afterCount(3),
+    );
   });
 }

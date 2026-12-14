@@ -46,6 +46,60 @@ int? _ruleDayFrom(CalendarRecurrenceRule rule, int first, int day) {
   return answer;
 }
 
+/// The refusal of a series first on the day numbered [firstDay], from
+/// [startMinute] for [wallLengthMinutes] wall minutes, all-day where
+/// [isAllDay], on [rule] until [ending]: an [ArgumentError] naming the
+/// first of `startMinute`, `wallLengthMinutes`, `rule` and `ending` these
+/// values break, as [CalendarSeries.wall] states them, and null where
+/// they break none. Asks [rule] for the first day alone.
+ArgumentError? seriesShapeRefusal({
+  required int firstDay,
+  required int startMinute,
+  required int wallLengthMinutes,
+  required bool isAllDay,
+  required CalendarRecurrenceRule rule,
+  required CalendarRecurrenceEnd ending,
+}) {
+  if (startMinute < 0 ||
+      startMinute >= CalendarDates.minutesPerDay ||
+      isAllDay && startMinute != 0) {
+    return ArgumentError.value(
+      startMinute,
+      "startMinute",
+      isAllDay
+          ? "An all-day series starts at minute 0"
+          : "A start minute is 0 to 1439",
+    );
+  }
+  if (wallLengthMinutes < 1 ||
+      isAllDay && wallLengthMinutes % CalendarDates.minutesPerDay != 0) {
+    return ArgumentError.value(
+      wallLengthMinutes,
+      "wallLengthMinutes",
+      isAllDay
+          ? "An all-day series lasts whole days of 1440 minutes"
+          : "A series lasts a minute or more",
+    );
+  }
+  if (rule.firstDayFrom(firstDay, firstDay) != firstDay) {
+    return ArgumentError.value(
+      rule,
+      "rule",
+      "The rule does not make the series' first date, "
+          "${CalendarDates.isoDate(CalendarDates.dateOfDayNumber(firstDay))}",
+    );
+  }
+  final endDate = ending.date;
+  if (endDate != null && CalendarDates.dayNumber(endDate) < firstDay) {
+    return ArgumentError.value(
+      ending,
+      "ending",
+      "A series ends on its first date or later",
+    );
+  }
+  return null;
+}
+
 /// The last day number of a series first on [first] under [rule] and
 /// [ending]: the ending's date, the [CalendarRecurrenceEnd.count]th date
 /// the rule makes, or the last it makes where it makes fewer, and null for
@@ -278,42 +332,16 @@ final class CalendarSeries<T> {
     required Iterable<DateTime> cancelled,
     required Map<DateTime, CalendarOccurrenceChange<T>> changes,
   }) {
-    if (startMinute < 0 ||
-        startMinute >= CalendarDates.minutesPerDay ||
-        isAllDay && startMinute != 0) {
-      throw ArgumentError.value(
-        startMinute,
-        "startMinute",
-        isAllDay
-            ? "An all-day series starts at minute 0"
-            : "A start minute is 0 to 1439",
-      );
-    }
-    if (wallLengthMinutes < 1 ||
-        isAllDay && wallLengthMinutes % CalendarDates.minutesPerDay != 0) {
-      throw ArgumentError.value(
-        wallLengthMinutes,
-        "wallLengthMinutes",
-        isAllDay
-            ? "An all-day series lasts whole days of 1440 minutes"
-            : "A series lasts a minute or more",
-      );
-    }
-    if (rule.firstDayFrom(firstDay, firstDay) != firstDay) {
-      throw ArgumentError.value(
-        rule,
-        "rule",
-        "The rule does not make the series' first date, "
-            "${CalendarDates.isoDate(CalendarDates.dateOfDayNumber(firstDay))}",
-      );
-    }
-    final endDate = ending.date;
-    if (endDate != null && CalendarDates.dayNumber(endDate) < firstDay) {
-      throw ArgumentError.value(
-        ending,
-        "ending",
-        "A series ends on its first date or later",
-      );
+    final refusal = seriesShapeRefusal(
+      firstDay: firstDay,
+      startMinute: startMinute,
+      wallLengthMinutes: wallLengthMinutes,
+      isAllDay: isAllDay,
+      rule: rule,
+      ending: ending,
+    );
+    if (refusal != null) {
+      throw refusal;
     }
     final last = lastDay ?? _lastDayOf(rule, firstDay, ending);
     bool makes(int day) {
@@ -901,13 +929,8 @@ List<CalendarEntry<T>> occurrencesOverDays<T>(
   }
   final taken = <CalendarEntry<T>>[];
   for (final entry in series._between(first - 2, last + 2)) {
-    final CalendarEntry<T> held;
-    try {
-      held = zonedEntryOf(entry, zone);
-    } on ArgumentError {
-      continue;
-    }
-    if (_meetsDays(held, first, last)) {
+    final held = entry.onClockOf(zone);
+    if (held != null && _meetsDays(held, first, last)) {
       taken.add(held);
     }
   }
@@ -922,13 +945,20 @@ List<CalendarEntry<T>> occurrencesOverDays<T>(
 ({bool times, bool title, bool color, bool payload, bool resources})
 occurrenceFieldsDiffering<T>(CalendarEntry<T> a, CalendarEntry<T> b) {
   return (
-    times:
-        !sameTime(a.start, b.start) ||
-        !sameTime(a.end, b.end) ||
-        a.isAllDay != b.isAllDay,
+    times: occurrenceTimesDiffer(a, b),
     title: a.title != b.title,
     color: a.color != b.color,
     payload: !identical(a.payload, b.payload) && a.payload != b.payload,
     resources: !setEquals(a.resources, b.resources),
   );
+}
+
+/// Whether the times of [a] and [b] differ as a store compares an
+/// occurrence written with the one it shows ([occurrenceFieldsDiffering]):
+/// their starts or their ends by `sameTime`, as instants where either is a
+/// `TZDateTime`, or their kinds.
+bool occurrenceTimesDiffer<T>(CalendarEntry<T> a, CalendarEntry<T> b) {
+  return !sameTime(a.start, b.start) ||
+      !sameTime(a.end, b.end) ||
+      a.isAllDay != b.isAllDay;
 }

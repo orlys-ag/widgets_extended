@@ -1045,6 +1045,35 @@ final write = await store.updateOccurrences(
 // last six trims, at 10:00 from January 4.
 ```
 
+Ask a store what it takes before you write. `occurrenceEditOptions` answers,
+for a `CalendarOccurrenceEdit` under its `CalendarSeriesRules`, a
+`CalendarOccurrenceEditOptions`: the `scopes` under which `updateOccurrences`
+would not refuse the edit before checking it, whatever scope the edit names;
+`mayChangeRule`, whether a repeat changed from the occurrence may be written;
+`movedDays`, the days the write moves the series' dates by; and the series'
+`rule` and `ending` from the occurrence on, an ending after a count less the
+dates the series makes before the occurrence's date, as a repeat field shows
+them. `occurrenceDeleteOptions` answers, for a `CalendarOccurrenceDelete`, a
+`CalendarOccurrenceDeleteOptions` of the `scopes` under which
+`deleteOccurrences` would not refuse it before checking it.
+Each answers synchronously from the steps the write runs, changing nothing,
+reading nothing through a source and asking no booking rule, and is null where
+the store may hold no series or holds no live occurrence of the id, a caching
+store also where it holds no record of the series. A rule and an ending an
+edit gives apply from the written series' first date; with
+`repeatFromOccurrence: true` they are stated from the edited occurrence on, as
+the answer states them: the series written makes, from the occurrence's moved
+date on, the dates they make for a series first on that date, and a write
+whose series would not make that date, or whose ending on a date lies before
+it, is refused with an `ArgumentError`. A `CalendarStore` of your own that
+stores a write within the call writes series by mixing in
+`CalendarSeriesTemplate` and implementing its `commitSeriesEdit`, which stores
+a `CalendarSeriesEdit` whole, the series it stores, changes or ends, those it
+removes and the plain entries it detaches, and notifies: the template's
+`createSeries`, `updateOccurrences` and `deleteOccurrences` then refuse, check
+and store as those of `MemoryCalendarStore`, which writes through it, and the
+options query answers what they take.
+
 **Series on your server.** Where your server stores series, implement
 `CalendarZonedSeriesSource` on the object that is your
 `CalendarZonedDataSource`, and a `CachingCalendarStore.zoned` over it holds
