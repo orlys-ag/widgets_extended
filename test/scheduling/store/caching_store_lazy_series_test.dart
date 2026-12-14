@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
+    show debugUnansweredRecordExamineCount;
 
 import '../zones.dart';
 import 'series_source_doubles.dart';
@@ -60,6 +62,48 @@ final class TenSeries {
   List<CalendarSeries<String>> answered = <CalendarSeries<String>>[];
 }
 
+/// A source answering within the call, on each read, of the series `w0`
+/// to `w4`, each on one weekday from Monday to Friday from its first in
+/// 2020, and `gone`, daily from 2020-01-01, those making an occurrence on
+/// the read's days but the ids [left] out.
+final class WeekdaySeries {
+  WeekdaySeries() {
+    source
+      ..answersNow = true
+      ..seriesOf = (read) {
+        final days = daysOf(read);
+        return <CalendarSeries<String>>[
+          for (final series in all)
+            if (!left.contains(series.id) &&
+                series.occurrencesBetween(days.first, days.last).isNotEmpty)
+              series,
+        ];
+      };
+  }
+
+  final HeldZonedSeriesSource source = HeldZonedSeriesSource();
+
+  /// The series the source holds.
+  final List<CalendarSeries<String>> all = <CalendarSeries<String>>[
+    for (var i = 0; i < 5; i++)
+      weekly(
+        id: "w$i",
+        first: date(2020, 1, 1 + (i - 2) % 7),
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(<int>[i]),
+        ),
+      ),
+    weekly(
+      id: "gone",
+      first: date(2020, 1, 1),
+      rule: CalendarDailyRecurrence(),
+    ),
+  ];
+
+  /// The series the source leaves out of its answers.
+  final Set<String> left = <String>{};
+}
+
 void main() {
   ensureZones();
 
@@ -99,5 +143,61 @@ void main() {
     final before = debugOccurrenceBuildCount;
     store.prefetch(dayOf(block651 - 1), dayOf(block651 - 1));
     expect(debugOccurrenceBuildCount - before, 10);
+  }, skip: true);
+
+  test("CSL2 a read leaving records unanswered examines the entries on its "
+      "filled days alone", () {
+    final friday = CalendarDates.dayNumber(date(2027, 1, 15));
+    final saturday = friday + 1;
+    final tuesday = CalendarDates.dayNumber(date(2027, 1, 12));
+    final rises = <int>[];
+    final held =
+        <({WeekdaySeries series, CachingCalendarStore<String> store, int n})>[];
+    for (final n in <int>[60, 1800]) {
+      final series = WeekdaySeries();
+      final store = seriesStoreOf(series.source);
+      store.prefetch(dayOf(friday - n + 1), dayOf(friday));
+      expect(store.storedSeries("gone"), isNotNull);
+      series.left.add("gone");
+      final before = debugUnansweredRecordExamineCount;
+      store.prefetch(dayOf(saturday), dayOf(saturday));
+      rises.add(debugUnansweredRecordExamineCount - before);
+      held.add((series: series, store: store, n: n));
+    }
+    expect(rises, <int>[0, 0]);
+    for (final (:series, :store, :n) in held) {
+      expect(store.storedSeries("gone"), isNull, reason: "$n held");
+      expect(
+        <String>[
+          for (final shown in store.entriesBetween(
+            dayOf(friday - n + 1),
+            dayOf(saturday),
+          ))
+            if (shown.entry.occurrenceKey?.seriesId == "gone") shown.entry.id!,
+        ],
+        isEmpty,
+        reason: "$n held",
+      );
+      for (var i = 0; i < 5; i++) {
+        expect(store.storedSeries("w$i"), same(series.all[i]));
+      }
+    }
+
+    final tuesdayRises = <int>[];
+    for (final (:series, :store, n: _) in held) {
+      series.left.add("w1");
+      final before = debugUnansweredRecordExamineCount;
+      store
+        ..invalidate(dayOf(tuesday), dayOf(tuesday))
+        ..prefetch(dayOf(tuesday), dayOf(tuesday));
+      tuesdayRises.add(debugUnansweredRecordExamineCount - before);
+    }
+    expect(tuesdayRises, <int>[1, 1]);
+    for (final (:series, :store, :n) in held) {
+      expect(store.storedSeries("w1"), isNull, reason: "$n held");
+      for (final i in <int>[0, 2, 3, 4]) {
+        expect(store.storedSeries("w$i"), same(series.all[i]));
+      }
+    }
   }, skip: true);
 }

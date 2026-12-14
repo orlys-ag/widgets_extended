@@ -21,6 +21,18 @@ import 'series_check.dart';
 import 'series_edits.dart';
 import 'series_writes.dart';
 
+/// The held entries the test of the records a read leaves unanswered has
+/// examined, in a debug build. Tests read differences.
+int debugUnansweredRecordExamineCount = 0;
+
+/// Adds one to [debugUnansweredRecordExamineCount] in a debug build.
+void noteUnansweredRecordExamine() {
+  assert(() {
+    debugUnansweredRecordExamineCount++;
+    return true;
+  }());
+}
+
 /// One read in flight, over the store's own [CalendarDates.dayNumber]s
 /// [first] to [last], on the clock the store reads: a
 /// [CalendarZonedDataSource] is asked for those days, and a
@@ -2788,6 +2800,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       var outOfDate = false;
       for (final occurrence in _heldOccurrences(id)) {
+        noteUnansweredRecordExamine();
         final time = _entryTimes[occurrence.id!];
         if ((time == null || time.at <= at) &&
             _fillsDayOf(read, occurrence)) {
