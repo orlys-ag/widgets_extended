@@ -79,6 +79,19 @@ Normative for `lib/calendar_kit/`, the calendar kit: the parts an app builds a c
   the kit's shared words with it. A part formats times, days and offsets
   with `CalendarLocalizations` and `MaterialLocalizations`, and passes the
   results to the kit member that joins them.
+- **Series writes ask the store.** A part offers, for an occurrence's
+  edit, move or delete, the scopes the store's options query
+  (`CalendarStore.occurrenceEditOptions`,
+  `CalendarStore.occurrenceDeleteOptions`) answers, lets the repeat field
+  change the rule where its `mayChangeRule` holds, shows the repeat it
+  answers from the occurrence on, and states a repeat it sends from the
+  occurrence on (`CalendarOccurrenceEdit.repeatFromOccurrence`); it
+  mirrors no rule of the store's writes. The entry form holds its build's
+  answer until a store notification, a store it takes, a clock it takes
+  reading another minute, a schedule change or the minute's turn, keeps
+  it while its own send is in flight, and asks over
+  `CalendarSeriesRules.defaultHorizonDays` everywhere but the write
+  itself, since no answer reads the horizon.
 - **Reader calls.** A part calls a reader method that can notify, such as
   `prefetch` or `retry`, from a gesture, a Save or after the frame, never
   during a build: a read the source answers within the call notifies the

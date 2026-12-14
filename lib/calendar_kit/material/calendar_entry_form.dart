@@ -982,7 +982,9 @@ CalendarNow _clockNow() {
 /// `CalendarStore.createSeries` for a draft given a repeat, and
 /// `CalendarStore.update` for an entry that is no occurrence; for an
 /// occurrence it asks which occurrences the change reaches
-/// ([showCalendarEditScopeChoice]'s choice) and writes
+/// ([showCalendarEditScopeChoice]'s choice), offering the scopes the
+/// store's options query (`CalendarStore.occurrenceEditOptions`) answers
+/// for the entry it would send, and writes
 /// `CalendarStore.updateOccurrences`. It pops the form's route with the
 /// entry the store answers: for a series it created, its first occurrence,
 /// and after an occurrence's Save, the edited occurrence; each as the store
@@ -999,20 +1001,28 @@ CalendarNow _clockNow() {
 /// Delete asks first ([showCalendarEntryDeleteConfirmation]'s dialog, on the
 /// kit theme's [CalendarKitThemeData.dialogMotion]), then pops the route
 /// and deletes; an occurrence's Delete asks the same choice in place of the
-/// confirmation and deletes through `CalendarStore.deleteOccurrences`. A
+/// confirmation, offering the scopes the store's options query
+/// (`CalendarStore.occurrenceDeleteOptions`) answers, and deletes through
+/// `CalendarStore.deleteOccurrences` from the store the form holds when
+/// Delete is pressed. A
 /// failed delete says so in a snack bar on the kit theme's
 /// [CalendarKitThemeData.surfaceMotion].
 ///
 /// A draft's form over a store that allows series
 /// (`CalendarStore.allowsSeries`) shows a [CalendarRepeatField] where
 /// [offersRepeat], and Save creates a series where it is given a repeat.
-/// An occurrence's form shows its series' repeat in the field while the
-/// store holds the series, read-only unless [offersRepeat]; the field
-/// takes input where the form is not read-only, the store shows the
-/// occurrence, its series is on the store's clock and holds no own times
-/// for it, the store's history lock leaves its date open, and the repeat
-/// makes the start day. A repeat changed there is written for this
-/// occurrence and the following ones.
+/// An occurrence's form shows in the field, while the store holds the
+/// series, the repeat the store's options query
+/// (`CalendarStore.occurrenceEditOptions`) answers from the occurrence on
+/// for the schedule, or the series' own where it answers none, read-only
+/// unless [offersRepeat]; the field takes input where the form offers a
+/// repeat, is not read-only, the store holds the series and shows the
+/// occurrence, and the answer lets the rule change
+/// (`CalendarOccurrenceEditOptions.mayChangeRule`). The form asks again
+/// only where the answer may have changed: at a change of the store, of
+/// the schedule or of the minute, or where it takes another store or a
+/// clock reading another minute. A repeat changed there is written from
+/// this occurrence on under the scope the Save picks.
 ///
 /// The form reads [entry], [readOnly], [delegate] and [policy] once, as it
 /// opens, as a `FormField` reads its initial value, and the store, [now]
@@ -1233,8 +1243,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
 
   /// The series of the occurrence the form opened on, as the store holds
   /// it; null for an entry that is no occurrence, or where the store holds
-  /// the series no longer. Set with [_shown] and [_seriesRepeat] by
-  /// [_takeSeries].
+  /// the series no longer. Set with [_shown] by [_takeSeries].
   CalendarSeries<T>? _series;
 
   /// The occurrence as the store shows it, read with [_series].
@@ -1254,11 +1263,24 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     return widget.store.storedEntry(_entry.id!);
   }
 
-  /// [_series]' repeat from the occurrence's date on
-  /// ([calendarKitRepeatFrom]), or where its count makes no date from
-  /// there, the series' own repeat; read with [_series], so the count is
-  /// read once per series.
-  CalendarRepeat? _seriesRepeat;
+  /// The answer of the store's options query
+  /// (`CalendarStore.occurrenceEditOptions`) that an occurrence's build
+  /// asked for the schedule ([_heldOptions]), null included, with the time
+  /// it was asked at; null where the form holds none. Dropped wherever an
+  /// input of the answer may change: at each store notification
+  /// ([_storeChanged]), a store taken or a clock reading another minute or
+  /// today ([didUpdateWidget]), a schedule change ([_scheduleChanged]) and
+  /// the minute's turn ([_minuteTurned]); the next build that shows the
+  /// field asks again, unless a send is in flight. So a build that changes
+  /// none of them asks nothing.
+  ({CalendarOccurrenceEditOptions? answer, CalendarNow at})? _options;
+
+  /// The answer the last build of an occurrence's field showed, which a
+  /// build while a send is in flight shows again in place of asking: the
+  /// send's own write notifies before it completes, and the field keeps
+  /// its face until the send ends, as the series it shows does
+  /// ([_storeChanged]).
+  CalendarOccurrenceEditOptions? _shownAnswer;
 
   /// The repeat the user picked: on a draft, null for none; on an
   /// occurrence, null while untouched.
@@ -1523,6 +1545,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   void didUpdateWidget(CalendarEntryForm<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.store, widget.store)) {
+      _options = null;
       oldWidget.store.removeListener(_storeChanged);
       widget.store.addListener(_storeChanged);
       // A Save waiting on the old store's reads checks again over this one.
@@ -1532,6 +1555,9 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
       if (!_saving && _storeAsksAgain()) {
         _recheck();
       }
+    }
+    if (oldWidget.now != widget.now && _readsAnotherMinute()) {
+      _options = null;
     }
   }
 
@@ -1546,6 +1572,22 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     _titleFocus.dispose();
     _page.dispose();
     super.dispose();
+  }
+
+  /// Whether the time now lies in another minute, or has another today,
+  /// than the time [_options] was asked at, so that a clock the host gives
+  /// anew, such as a closure its build makes, keeps the answer while it
+  /// reads the same minute; false where the form holds no answer.
+  bool _readsAnotherMinute() {
+    final held = _options;
+    if (held == null) {
+      return false;
+    }
+    final now = _now();
+    return now.today != held.at.today ||
+        now.time.microsecondsSinceEpoch ~/ Duration.microsecondsPerMinute !=
+            held.at.time.microsecondsSinceEpoch ~/
+                Duration.microsecondsPerMinute;
   }
 
   /// Whether the store now answers other entries from the schedule's first
@@ -1590,8 +1632,11 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// flight, whose own write notifies before it completes, and which a
   /// draft's check would count as an overlap of its own; a send's failure
   /// reads the series again. While a Save is busy it only ends the Save's
-  /// wait on reads where that wait is over ([_readWaitOver]).
+  /// wait on reads where that wait is over ([_readWaitOver]). It drops the
+  /// held options answer ([_options]) first, busy or not, since the
+  /// store's series, entries, zone and hours each notify.
   void _storeChanged() {
+    _options = null;
     if (_saving) {
       final wait = _readWait;
       if (wait != null && _readWaitOver(wait)) {
@@ -1623,60 +1668,117 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   }
 
   /// Takes [series] as [_series] where it is another, with the occurrence
-  /// the store shows and the series' repeat from its date on.
+  /// the store shows.
   void _takeSeries(CalendarSeries<T>? series) {
     if (identical(series, _series)) {
       return;
     }
     _series = series;
-    if (series == null) {
-      _shown = null;
-      _seriesRepeat = null;
-      return;
-    }
-    _shown = widget.store.storedEntry(_entry.id!);
-    _seriesRepeat =
-        calendarKitRepeatFrom(series, _entry.occurrenceKey!.date) ??
-        CalendarRepeat(rule: series.rule, ending: series.ending);
+    _shown = series == null ? null : widget.store.storedEntry(_entry.id!);
   }
 
-  /// The days the store would move the series' dates by for the schedule:
-  /// [calendarKitMovedDays] of its times on the store's clock, or where
-  /// those are null, as for a start in an hour the clock skips, the days
-  /// from the occurrence's date to the start day. Read only where
-  /// [_series] is held.
-  int _movedDays() {
-    final key = _entry.occurrenceKey!;
-    final times = _schedule.timesOn(widget.store.zone);
-    if (times == null) {
-      return CalendarDates.daysBetween(key.date, _schedule.startDay);
-    }
-    return calendarKitMovedDays(
-      _series!,
-      shown: _shown ?? _entry,
-      start: times.start,
-      end: times.end,
-      isAllDay: _schedule.isAllDay,
-    );
-  }
-
-  /// The repeat a Save with no rule leaves the following occurrences: the
-  /// series' repeat moved by the days the store moves its dates where its
-  /// rule shifts by them, and as it is otherwise; null with no [_series].
-  CalendarRepeat? get _untouchedRepeat {
-    final seriesRepeat = _seriesRepeat;
-    if (_series == null || seriesRepeat == null) {
-      return null;
-    }
-    final moved = _movedDays();
-    if (moved != 0 && seriesRepeat.rule.shiftedBy(moved) != null) {
-      final date = _entry.occurrenceKey!.date;
-      return seriesRepeat.startingOn(
-        CalendarDates.addDays(date, moved),
-        from: date,
+  /// The entry an occurrence's build asks the store's options of: the
+  /// occurrence as the store shows it, or the form's entry where it shows
+  /// it no longer, with the schedule's times on the store's clock and its
+  /// kind. Where those make no entry, the `CalendarEntry` constructor
+  /// refusing them, it is a stand-in that changes the times as the
+  /// schedule does and starts on the schedule's start day, so the answer's
+  /// `movedDays` counts the days from the occurrence's date to that day:
+  /// where the clock skips a time of the schedule
+  /// ([CalendarSchedule.timesOn] answering null), timed from the first
+  /// instant of the start day on the series' clock; where the end is not
+  /// after the start, from the start, of the schedule's kind. A stand-in
+  /// ends a minute after a timed start, or at the day start after an
+  /// all-day start's date on the store's clock, and a minute or a day
+  /// later still where that end gives the occurrence's start, end and kind
+  /// as the store shows it, which the store would take as no change of the
+  /// times.
+  CalendarEntry<T> _askedEntry() {
+    final zone = widget.store.zone;
+    final shown = _shown;
+    final held = shown ?? _entry;
+    final times = _schedule.timesOn(zone);
+    if (times != null && times.end.isAfter(times.start)) {
+      return held.copyWith(
+        start: times.start,
+        end: times.end,
+        isAllDay: _schedule.isAllDay,
       );
     }
-    return seriesRepeat;
+    final DateTime start;
+    final bool isAllDay;
+    if (times == null) {
+      start = CalendarDates.dateOfDayNumber(
+        CalendarDates.dayNumber(_schedule.startDay),
+        zone: _series?.zone,
+      );
+      isAllDay = false;
+    } else {
+      start = times.start;
+      isAllDay = _schedule.isAllDay;
+    }
+    DateTime endAfter(int steps) {
+      if (isAllDay) {
+        return CalendarDates.dateOfDayNumber(
+          CalendarDates.dayNumber(start) + steps,
+          zone: zone,
+        );
+      }
+      return start.add(Duration(minutes: steps));
+    }
+
+    var end = endAfter(1);
+    if (shown != null &&
+        shown.isAllDay == isAllDay &&
+        start.isAtSameMomentAs(shown.start) &&
+        end.isAtSameMomentAs(shown.end)) {
+      end = endAfter(2);
+    }
+    return held.copyWith(start: start, end: end, isAllDay: isAllDay);
+  }
+
+  /// The store's options of an edit of the occurrence to the schedule
+  /// ([_askedEntry]), giving no rule: the answer [_options] holds; where it
+  /// holds none while a send is in flight, the one the last build showed
+  /// ([_shownAnswer]); and otherwise the one the store answers at [now],
+  /// which it then holds. The ask reads no horizon, so it is asked over
+  /// [CalendarSeriesRules.defaultHorizonDays], and no
+  /// [CalendarEntryForm.seriesHorizonDays] makes the build throw. Read only
+  /// where [_series] is held.
+  CalendarOccurrenceEditOptions? _heldOptions(CalendarNow now) {
+    final held = _options;
+    if (held != null) {
+      return _shownAnswer = held.answer;
+    }
+    if (_saving) {
+      return _shownAnswer;
+    }
+    final store = widget.store;
+    final answer = store.occurrenceEditOptions(
+      CalendarOccurrenceEdit<T>(
+        entry: _askedEntry(),
+        scope: CalendarEditScope.all,
+      ),
+      _seriesRules(
+        store,
+        now,
+        horizonDays: CalendarSeriesRules.defaultHorizonDays,
+      ),
+    );
+    _options = (answer: answer, at: now);
+    return _shownAnswer = answer;
+  }
+
+  /// The repeat an occurrence's field shows until one is picked: the
+  /// series' repeat from the occurrence on as [answer] gives it, or where
+  /// it is null, as for an occurrence the series makes no longer, the
+  /// series' own rule and ending. Read only where [_series] is held.
+  CalendarRepeat _shownRepeat(CalendarOccurrenceEditOptions? answer) {
+    if (answer != null) {
+      return CalendarRepeat(rule: answer.rule, ending: answer.ending);
+    }
+    final series = _series!;
+    return CalendarRepeat(rule: series.rule, ending: series.ending);
   }
 
   /// Whether the form shows the repeat field: on a draft, where it offers a
@@ -1689,38 +1791,18 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     return _series != null;
   }
 
-  /// Whether the repeat field takes input at [now]: on a draft, where the
-  /// form shows it ([_showsRepeat]); on an occurrence, where it offers one,
-  /// is not read-only, the store holds the series and shows the occurrence,
-  /// the repeat makes the start day, and [calendarKitRepeatMayChange]
-  /// holds.
-  bool _repeatTakesInput(CalendarNow now) {
-    if (_isDraft) {
-      return _showsRepeat;
-    }
-    final series = _series;
-    final shown = _shown;
-    final seriesRepeat = _seriesRepeat;
-    if (!widget.offersRepeat ||
-        _readOnly ||
-        series == null ||
-        shown == null ||
-        seriesRepeat == null) {
-      return false;
-    }
-    if (_repeat == null) {
-      final moved = _movedDays();
-      if (moved != 0 && seriesRepeat.rule.shiftedBy(moved) == null) {
-        return false;
-      }
-    }
-    return calendarKitRepeatMayChange(
-      widget.store,
-      series: series,
-      shown: shown,
-      editRules: _rules,
-      now: now,
-    );
+  /// Whether an occurrence's repeat field takes input: where the form
+  /// offers a repeat, is not read-only, the store holds the series and
+  /// shows the occurrence, and [answer], the store's options of the
+  /// schedule ([_heldOptions]), lets the rule change
+  /// ([CalendarOccurrenceEditOptions.mayChangeRule]).
+  bool _occurrenceRepeatTakesInput(CalendarOccurrenceEditOptions? answer) {
+    return widget.offersRepeat &&
+        !_readOnly &&
+        _series != null &&
+        _shown != null &&
+        answer != null &&
+        answer.mayChangeRule;
   }
 
   void _repeatChanged(CalendarRepeat? repeat) {
@@ -1748,8 +1830,10 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// ([CalendarEarliestStart.firstWallMinute]), so the summary, the pickers
   /// and the start's and the end's messages answer as Save's own check
   /// does; but not while a send is in flight, which [_storeChanged] skips
-  /// too.
+  /// too. It drops the held options answer ([_options]) either way, whose
+  /// history lock moves with the minute too.
   void _minuteTurned() {
+    _options = null;
     if (!_saving) {
       setState(_recheck);
     }
@@ -1779,7 +1863,8 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
 
   /// Takes [schedule], an edit of the editor or the notice: drops the
   /// refused start message where it moves the start, and the end message
-  /// where it moves either time, and checks again.
+  /// where it moves either time, and the held options answer ([_options]),
+  /// and checks again.
   void _scheduleChanged(CalendarSchedule schedule) {
     final old = _schedule;
     final startMoved =
@@ -1792,6 +1877,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         schedule.endMinute != old.endMinute;
     setState(() {
       _schedule = schedule;
+      _options = null;
       final repeat = _repeat;
       if (repeat != null) {
         _repeat = repeat.startingOn(schedule.startDay, from: _repeatAnchor);
@@ -2130,7 +2216,7 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     return _sendWhileSaving(() async {
       final (:check, :times) = valid;
       final now = _now();
-      final repeat = _isDraft && _repeatTakesInput(now) ? _repeat : null;
+      final repeat = _isDraft && _showsRepeat ? _repeat : null;
       final draft = _draftOver(check, times, _held() ?? _entry);
       if (repeat == null) {
         return _isDraft
@@ -2149,7 +2235,10 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         payload: _fields.payload,
         resources: _entry.resources,
       );
-      final write = await widget.store.createSeries(series, _seriesRules(now));
+      final write = await widget.store.createSeries(
+        series,
+        _seriesRules(widget.store, now, horizonDays: widget.seriesHorizonDays),
+      );
       return calendarKitWrittenOccurrence(
             widget.store,
             write: write,
@@ -2306,13 +2395,32 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     return false;
   }
 
-  /// The rules a series write of the form is checked under at [now].
-  CalendarSeriesRules<T> _seriesRules(CalendarNow now) {
+  /// The rules a series write to [store], or an options ask of it, is
+  /// checked under at [now], over [horizonDays] days: the form's policy and
+  /// slot length in [store]'s hours, [_rules] where those are its hours,
+  /// and [now] on [store]'s clock. Each caller builds them over the store
+  /// its call goes to, in the same run as the call, so the time is on that
+  /// store's clock. A write passes [CalendarEntryForm.seriesHorizonDays];
+  /// an ask, which reads no horizon, passes
+  /// [CalendarSeriesRules.defaultHorizonDays], so no ask throws for a
+  /// horizon under 1.
+  CalendarSeriesRules<T> _seriesRules(
+    CalendarStore<T> store,
+    CalendarNow now, {
+    required int horizonDays,
+  }) {
+    final rules = _rules;
     return calendarKitSeriesRulesOf(
-      widget.store,
-      editRules: _rules,
+      store,
+      editRules: rules.hours == store.hours
+          ? rules
+          : CalendarEditRules<T>(
+              policy: _policy,
+              hours: store.hours,
+              slotMinutes: rules.slotMinutes,
+            ),
       now: now,
-      horizonDays: widget.seriesHorizonDays,
+      horizonDays: horizonDays,
     );
   }
 
@@ -2342,24 +2450,53 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     );
   }
 
-  /// Whether a repeat [changed] from the occurrence the store shows as
-  /// [shown] of [series] may not be written at [now]: where the form
-  /// offers no repeat, or [calendarKitRepeatMayChange] no longer holds.
-  bool _repeatClosed(
-    bool changed,
-    CalendarSeries<T> series,
-    CalendarEntry<T> shown,
+  /// What a Save phase reads of [store] at [now] for [draft], the entry it
+  /// would send: the store's options of the draft with no rule, and whether
+  /// [repeat], the picked one, is [changed], differing from the repeat they
+  /// give from the occurrence on. A changed repeat is [closed] where the
+  /// form offers no repeat or those options no longer let the rule change;
+  /// otherwise the phase asks again with the draft stating [repeat] from
+  /// the occurrence on ([CalendarOccurrenceEdit.repeatFromOccurrence]).
+  /// [offered] holds the scopes of the last ask, null where that ask
+  /// answered null or a closed repeat asked nothing more. Null where the
+  /// store holds no live occurrence of the draft's id. Each ask reads no
+  /// horizon, so it is asked over [CalendarSeriesRules.defaultHorizonDays].
+  ({bool changed, bool closed, Set<CalendarEditScope>? offered})? _savePhase(
+    CalendarStore<T> store,
+    CalendarEntry<T> draft,
+    CalendarRepeat? repeat,
     CalendarNow now,
   ) {
-    return changed &&
-        (!widget.offersRepeat ||
-            !calendarKitRepeatMayChange(
-              widget.store,
-              series: series,
-              shown: shown,
-              editRules: _rules,
-              now: now,
-            ));
+    final rules = _seriesRules(
+      store,
+      now,
+      horizonDays: CalendarSeriesRules.defaultHorizonDays,
+    );
+    final options = store.occurrenceEditOptions(
+      CalendarOccurrenceEdit<T>(entry: draft, scope: CalendarEditScope.all),
+      rules,
+    );
+    if (options == null) {
+      return null;
+    }
+    if (repeat == null ||
+        repeat == CalendarRepeat(rule: options.rule, ending: options.ending)) {
+      return (changed: false, closed: false, offered: options.scopes);
+    }
+    if (!widget.offersRepeat || !options.mayChangeRule) {
+      return (changed: true, closed: true, offered: null);
+    }
+    final stated = store.occurrenceEditOptions(
+      CalendarOccurrenceEdit<T>(
+        entry: draft,
+        scope: CalendarEditScope.all,
+        rule: repeat.rule,
+        ending: repeat.ending,
+        repeatFromOccurrence: true,
+      ),
+      rules,
+    );
+    return (changed: true, closed: false, offered: stated?.scopes);
   }
 
   /// Sends nothing and says why: clears [_saving], takes the series the
@@ -2379,17 +2516,18 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
 
   /// An occurrence's Save: validates without [_saving], so the form follows
   /// the store and the minute while the scope choice is open; asks which
-  /// occurrences the change reaches, among the scopes the store writes as
-  /// asked ([calendarKitEditScopesOf]); then validates again and sends
-  /// through [calendarKitWriteOccurrence], once the occurrence, its series
-  /// and the picked scope are read again. Each validation may wait on reads
-  /// ([_validated]), so the series and the scopes are read of, and the
-  /// write sent to, the store the widget holds as the validation before
-  /// them answered. A picked repeat that differs
-  /// from the one Save would leave is sent as the rule and ending from this
-  /// occurrence on. Sends nothing where the store holds the series or the
-  /// occurrence no longer, the scope is no longer offered, or the repeat
-  /// may no longer change.
+  /// occurrences the change reaches, among the scopes the store's options
+  /// query answers for the entry it would send ([_savePhase]); then
+  /// validates again, reads the occurrence again, asks the store afresh and
+  /// sends through [calendarKitWriteOccurrence] where the picked scope is
+  /// still answered. Each validation may wait on reads ([_validated]), so
+  /// each phase reads, asks and writes the store the widget holds as the
+  /// validation before it answered. A picked repeat that differs from the
+  /// one the store answers from the occurrence on is sent as the rule and
+  /// ending stated from this occurrence on. Sends nothing, saying why,
+  /// where the store shows the occurrence no longer, answers null or no
+  /// scope, no longer answers the picked scope, or no longer lets the
+  /// picked repeat change the rule.
   Future<void> _saveOccurrence(CalendarOccurrenceKey key) async {
     final id = _entry.id!;
     final first = await _validated(saving: false);
@@ -2399,27 +2537,31 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     // A validation that waited on reads checked the store the widget holds
     // as it answered, which may be another than the one Save began on.
     final store = widget.store;
-    final series = store.storedSeries(key.seriesId);
     final shown = store.storedEntry(id);
-    if (series == null || shown == null) {
+    if (shown == null) {
       _sendNothing(_strings.saveFailedMessage);
       return;
     }
     final repeat = _repeat;
-    final changed = repeat != null && repeat != _untouchedRepeat;
-    if (_repeatClosed(changed, series, shown, _now())) {
+    final asked = _savePhase(
+      store,
+      _draftOver(first.check, first.times, shown),
+      repeat,
+      _now(),
+    );
+    if (asked != null && asked.closed) {
       _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
+      return;
+    }
+    final scopes = asked?.offered;
+    if (scopes == null || scopes.isEmpty) {
+      _sendNothing(_strings.saveFailedMessage);
       return;
     }
     final scope = await showCalendarKitEditScopeChoice(
       context,
       motion: _theme.dialogMotion,
-      scopes: calendarKitEditScopesOf(
-        series: series,
-        shown: shown,
-        edited: _draftOver(first.check, first.times, shown),
-        repeatChanged: changed,
-      ),
+      scopes: scopes,
     );
     if (scope == null || !mounted || _saving) {
       return;
@@ -2431,35 +2573,34 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     final checked = widget.store;
     return _sendWhileSaving(() async {
       final now = _now();
-      final heldSeries = checked.storedSeries(key.seriesId);
       final heldShown = checked.storedEntry(id);
-      if (heldSeries == null || heldShown == null) {
+      if (heldShown == null) {
         _sendNothing(_strings.saveFailedMessage);
-        return null;
-      }
-      if (_repeatClosed(changed, heldSeries, heldShown, now)) {
-        _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
         return null;
       }
       final draft = _draftOver(valid.check, valid.times, heldShown);
-      final offered = calendarKitEditScopesOf(
-        series: heldSeries,
-        shown: heldShown,
-        edited: draft,
-        repeatChanged: changed,
-      );
-      if (!offered.contains(scope)) {
+      final held = _savePhase(checked, draft, repeat, now);
+      if (held != null && held.closed) {
+        _sendNothing(_strings.repeatLockedMessage, dropRepeat: true);
+        return null;
+      }
+      if (held == null || !(held.offered?.contains(scope) ?? false)) {
         _sendNothing(_strings.saveFailedMessage);
         return null;
       }
+      final stated = held.changed ? repeat : null;
       return calendarKitWriteOccurrence(
         checked,
         shown: heldShown,
         edited: draft,
         scope: scope,
-        rules: _seriesRules(now),
-        rule: changed ? repeat.rule : null,
-        ending: changed ? repeat.ending : null,
+        rules: _seriesRules(
+          checked,
+          now,
+          horizonDays: widget.seriesHorizonDays,
+        ),
+        rule: stated?.rule,
+        ending: stated?.ending,
       );
     });
   }
@@ -2541,9 +2682,14 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
   /// [CalendarEntryFormDelegate.deleteFailureMessageOf] throws, the snack
   /// bar says the entry was not deleted and that throw goes on. An
   /// occurrence's Delete asks which occurrences it reaches in place of the
-  /// confirmation, deletes nothing and stays open where the store then
-  /// holds its series or the occurrence no longer, and deletes through
-  /// [calendarKitDeleteOccurrence].
+  /// confirmation, among the scopes the store's options query
+  /// (`CalendarStore.occurrenceDeleteOptions`) answers, This item alone
+  /// where it answers null; deletes nothing and stays open, saying so,
+  /// where the store answers no scope, or then holds its series or the
+  /// occurrence no longer; and deletes through
+  /// [calendarKitDeleteOccurrence]. It asks, builds its rules over and
+  /// deletes from the store the form holds when Delete is pressed, a store
+  /// it takes while the choice is open playing no part.
   Future<void> _delete() async {
     final key = _entry.occurrenceKey;
     final store = widget.store;
@@ -2558,10 +2704,30 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
         return;
       }
     } else {
+      final scopes =
+          store
+              .occurrenceDeleteOptions(
+                CalendarOccurrenceDelete(id: id, scope: CalendarEditScope.all),
+                _seriesRules(
+                  store,
+                  _now(),
+                  horizonDays: CalendarSeriesRules.defaultHorizonDays,
+                ),
+              )
+              ?.scopes ??
+          const <CalendarEditScope>{CalendarEditScope.thisOccurrence};
+      if (scopes.isEmpty) {
+        setState(() {
+          _takeSeries(_seriesNow());
+          _message = _strings.deleteFailedMessage;
+          _retryRuns = null;
+        });
+        return;
+      }
       scope = await showCalendarKitEditScopeChoice(
         context,
         motion: _theme.dialogMotion,
-        scopes: calendarKitDeleteScopesOf(store.storedSeries(key.seriesId)),
+        scopes: scopes,
         deletes: true,
       );
       if (scope == null || !mounted) {
@@ -2583,7 +2749,9 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     final materialStrings = _materialStrings;
     final theme = _theme;
     final delegate = _delegate;
-    final rules = scope == null ? null : _seriesRules(_now());
+    final rules = scope == null
+        ? null
+        : _seriesRules(store, _now(), horizonDays: widget.seriesHorizonDays);
     Navigator.of(context).pop();
     try {
       if (scope == null || rules == null) {
@@ -2815,10 +2983,19 @@ class _CalendarEntryFormState<T> extends State<CalendarEntryForm<T>> {
     // call of the host's clock to its build.
     if (_showsRepeat) {
       final now = _now();
-      final repeatTakesInput = _repeatTakesInput(now);
+      final CalendarRepeat? repeat;
+      final bool repeatTakesInput;
+      if (_isDraft) {
+        repeat = _repeat;
+        repeatTakesInput = true;
+      } else {
+        final answer = _heldOptions(now);
+        repeat = _repeat ?? _shownRepeat(answer);
+        repeatTakesInput = _occurrenceRepeatTakesInput(answer);
+      }
       repeatField = CalendarRepeatField(
         key: formRepeatKey,
-        value: _isDraft ? _repeat : _repeat ?? _untouchedRepeat,
+        value: repeat,
         startDate: _schedule.startDay,
         firstColumn: widget.firstColumn,
         today: now.today,
