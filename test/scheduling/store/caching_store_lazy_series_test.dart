@@ -5,12 +5,16 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
-    show debugUnansweredRecordExamineCount;
+    show
+        debugSeriesBlockExamineCount,
+        debugSeriesDerivationCount,
+        debugUnansweredRecordExamineCount;
 
 import '../policy/booking_doubles.dart';
 import '../zones.dart';
@@ -38,14 +42,20 @@ DateTime dayOf(int day) {
 
 /// A source answering within the call, on each read, ten daily series `s0`
 /// to `s9` built anew, each of the payload counting the series reads
-/// answered, the last read's in [answered].
+/// answered, the last read's in [answered]: from the read [keptFrom], if
+/// given, on, the series the read before it answered; and first [night],
+/// if given.
 final class TenSeries {
-  TenSeries() {
+  TenSeries({int? keptFrom, CalendarSeries<String>? night}) {
     source
       ..answersNow = true
       ..seriesOf = (read) {
         reads++;
+        if (keptFrom != null && reads >= keptFrom) {
+          return answered;
+        }
         return answered = <CalendarSeries<String>>[
+          ?night?.copyWith(payload: "$reads"),
           for (var i = 0; i < 10; i++)
             weekly(
               id: "s$i",
@@ -54,6 +64,17 @@ final class TenSeries {
             ).copyWith(payload: "$reads"),
         ];
       };
+  }
+
+  /// A store holding the [n] days before 2027-01-14, the first day of
+  /// block 651, then that day, whose read answers each series as a new
+  /// value.
+  CachingCalendarStore<String> held([int n = 60]) {
+    final store = seriesStoreOf(source);
+    store
+      ..prefetch(dayOf(block651 - n), dayOf(block651 - 1))
+      ..prefetch(dayOf(block651), dayOf(block651));
+    return store;
   }
 
   final HeldZonedSeriesSource source = HeldZonedSeriesSource();
@@ -197,7 +218,7 @@ void main() {
     final before = debugOccurrenceBuildCount;
     store.prefetch(dayOf(block651 - 1), dayOf(block651 - 1));
     expect(debugOccurrenceBuildCount - before, 10);
-  }, skip: true);
+  });
 
   test("CSL2 a read leaving records unanswered examines the entries on its "
       "filled days alone", () {
@@ -704,5 +725,603 @@ void main() {
       expect(store.storedSeries("standup"), isNull);
       expect(errors, isEmpty);
     });
+  });
+
+  group("CSL5 a derived block costs its derivation once, of the series it "
+      "names", () {
+    test("a range read, the reads after it and lookups by id", () {
+      final store = TenSeries().held()
+        ..show(date(2026, 12, 13), date(2026, 12, 19));
+      final first = date(2026, 12, 13);
+      final last = date(2026, 12, 19);
+      final end = date(2026, 12, 20);
+      var builds = debugOccurrenceBuildCount;
+      var derivations = debugSeriesDerivationCount;
+      var examines = debugSeriesBlockExamineCount;
+      ({int builds, int derivations, int examines}) rise() {
+        final risen = (
+          builds: debugOccurrenceBuildCount - builds,
+          derivations: debugSeriesDerivationCount - derivations,
+          examines: debugSeriesBlockExamineCount - examines,
+        );
+        builds = debugOccurrenceBuildCount;
+        derivations = debugSeriesDerivationCount;
+        examines = debugSeriesBlockExamineCount;
+        return risen;
+      }
+
+      store.entriesBetween(first, last);
+      expect(rise(), (builds: 320, derivations: 10, examines: 11));
+      final reads = <String, void Function()>{
+        "entriesBetween": () {
+          store.entriesBetween(first, last);
+        },
+        "entriesOn": () {
+          store.entriesOn(first);
+        },
+        "dayHasShownEntries": () {
+          expect(store.dayHasShownEntries(first), isTrue);
+        },
+        "visitBooked": () {
+          store.visitBooked(<CalendarResource>{stylistA}, first, end, (_) {
+            return false;
+          });
+        },
+        "visitEntries": () {
+          store.visitEntries(first, end, (_) {
+            return false;
+          });
+        },
+      };
+      for (final MapEntry(key: name, value: read) in reads.entries) {
+        read();
+        expect(rise(), (builds: 0, derivations: 0, examines: 1), reason: name);
+      }
+      expect(store.storedEntry("s0@2026-12-14"), isNotNull);
+      expect(rise(), (builds: 0, derivations: 0, examines: 0));
+      expect(store.storedEntry("s0@2026-11-20"), isNotNull);
+      expect(rise(), (builds: 28, derivations: 1, examines: 0));
+      expect(store.storedEntry("s1@2027-02-01"), isNull);
+      expect(rise(), (builds: 1, derivations: 0, examines: 0));
+      expect(store.storedEntry("s1@2027-02-01"), isNull);
+      expect(rise(), (builds: 0, derivations: 0, examines: 0));
+    });
+
+    test("a read answering the record's own values", () {
+      final ten = TenSeries(keptFrom: 3);
+      final store = ten.held();
+      final before = debugOccurrenceBuildCount;
+      store.prefetch(dayOf(block651 + 1), dayOf(block651 + 1));
+      expect(ten.reads, 3);
+      expect(debugOccurrenceBuildCount - before, 10);
+    });
+
+    test("a visit whose visitor reads another block", () {
+      final store = TenSeries(
+        night: weekly(
+          id: "night",
+          first: date(2020, 1, 1),
+          hour: 22,
+          lengthMinutes: 240,
+          rule: const OpaqueDaily(),
+        ),
+      ).held();
+      final visited = <String>[];
+      store.visitBooked(
+        <CalendarResource>{stylistA},
+        date(2026, 12, 13),
+        date(2026, 12, 20),
+        (entry) {
+          visited.add(entry.id!);
+          if (entry.id == "night@2026-12-12") {
+            store.entriesOn(date(2026, 11, 20));
+          }
+          return false;
+        },
+      );
+      expect(visited, hasLength(78));
+      expect(visited.toSet(), hasLength(78));
+    });
+
+    test("a read over a span of a hundred years", () {
+      final store = TenSeries().held();
+      final examines = debugSeriesBlockExamineCount;
+      final shown = store.entriesBetween(date(2000, 1, 1), date(2100, 12, 31));
+      expect(shown, hasLength(610));
+      expect(debugSeriesBlockExamineCount - examines, lessThanOrEqualTo(33));
+    });
+  });
+
+  test("CSL6 a read deriving a throwing block notifies nothing within its "
+      "call", () async {
+    final errors = recordReportedErrors();
+    final throwing = weekly(
+      rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 13))),
+    );
+    final source = HeldZonedSeriesSource();
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    lastRead(source).answer(series: <CalendarSeries<String>>[throwing]);
+    await settle();
+    store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+    lastRead(source).answer();
+    await settle();
+    lastRead(source).answer(series: <CalendarSeries<String>>[throwing]);
+    await settle();
+    expect(errors, hasLength(1));
+    var notifications = 0;
+    final stale = <String>[];
+    store
+      ..addListener(() {
+        notifications++;
+      })
+      ..addStaleDaysListener((days) {
+        stale.add(
+          "${CalendarDates.dayNumber(days.first!)}.."
+          "${CalendarDates.dayNumber(days.last!)}",
+        );
+      });
+    final reads = heldReadsOf(source).length;
+    store.entriesOn(date(2026, 12, 14));
+    expect(errors, hasLength(2));
+    expect(notifications, 0);
+    expect(stale, isEmpty);
+    expect(store.isStale(date(2026, 12, 14)), isFalse);
+    await settle();
+    expect(stale, <String>[
+      "${CalendarDates.dayNumber(date(2026, 12, 13))}.."
+          "${CalendarDates.dayNumber(date(2026, 12, 20))}",
+    ]);
+    expect(store.isStale(date(2026, 12, 14)), isTrue);
+    final sent = heldReadsOf(source);
+    expect(sent, hasLength(reads + 1));
+    expect(daysOf(sent.last.read), (
+      first: date(2026, 12, 13),
+      last: date(2026, 12, 13),
+    ));
+    store.entriesOn(date(2026, 12, 14));
+    expect(errors, hasLength(2));
+  });
+
+  test("CSL7 a read leaving a series owed notifies though its other days "
+      "hold the same occurrences", () {
+    final source = scripted(() {
+      return <CalendarSeries<String>>[
+        // A rule instance of its own, so each read answers a new value.
+        // ignore: prefer_const_constructors
+        weekly(rule: OpaqueDaily()),
+      ];
+    });
+    final store = seriesStoreOf(source)
+      ..prefetch(date(2026, 12, 7), date(2026, 12, 13))
+      ..prefetch(date(2026, 12, 14), date(2026, 12, 20))
+      ..invalidate(date(2026, 12, 14), date(2026, 12, 20));
+    List<CalendarShownEntry<String>> shown() {
+      return store.entriesBetween(date(2026, 12, 7), date(2026, 12, 20));
+    }
+
+    final before = shown();
+    expect(before, hasLength(14));
+    var notifications = 0;
+    store.addListener(() {
+      notifications++;
+    });
+    store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+    expect(notifications, 1);
+    expect(shown(), before);
+  });
+
+  group("CSL9 a read owing a series already owed keeps the earlier value "
+      "while a read or a write sent before it is in flight", () {
+    CalendarSeries<String> d({
+      String title = "d",
+      Iterable<DateTime> cancelled = const <DateTime>[],
+    }) {
+      return weekly(
+        id: "d",
+        title: title,
+        rule: CalendarDailyRecurrence(),
+        cancelled: cancelled,
+      );
+    }
+
+    final plain = timedEntry(
+      "d@2026-12-08",
+      ny(2026, 12, 22, 10),
+      ny(2026, 12, 22, 11),
+    );
+
+    /// A store holding week 1 with [held], then with the reads E, R and L
+    /// of the three weeks after it sent in [order], held.
+    Future<({CachingCalendarStore<String> store, Map<String, HeldRead> reads})>
+    sent(CalendarSeries<String> held, List<String> order) async {
+      final source = HeldZonedSeriesSource();
+      final store = seriesStoreOf(source);
+      store.prefetch(date(2026, 12, 7), date(2026, 12, 13));
+      lastRead(source).answer(series: <CalendarSeries<String>>[held]);
+      await settle();
+      final weeks = <String, DateTime>{
+        "E": date(2026, 12, 14),
+        "R": date(2026, 12, 21),
+        "L": date(2026, 12, 28),
+      };
+      final reads = <String, HeldRead>{};
+      for (final name in order) {
+        final first = weeks[name]!;
+        store.prefetch(first, first.add(const Duration(days: 6)));
+        reads[name] = lastRead(source);
+      }
+      return (store: store, reads: reads);
+    }
+
+    test("a read sent between the two owing reads", () async {
+      final (:store, :reads) = await sent(d(), <String>["E", "R", "L"]);
+      final cancels = d(cancelled: <DateTime>[date(2026, 12, 8)]);
+      reads["E"]!.answer(series: <CalendarSeries<String>>[cancels]);
+      await settle();
+      reads["L"]!.answer(
+        series: <CalendarSeries<String>>[cancels.copyWith(title: "B")],
+      );
+      await settle();
+      reads["R"]!.answer(entries: <CalendarEntry<String>>[plain]);
+      await settle();
+      expect(store.storedEntry("d@2026-12-08"), plain);
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 22)))
+            if (shown.entry == plain) shown.id,
+        ],
+        <String>["d@2026-12-08"],
+      );
+    });
+
+    test("a read sent before both owing reads", () async {
+      final (:store, :reads) = await sent(
+        d(cancelled: <DateTime>[date(2026, 12, 8)]),
+        <String>["R", "E", "L"],
+      );
+      reads["E"]!.answer(series: <CalendarSeries<String>>[d()]);
+      await settle();
+      reads["L"]!.answer(
+        series: <CalendarSeries<String>>[
+          d(title: "B", cancelled: <DateTime>[date(2026, 12, 8)]),
+        ],
+      );
+      await settle();
+      reads["R"]!.answer(entries: <CalendarEntry<String>>[plain]);
+      await settle();
+      expect(store.storedEntry("d@2026-12-08"), isNull);
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 22))) shown.id,
+        ],
+        <String>["d@2026-12-22"],
+      );
+    });
+
+    /// A store whose source answers within the call, week 1 read with `d`
+    /// and the plain entry `p`.
+    ({HeldZonedSeriesSource source, CachingCalendarStore<String> store})
+    answering(List<CalendarSeries<String>> Function() series) {
+      final p = timedEntry("p", ny(2026, 12, 8, 9), ny(2026, 12, 8, 10));
+      final source = scripted(series)
+        ..entriesOf = (read) {
+          return <CalendarEntry<String>>[
+            if (daysOf(read).first == date(2026, 12, 7)) p,
+          ];
+        };
+      final store = seriesStoreOf(source)
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 13));
+      return (source: source, store: store);
+    }
+
+    test("nothing in flight", () {
+      var series = d();
+      final (source: _, :store) = answering(() {
+        return <CalendarSeries<String>>[series];
+      });
+      for (final (title, first) in <(String, DateTime)>[
+        ("A1", date(2026, 12, 14)),
+        ("A2", date(2026, 12, 21)),
+      ]) {
+        series = d(title: title);
+        store.prefetch(first, first.add(const Duration(days: 6)));
+      }
+      final builds = debugOccurrenceBuildCount;
+      final derivations = debugSeriesDerivationCount;
+      store.entriesOn(date(2026, 12, 7));
+      expect(debugOccurrenceBuildCount - builds, 6);
+      expect(debugSeriesDerivationCount - derivations, 1);
+    });
+
+    test("a write in flight", () async {
+      final rises = <int>[];
+      for (final answers in <bool>[false, true]) {
+        var series = d();
+        final (:source, :store) = answering(() {
+          return <CalendarSeries<String>>[series];
+        });
+        source.holdsWrites = true;
+        unawaited(
+          store
+              .update(store.storedEntry("p")!.copyWith(title: "P2"))
+              .then((_) {}, onError: (Object error) {}),
+        );
+        for (final (title, first) in <(String, DateTime)>[
+          ("B1", date(2026, 12, 14)),
+          ("B2", date(2026, 12, 21)),
+          ("B3", date(2026, 12, 28)),
+        ]) {
+          series = d(title: title);
+          store.prefetch(first, first.add(const Duration(days: 6)));
+        }
+        if (answers) {
+          source.heldWrites.single.complete(source.replaced.single);
+          await settle();
+        }
+        final derivations = debugSeriesDerivationCount;
+        store.entriesOn(date(2026, 12, 7));
+        rises.add(debugSeriesDerivationCount - derivations);
+      }
+      expect(rises, <int>[3, 1]);
+    });
+  });
+
+  test("CSL11 a pending occurrence a read leaves owed shows the derived "
+      "entry on a day no read opened", () async {
+    CalendarSeries<String> night(String title) {
+      return weekly(
+        id: "night",
+        first: date(2026, 12, 16),
+        hour: 20,
+        lengthMinutes: 600,
+        title: title,
+        rule: CalendarWeeklyRecurrence(
+          weekdays: CalendarWeekdaySet.of(<int>[2]),
+        ),
+      );
+    }
+
+    var series = night("A");
+    final source = scripted(() {
+      return <CalendarSeries<String>>[series];
+    })..holdsSeriesWrites = true;
+    final store = seriesStoreOf(source)
+      ..prefetch(date(2027, 1, 6), date(2027, 1, 13));
+    unawaited(
+      store
+          .requestDelete("night@2027-01-13")
+          .then((_) {}, onError: (Object error) {}),
+    );
+    await settle();
+    expect(store.isPending("night@2027-01-13"), isTrue);
+    series = night("B");
+    store.prefetch(date(2027, 1, 21), date(2027, 1, 27));
+    expect(
+      <String>[
+        for (final shown in store.entriesBetween(
+          date(2027, 1, 14),
+          date(2027, 1, 14),
+        ))
+          "${shown.id} ${shown.entry.title} ${shown.pending}",
+      ],
+      <String>["night@2027-01-13 B true"],
+    );
+  });
+
+  test("CSL13 a value a later read replaces before any read reaches a "
+      "block reports no throw there and leaves its days unmarked", () async {
+    final errors = recordReportedErrors();
+    var series = standup;
+    final source = scripted(() {
+      return <CalendarSeries<String>>[series];
+    });
+    final store = seriesStoreOf(source)
+      ..show(date(2027, 1, 18), date(2027, 1, 24))
+      ..prefetch(date(2027, 1, 25), date(2027, 1, 31))
+      ..prefetch(date(2026, 12, 7), date(2026, 12, 13));
+    await settle();
+    series = weekly(
+      title: "V1",
+      rule: ThrowsPastRule(CalendarDates.dayNumber(date(2027, 1, 1))),
+    );
+    var reads = source.readsNow.length;
+    store.prefetch(date(2026, 11, 16), date(2026, 11, 22));
+    await settle();
+    expect(errors, isEmpty);
+    expect(store.isStale(date(2027, 1, 25)), isFalse);
+    expect(source.readsNow, hasLength(reads + 1));
+    series = weekly(title: "V2");
+    reads = source.readsNow.length;
+    store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+    expect(
+      <String>[
+        for (final shown in store.entriesOn(date(2027, 1, 18)))
+          "${shown.id} ${shown.entry.title}",
+      ],
+      <String>["standup@2027-01-18 V2"],
+    );
+    await settle();
+    expect(errors, isEmpty);
+    expect(store.isStale(date(2027, 1, 25)), isFalse);
+    expect(source.readsNow, hasLength(reads + 1));
+  });
+
+  test("CSL14 a read opening the day after a pending block reads nothing "
+      "again for an earlier value's occurrence crossing into it", () {
+    final night = weekly(
+      id: "night",
+      first: date(2026, 12, 1),
+      hour: 22,
+      lengthMinutes: 240,
+      rule: CalendarDailyRecurrence(),
+    );
+    final cancels = night.copyWith(cancelled: <DateTime>[date(2026, 12, 12)]);
+    var series = night;
+    final source = scripted(() {
+      return <CalendarSeries<String>>[series];
+    });
+    final stale = <String>[];
+    final store = seriesStoreOf(source)
+      ..addStaleDaysListener((days) {
+        stale.add("$days");
+      })
+      ..prefetch(date(2026, 12, 6), date(2026, 12, 12));
+    expect(store.storedEntry("night@2026-12-12"), isNotNull);
+    series = cancels;
+    store
+      ..prefetch(date(2027, 1, 18), date(2027, 1, 24))
+      ..prefetch(date(2026, 12, 13), date(2026, 12, 19));
+    expect(stale, isEmpty);
+    expect(store.isStale(date(2026, 12, 12)), isFalse);
+    expect(source.readsNow, hasLength(3));
+    for (final day in <DateTime>[date(2026, 12, 12), date(2026, 12, 13)]) {
+      expect(<String>[
+        for (final shown in store.entriesOn(day)) shown.id,
+      ], isNot(contains("night@2026-12-12")));
+    }
+  });
+
+  group("CSL15 an occurrence crossing into a block whose derivation throws "
+      "is held as the block it starts in makes it, whichever block derives "
+      "first", () {
+    CalendarSeries<String> edge(String title, DateTime last) {
+      return weekly(
+        id: "edge",
+        first: date(2026, 11, 7),
+        hour: 22,
+        lengthMinutes: 240,
+        title: title,
+        rule: ThrowsPastRule(CalendarDates.dayNumber(last)),
+      );
+    }
+
+    for (final order in <List<DateTime>>[
+      <DateTime>[date(2026, 12, 12), date(2026, 12, 13)],
+      <DateTime>[date(2026, 12, 13), date(2026, 12, 12)],
+    ]) {
+      test("reading ${order.first} first", () async {
+        final errors = recordReportedErrors();
+        var series = edge("A", date(2030, 1, 1));
+        final source = scripted(() {
+          return <CalendarSeries<String>>[series];
+        });
+        final store = seriesStoreOf(source)
+          ..prefetch(date(2026, 11, 2), date(2026, 12, 19));
+        series = edge("B", date(2026, 12, 13));
+        store
+          ..invalidate(date(2026, 11, 2), date(2026, 11, 8))
+          ..prefetch(date(2026, 11, 2), date(2026, 11, 8));
+        for (final day in order) {
+          store.entriesOn(day);
+        }
+        expect(errors.whereType<StateError>(), hasLength(1));
+        for (final day in order) {
+          expect(
+            <String>[
+              for (final shown in store.entriesOn(day))
+                "${shown.id} ${shown.entry.title}",
+            ],
+            contains("edge@2026-12-12 B"),
+            reason: "$day",
+          );
+        }
+        expect(<String>[
+          for (final shown in store.entriesOn(date(2026, 12, 19))) shown.id,
+        ], isEmpty);
+        await settle();
+        expect(store.isStale(date(2026, 12, 13)), isTrue);
+        expect(store.isStale(date(2026, 12, 12)), isFalse);
+      });
+    }
+  });
+
+  group("CSL16 an owed record's throw over the days a read opens is "
+      "reported once, where the record test reaches it", () {
+    final throwing = weekly(
+      rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+    );
+
+    /// A store holding week 1 read with `standup`, then 2026-12-14 to
+    /// 2026-12-20 read with `throwing`, and the errors it reports.
+    ({CachingCalendarStore<String> store, List<Object> errors}) owing() {
+      final errors = recordReportedErrors();
+      var series = <CalendarSeries<String>>[standup];
+      final source = scripted(() {
+        return series;
+      });
+      final store = seriesStoreOf(source)
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 13));
+      series = <CalendarSeries<String>>[throwing];
+      store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+      series = <CalendarSeries<String>>[];
+      return (store: store, errors: errors);
+    }
+
+    test("a read opening its days whole", () {
+      final (:store, :errors) = owing();
+      store.prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      expect(store.storedSeries("standup"), isNull);
+      expect(errors.whereType<StateError>(), hasLength(1));
+    });
+
+    test("a read filling the days of a held occurrence first", () {
+      final (:store, :errors) = owing();
+      store
+        ..invalidate(date(2026, 12, 14), date(2026, 12, 14))
+        ..prefetch(date(2026, 12, 14), date(2026, 12, 27));
+      expect(store.storedSeries("standup"), isNull);
+      expect(errors, isEmpty);
+    });
+  });
+
+  test("CSL17 a read re-entering the store from a derivation's report has "
+      "its value derived before the call reads the block", () {
+    final source = HeldZonedSeriesSource()
+      ..answersNow = true
+      ..seriesOf = (read) {
+        return <CalendarSeries<String>>[standup];
+      };
+    final store = seriesStoreOf(source)
+      ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+    source.seriesOf = (read) {
+      return <CalendarSeries<String>>[
+        weekly(
+          title: "B",
+          rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+        ),
+      ];
+    };
+    store.prefetch(date(2026, 12, 7), date(2026, 12, 13));
+    final errors = <Object>[];
+    final onError = FlutterError.onError;
+    addTearDown(() {
+      FlutterError.onError = onError;
+    });
+    FlutterError.onError = (details) {
+      errors.add(details.exception);
+      if (errors.length == 1) {
+        source.seriesOf = (read) {
+          return <CalendarSeries<String>>[weekly(title: "C")];
+        };
+        store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      }
+    };
+    final reads = source.readsNow.length;
+    final shown = <String>[
+      for (final one in store.entriesOn(date(2026, 12, 21)))
+        "${one.id} ${one.entry.title}",
+    ];
+    expect(errors.whereType<StateError>(), hasLength(1));
+    expect(source.readsNow, hasLength(reads + 1));
+    expect(shown, <String>["standup@2026-12-21 C"]);
+    expect(
+      <String>[
+        for (final one in store.entriesOn(date(2026, 12, 21)))
+          "${one.id} ${one.entry.title}",
+      ],
+      <String>["standup@2026-12-21 C"],
+    );
+    expect(store.storedSeries("standup")?.title, "C");
   });
 }

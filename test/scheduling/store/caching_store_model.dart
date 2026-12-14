@@ -25,6 +25,8 @@ import 'package:widgets_extended/scheduling/entries/calendar_entry.dart'
 import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
+import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
+    show debugSeriesDerivationCount;
 
 import '../zones.dart';
 
@@ -1033,6 +1035,7 @@ class FuzzOptions {
     this.availability = false,
     this.series = false,
     this.opaqueSeries = false,
+    this.skipSnaps = false,
   }) : assert(!series || zonedSource, "A series source is zoned"),
        assert(!opaqueSeries || series, "Opaque series are a source's series");
 
@@ -1040,6 +1043,11 @@ class FuzzOptions {
   /// series as a new value of an [OpaqueRule], which equals no value
   /// before it.
   final bool opaqueSeries;
+
+  /// Whether one call in three into a store not disposed runs with no
+  /// snapshot before it and no check after it, so a call after it starts
+  /// on what that call left underived.
+  final bool skipSnaps;
 
   /// Whether the source, a zoned one, holds series, which other clients
   /// put, change and remove, and the store writes by scope
@@ -1394,6 +1402,19 @@ class FuzzRun {
   /// promises and the invariants after it.
   void _call(String name, void Function() action) {
     log("[$step] $name");
+    if (options.skipSnaps && !disposed && rng.nextInt(3) == 0) {
+      final derivations = debugSeriesDerivationCount;
+      action();
+      if (debugSeriesDerivationCount != derivations &&
+          !_readAnswer.hasMatch(name)) {
+        count("path:series-derived-by-call");
+      }
+      micro.drain();
+      if (options.series) {
+        _matchSeriesWrites();
+      }
+      return;
+    }
     final before = disposed ? null : snap();
     notifications = 0;
     action();
@@ -1437,6 +1458,11 @@ class FuzzRun {
     }
     _checkInvariants();
   }
+
+  /// The names of the calls that answer a read's call.
+  static final RegExp _readAnswer = RegExp(
+    r"^(read|availability read|series read) .* answers ",
+  );
 
   void _checkInvariants() {
     inFlight.removeWhere((id, write) {

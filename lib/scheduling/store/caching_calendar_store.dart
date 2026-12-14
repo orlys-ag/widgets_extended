@@ -45,6 +45,19 @@ void noteSeriesDerivation() {
   }());
 }
 
+/// The blocks a caching store's reads have looked up to find the owed
+/// values not yet derived there, and the owed series it has tested at each
+/// block it found below them, in a debug build. Tests read differences.
+int debugSeriesBlockExamineCount = 0;
+
+/// Adds one to [debugSeriesBlockExamineCount] in a debug build.
+void noteSeriesBlockExamine() {
+  assert(() {
+    debugSeriesBlockExamineCount++;
+    return true;
+  }());
+}
+
 /// One read in flight, over the store's own [CalendarDates.dayNumber]s
 /// [first] to [last], on the clock the store reads: a
 /// [CalendarZonedDataSource] is asked for those days, and a
@@ -144,6 +157,17 @@ typedef _DerivationError = ({
   bool comparing,
 });
 
+/// The last generation's expansion of an owed series over a run of the
+/// days a read opens holding its first or last day, from the run's first
+/// day to [last]: what it [made], or its [failure], kept unreported for
+/// the test of the records the read leaves unanswered
+/// ([CachingCalendarStore._deriveOpenedEdges]).
+typedef _EdgeExpansion<T> = ({
+  int last,
+  List<CalendarEntry<T>> made,
+  ({Object exception, StackTrace stack})? failure,
+});
+
 /// The failure that marked a day [CachingCalendarStore.readFailed]: the
 /// [error] the read failed with, and the [order] of that failure among the
 /// store's failed reads.
@@ -232,6 +256,11 @@ final class _SeriesAnswer<T> {
   /// its answer, by id: every other record older than the read's send is
   /// one it left unanswered.
   final Set<String> taken = <String>{};
+
+  /// The series whose occurrences the read takes from the record's value
+  /// or a value `==` to it, by id: each such occurrence is the record's
+  /// own of its date ([CachingCalendarStore._stored]).
+  final Set<String> recorded = <String>{};
 
   /// The values the read answered that a read sent later showed out of
   /// date, by series id: each value's occurrences over the read's days.
@@ -838,15 +867,32 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// answer of a series replaces the record unless what the store learned
 /// since the read was sent told it otherwise. A read whose answer shows a
 /// record out of date, a read sent later having filled a day on which the
-/// record's series makes an occurrence it did not answer, or the read
-/// leaving out a series that makes a live occurrence on a day it opens,
-/// drops the record with every occurrence of its series, the days they lay
-/// on read again as changed days are. A read answering each series `==`
-/// to the store's copy costs the expansion of its own days, while one
-/// answering a series otherwise, as each read does of a source whose
-/// payload type has no value equality, rebuilds that series over every
-/// read day the store holds. A zone change keeps the records and reads
-/// their occurrences again with the days.
+/// record's series makes an occurrence it did not answer, or the read leaving
+/// out a series that makes a live occurrence on a day it opens, drops the
+/// record with every occurrence of its series, the days they lay on read again
+/// as changed days are. A read answering a series otherwise than `==` to the
+/// store's copy, as each read does of a source whose payload type has no value
+/// equality, shows that value on every day the store has read from the read's
+/// own call on, owing it over the blocks of 32 days outside the read that hold
+/// read days. A read costs the expansion of its own days, and where it opens
+/// days, of the runs it opens holding its first or last day for each value
+/// still owed there; each other block costs, in the first later call that reads
+/// it, the expansion of that block's days for each value owed there where the
+/// call reads the block's days, [visitBooked], a conflict report, a slot search
+/// and a series write's check included, and of the one series it names where
+/// the call reads one occurrence, [storedEntry] and the options queries
+/// included. A series put, a drop, a write's answer or a contested series
+/// expands the series it names over the blocks not yet worked out for it, and a
+/// zone change every owed series. A throw of such an expansion is reported
+/// through [FlutterError.reportError] within the call that works out the block,
+/// once per block, and the days it leaves without the series' occurrences are
+/// taken as changed, and so read again, from a call of the store's own right
+/// after that call; the store reports none over a block no call worked out
+/// before a later read replaced the value, while no read or write sent before
+/// that later read is in flight. Beyond what such a call works out, reports and
+/// takes as changed, a call that reads what the store holds changes nothing. A
+/// zone change keeps the records and reads their occurrences again with the
+/// days.
 ///
 /// The series writes over a series source, [createSeries],
 /// [updateOccurrences] and [deleteOccurrences], lock the series they name,
@@ -1226,6 +1272,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Whether a microtask runs [_flushDerivedMarks].
   bool _derivedMarksScheduled = false;
+
+  /// The series [_owed] holds more than one generation of.
+  final Set<String> _reowed = <String>{};
+
+  /// The ids [_stored] has settled while [_owed] is not empty since a
+  /// generation was last added, so a later lookup of one costs one set
+  /// lookup before the index's.
+  final Set<String> _settled = <String>{};
 
   /// The series under a write of a series, a series write or a write of one
   /// occurrence's entry, by id, from the write's call to its end.
@@ -2410,6 +2464,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         answered = null;
       }
     }
+    if (answered != null && _owed.isNotEmpty) {
+      for (var block = read.first >> 5; block <= read.last >> 5; block++) {
+        final mark = _blockMarks[block];
+        if (mark != null && mark < _owedCount) {
+          _deriveBlock(block);
+        }
+      }
+    }
     final changed =
         answered != null &&
         _applyRead(
@@ -2535,7 +2597,21 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     _SeriesAnswer<T>? seriesAnswer,
   }) {
     final at = read.sentAt;
-    final opened = <int>[];
+    final opened = <int>[
+      for (var day = read.first; day <= read.last; day++)
+        if (!_days.containsKey(day)) day,
+    ];
+    _index.open(opened);
+    if (_source.readsSeries) {
+      for (final day in opened) {
+        _blockMarks.putIfAbsent(day >> 5, () {
+          return _owedCount;
+        });
+      }
+    }
+    final edges = opened.isEmpty || _owed.isEmpty
+        ? null
+        : _deriveOpenedEdges(read, opened, seriesAnswer);
     final filled = <int>[];
     var unmarked = false;
     for (var day = read.first; day <= read.last; day++) {
@@ -2543,7 +2619,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       if (record == null) {
         _days[day] = _Day(_showCount, at);
         _failedDays.remove(day);
-        opened.add(day);
         filled.add(day);
       } else if (record.filledAt < at) {
         record.filledAt = at;
@@ -2571,14 +2646,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _markDayChanged(day, _days[day]!, read.changedAt);
       }
     }
-    _index.open(opened);
-    if (_source.readsSeries) {
-      for (final day in opened) {
-        _blockMarks.putIfAbsent(day >> 5, () {
-          return _owedCount;
-        });
-      }
-    }
     var changed = opened.isNotEmpty || unmarked;
     if (availability != null && filled.isNotEmpty) {
       var runFirst = filled.first;
@@ -2596,7 +2663,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     if (seriesAnswer != null) {
       changed =
-          _applySeriesAnswer(read, seriesAnswer, filled, opened) || changed;
+          _applySeriesAnswer(read, seriesAnswer, filled, opened, edges) ||
+          changed;
     }
     final answered = <String>{};
     final updated = <CalendarEntry<T>>[];
@@ -2604,16 +2672,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     // read answered, or a later value's clock for an occurrence of the
     // value the read takes in place of its own, which is the store's own
     // and so no answer of the source a write's answer is checked against.
-    void take(CalendarEntry<T> entry, int taken) {
+    void take(CalendarEntry<T> entry, int taken, [CalendarEntry<T>? own]) {
       final id = entry.id!;
       answered.add(id);
+      _stored(id, own);
       final time = _entryTimes[id];
       if (time != null && time.at > taken) {
         if (taken != at) {
           return;
         }
         if (_checksRead(time, at)) {
-          final held = _index.stored(id);
+          final held = _stored(id);
           if (_differs(held, entry)) {
             _markBoth(held, entry);
           }
@@ -2653,7 +2722,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         return;
       }
       _setTime(id, taken);
-      if (_differs(_index.stored(id), entry)) {
+      if (_differs(_stored(id), entry)) {
         updated.add(entry);
       }
     }
@@ -2664,7 +2733,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     for (final (:occurrence, at: taken)
         in seriesAnswer?.occurrences ??
             const <({CalendarEntry<Never> occurrence, int at})>[]) {
-      take(occurrence, taken);
+      final recorded = seriesAnswer!.recorded.contains(
+        occurrence.occurrenceKey!.seriesId,
+      );
+      take(occurrence, taken, recorded ? occurrence : null);
     }
     if (updated.isNotEmpty) {
       _index.putAll(updated);
@@ -2872,6 +2944,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         }
         final occurrences = overRead(laterValue);
         result.addOccurrences(occurrences, later.at);
+        if (identical(laterValue, record?.value)) {
+          result.recorded.add(id);
+        }
         if (record == null && occurrences.isNotEmpty) {
           result.records[id] = (value: laterValue, at: later.at);
         }
@@ -2885,6 +2960,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       if (record != null && !_seriesDiffers(record.value, value)) {
         result.addOccurrences(occurrences, at);
+        result.recorded.add(id);
         result.records[id] = (value: value, at: at);
         continue;
       }
@@ -2927,6 +3003,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       taken.add(id);
       final occurrences = overRead(laterValue);
       result.addOccurrences(occurrences, later.at);
+      if (identical(laterValue, _series[id]?.value)) {
+        result.recorded.add(id);
+      }
       if (later.checksRead &&
           occurrences.any((occurrence) {
             return _fillsDayOf(read, occurrence);
@@ -3033,6 +3112,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     _SeriesAnswer<T> answer,
     List<int> filled,
     List<int> opened,
+    Map<String, Map<int, _EdgeExpansion<T>>>? edges,
   ) {
     final at = read.sentAt;
     final tested = <String>{
@@ -3061,8 +3141,23 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     for (final id in tested) {
       var dropped = outOfDate.contains(id);
       if (!dropped && opened.isNotEmpty) {
+        final expanded = edges?[id];
         try {
           for (final (:first, :last) in _runsOf(opened)) {
+            final edge = expanded?[first];
+            if (edge != null && edge.last == last) {
+              final failure = edge.failure;
+              if (failure != null) {
+                _reportSeriesError(failure.exception, failure.stack);
+                dropped = true;
+                break;
+              }
+              if (edge.made.isNotEmpty) {
+                dropped = true;
+                break;
+              }
+              continue;
+            }
             if (_occurrencesOver(_series[id]!.value, first, last).isNotEmpty) {
               dropped = true;
               break;
@@ -3094,8 +3189,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     _SeriesAnswer<T> answer,
     List<int> filled,
     List<int> opened,
+    Map<String, Map<int, _EdgeExpansion<T>>>? edges,
   ) {
-    _testUnansweredRecords(read, answer, filled, opened);
+    _testUnansweredRecords(read, answer, filled, opened, edges);
     final at = read.sentAt;
     var changed = false;
     if (answer.contradicted.isNotEmpty) {
@@ -3209,8 +3305,371 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       return changed;
     }
     _owedCount = owed.number;
+    _settled.clear();
     (_owed[id] ??= <_OwedValue<T>>[]).add(owed);
-    return _deriveSeries(id) || changed;
+    _dropEarlierGenerations(id);
+    final named = _seriesLocks[id]?.named;
+    if (named != null) {
+      _stored(named);
+    }
+    return true;
+  }
+
+  /// Drops each earlier generation of the series [id] that no read in
+  /// flight and no write in flight was sent before the next generation's
+  /// owing read ([_earliestSendInFlight]). The next generation's
+  /// derivation supersedes every put and forget of a dropped one, so
+  /// dropping it changes only stamps, which nothing then in flight
+  /// compares. Keeps [_reowed].
+  void _dropEarlierGenerations(String id) {
+    final generations = _owed[id];
+    if (generations == null) {
+      _reowed.remove(id);
+      return;
+    }
+    final earliest = _earliestSendInFlight();
+    var keptFrom = generations.length - 1;
+    while (keptFrom > 0 &&
+        earliest != null &&
+        earliest < generations[keptFrom].at) {
+      keptFrom--;
+    }
+    if (keptFrom > 0) {
+      generations.removeRange(0, keptFrom);
+    }
+    if (generations.length > 1) {
+      _reowed.add(id);
+    } else {
+      _reowed.remove(id);
+    }
+  }
+
+  /// The earliest send of a read or a write in flight, null where none is:
+  /// an entry write by its send, a series write holding a lock by its
+  /// lock's send and not before it is sent, and a create, whose send the
+  /// store keeps nowhere, as 0, before every send. A series write holding
+  /// no lock, a create of a series with no id, detaches no entry, so its
+  /// answer compares no entry's stamp, and it does not count.
+  int? _earliestSendInFlight() {
+    if (_creating > 0) {
+      return 0;
+    }
+    int? earliest;
+    void take(int sent) {
+      final now = earliest;
+      if (now == null || sent < now) {
+        earliest = sent;
+      }
+    }
+
+    for (final read in _reads) {
+      take(read.sentAt);
+    }
+    _writesSentAt.values.forEach(take);
+    for (final lock in _seriesLocks.values) {
+      final sent = lock.sentAt;
+      if (sent != null) {
+        take(sent);
+      }
+    }
+    return earliest;
+  }
+
+  /// Derives each series [_owed] holds pending at [block], over a copy of
+  /// their ids, then raises the block's mark to the [_owedCount] it read
+  /// on entry, noting each series it tests in
+  /// [debugSeriesBlockExamineCount]. Once its derivations are done it
+  /// reports the throws they met, then runs again while a read re-entering
+  /// the store from a report has added a generation above the mark it
+  /// raised.
+  void _deriveBlock(int block) {
+    while (true) {
+      final count = _owedCount;
+      final errors = <_DerivationError>[];
+      for (final id in List<String>.of(_owed.keys)) {
+        noteSeriesBlockExamine();
+        _deriveIfPending(id, block, errors);
+      }
+      final mark = _blockMarks[block];
+      if (mark != null && mark < count) {
+        _blockMarks[block] = count;
+      }
+      _reportDerivationErrors(errors);
+      final now = _blockMarks[block];
+      if (now == null || now >= _owedCount || _owed.isEmpty) {
+        return;
+      }
+    }
+  }
+
+  /// Derives the block of [day] where it is marked below [_owedCount]
+  /// ([_deriveBlock]), looking nothing up while nothing is owed.
+  void _deriveDay(int day) {
+    if (_owed.isEmpty) {
+      return;
+    }
+    noteSeriesBlockExamine();
+    final block = day >> 5;
+    final mark = _blockMarks[block];
+    if (mark != null && mark < _owedCount) {
+      _deriveBlock(block);
+    }
+  }
+
+  /// Derives each block of the days [first] to [last] marked below
+  /// [_owedCount] ([_deriveBlock]), looking nothing up while nothing is
+  /// owed: it walks the span's blocks, or where the span holds more blocks
+  /// than are marked, the marked blocks within it, collected first, since
+  /// a derivation's report may re-enter the store and open days.
+  void _deriveDays(int first, int last) {
+    if (_owed.isEmpty) {
+      return;
+    }
+    final from = first >> 5;
+    final to = last >> 5;
+    void derive(int block) {
+      noteSeriesBlockExamine();
+      final mark = _blockMarks[block];
+      if (mark != null && mark < _owedCount) {
+        _deriveBlock(block);
+      }
+    }
+
+    if (to - from + 1 > _blockMarks.length) {
+      final blocks = <int>[
+        for (final block in _blockMarks.keys)
+          if (block >= from && block <= to) block,
+      ];
+      blocks.forEach(derive);
+      return;
+    }
+    for (var block = from; block <= to; block++) {
+      derive(block);
+    }
+  }
+
+  /// The entry the index stores under [id], once the owed series of the
+  /// occurrence [id] names is derived where the occurrence lies
+  /// ([_settle]). While nothing is owed, for an id it settled since a
+  /// generation was last added ([_settled]), and for an occurrence the
+  /// series' last generation keeps, it reads the index alone. It reports
+  /// the throws its derivations met once they are done, and settles the
+  /// id again while a read re-entering the store from a report has added
+  /// a generation.
+  CalendarEntry<T>? _stored(String id, [CalendarEntry<T>? own]) {
+    while (_owed.isNotEmpty && !_settled.contains(id)) {
+      _settled.add(id);
+      final count = _owedCount;
+      final errors = <_DerivationError>[];
+      _settle(id, own, errors);
+      _reportDerivationErrors(errors);
+      if (_owedCount == count) {
+        break;
+      }
+    }
+    return _index.stored(id);
+  }
+
+  /// Derives, for [_stored], the owed series of the occurrence [id] names
+  /// over the pending blocks of the held entry's open days, and where the
+  /// index then holds no entry of the id, over those of the open days of
+  /// each generation's occurrence of its date, [own], an occurrence of a
+  /// read's answer made from the record or a value `==` to it, standing
+  /// for the last generation's: an expansion that throws derives the
+  /// series whole, unreported. Adds the derivations' throws to [errors].
+  void _settle(
+    String id,
+    CalendarEntry<T>? own,
+    List<_DerivationError> errors,
+  ) {
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return;
+    }
+    final seriesId = key.seriesId;
+    var generations = _owed[seriesId];
+    if (generations == null || generations.last.kept.contains(id)) {
+      return;
+    }
+    final held = _index.stored(id);
+    if (held != null) {
+      for (final block in _blocksOf(held)) {
+        _deriveIfPending(seriesId, block, errors);
+      }
+      if (_index.stored(id) != null) {
+        return;
+      }
+    }
+    generations = _owed[seriesId];
+    if (generations == null) {
+      return;
+    }
+    final blocks = <int>{};
+    for (final owed in List<_OwedValue<T>>.of(generations)) {
+      CalendarEntry<T>? occurrence;
+      if (own != null && identical(owed, generations.last)) {
+        occurrence = own;
+      } else {
+        try {
+          occurrence = owed.value.occurrenceOn(key.date)?.onClockOf(zone);
+        } on Object {
+          _deriveWhole(seriesId, errors);
+          return;
+        }
+      }
+      if (occurrence != null) {
+        blocks.addAll(_blocksOf(occurrence));
+      }
+    }
+    for (final block in blocks) {
+      _deriveIfPending(seriesId, block, errors);
+    }
+  }
+
+  /// The blocks of the open days [entry] covers.
+  Set<int> _blocksOf(CalendarEntry<T> entry) {
+    final first = CalendarDates.dayNumber(entry.start);
+    final last = CalendarDates.lastDayNumberOf(entry.start, entry.end);
+    return <int>{
+      for (var day = first; day <= last; day++)
+        if (_index.isOpen(day)) day >> 5,
+    };
+  }
+
+  /// Derives [block] for the series [id] where it is pending for one of
+  /// its generations ([_derive]), adding the throws to [errors].
+  void _deriveIfPending(String id, int block, List<_DerivationError> errors) {
+    final generations = _owed[id];
+    if (generations != null &&
+        generations.any((owed) {
+          return _isPending(owed, block);
+        })) {
+      _derive(id, block, errors);
+    }
+  }
+
+  /// Derives the series [id] over every block pending for one of its
+  /// generations, adding the throws to [errors], and returns whether what
+  /// the store answers changed.
+  bool _deriveWhole(String id, List<_DerivationError> errors) {
+    var changed = false;
+    for (final block in List<int>.of(_blockMarks.keys)) {
+      final generations = _owed[id];
+      if (generations == null) {
+        break;
+      }
+      if (generations.any((owed) {
+        return _isPending(owed, block);
+      })) {
+        changed = _derive(id, block, errors) || changed;
+      }
+    }
+    return changed;
+  }
+
+  /// For [read], which opens [opened], derives what the opening's filings
+  /// need before the read's days become read: for each owed series, each
+  /// generation's value is expanded over each run of [opened] holding the
+  /// read's first or last day, and over that day alone where the read does
+  /// not open it, the last generation's occurrences being the read's own
+  /// where it answered the series from its record or a value `==` to it
+  /// ([_SeriesAnswer.recorded]); then the series is derived over the
+  /// pending blocks of the open days of each held occurrence filed under
+  /// those two days and of each occurrence those expansions make, an
+  /// occurrence covering an opened day and a day outside the read covering
+  /// one of those two, and the throws of those derivations are reported.
+  /// An expansion that throws derives the series whole and is kept
+  /// unreported. Answers, by series id and by a run's first day, the last
+  /// generation's expansions of the runs of [opened], each throw kept with
+  /// its run, which the test of the records the read leaves unanswered
+  /// takes in place of its own ([_testUnansweredRecords]).
+  Map<String, Map<int, _EdgeExpansion<T>>> _deriveOpenedEdges(
+    _Read read,
+    List<int> opened,
+    _SeriesAnswer<T>? answer,
+  ) {
+    final runs = _runsOf(opened);
+    final firstRun = runs.first.first == read.first
+        ? runs.first
+        : (first: read.first, last: read.first);
+    final lastRun = runs.last.last == read.last
+        ? runs.last
+        : (first: read.last, last: read.last);
+    final edges = <({int first, int last})>[
+      firstRun,
+      if (lastRun.first != firstRun.first) lastRun,
+    ];
+    final expansions = <String, Map<int, _EdgeExpansion<T>>>{};
+    final errors = <_DerivationError>[];
+    for (final id in List<String>.of(_owed.keys)) {
+      final generations = _owed[id];
+      if (generations == null) {
+        continue;
+      }
+      final blocks = <int>{};
+      for (final day in <int>{read.first, read.last}) {
+        for (final entry in _index.storedOn(day)) {
+          if (entry.occurrenceKey?.seriesId == id) {
+            blocks.addAll(_blocksOf(entry));
+          }
+        }
+      }
+      final own = answer != null && answer.recorded.contains(id);
+      var whole = false;
+      for (final owed in List<_OwedValue<T>>.of(generations)) {
+        final isLast = identical(owed, generations.last);
+        for (final run in edges) {
+          final opens = opened.contains(run.first);
+          List<CalendarEntry<T>> made;
+          if (isLast && own) {
+            made = <CalendarEntry<T>>[
+              for (final (:occurrence, at: _) in answer.occurrences)
+                if (occurrence.occurrenceKey?.seriesId == id &&
+                    CalendarDates.dayNumber(occurrence.start) <= run.last &&
+                    CalendarDates.lastDayNumberOf(
+                          occurrence.start,
+                          occurrence.end,
+                        ) >=
+                        run.first)
+                  occurrence,
+            ];
+          } else {
+            try {
+              made = _occurrencesOver(owed.value, run.first, run.last);
+            } on Object catch (exception, stack) {
+              whole = true;
+              if (isLast && opens) {
+                (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
+                  last: run.last,
+                  made: const <Never>[],
+                  failure: (exception: exception, stack: stack),
+                );
+              }
+              continue;
+            }
+          }
+          if (isLast && opens) {
+            (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
+              last: run.last,
+              made: made,
+              failure: null,
+            );
+          }
+          for (final occurrence in made) {
+            blocks.addAll(_blocksOf(occurrence));
+          }
+        }
+      }
+      if (whole) {
+        _deriveWhole(id, errors);
+        continue;
+      }
+      for (final block in blocks) {
+        _deriveIfPending(id, block, errors);
+      }
+    }
+    _reportDerivationErrors(errors);
+    return expansions;
   }
 
   /// Whether the block [block] holds an open day outside [first] to
@@ -3243,17 +3702,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     while (true) {
       final count = _owedCount;
       final errors = <_DerivationError>[];
-      for (final block in List<int>.of(_blockMarks.keys)) {
-        final generations = _owed[id];
-        if (generations == null) {
-          break;
-        }
-        if (generations.any((owed) {
-          return _isPending(owed, block);
-        })) {
-          changed = _derive(id, block, errors) || changed;
-        }
-      }
+      changed = _deriveWhole(id, errors) || changed;
       _reportDerivationErrors(errors);
       if (_owedCount == count || !_owed.containsKey(id)) {
         return changed;
@@ -3293,8 +3742,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           _deriveGeneration(id, owed, later, block, errors, chained) || changed;
       if (owed.pending == 0) {
         generations.remove(owed);
+        if (generations.length < 2) {
+          _reowed.remove(id);
+        }
         if (generations.isEmpty && identical(_owed[id], generations)) {
           _owed.remove(id);
+          if (_owed.isEmpty) {
+            _settled.clear();
+          }
         }
       }
     }
@@ -3591,6 +4046,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// sent before that stamp that answers after [read] takes no value from
   /// it ([_laterSeriesTime]) and brings back no record.
   void _dropSeries(String id, _Read? read, int mark) {
+    _deriveSeries(id);
     _series.remove(id);
     if (read != null) {
       final stamp = _seriesTimes[id];
@@ -3727,6 +4183,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       _entryTimes.clear();
       _seriesTimes.clear();
       _entryTimePrunes++;
+    }
+    for (final id in List<String>.of(_reowed)) {
+      _dropEarlierGenerations(id);
     }
   }
 
@@ -3925,7 +4384,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final id = zoned.id!;
     _setTime(id, ++_clock);
     if (_coversHeldDay(zoned)) {
-      if (_differs(_index.stored(id), zoned)) {
+      if (_differs(_stored(id), zoned)) {
         _index.put(zoned);
         _notify();
       }
@@ -3948,7 +4407,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// series', so such a change is taken as every entry changed.
   bool _namesOccurrence(String id, CalendarEntry<T>? entry) {
     return entry?.occurrenceKey != null ||
-        _index.stored(id)?.occurrenceKey != null;
+        _stored(id)?.occurrenceKey != null;
   }
 
   /// Applies [series], which the series source announced stored, without a
@@ -3998,6 +4457,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     int at, {
     int? checksReadsAfter,
   }) {
+    _deriveSeries(id);
     var changed = false;
     final madeIds = <String>{};
     final puts = <CalendarEntry<T>>[];
@@ -4030,6 +4490,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// stamps it removed at a new tick, forgets its held occurrences, each
   /// stamped at that tick, and drops its record.
   void _applySeriesRemoved(String id) {
+    _deriveSeries(id);
     final at = ++_clock;
     _setSeriesTime(id, null, at);
     var changed = _series.remove(id) != null;
@@ -4098,22 +4559,26 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// change, and the pending entries covering it.
   @override
   List<CalendarShownEntry<T>> entriesOn(DateTime day) {
-    return _index.entriesOn(CalendarDates.dayNumber(day));
+    final number = CalendarDates.dayNumber(day);
+    _deriveDay(number);
+    return _index.entriesOn(number);
   }
 
   /// The entries shown on any day from [first] to [last], each once,
   /// sorted as [entriesOn] sorts.
   @override
   List<CalendarShownEntry<T>> entriesBetween(DateTime first, DateTime last) {
-    return _index.entriesBetween(
-      CalendarDates.dayNumber(first),
-      CalendarDates.dayNumber(last),
-    );
+    final firstDay = CalendarDates.dayNumber(first);
+    final lastDay = CalendarDates.dayNumber(last);
+    _deriveDays(firstDay, lastDay);
+    return _index.entriesBetween(firstDay, lastDay);
   }
 
   /// Visits the entries booked on [resources] that [entriesBetween] shows,
   /// from the store's filings of each resource, examining no entry booked
-  /// on none of them.
+  /// on none of them beyond the expansions of the blocks it works out, which
+  /// [CachingCalendarStore] states; it visits the occurrences it works out
+  /// in the order it files them.
   @override
   bool visitBooked(
     Set<CalendarResource> resources,
@@ -4121,12 +4586,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     DateTime end,
     bool Function(CalendarEntry<T> entry) visit,
   ) {
-    return _index.visitBooked(
-      resources,
-      CalendarDates.dayNumber(start),
-      CalendarDates.lastDayNumberOf(start, end),
-      visit,
-    );
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    _deriveDays(first, last);
+    return _index.visitBooked(resources, first, last, visit);
   }
 
   /// Visits the entries [entriesBetween] shows over the days from
@@ -4138,11 +4601,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     DateTime end,
     bool Function(CalendarEntry<T> entry) visit,
   ) {
-    return _index.visitEntries(
-      CalendarDates.dayNumber(start),
-      CalendarDates.lastDayNumberOf(start, end),
-      visit,
-    );
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    _deriveDays(first, last);
+    return _index.visitEntries(first, last, visit);
   }
 
   /// Visits the availability the reads answered over the instants from
@@ -4194,6 +4656,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (_status != CalendarLoadStatus.ready && record.shownAt >= _showCount) {
       return false;
     }
+    _deriveDay(number);
     return _index.hasShownOn(number);
   }
 
@@ -4206,7 +4669,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// The entry as the data source last confirmed it.
   @override
   CalendarEntry<T>? storedEntry(String id) {
-    return _index.stored(id);
+    return _stored(id);
   }
 
   /// Stores [draft] through the data source; completes with the source's
@@ -4750,6 +5213,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         write.locked = locked;
         _seriesLocks[locked] = (named: write.named ?? locked, sentAt: null);
       }
+      if (key != null) {
+        _stored(write.named!);
+      }
       if (key != null && _index.lock(write.named!, null)) {
         write.marked = true;
         _notify();
@@ -4809,7 +5275,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final entryIds = NumberedIds(
       "entry",
       taken: (id) {
-        return provisional.contains(id) || _index.stored(id) != null;
+        return provisional.contains(id) || _stored(id) != null;
       },
     );
     final request = write.request;
@@ -4930,7 +5396,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     CalendarOccurrenceKey key,
     CalendarSeries<T> series,
   ) {
-    final stored = _index.stored(key.entryId);
+    final stored = _stored(key.entryId);
     if (stored != null) {
       return stored;
     }
@@ -4947,7 +5413,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_source.readsSeries || id == null) {
       return null;
     }
-    final stored = _index.stored(id);
+    final stored = _stored(id);
     if (stored != null && stored.occurrenceKey == null) {
       return null;
     }
@@ -5009,6 +5475,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final seriesId = write.key!.seriesId;
       write.locked = seriesId;
       _seriesLocks[seriesId] = (named: id, sentAt: null);
+      _stored(id);
       if (write.kind != _OccurrenceWriteKind.create &&
           _index.lock(
             id,
@@ -5915,6 +6382,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     List<CalendarSeries<T>> others,
     int at,
   ) {
+    _deriveSeries(id);
     for (final occurrence in _heldOccurrences(id)) {
       _markDaysOf(occurrence, at);
     }
@@ -6103,7 +6571,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (_seriesLocks.isEmpty) {
       return null;
     }
-    final key = _index.stored(id)?.occurrenceKey;
+    final key = _stored(id)?.occurrenceKey;
     if (key == null) {
       return null;
     }
@@ -6130,6 +6598,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// move and delete passes here ([_write]), so an id has one write in
   /// flight at most.
   bool _lock(String id, CalendarEntry<T>? shown) {
+    _stored(id);
     if (!_index.lock(id, shown)) {
       return false;
     }
@@ -6194,7 +6663,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     int sentAt, {
     bool readsChanged = true,
   }) {
-    final held = _index.stored(id);
+    final held = _stored(id);
     final differs = _differs(held, answer);
     final time = _entryTimes[id];
     if (differs && _contradicted(id, answer, sentAt)) {
@@ -6276,7 +6745,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Under a zone [next] to come, builds the entries filed under [next],
   /// the days read and open under it and the spans to read again, changing
-  /// nothing, and answers the function that puts them in place: every read
+  /// nothing beyond what the store's own reads do, as it first works out
+  /// every owed value they would, and answers the function that puts them
+  /// in place: every read
   /// in flight goes stale and hands its wait to the read of the shown range,
   /// which is sent first, and then each other re-read span goes out, all in
   /// the background; each write of a series still waiting on a read or on
@@ -6291,7 +6762,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   ///
   /// Throws an [ArgumentError] naming `zone`, in every build, for a null
   /// [next] over a [CalendarZonedDataSource], changing nothing, whatever
-  /// [allowsDeviceZone] answers.
+  /// [allowsDeviceZone] answers. Anything else it throws leaves the store
+  /// answering as it did, every owed value worked out.
   @override
   VoidCallback prepareZone(Location? next) {
     if (next == null && !_source.onDeviceClock) {
@@ -6303,6 +6775,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     if (_disposed) {
       return () {};
+    }
+    for (final id in List<String>.of(_owed.keys)) {
+      _deriveSeries(id);
     }
     final old = zone;
     final opened = <int>{};
@@ -6366,6 +6841,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _reads.clear();
         _index = index;
         _owed.clear();
+        _reowed.clear();
+        _settled.clear();
         _laterFills.clear();
         _derivedMarks.clear();
         _blockMarks.clear();

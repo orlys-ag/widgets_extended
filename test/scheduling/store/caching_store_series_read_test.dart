@@ -480,7 +480,7 @@ void main() {
     store.prefetch(date(2026, 12, 21), date(2026, 12, 27));
     expect(source.readsNow.length - reads, 1);
     expect(source.calls - calls, 2);
-    expect(debugOccurrenceBuildCount - before, 3);
+    expect(debugOccurrenceBuildCount - before, 1);
     expect(shownOn(store, date(2026, 12, 7)).single.title, "Retro");
     expect(shownOn(store, date(2026, 12, 14)).single.title, "Retro");
     expect(store.isStale(date(2026, 12, 14)), isFalse);
@@ -492,7 +492,7 @@ void main() {
     store.prefetch(date(2026, 12, 28), date(2027, 1, 3));
     expect(source.readsNow.length - reads, 1);
     expect(source.calls - calls, 2);
-    expect(debugOccurrenceBuildCount - before, 4);
+    expect(debugOccurrenceBuildCount - before, 1);
     for (final day in <int>[7, 14, 21]) {
       expect(shownOn(store, date(2026, 12, day)), isEmpty);
     }
@@ -650,7 +650,7 @@ void main() {
     final before = debugOccurrenceBuildCount;
     store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
     expect(source.reads, 2);
-    expect(debugOccurrenceBuildCount - before, 2);
+    expect(debugOccurrenceBuildCount - before, 1);
     expect(source.seriesReads, 2);
     expect(store.isStale(date(2026, 12, 14)), isFalse);
     expect(
@@ -1029,7 +1029,7 @@ void main() {
     final before = debugOccurrenceBuildCount;
     later.answer();
     await settle();
-    expect(debugOccurrenceBuildCount - before, 1);
+    expect(debugOccurrenceBuildCount - before, 2);
     expect(store.storedSeries("standup"), isNull);
     for (final day in <int>[7, 14, 21]) {
       expect(shownOn(store, date(2026, 12, day)), isEmpty);
@@ -1085,7 +1085,12 @@ void main() {
     expect(store.readFailed(date(2026, 12, 7)), isFalse);
     expect(shownOn(store, date(2026, 12, 7)).single.id, "standup@2026-12-07");
     expect(store.storedSeries("standup"), throwing);
+    expect(errors.whereType<StateError>(), hasLength(1));
+    expect(store.isStale(date(2026, 12, 14)), isFalse);
+    expect(heldReadsOf(source), hasLength(reads));
+    expect(shownOn(store, date(2026, 12, 14)), isEmpty);
     expect(errors.whereType<StateError>(), hasLength(2));
+    await settle();
     expect(store.isStale(date(2026, 12, 14)), isTrue);
     sent = heldReadsOf(source);
     expect(sent, hasLength(reads + 1));

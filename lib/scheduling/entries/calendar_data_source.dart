@@ -428,9 +428,9 @@ abstract interface class CalendarZonedAvailabilitySource {
 /// a plain entry a host creates over this source takes an id of another
 /// form. A read answering each series
 /// `==` to the store's copy costs the store the expansion of the read's
-/// own days, while one answering a series otherwise, as each read does of
-/// a source whose payload type or host rule kind has no value equality,
-/// rebuilds that series over every read day the store holds.
+/// own days, and what one answering a series otherwise costs, as each read
+/// does of a source whose payload type or host rule kind has no value
+/// equality, and in which later calls, `CachingCalendarStore` states.
 ///
 /// A source that changes its series announces each as a [CalendarSeriesPut]
 /// of the whole series as it now holds it, or a [CalendarSeriesRemoved] of

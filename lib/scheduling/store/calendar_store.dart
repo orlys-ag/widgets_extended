@@ -823,10 +823,11 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   }
 
   /// Builds what this store will hold under the zone [next], changing
-  /// nothing, and answers the function that puts it in place and notifies
-  /// the listeners. A store that files entries overrides it, and what it
-  /// throws, as a time [next] cannot represent does, leaves the store as it
-  /// was. Here it answers [notifyListeners].
+  /// nothing beyond what the store's own reads do, and answers the function
+  /// that puts it in place and notifies the listeners. A store that files
+  /// entries overrides it, and what it throws, as a time [next] cannot
+  /// represent does, leaves the store as it was beyond what the store's
+  /// own reads do. Here it answers [notifyListeners].
   @protected
   VoidCallback prepareZone(Location? next) {
     return notifyListeners;
@@ -994,8 +995,9 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// has not read refuses it as [CalendarScheduleUnreadDays]. It answers
   /// none where the store may hold no series ([allowsSeries]) and where
   /// [conflictPolicy] is null. It works the answer out when asked, from
-  /// what the store holds, and changes nothing, so a read or a write that
-  /// changes it notifies as its own.
+  /// what the store holds, and changes nothing beyond what the store's
+  /// own reads do, so a read or a write that changes it notifies as its
+  /// own.
   List<CalendarOccurrenceCheck> occurrenceConflictsBetween(
     DateTime first,
     DateTime last,
@@ -1073,9 +1075,10 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// id [edit]'s entry has.
   ///
   /// It answers what the store takes once no write is in flight, works the
-  /// answer out when asked, synchronously, and changes nothing: it reads
-  /// nothing through a source, asks no booking rule, files nothing and
-  /// notifies nothing. Neither answer reads [rules]'
+  /// answer out when asked, synchronously, and changes nothing beyond what
+  /// the store's own reads do: it reads nothing through a source and asks
+  /// no booking rule, and files and notifies nothing those reads do not.
+  /// Neither answer reads [rules]'
   /// [CalendarSeriesRules.horizonDays], which bounds only a write's check,
   /// so a caller may ask with any horizon.
   ///
@@ -1109,7 +1112,8 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
   /// or holds no live occurrence of [delete]'s id.
   ///
   /// It answers as [occurrenceEditOptions] does: once no write is in
-  /// flight, synchronously, changing nothing and reading no source, and
+  /// flight, synchronously, changing nothing beyond what the store's
+  /// own reads do and reading no source, and
   /// with any horizon, which it does not read. By default it answers what
   /// the writes of `CalendarSeriesTemplate` take, over the occurrence
   /// [storedSeries] and [storedEntry] answer; a store whose series writes
