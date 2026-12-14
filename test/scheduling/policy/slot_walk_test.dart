@@ -1,6 +1,6 @@
 /// The slot walk of `CalendarEditRules.firstSlot`: a walk of one day reads
 /// the day's bookings at most once, tests its starts against them in the
-/// order base's test asks, passes over the slots the rules' start limits
+/// order the read gives them, passes over the slots the rules' start limits
 /// close, and asks the booked reader's `isRead` of its day once.
 library;
 
@@ -29,7 +29,7 @@ import 'availability_rule_test.dart' show AsksAsGiven;
 import 'booking_doubles.dart';
 import 'booking_window_zone_test.dart' show todayAloneOn, tokyoNow;
 
-/// The AC1 day, a Monday after both test zones' 2026 changes.
+/// The busy day, a Monday after both test zones' 2026 changes.
 final DateTime day = DateTime(2026, 12, 7);
 
 /// The time the rules are asked at, a week before [day].
@@ -44,8 +44,8 @@ const Room roomA = Room("a");
 /// Room b.
 const Room roomB = Room("b");
 
-/// The AC1 day's hours, 06:00 to 19:00.
-final CalendarDayHours ac1Hours = CalendarDayHours(6 * 60, 19 * 60);
+/// The busy day's hours, 06:00 to 19:00.
+final CalendarDayHours busyDayHours = CalendarDayHours(6 * 60, 19 * 60);
 
 /// [day] at [hour]:[minute].
 DateTime at(int hour, [int minute = 0]) {
@@ -88,9 +88,9 @@ List<CalendarEntry<String>> backToBack(
   ];
 }
 
-/// The AC1 day's bookings: 48 back-to-back 15-minute entries on [roomA]
+/// The busy day's bookings: 48 back-to-back 15-minute entries on [roomA]
 /// from 06:00 to 18:00.
-List<CalendarEntry<String>> ac1Entries() {
+List<CalendarEntry<String>> busyDayEntries() {
   return backToBack(at(6), 48);
 }
 
@@ -112,7 +112,7 @@ CalendarEditRules<String> rulesOf(
 }) {
   return CalendarEditRules<String>(
     policy: policy,
-    hours: hours ?? ac1Hours,
+    hours: hours ?? busyDayHours,
     slotMinutes: 15,
   );
 }
@@ -500,7 +500,7 @@ void main() {
       ]) {
     test("WT1 $name: firstSlot past 48 bookings examines and yields at most "
         "3n entries", () {
-      final store = storeOf(ac1Entries());
+      final store = storeOf(busyDayEntries());
       final shown = <CalendarEntry<String>>[
         for (final shown in store.entriesOn(day)) shown.entry,
       ];

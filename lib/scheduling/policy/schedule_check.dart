@@ -575,9 +575,12 @@ final class CalendarScheduleCheck<T> {
     // booking path tests are those of the times, on [booked] where given.
     // Its report form lists them unread and then the rule's refusals of
     // [overlaps], which read the entries the rule reads, each visited in
-    // order whatever its days.
+    // order whatever its days. With no overlap and no [booked] the report
+    // has nothing to list: every day counts as read and no entry is asked.
     final overlapRule = rules.overlapRule;
-    if (!isAllDay && overlapRule != null) {
+    if (!isAllDay &&
+        overlapRule != null &&
+        (overlaps.isNotEmpty || booked != null)) {
       final answer = bookingRuleAnswerOf<T>(
         overlapRule,
         CalendarBookingAsk<T>(candidate: candidateOfTimes(), now: now),

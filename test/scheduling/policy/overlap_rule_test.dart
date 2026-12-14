@@ -944,4 +944,37 @@ void main() {
       ], reason: "$policy");
     }
   });
+
+  test("OL15 under NoOverlapsPolicy a check given no booked reader and no "
+      "other booking rule builds no candidate where it shares time with no "
+      "entry, and one where it does", () {
+    final rules = rulesOf(const NoOverlapsPolicy<String>());
+    // Setup sanity: the overlap rule is the rules' one booking rule.
+    expect(rules.overlapRule, isNotNull);
+    expect(rules.otherBookingRules, isEmpty);
+    CalendarScheduleCheck<String> checkOf(DateTime start, DateTime end) {
+      return CalendarScheduleCheck<String>(
+        schedule: CalendarSchedule.of(start, end, isAllDay: false),
+        rules: rules,
+        now: earlier,
+        others: <CalendarEntry<String>>[stored],
+        resources: <CalendarResource>{roomA},
+      );
+    }
+
+    var before = debugOverlapCandidateCount;
+    final free = checkOf(at(14), at(15));
+    expect(free.overlaps, isEmpty);
+    expect(free.problems, isEmpty);
+    expect(debugOverlapCandidateCount - before, 0);
+
+    // Setup sanity: the counter moves for the check's candidate.
+    before = debugOverlapCandidateCount;
+    final shared = checkOf(at(10, 30), at(11, 30));
+    expect(shared.overlaps, <CalendarEntry<String>>[stored]);
+    expect(shared.problems, <CalendarScheduleProblem>[
+      CalendarScheduleOverlapRefused<String>(stored),
+    ]);
+    expect(debugOverlapCandidateCount - before, 1);
+  });
 }

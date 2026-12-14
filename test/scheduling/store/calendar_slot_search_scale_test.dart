@@ -537,6 +537,9 @@ void main() {
             resource: roomA,
           ),
         ]);
+        // Except under the per-room policy, the search tests a day's slots
+        // against the entries its reader yielded for that day, a pass
+        // neither count sees, so those cases bound the reads alone.
         expect(
           debugBookedEntryVisitCount - visits + reader.yielded,
           lessThanOrEqualTo(3 * 256),
