@@ -715,7 +715,8 @@ void main() {
       );
       expect(idsOn(next, 1), <String>["early", "far", "late"]);
       expect(idsOn(next, midOffset), <String>["far", "mid"]);
-      // Each stored entry walks the days the refile opens once.
+      // The refile opens its days through the spans, stepping through no
+      // day.
       expect(lookups, lessThanOrEqualTo((others.length + 1) * farApart.length));
       expectBookedVisits(next, firstOffset, lastOffset, "refiled");
     });
@@ -916,7 +917,7 @@ void main() {
     }
 
     expect(examinedOpening(10000), examinedOpening(100));
-  }, skip: true);
+  });
 
   group("IX11 a read examines each entry once, the whole list of the first "
       "day it reads and the heads of each later day, in the order a read "

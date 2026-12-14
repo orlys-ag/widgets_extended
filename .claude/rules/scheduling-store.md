@@ -372,7 +372,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   examines each filing once: on the first open day of its range holding
   filings, every one there, and on each later day only those whose
   earliest open day it is. So an entry over many of the days read costs
-  one examination, and the read visits in the order of those filings.
+  one examination, and the read visits in the order of those filings. The
+  caching store's index opens a read's days at the cost of the entries
+  covering them and one lookup per span level, each a size of the aligned
+  blocks of days it holds every entry in, not of every entry it holds.
 - **Slot search.** `CalendarSlotSearch` answers a query for the first free
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and

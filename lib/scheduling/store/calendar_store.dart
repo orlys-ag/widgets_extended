@@ -34,9 +34,11 @@ void noteEntryIndexDayLookup() {
   }());
 }
 
-/// The stored entries the walks of [CalendarEntryIndex.open] have examined,
-/// in a debug build: one for each stored entry a walk reads to find the
-/// days it files the entry under. Tests read differences.
+/// What [CalendarEntryIndex.open] has examined to find the entries covering
+/// the days it opens, in a debug build: one for each stored entry a walk
+/// reads, and where it looks the days up in the index's span filing, one
+/// for each block it looks up and one for each entry it finds there. Tests
+/// read differences.
 int debugEntryIndexOpenExamineCount = 0;
 
 /// Adds one to [debugEntryIndexOpenExamineCount] in a debug build.
@@ -1199,13 +1201,20 @@ abstract base class CalendarStore<T> extends CalendarEntryReader<T>
 /// filing and passing over those it has seen visits them.
 ///
 /// A walk over a span of days reads the days of one set that lie in it:
-/// the open days, for a read of a range or a write of an entry; a
-/// resource's filed days, for [visitBooked]; and the days [open] opens. It
-/// steps through the span, looking each day up in the set, where the span
-/// holds no more days than the set, and otherwise sorts the set's days in
-/// the span. So a write of an entry covering millions of days costs the
-/// open days, not the entry's. With [opensEveryDay], a write walks every
-/// day its entry covers instead, filing it under each.
+/// the open days, for a read of a range or a write of an entry; and a
+/// resource's filed days, for [visitBooked]. It steps through the span,
+/// looking each day up in the set, where the span holds no more days than
+/// the set, and otherwise sorts the set's days in the span. So a write of
+/// an entry covering millions of days costs the open days, not the
+/// entry's. With [opensEveryDay], a write walks every day its entry covers
+/// instead, filing it under each.
+///
+/// Without [opensEveryDay], each stored entry is also held in a span
+/// filing: in the aligned blocks of a power of two days that tile its days,
+/// the largest that fit, at most two of each size. [open] finds the entries
+/// covering a day it opens by looking the day up in the one block of each
+/// size holding it, so it costs the entries covering the days it opens and
+/// one lookup per size, not every entry stored.
 ///
 /// Each resource keeps its own filings beside them: the entries booked on
 /// it per open day, as the open days' lists file them, with the heads of
@@ -1222,7 +1231,8 @@ class CalendarEntryIndex<T> {
   /// covers, and a day [put] or [forget] empties closes; otherwise only
   /// [open] opens a day, and an open day stays open until [clear]. With
   /// [tracksSeries], each write keeps [occurrenceIdsOf] in step.
-  CalendarEntryIndex({required this.opensEveryDay, this.tracksSeries = false});
+  CalendarEntryIndex({required this.opensEveryDay, this.tracksSeries = false})
+    : _spans = opensEveryDay ? null : <Map<int, Set<_StoredFiling<T>>>>[];
 
   /// Whether every day a stored entry covers is open, and only those.
   final bool opensEveryDay;
@@ -1236,8 +1246,18 @@ class CalendarEntryIndex<T> {
 
   /// The record of each stored entry, by id, in the order the entries were
   /// stored: a [put] of a held id stores its entry last, and a [putAll] of
-  /// one keeps its place.
+  /// one keeps its place. Each record's [_StoredFiling.order] follows it.
   final Map<String, _StoredFiling<T>> _stored = <String, _StoredFiling<T>>{};
+
+  /// The [_StoredFiling.order] of the next record [_stored] appends.
+  int _nextOrder = 0;
+
+  /// The span filing, null with [opensEveryDay]: at each level `l`, by a
+  /// block's number `i`, the records held in the block of the days from
+  /// `i * 2^l` to `(i + 1) * 2^l - 1`. Each record is held in the aligned
+  /// blocks tiling its days ([_spanBlocksOf]); a block holding none, and
+  /// the last levels holding no block, are dropped.
+  final List<Map<int, Set<_StoredFiling<T>>>>? _spans;
 
   /// Each open day's stored entries, in [compareCalendarEntries]'s order.
   final Map<int, List<CalendarEntry<T>>> _byDay =
@@ -1335,9 +1355,73 @@ class CalendarEntryIndex<T> {
     });
   }
 
-  /// The record of [entry], stored and filed under no day.
-  _StoredFiling<T> _recordOf(CalendarEntry<T> entry) {
-    return _StoredFiling<T>(entry, _firstDayOf(entry), _lastDayOf(entry));
+  /// The record of [entry], stored [order]th, filed under no day.
+  _StoredFiling<T> _recordOf(CalendarEntry<T> entry, int order) {
+    return _StoredFiling<T>(
+      entry,
+      _firstDayOf(entry),
+      _lastDayOf(entry),
+      order,
+    );
+  }
+
+  /// Calls [block] with the level and the number of each aligned block
+  /// tiling the days from [first] to [last]: from the first day on, the
+  /// largest block that starts there, is aligned to its size and ends by
+  /// [last]. A block of level `l` holds `2^l` days, and a day's block at it
+  /// is the day shifted right by `l`, which floors a negative day. None
+  /// where [last] is before [first].
+  static void _spanBlocksOf(
+    int first,
+    int last,
+    void Function(int level, int number) block,
+  ) {
+    var day = first;
+    while (day <= last) {
+      var level = 0;
+      while (true) {
+        final next = level + 1;
+        if ((day >> next) << next != day || day + (1 << next) - 1 > last) {
+          break;
+        }
+        level = next;
+      }
+      block(level, day >> level);
+      day += 1 << level;
+    }
+  }
+
+  /// Holds [record] in the span filing, where the index keeps one.
+  void _holdSpans(_StoredFiling<T> record) {
+    final spans = _spans;
+    if (spans == null) {
+      return;
+    }
+    _spanBlocksOf(record.firstDay, record.lastDay, (level, number) {
+      while (spans.length <= level) {
+        spans.add(<int, Set<_StoredFiling<T>>>{});
+      }
+      (spans[level][number] ??= <_StoredFiling<T>>{}).add(record);
+    });
+  }
+
+  /// Takes [record] out of the span filing, where the index keeps one,
+  /// dropping a block it empties and the last levels left holding none.
+  void _releaseSpans(_StoredFiling<T> record) {
+    final spans = _spans;
+    if (spans == null) {
+      return;
+    }
+    _spanBlocksOf(record.firstDay, record.lastDay, (level, number) {
+      final blocks = spans[level];
+      final held = blocks[number];
+      if (held != null && held.remove(record) && held.isEmpty) {
+        blocks.remove(number);
+      }
+    });
+    while (spans.isNotEmpty && spans.last.isEmpty) {
+      spans.removeLast();
+    }
   }
 
   /// The stored entries filed under [day], in order; a new list, empty
@@ -1364,7 +1448,9 @@ class CalendarEntryIndex<T> {
     if (_stored.containsKey(id)) {
       return false;
     }
-    _stored[id] = _recordOf(entry);
+    final record = _recordOf(entry, _nextOrder++);
+    _stored[id] = record;
+    _holdSpans(record);
     _trackSeries(entry);
     _showStored(id, entry);
     return true;
@@ -1375,10 +1461,13 @@ class CalendarEntryIndex<T> {
   /// opens every stored entry covering them, moving an entry's head day to
   /// the least of them where it precedes its head day or it has none.
   ///
-  /// One pass over the stored entries files each under the opened days it
-  /// covers, and one sort per opened day orders its list. Once every day is
-  /// filed, the heads of each opened day are taken once, and each heads
-  /// list an entry's head left is filtered once.
+  /// Given days without [opensEveryDay], it looks each day it opens up in
+  /// the span filing, one block per level, and files the entries it finds
+  /// there in the order they were stored. Otherwise one pass over the
+  /// stored entries files each under the opened days it covers. One sort
+  /// per opened day orders its list. Once every day is filed, the heads of
+  /// each opened day are taken once, and each heads list an entry's head
+  /// left is filtered once.
   void open([Iterable<int>? days]) {
     final opened = <int, List<_StoredFiling<T>>>{};
     // Each record whose head the walk moves, with its head day before the
@@ -1419,6 +1508,29 @@ class CalendarEntryIndex<T> {
         }
       }
       if (first == null || last == null) {
+        return;
+      }
+      final spans = _spans;
+      if (spans != null) {
+        for (final MapEntry(key: day, value: records) in opened.entries) {
+          for (var level = 0; level < spans.length; level++) {
+            noteEntryIndexOpenExamine();
+            final held = spans[level][day >> level];
+            if (held == null) {
+              continue;
+            }
+            for (final record in held) {
+              noteEntryIndexOpenExamine();
+              records.add(record);
+            }
+          }
+          // Filed in the order [_stored] holds them, as a walk of it files.
+          records.sort(_compareOrder);
+          for (final record in records) {
+            file(record, day);
+          }
+        }
+        _fileOpened(opened, moved);
         return;
       }
       for (final record in _stored.values) {
@@ -1511,8 +1623,9 @@ class CalendarEntryIndex<T> {
   void put(CalendarEntry<T> entry) {
     final id = entry.id!;
     forget(id);
-    final record = _recordOf(entry);
+    final record = _recordOf(entry, _nextOrder++);
     _stored[id] = record;
+    _holdSpans(record);
     _trackSeries(entry);
     _showStored(id, entry);
     for (final day in _filedDaysIn(record.firstDay, record.lastDay)) {
@@ -1557,6 +1670,7 @@ class CalendarEntryIndex<T> {
     for (final MapEntry(key: id, value: entry) in byId.entries) {
       final old = _stored[id];
       if (old != null) {
+        _releaseSpans(old);
         _untrackSeries(old.entry);
         final head = old.headDay;
         if (head != null) {
@@ -1569,8 +1683,9 @@ class CalendarEntryIndex<T> {
           }
         }
       }
-      final record = _recordOf(entry);
+      final record = _recordOf(entry, old?.order ?? _nextOrder++);
       _stored[id] = record;
+      _holdSpans(record);
       _trackSeries(entry);
       _showStored(id, entry);
       for (final day in _filedDaysIn(record.firstDay, record.lastDay)) {
@@ -1628,6 +1743,7 @@ class CalendarEntryIndex<T> {
       return null;
     }
     final entry = old.entry;
+    _releaseSpans(old);
     _untrackSeries(entry);
     _showStored(id, null);
     for (final day in _filedDaysIn(old.firstDay, old.lastDay)) {
@@ -1654,6 +1770,8 @@ class CalendarEntryIndex<T> {
   /// Removes every entry, day and pending write.
   void clear() {
     _stored.clear();
+    _nextOrder = 0;
+    _spans?.clear();
     _byDay.clear();
     _headsByDay.clear();
     _pending.clear();
@@ -1732,7 +1850,9 @@ class CalendarEntryIndex<T> {
     );
     for (final MapEntry(key: id, value: stored) in _stored.entries) {
       final converted = convert(stored.entry);
-      next._stored[id] = next._recordOf(converted);
+      final record = next._recordOf(converted, next._nextOrder++);
+      next._stored[id] = record;
+      next._holdSpans(record);
       next._trackSeries(converted);
     }
     next.open(days);
@@ -2295,6 +2415,11 @@ class CalendarEntryIndex<T> {
     return compareCalendarEntries(a.entry, b.entry);
   }
 
+  /// The order [_stored] holds [a] and [b] in.
+  static int _compareOrder<T>(_StoredFiling<T> a, _StoredFiling<T> b) {
+    return a.order.compareTo(b.order);
+  }
+
   /// Files [filed] in [_pendingList] at its place in
   /// [compareCalendarEntries]'s order.
   void _insertPending(_Filed<T> filed) {
@@ -2398,7 +2523,13 @@ final class _Filed<T> {
 /// The one record of a stored entry, which the index files under every
 /// day and resource it files the entry under.
 final class _StoredFiling<T> extends _Filed<T> {
-  _StoredFiling(super.entry, super.firstDay, super.lastDay);
+  _StoredFiling(super.entry, super.firstDay, super.lastDay, this.order);
+
+  /// The record's place among those `CalendarEntryIndex` stores, in the
+  /// order its map of them holds them: a record stored later takes a
+  /// greater one, and a record replacing one of its id in place keeps that
+  /// one's.
+  final int order;
 
   /// The least open day the entry is filed under, null while it is filed
   /// under none, as an entry `CalendarEntryIndex.addIfAbsent` stores is
