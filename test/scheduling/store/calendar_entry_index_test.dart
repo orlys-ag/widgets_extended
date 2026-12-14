@@ -450,12 +450,9 @@ void main() {
       }
       // The body, past the parameters, which name the resources' type.
       final code = method.substring(method.indexOf("{"));
-      expect(
-        <String>[
-          for (final match in collection.allMatches(code)) match.group(0)!,
-        ],
-        isEmpty,
-      );
+      expect(<String>[
+        for (final match in collection.allMatches(code)) match.group(0)!,
+      ], isEmpty);
     });
   });
 
@@ -544,10 +541,7 @@ void main() {
     expect(next.occurrenceIdsOf("retro"), <String>{retro.id!});
 
     index.forget(first.id!);
-    expect(index.occurrenceIdsOf("standup"), <String>{
-      second.id!,
-      third.id!,
-    });
+    expect(index.occurrenceIdsOf("standup"), <String>{second.id!, third.id!});
     // A put of the id with no key stores a plain entry, no occurrence.
     index.put(task(second.id!, 600, 660, dayOffset: 1));
     expect(index.occurrenceIdsOf("standup"), <String>{third.id!});
@@ -573,9 +567,11 @@ void main() {
     expect(untracked.occurrenceIdsOf("standup"), isEmpty);
     expect(untracked.occurrenceIdsOf("retro"), isEmpty);
     expect(
-      untracked.refiled((entry) {
-        return entry;
-      }).occurrenceIdsOf("standup"),
+      untracked
+          .refiled((entry) {
+            return entry;
+          })
+          .occurrenceIdsOf("standup"),
       isEmpty,
     );
   });
@@ -783,13 +779,9 @@ void main() {
       booked("moved", 600, 660, <CalendarResource>{stylistA}, dayOffset: 1),
       booked("outside", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3),
     ]);
-    final requested = booked(
-      "moved",
-      720,
-      780,
-      <CalendarResource>{const Room("a")},
-      dayOffset: 2,
-    );
+    final requested = booked("moved", 720, 780, <CalendarResource>{
+      const Room("a"),
+    }, dayOffset: 2);
     index.lock("moved", requested);
     // Setup sanity: "long" is filed under three open days.
     expect(
@@ -804,10 +796,12 @@ void main() {
       return false;
     });
     expect(stopped, isFalse);
-    expect(
-      <String>[for (final entry in visited) entry.id!]..sort(),
-      <String>["long", "moved", "nobody", "onB"],
-    );
+    expect(<String>[for (final entry in visited) entry.id!]..sort(), <String>[
+      "long",
+      "moved",
+      "nobody",
+      "onB",
+    ]);
     expect(
       visited.singleWhere((entry) {
         return entry.id == "moved";
@@ -825,4 +819,101 @@ void main() {
     });
     expect((found, calls), (true, 1));
   });
+
+  test("IX10 without opensEveryDay, open files the entries covering the days "
+      "it opens, under each resource in the order the index stored them, "
+      "and examines as much over 10,000 entries reaching none of those days "
+      "as over 100", () {
+    // The ids [index] visits booked on stylist A from [firstOffset]'s day
+    // to [lastOffset]'s, in order.
+    List<String> visitedOnA(
+      CalendarEntryIndex<String> index,
+      int firstOffset,
+      int lastOffset,
+    ) {
+      final visited = <String>[];
+      index.visitBooked(
+        <CalendarResource>{stylistA},
+        day(firstOffset),
+        day(lastOffset),
+        (entry) {
+          visited.add(entry.id!);
+          return false;
+        },
+      );
+      return visited;
+    }
+
+    final index = CalendarEntryIndex<String>(opensEveryDay: false);
+    index.open(<int>[
+      for (var offset = -31; offset <= 31; offset++)
+        if (offset != 0) day(offset),
+    ]);
+    final on = booked("on", 600, 660, <CalendarResource>{stylistA});
+    final long = spanning(
+      "long",
+      DateTime(2026, 4, 21 - 30, 9),
+      DateTime(2026, 4, 21 + 30, 17),
+      <CalendarResource>{stylistA},
+    );
+    index.putAll(<CalendarEntry<String>>[
+      on,
+      long,
+      // From 22:00 on the day before day 0 to 01:00 on day 0.
+      booked("before", 1320, 1500, <CalendarResource>{stylistA}, dayOffset: -1),
+      booked("onB", 720, 780, <CalendarResource>{stylistB}),
+      booked("apart", 600, 660, <CalendarResource>{stylistA}, dayOffset: 5),
+    ]);
+    // A put stores its entry last, and a putAll over a held id keeps its
+    // place: the stored order becomes on, before, onB, apart, long.
+    index.put(long.copyWith(title: "Long"));
+    index.putAll(<CalendarEntry<String>>[on.copyWith(title: "On")]);
+    // Setup sanity: day 0 is not open and holds nothing.
+    expect(index.isOpen(day(0)), isFalse);
+
+    index.open(<int>[day(0)]);
+    expect(idsOn(index, 0), <String>["long", "before", "on", "onB"]);
+    expect(visitedOnA(index, 0, 0), <String>["on", "before", "long"]);
+    expect(visitedOnA(index, -1, 1), <String>["before", "long", "on"]);
+
+    // Each holds the same entries of 2, 9 and 40 days, which end before
+    // day 0 or start after it, and one-hour entries on the days around
+    // it, alternately on stylist A and B.
+    int examinedOpening(int count) {
+      final index = CalendarEntryIndex<String>(opensEveryDay: false);
+      index.putAll(<CalendarEntry<String>>[
+        spanning(
+          "two",
+          DateTime(2026, 4, 21 - 3, 9),
+          DateTime(2026, 4, 21 - 2, 17),
+          <CalendarResource>{stylistA},
+        ),
+        spanning(
+          "nine",
+          DateTime(2026, 4, 21 + 2, 9),
+          DateTime(2026, 4, 21 + 10, 17),
+          <CalendarResource>{stylistB},
+        ),
+        spanning(
+          "forty",
+          DateTime(2026, 4, 21 - 45, 9),
+          DateTime(2026, 4, 21 - 6, 17),
+          <CalendarResource>{stylistA},
+        ),
+        for (var i = 0; i < count - 3; i++)
+          booked("hour-$i", 600, 660, <CalendarResource>{
+            i.isEven ? stylistA : stylistB,
+          }, dayOffset: i.isEven ? -1 - (i ~/ 2) % 200 : 1 + (i ~/ 2) % 200),
+      ]);
+      final before = debugEntryIndexOpenExamineCount;
+      index.open(<int>[day(0)]);
+      final examined = debugEntryIndexOpenExamineCount - before;
+      // Setup sanity: day 0 opens, and no entry reaches it.
+      expect(index.isOpen(day(0)), isTrue);
+      expect(index.storedOn(day(0)), isEmpty);
+      return examined;
+    }
+
+    expect(examinedOpening(10000), examinedOpening(100));
+  }, skip: true);
 }

@@ -34,6 +34,19 @@ void noteEntryIndexDayLookup() {
   }());
 }
 
+/// The stored entries the walks of [CalendarEntryIndex.open] have examined,
+/// in a debug build: one for each stored entry a walk reads to find the
+/// days it files the entry under. Tests read differences.
+int debugEntryIndexOpenExamineCount = 0;
+
+/// Adds one to [debugEntryIndexOpenExamineCount] in a debug build.
+void noteEntryIndexOpenExamine() {
+  assert(() {
+    debugEntryIndexOpenExamineCount++;
+    return true;
+  }());
+}
+
 /// Whether every day of the range a store shows is read and none is marked
 /// [CalendarStore.readFailed] (ready), or a day of it is marked, a read of
 /// it having failed before the store read it as its source holds it,
@@ -1336,6 +1349,7 @@ class CalendarEntryIndex<T> {
     final opened = <int, List<CalendarEntry<T>>>{};
     if (days == null) {
       for (final entry in _stored.values) {
+        noteEntryIndexOpenExamine();
         final first = _firstDayOf(entry);
         final last = _lastDayOf(entry);
         _Filed<T>? filed;
@@ -1363,6 +1377,7 @@ class CalendarEntryIndex<T> {
         return;
       }
       for (final entry in _stored.values) {
+        noteEntryIndexOpenExamine();
         final entryFirst = _firstDayOf(entry);
         final entryLast = _lastDayOf(entry);
         final from = math.max(entryFirst, first);
