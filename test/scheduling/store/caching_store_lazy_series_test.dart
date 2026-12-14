@@ -1316,12 +1316,23 @@ void main() {
       expect(errors.whereType<StateError>(), hasLength(1));
       expect(source.readsNow, hasLength(reads + 1));
       expect(shown, <String>["standup@2026-12-21 C"]);
+      final examines = debugSeriesBlockExamineCount;
+      final derivations = debugSeriesDerivationCount;
       expect(
         <String>[
           for (final one in store.entriesOn(date(2026, 12, 21)))
             "${one.id} ${one.entry.title}",
         ],
         <String>["standup@2026-12-21 C"],
+      );
+      // The block's lookup alone: the re-run left its mark at the last
+      // generation, so no owed series is tested there again.
+      expect(
+        (
+          examines: debugSeriesBlockExamineCount - examines,
+          derivations: debugSeriesDerivationCount - derivations,
+        ),
+        (examines: 1, derivations: 0),
       );
       expect(store.storedSeries("standup")?.title, "C");
     });
