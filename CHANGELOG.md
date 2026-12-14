@@ -386,6 +386,62 @@ answers, the repeat field showing the repeat it answers from the occurrence
 on, and state each repeat they send from the occurrence on, so a rule changed
 from a later occurrence of a series ending after a count writes, under each
 offered scope, the dates the repeat field showed from that occurrence on.
+- Changed what a booked read of a `MemoryCalendarStore` holding series files:
+its `visitBooked` files, over the blocks of days it reads, only the series
+whose occurrences may book one of its resources, by the series' own resources
+or those of one of its own changes, where it filed every held series, so its
+cost no longer grows with the series booking other resources. So a booked read
+neither expands nor throws for a series booking none of its resources, and it
+visits the occurrences in the order the store filed them, which the reads
+before it set, where it visited each block's in the order the store holds its
+series. A range read and a `visitEntries` still expand every held series over
+their blocks and throw what any held series' rule throws.
+- Changed the cost of the stores' reads and series checks. A `visitBooked` or
+`visitEntries` of either store examines an entry covering several of the days
+it reads once, where it examined it once per day. A `CachingCalendarStore`
+opens the days a read fills at the cost of the entries covering them, where it
+examined every entry it held. A series write's check in a
+`MemoryCalendarStore` whose rules read the store through booked reads alone,
+as `NoResourceOverlapsPolicy`'s do, no longer grows with the held series
+booking none of the resources they read, where it expanded every held series
+over each block of days its reads reached. The store keeps what those reads
+file, so after a write it holds, over the blocks of the write's horizon, the
+occurrences of the held series booking the resources its check read, of every
+held series where a rule reads every entry, and an update also expands over
+those blocks the series it replaces, which costs more than the former check
+where no other series books those resources. Both stores' series checks now read
+the store through its own reads, `visitBooked`, `visitEntries`,
+`entriesBetween` and `isRead`, a subclass's overrides of them included, with
+the occurrences of the series the write changes or removes left out, where
+they read the store's index. `MemoryCalendarStore` no longer overrides
+`seriesEditChecks`, so a subclass calling `super.seriesEditChecks` reaches the
+template's check, whose answers differ from the former ones only as this
+bullet states. So a host subclass's overrides of those reads change what its
+series check reads, as they change what its views and its conflict report
+read. And an in-memory store's check expands and throws as those reads do, as
+the bullet on its booked reads states; it visits the held occurrences in the
+order the store filed them, before the entries the write detaches, where it
+visited the detached entries first and then the held series in held order;
+and it files the series an update replaces over the blocks its booked reads
+reach, as any booked read of those resources does, so a throw of that series'
+rule over those blocks fails the update, where the check asked that rule only
+of the dates it checked. A `CachingCalendarStore` whose subclass overrides
+none of those reads checks, reads and records as before.
+- Changed the order of a change's refusals: `CalendarOverlapRule` and
+`CalendarBufferRule` list their refusals of one change, and
+`CalendarScheduleCheck.overlaps` its overlaps, in `compareCalendarEntries`'
+order of the entries, whatever order the reader visits them in or the others
+give them, so one change's refusals come in one order over every reader and in
+both stores, a series write's refusal and the conflict report's included. The
+kit's entry form, in its series refusal and schedule messages, and the
+workspace, in its create refusal message, each showing one problem of a list,
+name the earliest by `compareCalendarEntries` of the entries the rule of that
+problem refuses, of those at its start or end for the schedule messages, where
+they named the first that rule visited.
+`compareCalendarEntries`, now declared beside `CalendarEntry` and shown by the
+same barrels, orders an entry with no id, a create's draft, before one with an
+id where the two tie on start, end and title, and two with none as equal,
+where it threw.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

@@ -82,7 +82,8 @@ export 'entries/calendar_data_source.dart'
         CalendarZonedRead,
         CalendarZonedSeriesSource,
         CalendarZonedSeriesSourceWrite;
-export 'entries/calendar_entry.dart' show CalendarCreateRange, CalendarEntry;
+export 'entries/calendar_entry.dart'
+    show CalendarCreateRange, CalendarEntry, compareCalendarEntries;
 export 'entries/calendar_occurrence.dart'
     show CalendarOccurrenceChange, CalendarOccurrenceKey;
 export 'entries/calendar_resource.dart' show CalendarResource;
@@ -182,7 +183,6 @@ export 'store/calendar_store.dart'
         CalendarStore,
         CalendarStoreConflictReport,
         CalendarStoreException,
-        CalendarWritePendingException,
-        compareCalendarEntries;
+        CalendarWritePendingException;
 export 'store/memory_calendar_store.dart'
     show CalendarEntryChanged, CalendarSeriesChanged, MemoryCalendarStore;

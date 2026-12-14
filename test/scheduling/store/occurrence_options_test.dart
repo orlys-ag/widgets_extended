@@ -1350,8 +1350,8 @@ void main() {
           ),
         );
 
-        // Without the field, as at base: the count from the series' first
-        // date, and every second Monday in phase with it.
+        // Without the field, repeatFromOccurrence false: the count from the
+        // series' first date, and every second Monday in phase with it.
         store = (await kind.open(<CalendarSeries<String>>[
           fourMondays(),
         ])).store;

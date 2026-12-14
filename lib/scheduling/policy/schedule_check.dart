@@ -242,7 +242,8 @@ final class CalendarScheduleCheck<T> {
   /// [CalendarEditRules.refusesOverlapsByResource], only those booked on
   /// [resources]: the entries [booked] visits where it is given, the stored
   /// entry left out of them too, and otherwise those of the others so
-  /// booked. Unmodifiable.
+  /// booked. In [compareCalendarEntries]' order, whatever order the others
+  /// or [booked] give them. Unmodifiable.
   late final List<CalendarEntry<T>> overlaps = _findOverlaps();
 
   List<CalendarEntry<T>> _findOverlaps() {
@@ -256,25 +257,36 @@ final class CalendarScheduleCheck<T> {
           NoOverlapsPolicy.rangeSharesTime(times.start, times.end, other);
     }
 
-    if (!rules.refusesOverlapsByResource) {
-      return List<CalendarEntry<T>>.unmodifiable(_others.where(shares));
-    }
+    List<CalendarEntry<T>>? found;
     final reader = booked;
-    if (reader == null) {
-      return List<CalendarEntry<T>>.unmodifiable(
-        _others.where((other) {
-          return entryBooksAny(other, resources) && shares(other);
-        }),
-      );
-    }
-    final found = <CalendarEntry<T>>[];
-    reader.visitBooked(resources, times.start, times.end, (other) {
-      if (shares(other)) {
-        found.add(other);
+    if (!rules.refusesOverlapsByResource) {
+      for (final other in _others) {
+        if (shares(other)) {
+          (found ??= <CalendarEntry<T>>[]).add(other);
+        }
       }
-      return false;
-    });
-    return List<CalendarEntry<T>>.unmodifiable(found);
+    } else if (reader == null) {
+      for (final other in _others) {
+        if (entryBooksAny(other, resources) && shares(other)) {
+          (found ??= <CalendarEntry<T>>[]).add(other);
+        }
+      }
+    } else {
+      reader.visitBooked(resources, times.start, times.end, (other) {
+        if (shares(other)) {
+          (found ??= <CalendarEntry<T>>[]).add(other);
+        }
+        return false;
+      });
+    }
+    final list = found;
+    if (list == null) {
+      return List<CalendarEntry<T>>.unmodifiable(const <Never>[]);
+    }
+    if (list.length > 1) {
+      list.sort(_compareOverlaps);
+    }
+    return List<CalendarEntry<T>>.unmodifiable(list);
   }
 
   /// The first minute of the schedule's start day a start may take, the
@@ -623,4 +635,10 @@ final class CalendarScheduleCheck<T> {
     }
     return found;
   }
+}
+
+/// [compareCalendarEntries] of [a] and [b], the order of a check's
+/// overlaps.
+int _compareOverlaps(CalendarEntry<Object?> a, CalendarEntry<Object?> b) {
+  return compareCalendarEntries(a, b);
 }

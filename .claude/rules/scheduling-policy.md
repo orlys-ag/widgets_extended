@@ -21,10 +21,11 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   `entriesShareTime`. `CalendarOverlapRule` is the booking rule over a
   policy's overlap answers, read once when it is made: it refuses a timed
   change sharing time with an entry the policy's `mayOverlap` refuses, one
-  `CalendarScheduleOverlapRefused` per such entry, and its range is the
-  change's own times, over the change's resources under
-  `refusesOverlapsByResource`, none where the change books none, and over
-  every entry otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy`
+  `CalendarScheduleOverlapRefused` per such entry, in
+  `compareCalendarEntries`' order of those entries, whatever order its
+  reader visits them in, and its range is the change's own times, over the
+  change's resources under `refusesOverlapsByResource`, none where the
+  change books none, and over every entry otherwise. `NoOverlapsPolicy` and `NoResourceOverlapsPolicy`
   surface one over themselves among their `bookingRules`.
 - **Combined policies.** `CalendarEditPolicy.all` allows only what each of
   its policies allows: its refusals of a change are those of the first of
@@ -52,7 +53,10 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   is never asked of an all-day change. A policy's `bookingRules` surface
   its rules, which `CalendarEditPolicy.all` joins in order. The module ships
   `CalendarOverlapRule`, `CalendarBufferRule`, `CalendarCapacityRule`,
-  `CalendarAvailabilityRule` and `CalendarBookingWindowRule`.
+  `CalendarAvailabilityRule` and `CalendarBookingWindowRule`;
+  `CalendarBufferRule` lists its `CalendarScheduleBufferRefused`s in
+  `compareCalendarEntries`' order of the entries they name, whatever order
+  its reader visits them in.
 - **Start limits.** A rule's `startLimitsOf`, null by default, answers the
   `CalendarStartLimits` it puts on the starts of the slots a
   `CalendarStartAsk` names, the slots of the ask's day, or with no day the
@@ -165,8 +169,10 @@ The contract of the rules that limit edits. The layer's imports are in `scheduli
   overlaps and its next free range read only the entries booked on the
   schedule's resources, through the booking reader it is given or else
   from its others; otherwise they read its others alone, whatever reader
-  it is given. Each read leaves out the stored entry. Its unread days and
-  refused overlaps are the edit rules' overlap rule's answer through the
+  it is given. Each read leaves out the stored entry. Its overlaps come in
+  `compareCalendarEntries`' order, whatever order its others or its reader
+  give them. Its unread days and refused overlaps are the edit rules'
+  overlap rule's answer through the
   booking path's report form, over a reader of its overlaps that visits
   each whatever its days, its unread days those of the booking reader
   where it is given: each overlap is asked with one candidate booking the

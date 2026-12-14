@@ -6244,7 +6244,9 @@ void _zoneTests() {
           final held = entries(count, "e", first, allDay: allDay);
           final newCost = allDay ? 8 : 4;
           final sameCost = allDay ? 7 : 3;
-          final changedCost = allDay ? 9 : 5;
+          // A changed entry costs what a new one does: the days its stored
+          // entry covers are read from its filing.
+          final changedCost = allDay ? 8 : 4;
           store.show(first, last);
           zone.lookups = 0;
           readsOf(source).last.succeed(held);
@@ -6276,11 +6278,9 @@ void _zoneTests() {
           final freshHere = fresh.where((entry) {
             return numberOf(entry.start) == numberOf(newDay);
           }).length;
-          expect(
-            zone.lookups,
-            count + newCost * freshHere,
-            reason: "second read",
-          );
+          // Opening the new day asks the zone nothing for the held entries:
+          // the days each covers were read when it was filed.
+          expect(zone.lookups, newCost * freshHere, reason: "second read");
 
           // The held entries answered unchanged, by a read sent after those
           // writes; then changed.

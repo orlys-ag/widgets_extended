@@ -1048,4 +1048,127 @@ void main() {
     });
     expect(overB, isEmpty);
   });
+
+  group("three entries on A a reader visits out of order", () {
+    // Each meets 09:00 to 10:00 on the Tuesday; compareCalendarEntries
+    // orders them early, mid, late.
+    final late = booking(
+      "late",
+      on(1, 9, 40),
+      on(1, 10, 40),
+      <CalendarResource>{stylistA},
+    );
+    final early = booking(
+      "early",
+      on(1, 8, 30),
+      on(1, 9, 30),
+      <CalendarResource>{stylistA},
+    );
+    final mid = booking("mid", on(1, 9), on(1, 9, 30), <CalendarResource>{
+      stylistA,
+    });
+    final given = <CalendarEntry<String>>[late, early, mid];
+
+    CalendarBookingReader<String> readerOf() {
+      final reader = CalendarBookingReader<String>.of(
+        given,
+        first: on(1, 0),
+        last: on(1, 0),
+      );
+      // Setup sanity: the reader visits them in the order given.
+      final visited = <String?>[];
+      reader.visitBooked(<CalendarResource>{stylistA}, on(1, 0), on(2, 0), (
+        entry,
+      ) {
+        visited.add(entry.id);
+        return false;
+      });
+      expect(visited, <String>["late", "early", "mid"]);
+      return reader;
+    }
+
+    test("BR15 a buffer rule names three entries within its buffer that a "
+        "reader visits out of order in compareCalendarEntries' order", () {
+      final rules = rulesOf(
+        CalendarBufferRule<String, Stylist>(
+          buffer: const Duration(minutes: 15),
+        ),
+      );
+      expect(
+        rules
+            .bookingAnswerOf(
+              create(on(1, 9), on(1, 10), <CalendarResource>{stylistA}),
+              readerOf(),
+              earlier,
+            )
+            .refusals,
+        <CalendarScheduleProblem>[
+          CalendarScheduleBufferRefused<String>(early, stylistA),
+          CalendarScheduleBufferRefused<String>(mid, stylistA),
+          CalendarScheduleBufferRefused<String>(late, stylistA),
+        ],
+      );
+    });
+
+    test("BR16 a check's overlaps of three entries given out of order come in "
+        "compareCalendarEntries' order, through a booking reader, through "
+        "others booked on its resources and through others under a policy "
+        "refusing every overlap", () {
+      const byResource = NoResourceOverlapsPolicy<String, Stylist>();
+      final throughReader = checkOf(
+        rulesOf(byResource),
+        on(1, 9),
+        on(1, 10),
+        <CalendarResource>{stylistA},
+        booked: readerOf(),
+      );
+      expect(throughReader.overlaps, <CalendarEntry<String>>[early, mid, late]);
+      expect(throughReader.problems, <CalendarScheduleProblem>[
+        CalendarScheduleOverlapRefused<String>(early),
+        CalendarScheduleOverlapRefused<String>(mid),
+        CalendarScheduleOverlapRefused<String>(late),
+      ]);
+      for (final policy in <CalendarEditPolicy<String>>[
+        byResource,
+        const NoOverlapsPolicy<String>(),
+      ]) {
+        expect(
+          checkOf(
+            rulesOf(policy),
+            on(1, 9),
+            on(1, 10),
+            <CalendarResource>{stylistA},
+            booked: null,
+            others: given,
+          ).overlaps,
+          <CalendarEntry<String>>[early, mid, late],
+          reason: "$policy",
+        );
+      }
+    });
+
+    test("BR17 a check of a timed schedule sharing its time with none of "
+        "them answers overlaps a host may copy and add to", () {
+      for (final policy in <CalendarEditPolicy<String>>[
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        const NoOverlapsPolicy<String>(),
+      ]) {
+        final check = checkOf(
+          rulesOf(policy),
+          on(1, 12),
+          on(1, 13),
+          <CalendarResource>{stylistA},
+          booked: readerOf(),
+          others: given,
+        );
+        // Setup sanity: the schedule shares its time with none of them.
+        expect(check.overlaps, isEmpty, reason: "$policy");
+        expect(
+          (check.overlaps.toList()..add(early)).single,
+          early,
+          reason: "$policy",
+        );
+      }
+    });
+  });
 }

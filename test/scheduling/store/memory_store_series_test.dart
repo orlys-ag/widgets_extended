@@ -1615,6 +1615,273 @@ void main() {
     }
     expect(periods, <int>[2, 2]);
   });
+
+  group("MSS22 a booked read files, over its days' blocks, only the series "
+      "an occurrence of which may book one of its resources", () {
+    /// A weekly series [id] on Mondays 09:00 New York from 2026-12-07,
+    /// booked on [resources], with [changes].
+    CalendarSeries<String> mondaysOn(
+      String id,
+      Set<CalendarResource> resources, {
+      Map<DateTime, CalendarOccurrenceChange<String>>? changes,
+    }) {
+      return standup().copyWith(
+        id: id,
+        title: id,
+        payload: id,
+        resources: resources,
+        changes: changes,
+      );
+    }
+
+    /// "s1" on A, "s2" on B, "s3" on A and B, and "s4" on A, whose own
+    /// change books its 2026-12-14 occurrence on room c.
+    List<CalendarSeries<String>> fourSeries() {
+      return <CalendarSeries<String>>[
+        mondaysOn("s1", <CalendarResource>{stylistA}),
+        mondaysOn("s2", <CalendarResource>{stylistB}),
+        mondaysOn("s3", <CalendarResource>{stylistA, stylistB}),
+        mondaysOn(
+          "s4",
+          <CalendarResource>{stylistA},
+          changes: <DateTime, CalendarOccurrenceChange<String>>{
+            DateTime(2026, 12, 14): CalendarOccurrenceChange<String>(
+              resources: <CalendarResource>{Room("c")},
+            ),
+          },
+        ),
+      ];
+    }
+
+    /// The booked ids of [store] on [resources] over 2026-12-14 to
+    /// 2026-12-21 New York, days 20801 to 20807 of block 650, and the rise
+    /// of `debugOccurrenceBuildCount` the read makes.
+    (List<String>, int) readOf(
+      CalendarStore<String> store,
+      Set<CalendarResource> resources,
+    ) {
+      final builds = debugOccurrenceBuildCount;
+      final ids = bookedIds(
+        store,
+        resources,
+        ny(2026, 12, 14),
+        ny(2026, 12, 21),
+      );
+      return (ids, debugOccurrenceBuildCount - builds);
+    }
+
+    /// The rise of a read of [resources] of a fresh store holding [series]
+    /// alone.
+    int referenceBuilds(
+      List<CalendarSeries<String>> series,
+      Set<CalendarResource> resources,
+    ) {
+      return readOf(
+        MemoryCalendarStore<String>(zone: newYork, series: series),
+        resources,
+      ).$2;
+    }
+
+    test("each read expands the series of its resources' sets, an own "
+        "change's resource included, and a write keeps them", () async {
+      final [s1, s2, s3, s4] = fourSeries();
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[s1, s2, s3, s4],
+      );
+
+      final room = <CalendarResource>{const Room("c")};
+      final blocks = debugSeriesBlockFileCount;
+      var (ids, builds) = readOf(store, room);
+      expect(ids, <String>["s4@2026-12-14"]);
+      expect(debugSeriesBlockFileCount - blocks, 1);
+      final roomBuilds = referenceBuilds(<CalendarSeries<String>>[s4], room);
+      // Setup sanity: a reference read builds the occurrences it files.
+      expect(roomBuilds, greaterThan(0));
+      expect(builds, roomBuilds);
+
+      final onA = <CalendarResource>{stylistA};
+      final onB = <CalendarResource>{stylistB};
+      (ids, builds) = readOf(store, onA);
+      expect(ids, <String>["s1@2026-12-14", "s3@2026-12-14"]);
+      expect(
+        builds,
+        referenceBuilds(<CalendarSeries<String>>[s1, s3, s4], onA),
+      );
+      (ids, builds) = readOf(store, onB);
+      expect(ids, <String>["s2@2026-12-14", "s3@2026-12-14"]);
+      expect(builds, referenceBuilds(<CalendarSeries<String>>[s2, s3], onB));
+
+      await store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: store
+              .storedEntry("s2@2026-12-14")!
+              .copyWith(resources: <CalendarResource>{stylistA}),
+          scope: CalendarEditScope.all,
+        ),
+        free(),
+      );
+      // Setup sanity: the write changes s2 in place under its id.
+      expect(store.storedSeries("s2")!.resources, <CalendarResource>{stylistA});
+      (ids, builds) = readOf(store, onA);
+      expect(ids, <String>["s1@2026-12-14", "s2@2026-12-14", "s3@2026-12-14"]);
+      expect(builds, 0);
+      (ids, builds) = readOf(store, onB);
+      expect(ids, <String>["s3@2026-12-14"]);
+
+      final fresh = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: store.series,
+      );
+      expect(
+        store.entriesBetween(ny(2026, 12, 14), ny(2026, 12, 21)),
+        fresh.entriesBetween(ny(2026, 12, 14), ny(2026, 12, 21)),
+      );
+    });
+
+    test("a zone change and a series set drop the booked filings, so the "
+        "same read answers as a fresh store's", () {
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: fourSeries(),
+      );
+      final onA = <CalendarResource>{stylistA};
+      expect(readOf(store, onA).$1, <String>["s1@2026-12-14", "s3@2026-12-14"]);
+
+      store.zone = tokyo;
+      final inTokyo = MemoryCalendarStore<String>(
+        zone: tokyo,
+        series: fourSeries(),
+      );
+      final tokyoIds = readOf(inTokyo, onA).$1;
+      // Setup sanity: the read answers occurrences on the new clock.
+      expect(tokyoIds, isNotEmpty);
+      expect(readOf(store, onA).$1, tokyoIds);
+
+      store.series = <CalendarSeries<String>>[
+        mondaysOn("s5", <CalendarResource>{stylistA}),
+        ...fourSeries(),
+      ];
+      final replaced = MemoryCalendarStore<String>(
+        zone: tokyo,
+        series: store.series,
+      );
+      final replacedIds = readOf(replaced, onA).$1;
+      expect(replacedIds, contains("s5@2026-12-14"));
+      expect(readOf(store, onA).$1, replacedIds);
+    });
+
+    test("a rule's throw while a booked read files leaves its blocks "
+        "unfiled, and the read again files them", () {
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[
+          mondaysOn("flaky", <CalendarResource>{
+            stylistA,
+          }).copyWith(rule: const FlakyWeekly()),
+        ],
+      );
+      final blocks = debugSeriesBlockFileCount;
+      FlakyWeekly.throwsNext = true;
+      expect(() {
+        readOf(store, <CalendarResource>{stylistA});
+      }, throwsA(isA<RuleFailure>()));
+      expect(debugSeriesBlockFileCount, blocks);
+      expect(readOf(store, <CalendarResource>{stylistA}).$1, <String>[
+        "flaky@2026-12-14",
+      ]);
+      expect(debugSeriesBlockFileCount - blocks, 1);
+    });
+
+    test("a booked read whose visit reads another resource over the same "
+        "days visits what a fresh store's does", () {
+      /// The ids a booked read of A visits in [store], in order, the first
+      /// visit's callback calling [nested].
+      List<String> visitedOnA(
+        MemoryCalendarStore<String> store, [
+        void Function()? nested,
+      ]) {
+        final visited = <String>[];
+        store.visitBooked(
+          <CalendarResource>{stylistA},
+          ny(2026, 12, 14),
+          ny(2026, 12, 21),
+          (entry) {
+            if (visited.isEmpty) {
+              nested?.call();
+            }
+            visited.add(entry.id!);
+            return false;
+          },
+        );
+        return visited;
+      }
+
+      // "s3", on A and B, comes first, so the nested read of B reaches the
+      // occurrence the outer read visits first.
+      List<CalendarSeries<String>> held() {
+        final [s1, s2, s3, s4] = fourSeries();
+        return <CalendarSeries<String>>[s3, s1, s4, s2];
+      }
+
+      final store = MemoryCalendarStore<String>(zone: newYork, series: held());
+      List<String>? inner;
+      final outer = visitedOnA(store, () {
+        inner = bookedIds(
+          store,
+          <CalendarResource>{stylistB},
+          ny(2026, 12, 14),
+          ny(2026, 12, 21),
+        );
+      });
+      final fresh = visitedOnA(
+        MemoryCalendarStore<String>(zone: newYork, series: held()),
+      );
+      expect(fresh, <String>["s3@2026-12-14", "s1@2026-12-14"]);
+      expect(outer, fresh);
+      expect(inner, <String>["s2@2026-12-14", "s3@2026-12-14"]);
+    });
+
+    test("a booked read neither expands nor throws for a series booking "
+        "none of its resources, while a range read still throws", () {
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[
+          mondaysOn("s1", <CalendarResource>{stylistA}),
+          mondaysOn("flaky", <CalendarResource>{
+            stylistB,
+          }).copyWith(rule: const FlakyWeekly()),
+        ],
+      );
+      FlakyWeekly.throwsNext = true;
+      expect(readOf(store, <CalendarResource>{stylistA}).$1, <String>[
+        "s1@2026-12-14",
+      ]);
+      expect(() {
+        store.entriesBetween(ny(2026, 12, 14), ny(2026, 12, 21));
+      }, throwsA(isA<RuleFailure>()));
+    });
+
+    test("a read of two resources expands a series booking both once", () {
+      final both = mondaysOn("s3", <CalendarResource>{stylistA, stylistB});
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[both],
+      );
+      final (ids, builds) = readOf(store, <CalendarResource>{
+        stylistA,
+        stylistB,
+      });
+      // Setup sanity: the read finds the series' occurrence in its days.
+      expect(ids, <String>["s3@2026-12-14"]);
+      expect(
+        builds,
+        referenceBuilds(<CalendarSeries<String>>[
+          both,
+        ], <CalendarResource>{stylistA}),
+      );
+    });
+  });
 }
 
 /// A data source with no entry, which takes no write.

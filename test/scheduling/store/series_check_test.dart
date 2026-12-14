@@ -572,4 +572,104 @@ void main() {
       refusing(<String>["2027-04-12 CalendarScheduleRefused"]),
     );
   });
+
+  test("SK12 a daily series written on one stylist over the default horizon "
+      "builds as many occurrences beside 0, 50 or 200 daily series on "
+      "another stylist, and completes as it does alone", () async {
+    int? alone;
+    for (final held in <int>[0, 50, 200]) {
+      final store = storeOf(
+        series: <CalendarSeries<String>>[
+          for (var i = 0; i < held; i++)
+            weekly(
+              id: "held-$i",
+              rule: CalendarDailyRecurrence(),
+              resource: stylistB,
+            ),
+        ],
+      );
+      final before = debugOccurrenceBuildCount;
+      final write = await store.createSeries(
+        weekly(id: "written", rule: CalendarDailyRecurrence()),
+        rulesOf(resourceOverlaps),
+      );
+      final rise = debugOccurrenceBuildCount - before;
+      final reason = "beside $held held series";
+      expect(write.series, <CalendarSeries<String>>[
+        weekly(id: "written", rule: CalendarDailyRecurrence()),
+      ], reason: reason);
+      expect(write.series, <CalendarSeries<String>?>[
+        store.storedSeries("written"),
+      ], reason: reason);
+      expect(write.removed, isEmpty, reason: reason);
+      expect(write.warnings, isEmpty, reason: reason);
+      if (alone == null) {
+        alone = rise;
+        // Setup sanity: the write expands its own series over its horizon.
+        expect(alone, greaterThan(365));
+      } else {
+        expect(rise, alone, reason: reason);
+      }
+    }
+  });
+
+  test("SK13 a daily series meeting 50 or 200 held daily series on its "
+      "stylist is refused for each date of its horizon, each refusal naming "
+      "every held occurrence of the date in compareCalendarEntries' "
+      "order", () async {
+    for (final count in <int>[50, 200]) {
+      final held = <CalendarSeries<String>>[
+        for (var i = 0; i < count; i++)
+          weekly(id: "held-$i", rule: CalendarDailyRecurrence()),
+      ];
+      final store = storeOf(series: held);
+      var notified = 0;
+      store.addListener(() {
+        notified++;
+      });
+      CalendarSeriesRefusedException? refusal;
+      try {
+        await store.createSeries(
+          weekly(id: "written", rule: CalendarDailyRecurrence()),
+          rulesOf(resourceOverlaps),
+        );
+      } on CalendarSeriesRefusedException catch (error) {
+        refusal = error;
+      }
+      final reason = "beside $count held series";
+      expect(refusal, isNotNull, reason: reason);
+      final refused = refusal!.refused;
+      expect(
+        <DateTime>[for (final check in refused) check.key.date],
+        <DateTime>[
+          for (
+            var day = CalendarDates.dayNumber(DateTime(2026, 12, 7));
+            day <= CalendarDates.dayNumber(DateTime(2027, 12, 6));
+            day++
+          )
+            CalendarDates.dateOfDayNumber(day),
+        ],
+        reason: reason,
+      );
+      for (final check in refused) {
+        final expected = <CalendarScheduleOverlapRefused<String>>[
+          for (final series in held)
+            CalendarScheduleOverlapRefused<String>(
+              series.occurrenceOn(check.key.date)!.onClockOf(newYork)!,
+            ),
+        ];
+        final on = "$reason, on ${CalendarDates.isoDate(check.key.date)}";
+        expect(check.problems.toSet(), expected.toSet(), reason: on);
+        expect(
+          check.problems,
+          expected..sort((a, b) {
+            return compareCalendarEntries(a.other, b.other);
+          }),
+          reason: on,
+        );
+      }
+      expect(store.storedSeries("written"), isNull, reason: reason);
+      expect(notified, 0, reason: reason);
+    }
+  });
 }

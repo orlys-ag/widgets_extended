@@ -110,7 +110,9 @@ final class CalendarBufferRule<T, R extends CalendarResource>
 
   /// One [CalendarScheduleBufferRefused] per timed entry [booked] visits,
   /// whose times meet the widened range, naming it and the first of the
-  /// candidate's resources of [R] it is booked on.
+  /// candidate's resources of [R] it is booked on, in
+  /// [compareCalendarEntries]' order of those entries, whatever order
+  /// [booked] visits them in.
   @override
   CalendarBookingAnswer answerOf(
     CalendarBookingAsk<T> ask,
@@ -135,6 +137,9 @@ final class CalendarBufferRule<T, R extends CalendarResource>
     final found = refusals;
     if (found == null) {
       return CalendarBookingAnswer.admitted;
+    }
+    if (found.length > 1) {
+      found.sort(_compareBufferRefusals);
     }
     return CalendarBookingAnswer(
       refusals: List<CalendarScheduleProblem>.unmodifiable(found),
@@ -194,6 +199,18 @@ final class CalendarBufferRule<T, R extends CalendarResource>
   String toString() {
     return "CalendarBufferRule<$R>($buffer)";
   }
+}
+
+/// [compareCalendarEntries] of the entries [a] and [b] name, each a
+/// [CalendarScheduleBufferRefused].
+int _compareBufferRefusals(
+  CalendarScheduleProblem a,
+  CalendarScheduleProblem b,
+) {
+  return compareCalendarEntries(
+    (a as CalendarScheduleBufferRefused<Object?>).other,
+    (b as CalendarScheduleBufferRefused<Object?>).other,
+  );
 }
 
 /// A rule that lets at most [capacity] timed bookings of each resource of

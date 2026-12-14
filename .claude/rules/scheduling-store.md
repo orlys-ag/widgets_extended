@@ -107,7 +107,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   is checked
   under `CalendarSeriesRules`, its edit rules in the store's hours and its
   current time on the store's clock, over the store as the write leaves
-  it, filing nothing in the store and, in a caching store, reading through
+  it, read through the store's own reads, a subclass's overrides of them
+  included, with the occurrences of the series the write changes or
+  removes left out, filing nothing in the store but the occurrences those
+  reads file, as the in-memory store bullet states, the series the write
+  replaces among them, and, in a caching store, reading through
   its source the days the check needs that the series bullet names: the
   first written, each starting
   through `CalendarSeriesRules.horizonDays`, 365 by default, from the
@@ -368,7 +372,16 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   `visitEntries` from the same index's day lists and pending list,
   examining every entry of the days it reads, an entry filed under several
   of them visited once; the in-memory store holding a series visits its
-  filed occurrences, filed the same way, beside its entries.
+  filed occurrences, filed the same way, beside its entries. A read
+  examines each filing once: on the first open day of its range holding
+  filings, every one there, and on each later day only those whose
+  earliest open day it is. So an entry over many of the days read costs
+  one examination, and the read visits in the order of those filings; no
+  list of refusals or overlaps keeps that order, as `scheduling-policy.md`
+  states of theirs. The caching store's index opens a read's days at the
+  cost of the entries covering them and one lookup per span level, each a
+  size of the aligned blocks of days it holds every entry in, not of every
+  entry it holds.
 - **Slot search.** `CalendarSlotSearch` answers a query for the first free
   slots of a length, booking one of the query's resources or none, on its
   days; a host's own extends it in a `final` or `base` class, and
@@ -431,7 +444,18 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   its clock across the store's zone changes. It answers each occurrence as
   an entry, filed by blocks of 32 days as its reads reach them into an
   index beside its entries', and a store holding no series answers every
-  read from its entries' index alone. Its `entries` never answer an
+  read from its entries' index alone. A booked read files, over its days'
+  blocks, only the series whose occurrences may book one of its resources,
+  by their own resources or an own change's, and every other read every
+  held series. So a booked read neither expands nor throws for a series
+  booking none of its resources, and its visits take the occurrences in
+  the order the store filed them, which the reads before it set. It keeps
+  what each read files, a series write's check's reads included, so a
+  write leaves filed, over the blocks of its horizon, the held series
+  booking the resources its check reads, every held series where a rule
+  reads every entry, and an update also expands over them the series it
+  replaces. Its
+  `entries` never answer an
   occurrence, and its constructor and both setters refuse an entry whose
   id names an occurrence of a held series. `create`, `update`,
   `requestMove` and `requestDelete` of an occurrence's entry apply to that

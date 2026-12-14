@@ -1148,7 +1148,9 @@ abstract base class CalendarBookingRule<T> extends CalendarEditPolicy<T> {
 /// The booking rule of a [policy]'s overlap answers: it refuses a timed
 /// change or create sharing time with an entry [policy]'s
 /// [CalendarEditPolicy.mayOverlap] refuses, with a
-/// [CalendarScheduleOverlapRefused] naming the entry.
+/// [CalendarScheduleOverlapRefused] naming the entry. Its refusals come in
+/// [compareCalendarEntries]' order of the refused entries, whatever order
+/// its reader visits them in.
 ///
 /// [NoOverlapsPolicy] and [NoResourceOverlapsPolicy] surface one over
 /// themselves among their [bookingRules]. The edit rules drop every one
@@ -1243,9 +1245,10 @@ final class CalendarOverlapRule<T> extends CalendarBookingRule<T> {
   /// A [CalendarScheduleOverlapRefused] for each entry [booked] visits that
   /// shares the candidate's time ([NoOverlapsPolicy.rangeSharesTime], so
   /// never an all-day one) and that [policy]'s
-  /// [CalendarEditPolicy.mayOverlap] refuses, in the order visited, in an
-  /// unmodifiable list; [CalendarBookingAnswer.admitted] where it refuses
-  /// none.
+  /// [CalendarEditPolicy.mayOverlap] refuses, in [compareCalendarEntries]'
+  /// order of the refused entries, whatever order [booked] visits them in,
+  /// in an unmodifiable list; [CalendarBookingAnswer.admitted] where it
+  /// refuses none. It asks [policy] in the order visited.
   @override
   CalendarBookingAnswer answerOf(
     CalendarBookingAsk<T> ask,
@@ -1270,6 +1273,9 @@ final class CalendarOverlapRule<T> extends CalendarBookingRule<T> {
     if (found == null) {
       return CalendarBookingAnswer.admitted;
     }
+    if (found.length > 1) {
+      found.sort(_compareOverlapRefusals);
+    }
     return CalendarBookingAnswer(
       refusals: List<CalendarScheduleProblem>.unmodifiable(found),
     );
@@ -1291,6 +1297,18 @@ final class CalendarOverlapRule<T> extends CalendarBookingRule<T> {
   String toString() {
     return "CalendarOverlapRule($policy)";
   }
+}
+
+/// [compareCalendarEntries] of the entries [a] and [b] refuse an overlap
+/// with, each a [CalendarScheduleOverlapRefused].
+int _compareOverlapRefusals(
+  CalendarScheduleProblem a,
+  CalendarScheduleProblem b,
+) {
+  return compareCalendarEntries(
+    (a as CalendarScheduleOverlapRefused<Object?>).other,
+    (b as CalendarScheduleOverlapRefused<Object?>).other,
+  );
 }
 
 /// The overlap rule over [policy], whose [CalendarEditPolicy.allowsOverlaps]

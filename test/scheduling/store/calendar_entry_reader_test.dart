@@ -446,8 +446,8 @@ void main() {
     store.visitEntries(april(21), april(24), (entry) {
       return false;
     });
-    // "long" filed under three days; "none-22"; and the three occurrences.
-    expect(debugBookedEntryVisitCount - before, 7);
+    // "long" once, "none-22", and the three occurrences.
+    expect(debugBookedEntryVisitCount - before, 5);
   });
 
   test("EV2 the caching store visits a pending move's requested entry once "
@@ -470,29 +470,88 @@ void main() {
     final move = store.requestMove(requested);
     expect(store.isPending("moved"), isTrue);
 
-    final visited = <CalendarEntry<String>>[];
-    final before = debugBookedEntryVisitCount;
-    store.visitEntries(april(21), april(23), (entry) {
-      visited.add(entry);
-      return false;
-    });
-    expect(
-      <String>[for (final entry in visited) entry.id!]..sort(),
-      <String>["moved", "other"],
-    );
-    expect(
-      visited.singleWhere((entry) {
-        return entry.id == "moved";
-      }),
-      requested,
-    );
-    // "other" filed under its day, the stored "moved" passed over under
-    // its own, and the pending list's requested entry.
-    expect(debugBookedEntryVisitCount - before, 3);
+      final visited = <CalendarEntry<String>>[];
+      final before = debugBookedEntryVisitCount;
+      store.visitEntries(april(21), april(23), (entry) {
+        visited.add(entry);
+        return false;
+      });
+      expect(<String>[for (final entry in visited) entry.id!]..sort(), <String>[
+        "moved",
+        "other",
+      ]);
+      expect(
+        visited.singleWhere((entry) {
+          return entry.id == "moved";
+        }),
+        requested,
+      );
+      // "other" filed under its day, the stored "moved" passed over under
+      // its own, and the pending list's requested entry.
+      expect(debugBookedEntryVisitCount - before, 3);
 
+      await pumpEventQueue();
+      source.write!.complete(requested);
+      await move;
+    },
+  );
+
+  test("EV3 a visitBooked of one resource and a visitEntries over every day "
+      "of a 90-day entry examine it once each, in the in-memory store and in "
+      "a caching store that has read those days, visiting each entry booked "
+      "on the resource, and each entry, once", () async {
+    // From 2 March to 30 May, 90 civil days, Havana's skipped midnight of
+    // 8 March and Santiago's repeated hour of 4 April among them.
+    final entries = <CalendarEntry<String>>[
+      CalendarEntry<String>(
+        id: "leave",
+        start: DateTime(2026, 3, 2, 9),
+        end: DateTime(2026, 5, 30, 17),
+        title: "leave",
+        color: const Color(0xFF3060C0),
+        payload: "leave",
+        resources: <CalendarResource>{stylistA},
+      ),
+      entryOf("cut", DateTime(2026, 3, 12), 10, <CalendarResource>{stylistA}),
+      entryOf("other", DateTime(2026, 3, 22), 10, <CalendarResource>{stylistB}),
+    ];
+    final memory = MemoryCalendarStore<String>(entries: entries);
+    addTearDown(memory.dispose);
+    final caching = CachingCalendarStore<String>(
+      dataSource: _HeldWrites(entries),
+    );
+    addTearDown(caching.dispose);
+    caching.show(DateTime(2026, 3, 2), DateTime(2026, 5, 30));
     await pumpEventQueue();
-    source.write!.complete(requested);
-    await move;
+    // Setup sanity: the caching store has read both ends.
+    expect(caching.isRead(DateTime(2026, 3, 2)), isTrue);
+    expect(caching.isRead(DateTime(2026, 5, 30)), isTrue);
+
+    final start = DateTime(2026, 3, 2);
+    final end = DateTime(2026, 5, 31);
+    for (final (name, store) in <(String, CalendarStore<String>)>[
+      ("in memory", memory),
+      ("caching", caching),
+    ]) {
+      final booked = <String>{};
+      final beforeBooked = debugBookedEntryVisitCount;
+      store.visitBooked(<CalendarResource>{stylistA}, start, end, (entry) {
+        booked.add(entry.id!);
+        return false;
+      });
+      final bookedExamined = debugBookedEntryVisitCount - beforeBooked;
+      final every = <String>{};
+      final beforeEvery = debugBookedEntryVisitCount;
+      store.visitEntries(start, end, (entry) {
+        every.add(entry.id!);
+        return false;
+      });
+      final everyExamined = debugBookedEntryVisitCount - beforeEvery;
+      expect(booked, <String>{"cut", "leave"}, reason: name);
+      expect(every, <String>{"cut", "leave", "other"}, reason: name);
+      expect(bookedExamined, 2, reason: name);
+      expect(everyExamined, 3, reason: name);
+    }
   });
 }
 

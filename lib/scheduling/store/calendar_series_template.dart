@@ -201,11 +201,14 @@ base mixin CalendarSeriesTemplate<T> on CalendarStore<T> {
   /// of the occurrences' starts, then of their original dates. Throws what
   /// a rule's hook or the payload's `==` throws, which fails the write.
   ///
-  /// By default the check every store runs, over the store's own reads:
-  /// its entries from [visitBooked], [visitEntries] and [entriesBetween],
-  /// less the occurrences of each series [edit] changes or removes, beside
-  /// [edit]'s own series and detached entries, each day read where
-  /// [isRead] answers true for it. A store that reads its days through a
+  /// By default the check every store runs over its own reads,
+  /// `MemoryCalendarStore`'s included, a subclass's overrides of those
+  /// reads included: its entries from [visitBooked], [visitEntries] and
+  /// [entriesBetween], less the occurrences of each series [edit] changes
+  /// or removes, beside [edit]'s own series and detached entries, each day
+  /// read where [isRead] answers true for it. So the check files in the
+  /// store what those reads file, and throws what they throw. A store that
+  /// reads its days through a
   /// source answers false for a day it has not read, which a booking rule
   /// reading that day refuses (`CalendarScheduleUnreadDays`).
   @protected
@@ -213,18 +216,10 @@ base mixin CalendarSeriesTemplate<T> on CalendarStore<T> {
     CalendarSeriesEdit<T> edit,
     CalendarSeriesRules<T> rules,
   ) {
-    final inside = edit._edit;
     final checks = checkSeriesEdit<T>(
-      edit: inside,
+      edit: edit._edit,
       rules: rules,
       store: this,
-      stored: SeriesCheckStored<T>.reader(
-        this,
-        hiddenSeriesIds: <String>{
-          for (final part in inside.parts) ?part.before?.id,
-        },
-      ),
-      unchanged: const <Never>[],
     );
     return <CalendarOccurrenceCheck>[...checks.refused, ...checks.warned];
   }
