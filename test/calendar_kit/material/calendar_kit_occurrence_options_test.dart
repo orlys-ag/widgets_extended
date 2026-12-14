@@ -128,9 +128,9 @@ void expectLockedWhole(Object? failure) {
   expect(refused.single.problems.single, isA<CalendarScheduleLocked>());
 }
 
-/// R6's store: `standup` on Mondays from 2026-11-23 ending after two dates,
-/// its 2026-11-30 occurrence moved on its own to 10:00 to 11:00 on
-/// 2026-12-15.
+/// A store holding a series a history lock from 2026-12-02 on closes
+/// whole: `standup` on Mondays from 2026-11-23 ending after two dates, its
+/// 2026-11-30 occurrence moved on its own to 10:00 to 11:00 on 2026-12-15.
 Future<RecordingSeriesStore> lockedWholeStore() async {
   final store = RecordingSeriesStore(
     series: <CalendarSeries<String>>[
@@ -855,21 +855,6 @@ dragCase(WidgetTester tester, DragCase dragCase) async {
   );
   await tester.pump(const Duration(seconds: 1));
   return (store: store, offered: offered);
-}
-
-/// Opens the Agenda card menu of [id] and taps its Delete.
-Future<void> openAgendaDelete(WidgetTester tester, String id) async {
-  await tester.tap(cardMenuOf(id));
-  await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(
-      of: find.byWidgetPredicate((widget) {
-        return widget is PopupMenuItem;
-      }),
-      matching: find.text("Delete"),
-    ),
-  );
-  await tester.pumpAndSettle();
 }
 
 void main() {

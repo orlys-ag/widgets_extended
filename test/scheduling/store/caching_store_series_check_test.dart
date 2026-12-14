@@ -658,6 +658,91 @@ void main() {
       expect(pending.length, greaterThan(calls));
       expect(pending.last, isFalse);
     });
+
+    test("a history lock a put closed the series to, naming the occurrence "
+        "at the times the store then shows", () async {
+      final changes = StreamController<CalendarSourceChange<String>>(
+        sync: true,
+      );
+      addTearDown(changes.close);
+      final held = Held(series: <CalendarSeries<String>>[standup]);
+      final source = sourceOf(held, answersNow: false);
+      final store = seriesStoreOf(source, changes: changes.stream);
+      showWeek1(store);
+      await answerAll(source, held);
+      final rules = CalendarSeriesRules<String>(
+        editRules: CalendarEditRules<String>(
+          policy: CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
+            const HistoryLockPolicy<String>(lockEarlierToday: true),
+            const NoResourceOverlapsPolicy<String, Stylist>(),
+          ]),
+          hours: CalendarDayHours.allDay,
+          slotMinutes: 15,
+        ),
+        now: CalendarNow(
+          time: ny(2026, 12, 7, 9, 30),
+          today: date(2026, 12, 7),
+        ),
+        horizonDays: 14,
+      );
+      final write = store.updateOccurrences(moveAllTo10(store), rules);
+      // Setup sanity: the write waits on its check's read of days past the
+      // shown week.
+      expect(
+        numbersOf(lastRead(source).read).first,
+        greaterThan(dayOf(date(2026, 12, 13))),
+      );
+      final put = weekly(
+        hour: 8,
+        ending: CalendarRecurrenceEnd.onDate(date(2026, 12, 7)),
+      );
+      held.series = <CalendarSeries<String>>[put];
+      changes.add(CalendarSeriesPut<String>(put));
+      final refused = expectLater(
+        write,
+        throwsA(
+          isA<CalendarSeriesRefusedException>().having(
+            (error) {
+              return error.refused;
+            },
+            "refused",
+            <Matcher>[
+              isA<CalendarOccurrenceCheck>()
+                  .having(
+                    (check) {
+                      return check.key.entryId;
+                    },
+                    "key",
+                    "standup@2026-12-07",
+                  )
+                  .having(
+                    (check) {
+                      return check.start;
+                    },
+                    "start",
+                    ny(2026, 12, 7, 8),
+                  )
+                  .having(
+                    (check) {
+                      return check.end;
+                    },
+                    "end",
+                    ny(2026, 12, 7, 9),
+                  )
+                  .having(
+                    (check) {
+                      return check.problems;
+                    },
+                    "problems",
+                    <Matcher>[isA<CalendarScheduleLocked>()],
+                  ),
+            ],
+          ),
+        ),
+      );
+      await answerAll(source, held);
+      await refused;
+    });
   });
 
   group("CSC17 a dispose or a zone change in the same run as the write's "

@@ -140,11 +140,13 @@ base mixin CalendarSeriesTemplate<T> on CalendarStore<T> {
   /// the check refuses, or the edited occurrence as
   /// `CalendarScheduleLocked` where the history lock leaves no date of its
   /// series open; with an [ArgumentError] naming `edit` for an id that
-  /// names no live occurrence of a held series, naming `rule` where the
-  /// series' rule, given or moved, does not make its new first date or
-  /// cannot move, and naming `rules` where its current time is not on the
-  /// store's clock; and with what the payload's `==` throws, committing
-  /// nothing.
+  /// names no live occurrence of a held series, and for a repeat stated
+  /// from the occurrence on ([CalendarOccurrenceEdit.repeatFromOccurrence])
+  /// whose series would not make the occurrence's moved date, or whose
+  /// ending on a date lies before it, naming `rule` where the series' rule,
+  /// given or moved, does not make its new first date or cannot move, and
+  /// naming `rules` where its current time is not on the store's clock; and
+  /// with what the payload's `==` throws, committing nothing.
   @override
   Future<CalendarSeriesWrite<T>> updateOccurrences(
     CalendarOccurrenceEdit<T> edit,

@@ -71,12 +71,19 @@ final class SeriesWriteRequest<T> {
 ///    none and answers null to defer the write, then [heldRefusal], then
 ///    a stop answering null where [resolve] deferred;
 /// 4. for a scope past [CalendarEditScope.thisOccurrence], the history
-///    lock's boundary, computed once, leaving no date of the series open
-///    ([seriesLockedRefusal]);
+///    lock, computed once, leaving no date of the series open
+///    ([seriesLockOf], [seriesLockedRefusal]);
 /// 5. the edit of the occurrence ([editOfOccurrence]), of those the scope
 ///    reaches ([editOfOccurrences]) or their delete
-///    ([deleteOfOccurrences]), the series a split adds named by
-///    [nextSeriesId] and the entries it detaches by [nextEntryId].
+///    ([deleteOfOccurrences]), from the first day the lock leaves open,
+///    the series a split adds named by [nextSeriesId] and the entries it
+///    detaches by [nextEntryId].
+///
+/// The refusals name the occurrence [resolve] answers, as the store shows
+/// it; the edit is computed against [shownAtCall] where given, the
+/// occurrence as the store showed it at the write's call, for a store
+/// that resolves the occurrence again after a wait, and against the
+/// occurrence [resolve] answers otherwise.
 ///
 /// [heldRefusal] answers the refusal of a write the store holds in flight
 /// on the same series or occurrence, null where it holds none; a store
@@ -96,6 +103,7 @@ SeriesEdit<T>? planSeriesWrite<T>({
   required String Function() nextSeriesId,
   required String Function() nextEntryId,
   Object? Function()? heldRefusal,
+  CalendarEntry<T>? shownAtCall,
 }) {
   final rules = request.rules;
   if (!seriesRulesOnClock<T>(rules, zone)) {
@@ -124,35 +132,36 @@ SeriesEdit<T>? planSeriesWrite<T>({
   }
   final edit = request.edit;
   final scope = edit?.scope ?? request.delete!.scope;
-  DateTime? boundary;
+  int? openDay;
   if (scope != CalendarEditScope.thisOccurrence) {
-    boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
-    if (boundary != null &&
-        lockStartDayOf(occurrence.series, boundary) == null) {
+    final lock = seriesLockOf<T>(occurrence.series, rules);
+    if (lock.closed) {
       throw seriesLockedRefusal<T>(occurrence);
     }
+    openDay = lock.openDay;
   }
   if (edit == null) {
     return deleteOfOccurrences<T>(
       series: occurrence.series,
       date: occurrence.key.date,
       scope: scope,
-      boundary: boundary,
+      openDay: openDay,
     );
   }
+  final shown = shownAtCall ?? occurrence.shown;
   if (scope == CalendarEditScope.thisOccurrence) {
     return editOfOccurrence<T>(
       series: occurrence.series,
       date: occurrence.key.date,
-      shown: occurrence.shown,
+      shown: shown,
       written: zonedEntryOf(edit.entry, zone),
     );
   }
   return editOfOccurrences<T>(
     series: occurrence.series,
-    shown: occurrence.shown,
+    shown: shown,
     edit: edit,
-    boundary: boundary,
+    openDay: openDay,
     nextSeriesId: nextSeriesId,
     nextEntryId: nextEntryId,
     zone: zone,

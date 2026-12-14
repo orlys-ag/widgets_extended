@@ -524,4 +524,89 @@ void main() {
       }
     }
   });
+
+  testWidgets("WS12 an Agenda Delete of an occurrence of a series the "
+      "history lock closes whole offers This item alone", (tester) async {
+    // Mondays from 2026-11-23 ending after two dates, both before the
+    // workspace's today, its 2026-11-30 occurrence moved on its own to
+    // 2026-12-15, where the Agenda shows it.
+    final store = RecordingSeriesStore(
+      series: <CalendarSeries<String>>[
+        CalendarSeries<String>(
+          id: "standup",
+          start: DateTime(2026, 11, 23, 9),
+          end: DateTime(2026, 11, 23, 10),
+          rule: CalendarWeeklyRecurrence(weekdays: mondays),
+          ending: CalendarRecurrenceEnd.afterCount(2),
+          title: "Standup",
+          color: standupColor,
+          payload: "Note",
+          resources: <CalendarResource>{stylistA},
+        ),
+      ],
+    );
+    await store.updateOccurrences(
+      CalendarOccurrenceEdit<String>(
+        entry: store
+            .storedEntry("standup@2026-11-30")!
+            .copyWith(
+              start: DateTime(2026, 12, 15, 10),
+              end: DateTime(2026, 12, 15, 11),
+            ),
+        scope: CalendarEditScope.thisOccurrence,
+      ),
+      CalendarSeriesRules<String>(
+        editRules: CalendarEditRules<String>(
+          policy: const UnrestrictedEditPolicy<String>(),
+          hours: store.hours,
+          slotMinutes: 15,
+        ),
+        now: wednesdayNoon(),
+      ),
+    );
+    await pumpSeriesWorkspace(
+      tester,
+      store,
+      view: CalendarViewKind.agenda,
+      editPolicyOf: (settings) {
+        return const HistoryLockPolicy<String>();
+      },
+    );
+    await openAgendaDelete(tester, "standup@2026-11-30");
+    expect(dialogButton("This item"), findsOneWidget);
+    expect(dialogButton("This and following items"), findsNothing);
+    expect(dialogButton("All items"), findsNothing);
+  });
+
+  testWidgets("WS13 a scope the history lock closes while the move's choice "
+      "is open writes nothing and says the item was not saved", (tester) async {
+    // Mondays from 2026-12-07 ending after two dates: once the clock passes
+    // 09:00 on 2026-12-14, the lock to the current minute has started the
+    // last of them and leaves no date of the series open.
+    var time = DateTime(2026, 12, 14, 8, 58);
+    final store = RecordingSeriesStore(
+      series: <CalendarSeries<String>>[
+        standup.copyWith(ending: CalendarRecurrenceEnd.afterCount(2)),
+      ],
+    );
+    await pumpSeriesWorkspace(
+      tester,
+      store,
+      clock: () {
+        return time;
+      },
+      today: DateTime(2026, 12, 14),
+      editPolicyOf: (settings) {
+        return const HistoryLockPolicy<String>(lockEarlierToday: true);
+      },
+    );
+    await dragStandup(tester);
+    await tester.pump(const Duration(seconds: 1));
+    // Setup sanity: before the clock moves, the choice offers All items.
+    expect(dialogButton("All items"), findsOneWidget);
+    time = DateTime(2026, 12, 14, 9, 1);
+    await tapAndSettle(tester, dialogButton("All items"));
+    expect(store.calls, isNot(contains("updateOccurrences")));
+    expect(snackBarText("The item couldn't be saved."), findsOneWidget);
+  });
 }

@@ -4202,7 +4202,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           throw CalendarOccurrenceMissingException(id);
         }
         found = shown;
-        return (series: record.value, key: key, shown: write.shown ?? shown);
+        return (series: record.value, key: key, shown: shown);
       },
       seriesHeld: _series.containsKey,
       seriesIdsNamedByEntries: () {
@@ -4223,6 +4223,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
               return _heldSeriesWriteRefusal(write);
             }
           : null,
+      shownAtCall: write.shown,
     );
     if (edit == null) {
       return toRead;
@@ -4982,10 +4983,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             "series the write sends no id of, where it adds none.",
           );
         }
-        added ??= _newSeriesIds(
-          _seriesIdsNamedByEntries,
-          const <String>{},
-        ).take();
+        late final named = _seriesIdsNamedByEntries();
+        added ??= _newSeriesIds(() {
+          return named;
+        }, const <String>{}).take();
         key = CalendarOccurrenceKey(seriesId: added, date: key.date);
       }
       refused.add(

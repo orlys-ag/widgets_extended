@@ -19,7 +19,7 @@ import 'package:widgets_extended/scheduling/store/calendar_store.dart'
 import 'package:widgets_extended/scheduling/store/memory_calendar_store.dart'
     show debugSeriesBlockFileCount;
 import 'package:widgets_extended/scheduling/store/series_edits.dart'
-    show editOfOccurrences, lockBoundaryOf, lockStartDayOf;
+    show editOfOccurrences, seriesLockOf;
 
 import '../policy/booking_doubles.dart';
 import '../zones.dart';
@@ -784,16 +784,15 @@ void main() {
       final builds = debugOccurrenceBuildCount;
       final periods = debugRecurrencePeriodCount;
       try {
-        final boundary = lockBoundaryOf<String>(rules.editRules, rules.now);
-        if (boundary != null &&
-            lockStartDayOf(occurrence.series, boundary) == null) {
+        final lock = seriesLockOf<String>(occurrence.series, rules);
+        if (lock.closed) {
           continue;
         }
         editOfOccurrences<String>(
           series: occurrence.series,
           shown: occurrence.shown,
           edit: keptEdit,
-          boundary: boundary,
+          openDay: lock.openDay,
           nextSeriesId: () {
             return "added";
           },

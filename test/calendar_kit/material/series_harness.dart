@@ -357,6 +357,21 @@ Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the Agenda card menu of [id] and taps its Delete.
+Future<void> openAgendaDelete(WidgetTester tester, String id) async {
+  await tester.tap(cardMenuOf(id));
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(
+      of: find.byWidgetPredicate((widget) {
+        return widget is PopupMenuItem;
+      }),
+      matching: find.text("Delete"),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Taps [finder] inside a zone that collects what the tap leaves uncaught,
 /// lets the app settle, and answers the collected errors.
 Future<List<Object>> tapCollecting(WidgetTester tester, Finder finder) async {
