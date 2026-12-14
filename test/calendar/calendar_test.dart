@@ -294,6 +294,8 @@ void main() {
       CalendarOccurrenceEdit,
       CalendarOccurrenceDelete,
       CalendarOccurrenceCheck,
+      CalendarOccurrenceEditOptions,
+      CalendarOccurrenceDeleteOptions,
       CalendarSeriesWrite,
       CalendarSeriesEdit,
       CalendarSeriesTemplate,

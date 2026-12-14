@@ -3,8 +3,10 @@
 /// and the edit as a whole ([SeriesEdit]); the occurrences a part writes
 /// ([SeriesPartWriting]); the history lock's boundary ([lockBoundaryOf]);
 /// the write of one occurrence, as the existing writes make it
-/// ([editOfOccurrence]); and the scoped edits and deletes
-/// ([editOfOccurrences], [deleteOfOccurrences]).
+/// ([editOfOccurrence]); the scoped edits and deletes
+/// ([editOfOccurrences], [deleteOfOccurrences]); and what a store takes of
+/// an edit or a delete before it writes, computed through the same steps
+/// ([occurrenceEditOptionsOf], [occurrenceDeleteOptionsOf]).
 library;
 
 import 'dart:math' as math;
@@ -603,6 +605,58 @@ CalendarRecurrenceEnd seriesEndingFrom<T>(CalendarSeries<T> series, int day) {
   );
 }
 
+/// The refusal of a repeat stated from an occurrence on
+/// ([CalendarOccurrenceEdit.repeatFromOccurrence]) whose series, first on
+/// the day numbered [first], is written from the occurrence's moved date,
+/// the day numbered [day]: an [ArgumentError] naming `edit` where [rule],
+/// for a series first on [first], does not make [day], and where [ending]
+/// is on a date before [day]; null where neither holds.
+ArgumentError? statedFromOccurrenceRefusal(
+  CalendarRecurrenceRule rule,
+  CalendarRecurrenceEnd ending, {
+  required int first,
+  required int day,
+}) {
+  final dayDate = CalendarDates.isoDate(CalendarDates.dateOfDayNumber(day));
+  if (day < first || rule.firstDayFrom(first, day) != day) {
+    return ArgumentError.value(
+      rule,
+      "edit",
+      "The rule of a repeat stated from the occurrence on does not make "
+          "its date, $dayDate, for a series first on "
+          "${CalendarDates.isoDate(CalendarDates.dateOfDayNumber(first))}",
+    );
+  }
+  final endDate = ending.date;
+  if (endDate != null && CalendarDates.dayNumber(endDate) < day) {
+    return ArgumentError.value(
+      ending,
+      "edit",
+      "A repeat stated from the occurrence on ends on its date, $dayDate, "
+          "or later",
+    );
+  }
+  return null;
+}
+
+/// [ending], stated from the occurrence on the day numbered [day], as a
+/// series first on the day numbered [first] under [rule] holds it: an
+/// ending after a count plus the dates [rule] makes from [first] before
+/// [day] ([CalendarRecurrenceRule.countBefore]), and any other ending as
+/// given.
+CalendarRecurrenceEnd seriesEndingStatedFrom(
+  CalendarRecurrenceRule rule,
+  CalendarRecurrenceEnd ending, {
+  required int first,
+  required int day,
+}) {
+  final count = ending.count;
+  if (count == null) {
+    return ending;
+  }
+  return CalendarRecurrenceEnd.afterCount(count + rule.countBefore(first, day));
+}
+
 /// The edit of [series]' occurrence [shown], as the store shows it, to
 /// [edit]'s entry over [edit]'s scope, under the history lock's [boundary]
 /// where given, with [nextSeriesId] naming a series a split adds and
@@ -631,11 +685,19 @@ CalendarRecurrenceEnd seriesEndingFrom<T>(CalendarSeries<T> series, int day) {
 /// an own change with times becomes a plain entry of the occurrence as it
 /// showed, under [nextEntryId], and any other is dropped.
 ///
+/// Where [edit] states its repeat from the occurrence on
+/// ([CalendarOccurrenceEdit.repeatFromOccurrence]), its ending after a
+/// count gains the dates its rule makes from the changed series' first
+/// date before the occurrence's moved date ([seriesEndingStatedFrom]).
+///
 /// Throws an [ArgumentError] naming `rule` where the rule, given or moved,
 /// does not make the series' new first date, or where the rule cannot move
-/// its dates; what the payload's `==` throws; and a [StateError] where
-/// [boundary] leaves no date of the series open, which a store tests first
-/// ([lockStartDayOf]).
+/// its dates; one naming `edit` where [edit] states its repeat from the
+/// occurrence on and the changed series would not make the occurrence's
+/// moved date, or its ending on a date lies before it
+/// ([statedFromOccurrenceRefusal]); what the payload's `==` throws; and a
+/// [StateError] where [boundary] leaves no date of the series open, which
+/// a store tests first ([lockStartDayOf]).
 SeriesEdit<T> editOfOccurrences<T>({
   required CalendarSeries<T> series,
   required CalendarEntry<T> shown,
@@ -698,6 +760,23 @@ SeriesEdit<T> editOfOccurrences<T>({
   );
   if (edit.ending == null && ending.count != null && start > first) {
     ending = seriesEndingFrom<T>(series, start);
+  }
+  if (edit.repeatFromOccurrence) {
+    final refusal = statedFromOccurrenceRefusal(
+      rule,
+      ending,
+      first: start + delta,
+      day: date + delta,
+    );
+    if (refusal != null) {
+      throw refusal;
+    }
+    ending = seriesEndingStatedFrom(
+      rule,
+      ending,
+      first: start + delta,
+      day: date + delta,
+    );
   }
   final changes = seriesChangesByDay(series);
   final cancelled = seriesCancelledDays(series);
@@ -828,6 +907,151 @@ SeriesEdit<T> deleteOfOccurrences<T>({
         delta: 0,
       ),
     ],
+  );
+}
+
+/// What a store that writes [edit] through [editOfOccurrence] and
+/// [editOfOccurrences], under the shared refusals of a series write, takes
+/// of it over [occurrence], as the store holds it on the clock of [zone]:
+/// the scopes under which the write is not refused before its check, with
+/// the edit's own scope playing no part, whether a repeat stated from the
+/// occurrence on may change the rule, the days the write moves the series'
+/// dates by, and the series' repeat from the occurrence on, as
+/// [CalendarOccurrenceEditOptions] states them.
+///
+/// It computes through the write's own steps ([seriesRulesOnClock],
+/// [seriesMoveOf], [scopedRuleOf], [lockBoundaryOf], [lockStartDayOf],
+/// [scopedStartDayOf], [seriesShapeRefusal], [statedFromOccurrenceRefusal]
+/// and [seriesEndingFrom]) and stops before the write builds its pattern,
+/// moves the own changes or compares the payload, so it costs at most what
+/// the write's computation does. Throws what [rules]' policy throws.
+CalendarOccurrenceEditOptions occurrenceEditOptionsOf<T>({
+  required SeriesOccurrence<T> occurrence,
+  required CalendarOccurrenceEdit<T> edit,
+  required CalendarSeriesRules<T> rules,
+  required Location? zone,
+}) {
+  final series = occurrence.series;
+  final date = occurrenceKeyDay(occurrence.key);
+  final entry = edit.entry.onClockOf(zone);
+  final move = entry == null
+      ? null
+      : seriesMoveOf<T>(
+          series,
+          entry,
+          date,
+          timesDiffer: occurrenceTimesDiffer(entry, occurrence.shown),
+        );
+  final movedDays = move?.delta ?? 0;
+  // The repeat a write of the entry giving no rule leaves from the key's
+  // date on: the moved rule and ending, or the series' own where its rule
+  // cannot move, a count taken from the key's date.
+  final kept = scopedRuleOf<T>(
+    series,
+    rule: null,
+    ending: null,
+    delta: movedDays,
+  );
+  final keptRule = kept.rule;
+  final shownEnding = series.ending.count != null
+      ? seriesEndingFrom<T>(series, date)
+      : keptRule == null
+      ? series.ending
+      : kept.ending;
+  final scopes = <CalendarEditScope>{};
+  var mayChangeRule = false;
+  if (entry != null && move != null && seriesRulesOnClock<T>(rules, zone)) {
+    final rule = edit.rule;
+    final ending = edit.ending;
+    if (rule == null && ending == null) {
+      scopes.add(CalendarEditScope.thisOccurrence);
+    }
+    final boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
+    final openDay = boundary == null ? null : lockStartDayOf(series, boundary);
+    if (boundary == null || openDay != null) {
+      final scoped = rule == null && ending == null
+          ? kept
+          : scopedRuleOf<T>(
+              series,
+              rule: rule,
+              ending: ending,
+              delta: movedDays,
+            );
+      final scopedRule = scoped.rule;
+      if (scopedRule != null) {
+        for (final scope in const <CalendarEditScope>[
+          CalendarEditScope.thisAndFollowing,
+          CalendarEditScope.all,
+        ]) {
+          final first =
+              scopedStartDayOf<T>(
+                series,
+                scope: scope,
+                date: date,
+                openDay: openDay,
+              ) +
+              movedDays;
+          final shape = seriesShapeRefusal(
+            firstDay: first,
+            startMinute: move.startMinute,
+            wallLengthMinutes: move.wallLengthMinutes,
+            isAllDay: move.isAllDay,
+            rule: scopedRule,
+            ending: scoped.ending,
+          );
+          if (shape != null) {
+            continue;
+          }
+          if (edit.repeatFromOccurrence &&
+              statedFromOccurrenceRefusal(
+                    scopedRule,
+                    scoped.ending,
+                    first: first,
+                    day: date + movedDays,
+                  ) !=
+                  null) {
+            continue;
+          }
+          scopes.add(scope);
+        }
+      }
+      mayChangeRule =
+          (openDay == null || openDay <= date) &&
+          date + movedDays == CalendarDates.dayNumber(entry.start);
+    }
+  }
+  return CalendarOccurrenceEditOptions(
+    scopes: scopes,
+    mayChangeRule: mayChangeRule,
+    movedDays: movedDays,
+    rule: keptRule ?? series.rule,
+    ending: shownEnding,
+  );
+}
+
+/// What a store that deletes through [deleteOfOccurrences], under the
+/// shared refusals of a series write, takes of a delete of [occurrence],
+/// as the store holds it on the clock of [zone]: every scope where
+/// [rules]' current time is on that clock and the history lock leaves a
+/// date of the series open, [CalendarEditScope.thisOccurrence] alone where
+/// it closes the series whole, and none where the time is on another
+/// clock. Throws what [rules]' policy throws.
+CalendarOccurrenceDeleteOptions occurrenceDeleteOptionsOf<T>({
+  required SeriesOccurrence<T> occurrence,
+  required CalendarSeriesRules<T> rules,
+  required Location? zone,
+}) {
+  if (!seriesRulesOnClock<T>(rules, zone)) {
+    return CalendarOccurrenceDeleteOptions(scopes: const <CalendarEditScope>{});
+  }
+  final boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
+  if (boundary != null && lockStartDayOf(occurrence.series, boundary) == null) {
+    return CalendarOccurrenceDeleteOptions(
+      scopes: const <CalendarEditScope>{CalendarEditScope.thisOccurrence},
+    );
+  }
+  return CalendarOccurrenceDeleteOptions(
+    scopes: CalendarEditScope.values.toSet(),
   );
 }
 

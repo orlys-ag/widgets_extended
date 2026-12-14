@@ -159,7 +159,9 @@ export 'store/calendar_series_write.dart'
         CalendarEditScope,
         CalendarOccurrenceCheck,
         CalendarOccurrenceDelete,
+        CalendarOccurrenceDeleteOptions,
         CalendarOccurrenceEdit,
+        CalendarOccurrenceEditOptions,
         CalendarSeriesRules,
         CalendarSeriesWrite;
 export 'store/calendar_slot_search.dart'

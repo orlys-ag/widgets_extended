@@ -51,8 +51,10 @@ Normative for `lib/scheduling/`, the scheduling module: the experimental schedul
   `CalendarOccurrenceChange` and `CalendarSeries`, and the series writes'
   `CalendarSeriesRules`, `CalendarOccurrenceEdit`,
   `CalendarOccurrenceDelete`, `CalendarOccurrenceCheck`,
-  `CalendarSeriesWrite`, `CalendarSeriesEdit` and
-  `CalendarSeriesRefusedException`, the series source's
+  `CalendarSeriesWrite`, `CalendarSeriesEdit`,
+  `CalendarSeriesRefusedException` and the answers of a store's options
+  query, `CalendarOccurrenceEditOptions` and
+  `CalendarOccurrenceDeleteOptions`, the series source's
   `CalendarZonedSeriesSourceWrite`, `CalendarSeriesPut` and
   `CalendarSeriesRemoved`, `CalendarOccurrenceMissingException`, and the
   availability's repeating hours `CalendarRepeatingHours`, which are

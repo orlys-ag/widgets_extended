@@ -4011,6 +4011,76 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     );
   }
 
+  /// What the store's [updateOccurrences] takes of [edit] once no write is
+  /// in flight, as [CalendarStore.occurrenceEditOptions] states it, over
+  /// the occurrence as the store shows it and its series' record, as the
+  /// write resolves them. Null after [dispose], over a source that answers
+  /// no series, for an id that names no occurrence, and where the store
+  /// holds no record of the series or its record makes no live occurrence
+  /// of the key's date: the write would read or refuse there, and the
+  /// query reads nothing.
+  @override
+  CalendarOccurrenceEditOptions? occurrenceEditOptions(
+    CalendarOccurrenceEdit<T> edit,
+    CalendarSeriesRules<T> rules,
+  ) {
+    final occurrence = _heldOccurrence(edit.entry.id!);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceEditOptionsOf<T>(
+      occurrence: occurrence,
+      edit: edit,
+      rules: rules,
+      zone: zone,
+    );
+  }
+
+  /// What the store's [deleteOccurrences] takes of [delete] once no write
+  /// is in flight, as [CalendarStore.occurrenceDeleteOptions] states it,
+  /// over the occurrence the write resolves; null where
+  /// [occurrenceEditOptions] answers null.
+  @override
+  CalendarOccurrenceDeleteOptions? occurrenceDeleteOptions(
+    CalendarOccurrenceDelete delete,
+    CalendarSeriesRules<T> rules,
+  ) {
+    final occurrence = _heldOccurrence(delete.id);
+    if (occurrence == null) {
+      return null;
+    }
+    return occurrenceDeleteOptionsOf<T>(
+      occurrence: occurrence,
+      rules: rules,
+      zone: zone,
+    );
+  }
+
+  /// The live occurrence [id] names as a series write resolves it: its
+  /// series' record and the occurrence as the store shows it
+  /// ([_shownOccurrence]); null after [dispose], over a source that answers
+  /// no series, and where [id] names no occurrence's key, the store holds
+  /// no record of its series, or the record makes no live occurrence of
+  /// it.
+  SeriesOccurrence<T>? _heldOccurrence(String id) {
+    if (_disposed || !_source.readsSeries) {
+      return null;
+    }
+    final key = occurrenceKeyOfId(id);
+    if (key == null) {
+      return null;
+    }
+    final record = _series[key.seriesId];
+    if (record == null) {
+      return null;
+    }
+    final shown = _shownOccurrence(key, record.value);
+    if (shown == null) {
+      return null;
+    }
+    return (series: record.value, key: key, shown: shown);
+  }
+
   /// Runs the call of [write], a series write over a series source: its
   /// refusal after [dispose], then the shared pipeline
   /// ([_planSeriesWrite]), then, once its refusals pass, takes the store
