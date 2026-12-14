@@ -394,15 +394,15 @@ void main() {
       }
     });
 
-    test("examines an entry by the first day its filing holds, building "
+    test("examines an entry through its resource's heads lists, building "
         "no day of its own per entry", () {
       final body = classBody(
         File("lib/scheduling/store/calendar_store.dart").readAsStringSync(),
         "CalendarEntryIndex",
       );
       final at = body.indexOf("  bool visitBooked(");
-      // Setup sanity: the scan reads the method and its once-per-entry
-      // test.
+      // Setup sanity: the scan reads the method's heads-list read and its
+      // pending loop's test of a filing's days.
       expect(at, isNot(-1));
       // A checkout may end its lines with CRLF.
       final method = body.substring(
@@ -410,6 +410,7 @@ void main() {
         body.indexOf(RegExp(r"\r?\n  }\r?\n"), at),
       );
       expect(method, contains("filed.firstDay"));
+      expect(method, contains("_headsByResource"));
       for (final dayOfEntry in <String>[
         "_firstDayOf",
         "_lastDayOf",
@@ -808,9 +809,9 @@ void main() {
       }),
       requested,
     );
-    // Day 0 files "long"; day 1 "long", "moved" and "onB"; day 2 "long"
-    // and "nobody"; then the pending list's one entry.
-    expect(debugBookedEntryVisitCount - visits, 7);
+    // Day 0 files "long"; day 1 heads "moved" and "onB"; day 2 heads
+    // "nobody"; then the pending list's one entry.
+    expect(debugBookedEntryVisitCount - visits, 5);
 
     var calls = 0;
     final found = index.visitEntries(day(0), day(2), (entry) {
@@ -916,4 +917,168 @@ void main() {
 
     expect(examinedOpening(10000), examinedOpening(100));
   }, skip: true);
+
+  group("IX11 a read examines each entry once, the whole list of the first "
+      "day it reads and the heads of each later day, in the order a read "
+      "of every filing visits", () {
+    /// The ids [index]'s `visitBooked` of stylist A from [firstOffset]'s
+    /// day to [lastOffset]'s visits, in order, and the filings it examines.
+    (List<String>, int) bookedOnA(
+      CalendarEntryIndex<String> index,
+      int firstOffset,
+      int lastOffset,
+    ) {
+      final visited = <String>[];
+      final before = debugBookedEntryVisitCount;
+      index.visitBooked(
+        <CalendarResource>{stylistA},
+        day(firstOffset),
+        day(lastOffset),
+        (entry) {
+          visited.add(entry.id!);
+          return false;
+        },
+      );
+      return (visited, debugBookedEntryVisitCount - before);
+    }
+
+    /// The ids [index]'s `visitEntries` from [firstOffset]'s day to
+    /// [lastOffset]'s visits, in order, and the filings it examines.
+    (List<String>, int) everyEntry(
+      CalendarEntryIndex<String> index,
+      int firstOffset,
+      int lastOffset,
+    ) {
+      final visited = <String>[];
+      final before = debugBookedEntryVisitCount;
+      index.visitEntries(day(firstOffset), day(lastOffset), (entry) {
+        visited.add(entry.id!);
+        return false;
+      });
+      return (visited, debugBookedEntryVisitCount - before);
+    }
+
+    /// Expects [read] to have visited [ids], in order, examining
+    /// [examined] filings.
+    void expectRead(
+      (List<String>, int) read,
+      List<String> ids,
+      int examined, {
+      String? reason,
+    }) {
+      expect(read.$1, ids, reason: reason);
+      expect(read.$2, examined, reason: reason);
+    }
+
+    final z = booked("z", 600, 660, <CalendarResource>{stylistA});
+    // From 22:00 on day 0 to 10:00 on day 5.
+    final a = booked("a", 1320, 5 * 1440 + 600, <CalendarResource>{stylistA});
+    final b = booked("b", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3);
+    final c = booked("c", 720, 780, <CalendarResource>{stylistA}, dayOffset: 3);
+
+    test("through put and forget, whose swap moves a head, with and without "
+        "opensEveryDay", () {
+      for (final opensEveryDay in <bool>[false, true]) {
+        final reason = "opensEveryDay $opensEveryDay";
+        final index = CalendarEntryIndex<String>(opensEveryDay: opensEveryDay);
+        if (!opensEveryDay) {
+          index.open(<int>[
+            for (var offset = 0; offset <= 5; offset++) day(offset),
+          ]);
+        }
+        index.put(z);
+        index.put(a);
+        index.put(b);
+        index.put(c);
+        // A read of every filing examines z and a on day 0, a on days 1,
+        // 2, 4 and 5, and a, b and c on day 3: 9.
+        expectRead(
+          bookedOnA(index, 0, 5),
+          <String>["z", "a", "b", "c"],
+          4,
+          reason: reason,
+        );
+        expectRead(
+          everyEntry(index, 0, 5),
+          <String>["z", "a", "b", "c"],
+          4,
+          reason: reason,
+        );
+        expectRead(
+          bookedOnA(index, 2, 5),
+          <String>["a", "b", "c"],
+          3,
+          reason: reason,
+        );
+        expectRead(
+          everyEntry(index, 2, 5),
+          <String>["a", "b", "c"],
+          3,
+          reason: reason,
+        );
+
+        // The swap moves c into a's place under stylist A on day 3: [c, b].
+        index.forget("a");
+        expect(bookedOnA(index, 0, 5).$1, <String>[
+          "z",
+          "c",
+          "b",
+        ], reason: reason);
+        expect(everyEntry(index, 0, 5).$1, <String>[
+          "z",
+          "b",
+          "c",
+        ], reason: reason);
+      }
+    });
+
+    test("through an open of days out of order, two of them covering an "
+        "entry before its head", () {
+      final index = CalendarEntryIndex<String>(opensEveryDay: false);
+      index.open(<int>[day(3), day(4), day(5)]);
+      index.put(
+        booked("y", 600, 660, <CalendarResource>{stylistA}, dayOffset: -2),
+      );
+      index.put(a);
+      index.put(b);
+      index.put(c);
+      index.open(<int>[day(1), day(-2), day(0)]);
+      // Setup sanity: a is filed under day 0 now.
+      expect(idsOn(index, 0), <String>["a"]);
+      expectRead(bookedOnA(index, -2, 5), <String>["y", "a", "b", "c"], 4);
+      expectRead(bookedOnA(index, 0, 5), <String>["a", "b", "c"], 3);
+      expectRead(bookedOnA(index, 1, 5), <String>["a", "b", "c"], 3);
+      expectRead(everyEntry(index, -2, 5), <String>["y", "a", "b", "c"], 4);
+    });
+
+    test("through a putAll whose swap moves a head among others of its "
+        "resource's day, filing new heads under one day out of order", () {
+      final index = CalendarEntryIndex<String>(opensEveryDay: false);
+      index.open(<int>[
+        for (var offset = 0; offset <= 5; offset++) day(offset),
+      ]);
+      index.put(a);
+      index.put(b);
+      index.put(c);
+      index.put(
+        booked("d", 840, 900, <CalendarResource>{stylistA}, dayOffset: 3),
+      );
+      // a leaves day 3, so d moves into its place: [d, b, c], then f and e
+      // are filed after them.
+      index.putAll(<CalendarEntry<String>>[
+        booked("a", 600, 660, <CalendarResource>{stylistA}, dayOffset: 1),
+        booked("f", 1080, 1140, <CalendarResource>{stylistA}, dayOffset: 3),
+        booked("e", 960, 1020, <CalendarResource>{stylistA}, dayOffset: 3),
+      ]);
+      expect(bookedOnA(index, 0, 5).$1, <String>["a", "d", "b", "c", "f", "e"]);
+      expect(everyEntry(index, 0, 5).$1, <String>[
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+      ]);
+    });
+  });
 }

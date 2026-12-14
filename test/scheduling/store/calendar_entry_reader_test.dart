@@ -453,8 +453,8 @@ void main() {
     store.visitEntries(april(21), april(24), (entry) {
       return false;
     });
-    // "long" filed under three days; "none-22"; and the three occurrences.
-    expect(debugBookedEntryVisitCount - before, 7);
+    // "long" once, "none-22", and the three occurrences.
+    expect(debugBookedEntryVisitCount - before, 5);
   });
 
   test(
@@ -563,7 +563,7 @@ void main() {
       expect(bookedExamined, 2, reason: name);
       expect(everyExamined, 3, reason: name);
     }
-  }, skip: true);
+  });
 }
 
 /// An entry [id] from [hour] for an hour on [day], booked on [resources].
