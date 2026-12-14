@@ -271,7 +271,10 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   occurrence the store holds is one of a series it holds a record of, which
   `storedSeries` answers. A read answering a series otherwise than `==` to
   the store's copy, or one the store does not hold, shows that value on
-  every day it has read from the read's own call on. A read costs the
+  every day it has read from the read's own call on; on each block of 32
+  read days outside the read, the store works the value's occurrences out
+  in the first later call reading that block, the value being owed there
+  until then. A read costs the
   expansion of its own days, and where it opens days, of the opened runs
   holding its first or last day for each value still owed there; each other
   block of 32 days costs, in the first later call reading it, the expansion

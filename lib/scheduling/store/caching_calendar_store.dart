@@ -1278,7 +1278,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// The ids [_stored] has settled while [_owed] is not empty since a
   /// generation was last added, so a later lookup of one costs one set
-  /// lookup before the index's.
+  /// lookup before the index's. It holds each id once, so no more ids than
+  /// the store was asked for or answered over that time, and empties when
+  /// a generation is added, when nothing is owed and at a zone change.
   final Set<String> _settled = <String>{};
 
   /// The series under a write of a series, a series write or a write of one
@@ -3429,14 +3431,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     final from = first >> 5;
     final to = last >> 5;
-    void derive(int block) {
-      noteSeriesBlockExamine();
-      final mark = _blockMarks[block];
-      if (mark != null && mark < _owedCount) {
-        _deriveBlock(block);
-      }
-    }
-
     int? count;
     while (_owed.isNotEmpty && count != _owedCount) {
       count = _owedCount;
@@ -3445,12 +3439,24 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           for (final block in _blockMarks.keys)
             if (block >= from && block <= to) block,
         ];
-        blocks.forEach(derive);
+        for (final block in blocks) {
+          _deriveMarkedBlock(block);
+        }
       } else {
         for (var block = from; block <= to; block++) {
-          derive(block);
+          _deriveMarkedBlock(block);
         }
       }
+    }
+  }
+
+  /// Derives [block] ([_deriveBlock]) where its mark is below
+  /// [_owedCount], a generation being pending there.
+  void _deriveMarkedBlock(int block) {
+    noteSeriesBlockExamine();
+    final mark = _blockMarks[block];
+    if (mark != null && mark < _owedCount) {
+      _deriveBlock(block);
     }
   }
 

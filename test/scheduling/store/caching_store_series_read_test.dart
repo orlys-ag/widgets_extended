@@ -447,8 +447,8 @@ void main() {
     });
   });
 
-  test("CSR7 a read applies a value other than the record's over the other "
-      "read days, building their dates once", () {
+  test("CSR7 a value other than the record's builds its read's own dates, "
+      "and shows on the other read days from the read's call on", () {
     final again = weekly();
     final retro = weekly(title: "Retro");
     final tuesdays = weekly(
@@ -635,8 +635,8 @@ void main() {
     expect(plainStore.storedSeries("standup"), isNull);
   });
 
-  test("CSR13 a series whose values compare by identity alone is rebuilt "
-      "over the read days held, at one read per prefetch", () {
+  test("CSR13 a series whose values compare by identity alone builds each "
+      "read's own dates, at one read per prefetch", () {
     final source = FreshSeriesSource(() {
       return objectStandup(Object(), OpaqueMondays());
     });
@@ -1098,6 +1098,35 @@ void main() {
       first: date(2026, 12, 13),
       last: date(2026, 12, 13),
     ));
+  });
+
+  test("CSR25 a value whose expansion throws on one block of the read days "
+      "outside its read shows its occurrences on another", () async {
+    final errors = recordReportedErrors();
+    var series = weekly(first: date(2026, 11, 23));
+    final source = answeringSource((read) {
+      return <CalendarSeries<String>>[series];
+    });
+    final store = seriesStoreOf(source);
+    store.show(date(2026, 11, 30), date(2026, 12, 20));
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "standup");
+    series = weekly(
+      first: date(2026, 11, 23),
+      title: "Retitled",
+      rule: ThrowsPastRule(dayOf(date(2026, 12, 12))),
+    );
+    store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+    expect(errors.whereType<StateError>(), isEmpty);
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "Retitled");
+    expect(shownOn(store, date(2026, 12, 14)), isEmpty);
+    expect(errors.whereType<StateError>(), hasLength(1));
+    await settle();
+    expect(daysOf(source.seriesReadsNow.last), (
+      first: date(2026, 12, 13),
+      last: date(2026, 12, 20),
+    ));
+    expect(shownOn(store, date(2026, 11, 30)).single.title, "Retitled");
+    expect(shownOn(store, date(2026, 12, 7)).single.title, "Retitled");
   });
 
   test("CSR20 a drop outside the read's days notifies though the read "

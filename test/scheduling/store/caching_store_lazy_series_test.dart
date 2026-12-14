@@ -42,11 +42,16 @@ DateTime dayOf(int day) {
 
 /// A source answering within the call, on each read, ten daily series `s0`
 /// to `s9` built anew, each of the payload counting the series reads
-/// answered, the last read's in [answered]: from the read [keptFrom], if
-/// given, on, the series the read before it answered; and first [night],
-/// if given.
+/// answered, or where [freshRules] is true of the payload "0" and a rule
+/// built anew, so equal to the read before's only in what it makes, the
+/// last read's in [answered]: from the read [keptFrom], if given, on, the
+/// series the read before it answered; and first [night], if given.
 final class TenSeries {
-  TenSeries({int? keptFrom, CalendarSeries<String>? night}) {
+  TenSeries({
+    int? keptFrom,
+    CalendarSeries<String>? night,
+    bool freshRules = false,
+  }) {
     source
       ..answersNow = true
       ..seriesOf = (read) {
@@ -60,8 +65,8 @@ final class TenSeries {
             weekly(
               id: "s$i",
               first: date(2020, 1, 1),
-              rule: const OpaqueDaily(),
-            ).copyWith(payload: "$reads"),
+              rule: freshRules ? OpaqueDaily() : const OpaqueDaily(),
+            ).copyWith(payload: freshRules ? "0" : "$reads"),
         ];
       };
   }
@@ -211,6 +216,33 @@ void main() {
         expect(store.storedSeries("s$i"), same(ten.answered[i]));
       }
     }
+
+    final freshRises = <int>[];
+    for (final n in <int>[60, 600, 1800]) {
+      final ten = TenSeries(freshRules: true);
+      final store = seriesStoreOf(ten.source);
+      store.prefetch(dayOf(block651 - n), dayOf(block651 - 1));
+      final first = ten.answered;
+      final before = debugOccurrenceBuildCount;
+      store.prefetch(dayOf(block651), dayOf(block651));
+      freshRises.add(debugOccurrenceBuildCount - before);
+      expect(ten.answered.first == first.first, isFalse);
+      expect(
+        ten.answered.first.copyWith(rule: first.first.rule),
+        first.first,
+      );
+      for (var day = block651 - n; day <= block651; day++) {
+        expect(
+          store.entriesBetween(dayOf(day), dayOf(day)),
+          hasLength(10),
+          reason: "day $day of $n held",
+        );
+      }
+      for (var i = 0; i < 10; i++) {
+        expect(store.storedSeries("s$i"), same(ten.answered[i]));
+      }
+    }
+    expect(freshRises, <int>[10, 10, 10]);
 
     final ten = TenSeries();
     final store = seriesStoreOf(ten.source);
