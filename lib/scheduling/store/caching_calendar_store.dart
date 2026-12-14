@@ -3420,7 +3420,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [_owedCount] ([_deriveBlock]), looking nothing up while nothing is
   /// owed: it walks the span's blocks, or where the span holds more blocks
   /// than are marked, the marked blocks within it, collected first, since
-  /// a derivation's report may re-enter the store and open days.
+  /// a derivation's report may re-enter the store and open days. It walks
+  /// again while a read re-entering the store from a report has added a
+  /// generation, which may be pending at a block it has passed.
   void _deriveDays(int first, int last) {
     if (_owed.isEmpty) {
       return;
@@ -3435,16 +3437,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
     }
 
-    if (to - from + 1 > _blockMarks.length) {
-      final blocks = <int>[
-        for (final block in _blockMarks.keys)
-          if (block >= from && block <= to) block,
-      ];
-      blocks.forEach(derive);
-      return;
-    }
-    for (var block = from; block <= to; block++) {
-      derive(block);
+    int? count;
+    while (_owed.isNotEmpty && count != _owedCount) {
+      count = _owedCount;
+      if (to - from + 1 > _blockMarks.length) {
+        final blocks = <int>[
+          for (final block in _blockMarks.keys)
+            if (block >= from && block <= to) block,
+        ];
+        blocks.forEach(derive);
+      } else {
+        for (var block = from; block <= to; block++) {
+          derive(block);
+        }
+      }
     }
   }
 
@@ -4418,8 +4424,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// or holding a plain own time, or whose expansion throws, which runs
   /// before anything of it is applied, stores nothing and takes every
   /// entry to have changed, since no caller waits on an announced change to
-  /// fail to.
+  /// fail to. It first works out the values the series still owes
+  /// ([_deriveSeries]), so a read re-entering the store from that
+  /// derivation's report comes before the put, which supersedes it.
   void _applySeriesPut(CalendarSeries<T> series) {
+    _deriveSeries(series.id!);
     final List<CalendarEntry<T>> made;
     try {
       _checkSeriesClock(series);
@@ -6112,7 +6121,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// disposed, stores it ([_storeSeriesAnswer]); and completes a series
   /// write with the answered series, the removed ones as held, and
   /// [warned], the check's warnings, keyed by the answered ids, and a write
-  /// of one occurrence's entry as [_completeOccurrenceWrite] does.
+  /// of one occurrence's entry as [_completeOccurrenceWrite] does. It first
+  /// works out the values each series the answer names still owes
+  /// ([_deriveSeries]), so a read re-entering the store from that
+  /// derivation's report comes before the answer is expanded and stored.
   void _seriesWriteAnswered(
     _WriteOfSeries<T> write,
     SeriesEdit<T> edit,
@@ -6121,6 +6133,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     int sentAt,
     List<CalendarOccurrenceCheck> warned,
   ) {
+    if (!_disposed) {
+      for (final series in <CalendarSeries<T>>[
+        ...answer.series,
+        ...answer.removed,
+      ]) {
+        if (series.id case final id?) {
+          _deriveSeries(id);
+        }
+      }
+    }
     final List<CalendarEntry<T>> detached;
     final List<List<CalendarEntry<T>>> made;
     try {
@@ -6776,8 +6798,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (_disposed) {
       return () {};
     }
-    for (final id in List<String>.of(_owed.keys)) {
-      _deriveSeries(id);
+    // A read re-entering the store from a derivation's report may leave
+    // another series owed, so the series are derived again until a pass
+    // adds no generation.
+    int? count;
+    while (_owed.isNotEmpty && count != _owedCount) {
+      count = _owedCount;
+      for (final id in List<String>.of(_owed.keys)) {
+        _deriveSeries(id);
+      }
     }
     final old = zone;
     final opened = <int>{};
