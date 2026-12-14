@@ -1861,6 +1861,26 @@ void main() {
         store.entriesBetween(ny(2026, 12, 14), ny(2026, 12, 21));
       }, throwsA(isA<RuleFailure>()));
     });
+
+    test("a read of two resources expands a series booking both once", () {
+      final both = mondaysOn("s3", <CalendarResource>{stylistA, stylistB});
+      final store = MemoryCalendarStore<String>(
+        zone: newYork,
+        series: <CalendarSeries<String>>[both],
+      );
+      final (ids, builds) = readOf(store, <CalendarResource>{
+        stylistA,
+        stylistB,
+      });
+      // Setup sanity: the read finds the series' occurrence in its days.
+      expect(ids, <String>["s3@2026-12-14"]);
+      expect(
+        builds,
+        referenceBuilds(<CalendarSeries<String>>[
+          both,
+        ], <CalendarResource>{stylistA}),
+      );
+    });
   });
 }
 

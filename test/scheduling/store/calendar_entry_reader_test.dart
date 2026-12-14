@@ -434,19 +434,12 @@ void main() {
       return false;
     });
     expect(found, isFalse);
-    expect(
-      visited..sort(),
-      <String>[
-        for (final shown in store.entriesBetween(april(21), april(23)))
-          shown.id,
-      ]..sort(),
-    );
+    expect(visited..sort(), <String>[
+      for (final shown in store.entriesBetween(april(21), april(23))) shown.id,
+    ]..sort());
     // Setup sanity: the days hold an entry over three days, one on no
     // resource and an occurrence of each day.
-    expect(
-      visited,
-      containsAll(<String>["long", "none-22", "daily@2026-04-22"]),
-    );
+    expect(visited, containsAll(<String>["long", "none-22", "daily@2026-04-22"]));
     expect(visited, hasLength(5));
 
     final before = debugBookedEntryVisitCount;
@@ -457,29 +450,25 @@ void main() {
     expect(debugBookedEntryVisitCount - before, 5);
   });
 
-  test(
-    "EV2 the caching store visits a pending move's requested entry once "
-    "in place of its stored one, and counts each entry it examines",
-    () async {
-      final stored = entryOf("moved", april(21), 9, <CalendarResource>{
-        stylistA,
-      });
-      final source = _HeldWrites(<CalendarEntry<String>>[
-        stored,
-        entryOf("other", april(22), 9, const <CalendarResource>{}),
-      ]);
-      final store = CachingCalendarStore<String>(dataSource: source);
-      addTearDown(store.dispose);
-      store.show(april(20), april(26));
-      await pumpEventQueue();
-      // Setup sanity: the read answered.
-      expect(store.isRead(april(21)), isTrue);
-      final requested = stored.copyWith(
-        start: DateTime(2026, 4, 22, 11),
-        end: DateTime(2026, 4, 22, 12),
-      );
-      final move = store.requestMove(requested);
-      expect(store.isPending("moved"), isTrue);
+  test("EV2 the caching store visits a pending move's requested entry once "
+      "in place of its stored one, and counts each entry it examines", () async {
+    final stored = entryOf("moved", april(21), 9, <CalendarResource>{stylistA});
+    final source = _HeldWrites(<CalendarEntry<String>>[
+      stored,
+      entryOf("other", april(22), 9, const <CalendarResource>{}),
+    ]);
+    final store = CachingCalendarStore<String>(dataSource: source);
+    addTearDown(store.dispose);
+    store.show(april(20), april(26));
+    await pumpEventQueue();
+    // Setup sanity: the read answered.
+    expect(store.isRead(april(21)), isTrue);
+    final requested = stored.copyWith(
+      start: DateTime(2026, 4, 22, 11),
+      end: DateTime(2026, 4, 22, 12),
+    );
+    final move = store.requestMove(requested);
+    expect(store.isPending("moved"), isTrue);
 
       final visited = <CalendarEntry<String>>[];
       final before = debugBookedEntryVisitCount;
@@ -509,8 +498,8 @@ void main() {
 
   test("EV3 a visitBooked of one resource and a visitEntries over every day "
       "of a 90-day entry examine it once each, in the in-memory store and in "
-      "a caching store that has read those days, visiting the entries they "
-      "visit at base", () async {
+      "a caching store that has read those days, visiting each entry booked "
+      "on the resource, and each entry, once", () async {
     // From 2 March to 30 May, 90 civil days, Havana's skipped midnight of
     // 8 March and Santiago's repeated hour of 4 April among them.
     final entries = <CalendarEntry<String>>[

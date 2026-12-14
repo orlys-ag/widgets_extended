@@ -372,11 +372,11 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
   /// Files the occurrences of the series that may book one of [resources]
   /// ([_seriesByResource]) over each block of [_blockDays] days from the
   /// day numbered [first]'s to [last]'s that neither [_filedBlocks] nor
-  /// the resource's [_bookedBlocks] holds, resource by resource: expands
-  /// them, puts those [_occurrences] does not hold, each once, with one
-  /// [CalendarEntryIndex.putAll], and only then marks the blocks under each
-  /// resource, so a throw from a rule's hook leaves the blocks unmarked and
-  /// the index as it was. Returns at once, having looked up the blocks
+  /// the resource's [_bookedBlocks] holds: expands each series once over
+  /// the blocks any of its resources needs, puts those [_occurrences] does
+  /// not hold, each once, with one [CalendarEntryIndex.putAll], and only
+  /// then marks the blocks under each resource, so a throw from a rule's
+  /// hook leaves the blocks unmarked and the index as it was. Returns at once, having looked up the blocks
   /// alone, where [_filedBlocks] holds each of them, and files and marks
   /// nothing for a resource no held series may book. Notifies nothing.
   void _fileBookedBlocks(Set<CalendarResource> resources, int first, int last) {
@@ -389,10 +389,8 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
     if (block > lastBlock) {
       return;
     }
-    List<CalendarEntry<T>>? found;
-    Set<String>? foundIds;
+    Map<String, Set<int>>? blocksBySeries;
     List<(CalendarResource, List<int>)>? marks;
-    final zone = this.zone;
     for (final resource in resources) {
       final ids = _seriesByResource[resource];
       if (ids == null) {
@@ -409,28 +407,33 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
       if (unfiled == null) {
         continue;
       }
-      found ??= <CalendarEntry<T>>[];
-      foundIds ??= <String>{};
-      for (final (:first, :last) in _runsOf(unfiled)) {
-        for (final id in ids) {
-          for (final entry in occurrencesOverDays(
-            _series[id]!,
-            first,
-            last,
-            zone,
-          )) {
-            final entryId = entry.id!;
-            // A series two of the resources may book is expanded for each.
-            if (_occurrences.stored(entryId) == null && foundIds.add(entryId)) {
-              found.add(entry);
-            }
-          }
-        }
+      final bySeries = blocksBySeries ??= <String, Set<int>>{};
+      for (final id in ids) {
+        (bySeries[id] ??= <int>{}).addAll(unfiled);
       }
       (marks ??= <(CalendarResource, List<int>)>[]).add((resource, unfiled));
     }
-    if (found == null || marks == null) {
+    if (blocksBySeries == null || marks == null) {
       return;
+    }
+    final zone = this.zone;
+    final found = <CalendarEntry<T>>[];
+    final foundIds = <String>{};
+    for (final MapEntry(key: id, value: blocks) in blocksBySeries.entries) {
+      for (final (:first, :last) in _runsOf(blocks)) {
+        for (final entry in occurrencesOverDays(
+          _series[id]!,
+          first,
+          last,
+          zone,
+        )) {
+          final entryId = entry.id!;
+          // An occurrence longer than a block may lie in two runs.
+          if (_occurrences.stored(entryId) == null && foundIds.add(entryId)) {
+            found.add(entry);
+          }
+        }
+      }
     }
     _occurrences.putAll(found);
     for (final entry in found) {

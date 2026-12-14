@@ -451,9 +451,12 @@ void main() {
       }
       // The body, past the parameters, which name the resources' type.
       final code = method.substring(method.indexOf("{"));
-      expect(<String>[
-        for (final match in collection.allMatches(code)) match.group(0)!,
-      ], isEmpty);
+      expect(
+        <String>[
+          for (final match in collection.allMatches(code)) match.group(0)!,
+        ],
+        isEmpty,
+      );
     });
   });
 
@@ -542,7 +545,10 @@ void main() {
     expect(next.occurrenceIdsOf("retro"), <String>{retro.id!});
 
     index.forget(first.id!);
-    expect(index.occurrenceIdsOf("standup"), <String>{second.id!, third.id!});
+    expect(index.occurrenceIdsOf("standup"), <String>{
+      second.id!,
+      third.id!,
+    });
     // A put of the id with no key stores a plain entry, no occurrence.
     index.put(task(second.id!, 600, 660, dayOffset: 1));
     expect(index.occurrenceIdsOf("standup"), <String>{third.id!});
@@ -568,11 +574,9 @@ void main() {
     expect(untracked.occurrenceIdsOf("standup"), isEmpty);
     expect(untracked.occurrenceIdsOf("retro"), isEmpty);
     expect(
-      untracked
-          .refiled((entry) {
-            return entry;
-          })
-          .occurrenceIdsOf("standup"),
+      untracked.refiled((entry) {
+        return entry;
+      }).occurrenceIdsOf("standup"),
       isEmpty,
     );
   });
@@ -781,9 +785,13 @@ void main() {
       booked("moved", 600, 660, <CalendarResource>{stylistA}, dayOffset: 1),
       booked("outside", 600, 660, <CalendarResource>{stylistA}, dayOffset: 3),
     ]);
-    final requested = booked("moved", 720, 780, <CalendarResource>{
-      const Room("a"),
-    }, dayOffset: 2);
+    final requested = booked(
+      "moved",
+      720,
+      780,
+      <CalendarResource>{const Room("a")},
+      dayOffset: 2,
+    );
     index.lock("moved", requested);
     // Setup sanity: "long" is filed under three open days.
     expect(
@@ -798,12 +806,10 @@ void main() {
       return false;
     });
     expect(stopped, isFalse);
-    expect(<String>[for (final entry in visited) entry.id!]..sort(), <String>[
-      "long",
-      "moved",
-      "nobody",
-      "onB",
-    ]);
+    expect(
+      <String>[for (final entry in visited) entry.id!]..sort(),
+      <String>["long", "moved", "nobody", "onB"],
+    );
     expect(
       visited.singleWhere((entry) {
         return entry.id == "moved";

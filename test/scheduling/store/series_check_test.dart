@@ -426,9 +426,7 @@ void main() {
         rulesOf(
           CalendarEditPolicy<String>.all(<CalendarEditPolicy<String>>[
             const UnrestrictedEditPolicy<String>(),
-            CalendarBufferRule<String, Stylist>(
-              buffer: const Duration(hours: 60),
-            ),
+            CalendarBufferRule<String, Stylist>(buffer: const Duration(hours: 60)),
           ]),
           horizonDays: 21,
         ),

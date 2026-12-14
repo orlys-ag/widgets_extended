@@ -996,25 +996,18 @@ void main() {
         );
       },
       throwsA(
-        isA<ArgumentError>().having(
-          (error) {
-            return error.name;
-          },
-          "name",
-          "end",
-        ),
+        isA<ArgumentError>().having((error) {
+          return error.name;
+        }, "name", "end"),
       ),
     );
 
     final onA = booking("onA", on(1, 10), on(1, 11), <CalendarResource>{
       stylistA,
     });
-    final inRoom = booking(
-      "inRoom",
-      on(1, 10, 30),
-      on(1, 11, 30),
-      <CalendarResource>{const Room("a")},
-    );
+    final inRoom = booking("inRoom", on(1, 10, 30), on(1, 11, 30), <
+      CalendarResource
+    >{const Room("a")});
     final nobody = booking(
       "nobody",
       on(1, 9, 30),
@@ -1033,15 +1026,14 @@ void main() {
       last: on(1, 0),
     );
     final visited = <String?>[];
-    final stopped =
-        CalendarBookedEntries<String>(
-          reader,
-          every,
-          resources: <CalendarResource>{stylistB},
-        ).visit((entry) {
-          visited.add(entry.id);
-          return false;
-        });
+    final stopped = CalendarBookedEntries<String>(
+      reader,
+      every,
+      resources: <CalendarResource>{stylistB},
+    ).visit((entry) {
+      visited.add(entry.id);
+      return false;
+    });
     expect(stopped, isFalse);
     expect(visited, <String>["onA", "inRoom", "nobody"]);
     // Setup sanity: a range over resources visits none of them for B.
@@ -1150,6 +1142,30 @@ void main() {
             others: given,
           ).overlaps,
           <CalendarEntry<String>>[early, mid, late],
+          reason: "$policy",
+        );
+      }
+    });
+
+    test("BR17 a check of a timed schedule sharing its time with none of "
+        "them answers overlaps a host may copy and add to", () {
+      for (final policy in <CalendarEditPolicy<String>>[
+        const NoResourceOverlapsPolicy<String, Stylist>(),
+        const NoOverlapsPolicy<String>(),
+      ]) {
+        final check = checkOf(
+          rulesOf(policy),
+          on(1, 12),
+          on(1, 13),
+          <CalendarResource>{stylistA},
+          booked: readerOf(),
+          others: given,
+        );
+        // Setup sanity: the schedule shares its time with none of them.
+        expect(check.overlaps, isEmpty, reason: "$policy");
+        expect(
+          (check.overlaps.toList()..add(early)).single,
+          early,
           reason: "$policy",
         );
       }

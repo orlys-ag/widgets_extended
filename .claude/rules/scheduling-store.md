@@ -449,7 +449,12 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   by their own resources or an own change's, and every other read every
   held series. So a booked read neither expands nor throws for a series
   booking none of its resources, and its visits take the occurrences in
-  the order the store filed them, which the reads before it set. Its
+  the order the store filed them, which the reads before it set. It keeps
+  what each read files, a series write's check's reads included, so a
+  write leaves filed, over the blocks of its horizon, the held series
+  booking the resources its check reads, every held series where a rule
+  reads every entry, and an update also expands over them the series it
+  replaces. Its
   `entries` never answer an
   occurrence, and its constructor and both setters refuse an entry whose
   id names an occurrence of a held series. `create`, `update`,

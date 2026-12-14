@@ -404,7 +404,12 @@ examined every entry it held. A series write's check in a
 `MemoryCalendarStore` whose rules read the store through booked reads alone,
 as `NoResourceOverlapsPolicy`'s do, no longer grows with the held series
 booking none of the resources they read, where it expanded every held series
-over each block of days its reads reached. Both stores' series checks now read
+over each block of days its reads reached. The store keeps what those reads
+file, so after a write it holds, over the blocks of the write's horizon, the
+occurrences of the held series booking the resources its check read, of every
+held series where a rule reads every entry, and an update also expands over
+those blocks the series it replaces, which costs more than the former check
+where no other series books those resources. Both stores' series checks now read
 the store through its own reads, `visitBooked`, `visitEntries`,
 `entriesBetween` and `isRead`, a subclass's overrides of them included, with
 the occurrences of the series the write changes or removes left out, where

@@ -1378,13 +1378,12 @@ class CalendarEntryIndex<T> {
   ) {
     var day = first;
     while (day <= last) {
-      var level = 0;
-      while (true) {
-        final next = level + 1;
-        if ((day >> next) << next != day || day + (1 << next) - 1 > last) {
-          break;
-        }
-        level = next;
+      // The largest block that fits in the days left, and, but for day 0,
+      // which every size aligns to, no larger than the lowest set bit of
+      // the day, which two's complement gives a negative day too.
+      var level = (last - day + 1).bitLength - 1;
+      if (day != 0) {
+        level = math.min(level, (day & -day).bitLength - 1);
       }
       block(level, day >> level);
       day += 1 << level;

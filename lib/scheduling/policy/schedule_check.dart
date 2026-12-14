@@ -281,7 +281,7 @@ final class CalendarScheduleCheck<T> {
     }
     final list = found;
     if (list == null) {
-      return const <Never>[];
+      return List<CalendarEntry<T>>.unmodifiable(const <Never>[]);
     }
     if (list.length > 1) {
       list.sort(_compareOverlaps);
