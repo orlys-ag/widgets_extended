@@ -269,12 +269,17 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   answer; or a put. Every occurrence the store holds is one of a series it
   holds a record of, which `storedSeries` answers. Where a read would set
   a record to another value, or set one the store does not hold, it tests
-  the value over every read day its occurrences cover, one expansion
-  per run of read days outside the read, so a read answering each series
-  `==` to the store's copy costs the expansion of its own days, while one
-  answering a series otherwise rebuilds it over every read day held; a
-  throw of that expansion over a run outside the read is reported through
-  `FlutterError.reportError` and the run marked changed. Where the value
+  the value over its own days and the read days outside them that reads
+  sent after it filled, and otherwise applies it over every other read
+  day, so a read answering each series `==` to the store's copy costs the
+  expansion of its own days, while one answering a series otherwise
+  rebuilds it over every read day held; a throw of that expansion over
+  days outside the read is reported through `FlutterError.reportError`
+  once per block of 32 days, and the days it leaves without the series'
+  occurrences are taken as changed, and so read again, from a call of
+  the store's own right after the read, while a value the read does not
+  apply reports none over the read days outside it that no later read
+  filled. Where the value
   makes a live occurrence on a day a read sent later filled, the value is
   out of date, and so is any record; and a read leaving out a series that
   makes a live occurrence on a day it opens shows that record out of date,

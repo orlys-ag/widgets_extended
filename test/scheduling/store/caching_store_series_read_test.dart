@@ -725,7 +725,7 @@ void main() {
       final before = debugOccurrenceBuildCount;
       earlier.answer(series: <CalendarSeries<String>>[retro]);
       await settle();
-      expect(debugOccurrenceBuildCount - before, 3);
+      expect(debugOccurrenceBuildCount - before, 2);
       expect(store.storedSeries("standup"), isNull);
       for (final day in <int>[7, 14, 21]) {
         expect(shownOn(store, date(2026, 12, day)), isEmpty);
@@ -1090,7 +1090,7 @@ void main() {
     sent = heldReadsOf(source);
     expect(sent, hasLength(reads + 1));
     expect(daysOf(sent.last.read), (
-      first: date(2026, 12, 8),
+      first: date(2026, 12, 13),
       last: date(2026, 12, 13),
     ));
   });
