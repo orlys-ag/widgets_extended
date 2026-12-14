@@ -1116,7 +1116,7 @@ void main() {
           CalendarScheduleBufferRefused<String>(late, stylistA),
         ],
       );
-    }, skip: true);
+    });
 
     test("BR16 a check's overlaps of three entries given out of order come in "
         "compareCalendarEntries' order, through a booking reader, through "
@@ -1153,6 +1153,6 @@ void main() {
           reason: "$policy",
         );
       }
-    }, skip: true);
+    });
   });
 }

@@ -171,5 +171,5 @@ void main() {
       expected,
       reason: "the conflict report",
     );
-  }, skip: true);
+  });
 }

@@ -318,6 +318,7 @@ void main() {
         "lib/scheduling/entries/calendar_entry.dart": <String>{
           "CalendarCreateRange",
           "CalendarEntry",
+          "compareCalendarEntries",
         },
         "lib/scheduling/entries/calendar_occurrence.dart": <String>{
           "CalendarOccurrenceChange",
@@ -440,7 +441,6 @@ void main() {
           "CalendarStoreConflictReport",
           "CalendarStoreException",
           "CalendarWritePendingException",
-          "compareCalendarEntries",
         },
         "lib/scheduling/store/memory_calendar_store.dart": <String>{
           "CalendarEntryChanged",

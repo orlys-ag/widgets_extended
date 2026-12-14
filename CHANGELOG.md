@@ -386,6 +386,21 @@ answers, the repeat field showing the repeat it answers from the occurrence
 on, and state each repeat they send from the occurrence on, so a rule changed
 from a later occurrence of a series ending after a count writes, under each
 offered scope, the dates the repeat field showed from that occurrence on.
+- Changed the order of a change's refusals: `CalendarOverlapRule` and
+`CalendarBufferRule` list their refusals of one change, and
+`CalendarScheduleCheck.overlaps` its overlaps, in `compareCalendarEntries`'
+order of the entries, whatever order the reader visits them in or the others
+give them, so one change's refusals come in one order over every reader and in
+both stores, a series write's refusal and the conflict report's included. The
+kit's entry form, in its series refusal and schedule messages, and the
+workspace, in its create refusal message, each showing one problem of a list,
+name the earliest by `compareCalendarEntries` of the entries the rule of that
+problem refuses, of those at its start or end for the schedule messages, where
+they named the first that rule visited.
+`compareCalendarEntries`, now declared beside `CalendarEntry` and shown by the
+same barrels, orders an entry with no id, a create's draft, before one with an
+id where the two tie on start, end and title, and two with none as equal,
+where it threw.
 - Added a store's time zone: a `MemoryCalendarStore` or `CachingCalendarStore`
 takes a `Location` of `package:timezone`, at construction or later through its
 `zone`, and files, reads, writes and limits entries on that zone's clock; with

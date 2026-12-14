@@ -2570,22 +2570,3 @@ void checkShownRange(DateTime first, DateTime last) {
     );
   }
 }
-
-/// The order a store answers entries in: by start, end, title and id, a
-/// total order over entries with distinct ids. [a] and [b] have ids. A
-/// host's own [CalendarStore] sorts the entries it answers with it.
-int compareCalendarEntries<T>(CalendarEntry<T> a, CalendarEntry<T> b) {
-  final byStart = a.start.compareTo(b.start);
-  if (byStart != 0) {
-    return byStart;
-  }
-  final byEnd = a.end.compareTo(b.end);
-  if (byEnd != 0) {
-    return byEnd;
-  }
-  final byTitle = a.title.compareTo(b.title);
-  if (byTitle != 0) {
-    return byTitle;
-  }
-  return a.id!.compareTo(b.id!);
-}

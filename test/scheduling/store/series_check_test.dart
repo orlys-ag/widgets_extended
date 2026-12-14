@@ -673,5 +673,5 @@ void main() {
       expect(store.storedSeries("written"), isNull, reason: reason);
       expect(notified, 0, reason: reason);
     }
-  }, skip: true);
+  });
 }

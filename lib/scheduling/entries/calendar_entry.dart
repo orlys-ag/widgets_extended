@@ -244,6 +244,35 @@ final class CalendarEntry<T> {
   }
 }
 
+/// The order a store answers entries in: by start, end, title and id, a
+/// total order over entries with distinct ids. Where two entries tie on
+/// start, end and title, one with no id, a create's draft, comes before one
+/// with an id, and two with none compare equal. A host's own
+/// `CalendarStore` sorts the entries it answers with it.
+int compareCalendarEntries<T>(CalendarEntry<T> a, CalendarEntry<T> b) {
+  final byStart = a.start.compareTo(b.start);
+  if (byStart != 0) {
+    return byStart;
+  }
+  final byEnd = a.end.compareTo(b.end);
+  if (byEnd != 0) {
+    return byEnd;
+  }
+  final byTitle = a.title.compareTo(b.title);
+  if (byTitle != 0) {
+    return byTitle;
+  }
+  final aId = a.id;
+  final bId = b.id;
+  if (aId == null) {
+    return bId == null ? 0 : -1;
+  }
+  if (bId == null) {
+    return 1;
+  }
+  return aId.compareTo(bId);
+}
+
 /// The time a create gesture picked: one continuous range from [start] to
 /// [end], an exclusive end, both local times or `TZDateTime`s, all-day where
 /// [isAllDay].
