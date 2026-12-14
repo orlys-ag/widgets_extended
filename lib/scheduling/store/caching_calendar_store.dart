@@ -203,8 +203,14 @@ final class _SeriesAnswer<T> {
   /// The series whose records the read drops, by id: true where a value
   /// it found out of date drops it, whose days' mark is the store's clock
   /// as the answer is applied, and false where it left the series out,
-  /// whose mark is the read's send.
+  /// whose mark is the read's send
+  /// ([CachingCalendarStore._testUnansweredRecords]).
   final Map<String, bool> dropped = <String, bool>{};
+
+  /// The series the read answered or that took a later value in place of
+  /// its answer, by id: every other record older than the read's send is
+  /// one it left unanswered.
+  final Set<String> taken = <String>{};
 
   /// The values the read answered that a read sent later showed out of
   /// date, by series id: each value's occurrences over the read's days.
@@ -2459,7 +2465,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
     }
     if (seriesAnswer != null) {
-      changed = _applySeriesAnswer(read, seriesAnswer) || changed;
+      changed =
+          _applySeriesAnswer(read, seriesAnswer, filled, opened) || changed;
     }
     final answered = <String>{};
     final updated = <CalendarEntry<T>>[];
@@ -2692,11 +2699,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   ///   dropped; otherwise it is applied over the read days outside the read
   ///   too, an expansion there that throws reported and its run taken to
   ///   hold none of its occurrences;
-  /// - each record older than the read's send of a series it did not
-  ///   answer is out of date and dropped where an occurrence the index
-  ///   holds of it lies on a day the read fills, or it makes a live
-  ///   occurrence on a day the read opens, an expansion that throws there
-  ///   reported and taking it as out of date.
+  /// - each series it answered or took a later value of joins
+  ///   [_SeriesAnswer.taken], so the records older than the read's send of
+  ///   the series it did not answer are tested once the read applies
+  ///   ([_testUnansweredRecords]), and a read failing this check tests
+  ///   none.
   ///
   /// Throws a [StateError] for an entry whose id an answered series makes
   /// on the read's days, and what an expansion of the read's days throws.
@@ -2707,7 +2714,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   ) {
     final at = read.sentAt;
     final result = _SeriesAnswer<T>();
-    final taken = <String>{};
+    final taken = result.taken;
     final made = <String>{};
     List<CalendarEntry<T>> overRead(CalendarSeries<T> series) {
       final occurrences = _occurrencesOver(series, read.first, read.last);
@@ -2790,41 +2797,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         result.records[id] = (value: laterValue, at: later.at);
       }
     }
-    final opened = <int>[
-      for (var day = read.first; day <= read.last; day++)
-        if (!_days.containsKey(day)) day,
-    ];
-    for (final MapEntry(key: id, value: record) in _series.entries) {
-      if (taken.contains(id) || record.at >= at) {
-        continue;
-      }
-      var outOfDate = false;
-      for (final occurrence in _heldOccurrences(id)) {
-        noteUnansweredRecordExamine();
-        final time = _entryTimes[occurrence.id!];
-        if ((time == null || time.at <= at) &&
-            _fillsDayOf(read, occurrence)) {
-          outOfDate = true;
-          break;
-        }
-      }
-      if (!outOfDate && opened.isNotEmpty) {
-        try {
-          for (final (:first, :last) in _runsOf(opened)) {
-            if (_occurrencesOver(record.value, first, last).isNotEmpty) {
-              outOfDate = true;
-              break;
-            }
-          }
-        } on Object catch (exception, stack) {
-          _reportSeriesError(exception, stack);
-          outOfDate = true;
-        }
-      }
-      if (outOfDate) {
-        result.dropped[id] = false;
-      }
-    }
     for (final entry in entries) {
       if (made.contains(entry.id)) {
         throw StateError(
@@ -2876,10 +2848,81 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return false;
   }
 
+  /// Joins to [answer]'s drops each record older than [read]'s send of a
+  /// series the read left unanswered ([_SeriesAnswer.taken]) that the read
+  /// shows out of date, in the order of [_series]: first one walk of the
+  /// entries the index holds on [filled], the days the read fills, finds
+  /// those of which an occurrence there is stamped no later than the read's
+  /// send; then each other is expanded over the runs of [opened], the days
+  /// the read opened, in order, up to the first run where it makes an
+  /// occurrence, which shows it out of date, an expansion that throws
+  /// reported and taking it as out of date. So the walk costs the entries
+  /// on the filled days, whatever else the store holds of those series.
+  void _testUnansweredRecords(
+    _Read read,
+    _SeriesAnswer<T> answer,
+    List<int> filled,
+    List<int> opened,
+  ) {
+    final at = read.sentAt;
+    final tested = <String>{
+      for (final MapEntry(key: id, value: record) in _series.entries)
+        if (!answer.taken.contains(id) && record.at < at) id,
+    };
+    if (tested.isEmpty) {
+      return;
+    }
+    final outOfDate = <String>{};
+    for (final day in filled) {
+      for (final entry in _index.storedOn(day)) {
+        noteUnansweredRecordExamine();
+        final seriesId = entry.occurrenceKey?.seriesId;
+        if (seriesId == null ||
+            !tested.contains(seriesId) ||
+            outOfDate.contains(seriesId)) {
+          continue;
+        }
+        final time = _entryTimes[entry.id!];
+        if (time == null || time.at <= at) {
+          outOfDate.add(seriesId);
+        }
+      }
+    }
+    for (final id in tested) {
+      var dropped = outOfDate.contains(id);
+      if (!dropped && opened.isNotEmpty) {
+        try {
+          for (final (:first, :last) in _runsOf(opened)) {
+            if (_occurrencesOver(_series[id]!.value, first, last).isNotEmpty) {
+              dropped = true;
+              break;
+            }
+          }
+        } on Object catch (exception, stack) {
+          _reportSeriesError(exception, stack);
+          dropped = true;
+        }
+      }
+      if (dropped) {
+        answer.dropped[id] = false;
+      }
+    }
+  }
+
   /// Applies to the series what [answer] says [read] does to them, before
-  /// its entries and occurrences are applied; returns whether what the
-  /// store answers changed, a drop counting as a change.
-  bool _applySeriesAnswer(_Read read, _SeriesAnswer<T> answer) {
+  /// its entries and occurrences are applied, and returns whether what the
+  /// store answers changed, a drop counting as a change. It first tests
+  /// the records the read left unanswered over [filled] and [opened], the
+  /// days the read fills and those of them it opened
+  /// ([_testUnansweredRecords]), which only a read that passed its
+  /// answer's check reaches.
+  bool _applySeriesAnswer(
+    _Read read,
+    _SeriesAnswer<T> answer,
+    List<int> filled,
+    List<int> opened,
+  ) {
+    _testUnansweredRecords(read, answer, filled, opened);
     final at = read.sentAt;
     var changed = false;
     if (answer.contradicted.isNotEmpty) {

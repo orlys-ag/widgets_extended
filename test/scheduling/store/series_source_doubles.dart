@@ -3,9 +3,10 @@
 /// answer by hand or which answers them within the call, and
 /// [HeldAvailabilitySeriesSource], which answers availability too, their
 /// series calls in [HeldSeriesCalls]; the rules a series must not be
-/// expanded with, [BackwardRule] and [ThrowsPastRule]; and what the three
+/// expanded with, [BackwardRule] and [ThrowsPastRule]; and what the
 /// series test files share: their zones, `standup` and its kin, the rules
-/// they check writes under and the store they read through.
+/// they check writes under, the store they read through and
+/// [recordReportedErrors], which records what the store reports.
 library;
 
 import 'dart:async';
@@ -369,6 +370,20 @@ void disposeStore(CachingCalendarStore<String> store) {
 /// Shows week 1, 2026-12-07 to 2026-12-13.
 void showWeek1(CachingCalendarStore<String> store) {
   store.show(date(2026, 12, 7), date(2026, 12, 13));
+}
+
+/// Records each error [FlutterError.reportError] reports until the test
+/// ends.
+List<Object> recordReportedErrors() {
+  final errors = <Object>[];
+  final onError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    errors.add(details.exception);
+  };
+  addTearDown(() {
+    FlutterError.onError = onError;
+  });
+  return errors;
 }
 
 /// Lets the futures the held calls' answers resolve run.

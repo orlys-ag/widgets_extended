@@ -200,20 +200,6 @@ int dayOf(DateTime day) {
   return CalendarDates.dayNumber(day);
 }
 
-/// Records each error [FlutterError.reportError] reports until the test
-/// ends.
-List<Object> recordReportedErrors() {
-  final errors = <Object>[];
-  final onError = FlutterError.onError;
-  FlutterError.onError = (details) {
-    errors.add(details.exception);
-  };
-  addTearDown(() {
-    FlutterError.onError = onError;
-  });
-  return errors;
-}
-
 /// A source answering within the call, its series from [seriesOf].
 HeldZonedSeriesSource answeringSource(
   List<CalendarSeries<String>> Function(CalendarZonedRead read) seriesOf,

@@ -199,5 +199,40 @@ void main() {
         expect(store.storedSeries("w$i"), same(series.all[i]));
       }
     }
-  }, skip: true);
+  });
+
+  test("CSL10 a read failing its answer's check tests no record it leaves "
+      "unanswered", () async {
+    final errors = recordReportedErrors();
+    final throwing = weekly(
+      rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 13))),
+    );
+    final source = HeldZonedSeriesSource();
+    final store = seriesStoreOf(source);
+    showWeek1(store);
+    lastRead(source).answer(series: <CalendarSeries<String>>[throwing]);
+    await settle();
+    expect(store.storedSeries("standup"), same(throwing));
+    store.prefetch(date(2026, 12, 14), date(2026, 12, 20));
+    lastRead(source).answer(
+      entries: <CalendarEntry<String>>[
+        timedEntry(
+          "other@2026-12-15",
+          ny(2026, 12, 15, 9),
+          ny(2026, 12, 15, 10),
+        ),
+      ],
+      series: <CalendarSeries<String>>[
+        weekly(
+          id: "other",
+          first: date(2026, 12, 15),
+          rule: CalendarDailyRecurrence(),
+        ),
+      ],
+    );
+    await settle();
+    expect(errors, isEmpty);
+    expect(store.storedSeries("standup"), same(throwing));
+    expect(store.readFailed(date(2026, 12, 14)), isTrue);
+  });
 }
