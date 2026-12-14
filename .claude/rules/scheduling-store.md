@@ -107,7 +107,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   is checked
   under `CalendarSeriesRules`, its edit rules in the store's hours and its
   current time on the store's clock, over the store as the write leaves
-  it, filing nothing in the store and, in a caching store, reading through
+  it, read through the store's own reads, a subclass's overrides of them
+  included, with the occurrences of the series the write changes or
+  removes left out, filing nothing in the store but the occurrences those
+  reads file, as the in-memory store bullet states, the series the write
+  replaces among them, and, in a caching store, reading through
   its source the days the check needs that the series bullet names: the
   first written, each starting
   through `CalendarSeriesRules.horizonDays`, 365 by default, from the

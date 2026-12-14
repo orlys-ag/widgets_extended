@@ -765,9 +765,11 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// emptied since they were filled; after every wait it computes its edit
 /// again from the series as the store then holds it, a series it adds
 /// named anew by the next `series-<n>` no series the store holds has. It
-/// then checks each occurrence it writes over the
-/// store as the write leaves it, as [CalendarStore.updateOccurrences]
-/// states, reading through the store, before it decides, each day the
+/// then checks each occurrence it writes over the store as the write
+/// leaves it, as [CalendarStore.updateOccurrences] states, read through
+/// the store's own reads, [visitBooked], [visitEntries], [entriesBetween]
+/// and [isRead], a subclass's overrides of them included, reading through
+/// the source, before it decides, each day the
 /// check needs on which what it asks is unknown to the store: an unread
 /// day, one a drop emptied since its last fill, and, where the check
 /// visits the store's availability over it and the store reads
@@ -4716,10 +4718,11 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     _sendSeriesWrite(write, edit, const <CalendarOccurrenceCheck>[]);
   }
 
-  /// Runs [write]'s check over the store ([checkSeriesEdit]) given the
-  /// store's reads: where it records days to read, takes a read for each
-  /// run of them and waits; otherwise fails the write where the check
-  /// refuses an occurrence, and sends it where it does not.
+  /// Runs [write]'s check over the store's own reads ([checkSeriesEdit]),
+  /// recording the days it needs that are to read: where it records some,
+  /// takes a read for each run of them and waits; otherwise fails the
+  /// write where the check refuses an occurrence, and sends it where it
+  /// does not.
   void _checkSeriesWrite(_SeriesWrite<T> write) {
     final edit = write.computed!;
     final SeriesCheckReads<T> reads;
@@ -4730,9 +4733,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     checks;
     try {
       reads = SeriesCheckReads<T>(
-        hidden: <String>{
-          for (final part in edit.parts) ?part.before?.id,
-        },
         needsRead: (day, availability) {
           return _checkReadsDay(write, day, availability);
         },
@@ -4741,8 +4741,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         edit: edit,
         rules: write.rules,
         store: this,
-        stored: SeriesCheckStored<T>.index(_index),
-        unchanged: const <Never>[],
         reads: reads,
         rollingDays: _rollingHorizonDays,
       );

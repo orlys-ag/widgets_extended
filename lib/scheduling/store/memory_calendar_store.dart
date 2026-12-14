@@ -9,9 +9,7 @@ import '../entries/calendar_occurrence.dart';
 import '../entries/calendar_resource.dart';
 import '../entries/calendar_series.dart';
 import 'calendar_series_template.dart';
-import 'calendar_series_write.dart';
 import 'calendar_store.dart';
-import 'series_check.dart';
 import 'series_edits.dart';
 
 /// Receives each change of an entry a [MemoryCalendarStore] holds as an
@@ -65,7 +63,10 @@ void noteSeriesLookup() {
 /// of its resources, by their own resources or an own change's, throws
 /// what the rule of such a series throws, and visits the occurrences in
 /// the order the store filed them, which the reads before it set; every
-/// other read files every held series over its blocks.
+/// other read files every held series over its blocks. A series write's
+/// check ([seriesEditChecks]) reads the store through these reads, a
+/// subclass's overrides of them included, so it files and throws as they
+/// do, for the series an update replaces too.
 ///
 /// It runs the check every store runs, the hours on a create, an update
 /// and a move, and refuses no write for sharing time with another entry.
@@ -1081,32 +1082,6 @@ base class MemoryCalendarStore<T> extends CalendarStore<T>
   @protected
   void commitSeriesEdit(CalendarSeriesEdit<T> edit) {
     _applyEdit(seriesEditInside(edit));
-  }
-
-  /// The checks of [edit] over the store's index and the held series it
-  /// leaves as they are, beside its own, so the check files nothing in the
-  /// store.
-  @override
-  @protected
-  List<CalendarOccurrenceCheck> seriesEditChecks(
-    CalendarSeriesEdit<T> edit,
-    CalendarSeriesRules<T> rules,
-  ) {
-    final inside = seriesEditInside(edit);
-    final changed = <String>{
-      for (final part in inside.parts) ?part.before?.id,
-    };
-    final checks = checkSeriesEdit<T>(
-      edit: inside,
-      rules: rules,
-      store: this,
-      stored: SeriesCheckStored<T>.index(_index),
-      unchanged: <CalendarSeries<T>>[
-        for (final series in _series.values)
-          if (!changed.contains(series.id)) series,
-      ],
-    );
-    return <CalendarOccurrenceCheck>[...checks.refused, ...checks.warned];
   }
 
   /// The series ids the held entries' ids name as occurrences'

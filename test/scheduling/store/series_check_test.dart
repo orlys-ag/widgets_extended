@@ -613,7 +613,7 @@ void main() {
         expect(rise, alone, reason: reason);
       }
     }
-  }, skip: true);
+  });
 
   test("SK13 a daily series meeting 50 or 200 held daily series on its "
       "stylist is refused for each date of its horizon, each refusal naming "
