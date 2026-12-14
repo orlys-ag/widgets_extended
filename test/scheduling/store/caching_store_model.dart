@@ -1403,6 +1403,9 @@ class FuzzRun {
   void _call(String name, void Function() action) {
     log("[$step] $name");
     if (options.skipSnaps && !disposed && rng.nextInt(3) == 0) {
+      // A caller's own check after the call, as [_refuseDeviceZone]'s,
+      // reads this call's notifications.
+      notifications = 0;
       final derivations = debugSeriesDerivationCount;
       action();
       if (debugSeriesDerivationCount != derivations &&
