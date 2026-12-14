@@ -193,6 +193,41 @@ void main() {
     expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
   }, timeout: const Timeout(Duration(minutes: 10)));
 
+  test(
+    "over a series source answering a share of its series reads as new "
+    "values of no value equality, the store agrees with the source on "
+    "every seed",
+    () {
+      final summary = _fuzz(
+        const FuzzOptions(
+          zonedSource: true,
+          series: true,
+          streamMode: 0,
+          opaqueSeries: true,
+        ),
+      );
+      expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+      for (final path in <String>[
+        "path:series-put-new",
+        "path:series-changed",
+        "path:series-removed",
+        "path:series-read-answers-another",
+        "path:series-answer-differs",
+        "path:series-write-answered",
+        "path:series-lock-refused",
+        "path:occurrence-write",
+        "path:series-answer-opaque",
+        "path:series-reowed-kept",
+        "path:series-open-unread-shown",
+        "path:series-derived-in-read",
+      ]) {
+        expect(summary.counts[path], greaterThan(0), reason: path);
+      }
+    },
+    skip: true,
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test("over a series source answering availability, with answers within "
       "the call, reads served late, writes racing reads and zone changes, "
       "the store agrees with the source on every seed", () {
