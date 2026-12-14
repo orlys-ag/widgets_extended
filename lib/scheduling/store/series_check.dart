@@ -383,17 +383,6 @@ checkSeriesEdit<T>({
     reads: reads,
   );
 
-  CalendarEntry<T>? onStoreClock(CalendarEntry<T>? occurrence) {
-    if (occurrence == null) {
-      return null;
-    }
-    try {
-      return zonedEntryOf(occurrence, zone);
-    } on ArgumentError {
-      return null;
-    }
-  }
-
   var writes = false;
   for (final writing in writings) {
     final firstWritten = writing.part.firstWritten;
@@ -407,7 +396,7 @@ checkSeriesEdit<T>({
       nextFrom: writing.writtenDayFrom,
       isChecked: writing.writes,
       entryOf: (day) {
-        return onStoreClock(writing.occurrenceOn(day));
+        return writing.occurrenceOn(day)?.onClockOf(zone);
       },
       ownDays: writing.ownDays,
       seriesZone: after.zone,
@@ -417,7 +406,7 @@ checkSeriesEdit<T>({
       lastPastDay: rollingLast,
     );
     for (final day in checked.days) {
-      final occurrence = onStoreClock(writing.occurrenceOn(day));
+      final occurrence = writing.occurrenceOn(day)?.onClockOf(zone);
       if (occurrence == null) {
         continue;
       }
@@ -425,7 +414,7 @@ checkSeriesEdit<T>({
       final stored = replaced == null
           ? null
           : store.storedEntry(replaced.id!) ??
-                (reads == null ? null : onStoreClock(replaced));
+                (reads == null ? null : replaced.onClockOf(zone));
       final booked = checked.outside.contains(day)
           ? null
           : reader.skipping(occurrence.id!);
@@ -488,9 +477,9 @@ checkSeriesEdit<T>({
             ) ??
             (reads == null
                 ? null
-                : onStoreClock(
-                    origin.occurrenceOn(CalendarDates.dateOfDayNumber(day)),
-                  ));
+                : origin
+                      .occurrenceOn(CalendarDates.dateOfDayNumber(day))
+                      ?.onClockOf(zone));
       }
 
       final checked = _checkedDays<T>(

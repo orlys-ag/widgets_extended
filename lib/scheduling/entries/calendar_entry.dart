@@ -169,6 +169,23 @@ final class CalendarEntry<T> {
     );
   }
 
+  /// This entry on the clock of [zone], or of the device where it is null,
+  /// as a store on that clock holds it: a timed entry's times at their
+  /// instants there, and an all-day entry at that clock's starts of the
+  /// same dates. The entry itself where none of its times changes. Null
+  /// where that clock cannot hold it, as [zonedEntryOf] refuses it with an
+  /// [ArgumentError]: a time of [zone] whose offset is not a whole number
+  /// of minutes, or an all-day date [zone]'s clock skips whole. On the
+  /// device's clock an all-day entry is taken to the plain local midnights
+  /// of its dates ([deviceEntryOf]).
+  CalendarEntry<T>? onClockOf(Location? zone) {
+    try {
+      return zonedEntryOf(this, zone);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   @override
   bool operator ==(Object other) {
     return other is CalendarEntry<T> &&

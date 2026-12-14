@@ -13,6 +13,7 @@ import 'calendar_series_write.dart';
 import 'calendar_store.dart';
 import 'series_check.dart';
 import 'series_edits.dart';
+import 'series_writes.dart';
 
 /// Receives each change of an entry a [MemoryCalendarStore] holds as an
 /// entry: the [old] entry and the new [entry], [old] null for a create and
@@ -598,20 +599,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     if (series == null) {
       return null;
     }
-    return _onStoreClock(series.occurrenceOn(key.date));
-  }
-
-  /// [occurrence] on the store's clock; null for a null [occurrence] or
-  /// one the clock cannot hold, such as an all-day date it skips whole.
-  CalendarEntry<T>? _onStoreClock(CalendarEntry<T>? occurrence) {
-    if (occurrence == null) {
-      return null;
-    }
-    try {
-      return zonedEntryOf(occurrence, zone);
-    } on ArgumentError {
-      return null;
-    }
+    return series.occurrenceOn(key.date)?.onClockOf(zone);
   }
 
   /// The held series and the original date of the occurrence [id] names
@@ -634,12 +622,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
   /// The live occurrence [id] names, with its series and its original
   /// date, as the store shows it; throws an [ArgumentError] naming [name]
   /// where [id] names none.
-  ({
-    CalendarSeries<T> series,
-    CalendarOccurrenceKey key,
-    CalendarEntry<T> shown,
-  })
-  _liveOccurrence(String id, String name) {
+  SeriesOccurrence<T> _liveOccurrence(String id, String name) {
     final held = _heldKeyOf(id);
     final shown = held == null ? null : storedEntry(id);
     if (held == null || shown == null) {
@@ -874,7 +857,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     final forgotten = <String>[];
     if (only != null) {
       final after = edit.parts.single.after!;
-      final occurrence = _onStoreClock(after.occurrenceOn(only));
+      final occurrence = after.occurrenceOn(only)?.onClockOf(zone);
       forgotten.add(
         CalendarOccurrenceKey(seriesId: after.id!, date: only).entryId,
       );
@@ -951,44 +934,6 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     return runs;
   }
 
-  /// Throws an [ArgumentError] naming `rules` where [rules]' current time
-  /// is not on the store's clock: a `TZDateTime` of its zone, or a plain
-  /// time where it has none.
-  void _checkRulesClock(CalendarSeriesRules<T> rules) {
-    if (zoneOf(rules.now.time) != zone) {
-      throw ArgumentError.value(
-        rules,
-        "rules",
-        "A series write's current time is on the store's clock",
-      );
-    }
-  }
-
-  /// The refusal of a scoped write on [occurrence] that the history lock's
-  /// [boundary] leaves no date of its series open to, where it does.
-  CalendarSeriesRefusedException? _lockedWhole(
-    ({
-      CalendarSeries<T> series,
-      CalendarOccurrenceKey key,
-      CalendarEntry<T> shown,
-    })
-    occurrence,
-    DateTime? boundary,
-  ) {
-    if (boundary == null ||
-        lockStartDayOf(occurrence.series, boundary) != null) {
-      return null;
-    }
-    return CalendarSeriesRefusedException(<CalendarOccurrenceCheck>[
-      CalendarOccurrenceCheck(
-        key: occurrence.key,
-        start: occurrence.shown.start,
-        end: occurrence.shown.end,
-        problems: const <CalendarScheduleProblem>[CalendarScheduleLocked()],
-      ),
-    ]);
-  }
-
   /// Checks [edit] under [rules] over the store as it would leave it,
   /// throwing a [CalendarSeriesRefusedException] where the check refuses an
   /// occurrence, and else applies it; answers the checks with warnings.
@@ -1034,30 +979,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     CalendarSeries<T> series,
     CalendarSeriesRules<T> rules,
   ) async {
-    _checkRulesClock(rules);
-    final ids = _SeriesIds<T>(_series, _index, _nextSeriesId);
-    final given = series.id;
-    if (given != null && ids.takes(given)) {
-      throw ArgumentError.value(
-        given,
-        "series",
-        _series.containsKey(given)
-            ? "A series has this id."
-            : "An entry has the id of an occurrence of this series.",
-      );
-    }
-    final id = given ?? ids.take();
-    final held = _heldSeries(
-      series.id == id ? series : series.copyWith(id: id),
-    );
-    final edit = SeriesEdit<T>(
-      parts: <SeriesEditPart<T>>[
-        seriesEditPartOf<T>(before: null, after: held, origin: null, delta: 0),
-      ],
-    );
-    final warned = _checkAndApply(edit, rules);
-    _nextSeriesId = ids.next;
-    return _writeOf(edit, warned);
+    return _writeSeries(SeriesWriteRequest<T>.create(series, rules));
   }
 
   /// Writes [edit] over the live occurrence of a held series its entry's id
@@ -1089,47 +1011,7 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     CalendarOccurrenceEdit<T> edit,
     CalendarSeriesRules<T> rules,
   ) async {
-    _checkRulesClock(rules);
-    final occurrence = _liveOccurrence(edit.entry.id!, "edit");
-    final SeriesEdit<T> seriesEdit;
-    final seriesIds = _SeriesIds<T>(_series, _index, _nextSeriesId);
-    var nextEntryId = _nextId;
-    if (edit.scope == CalendarEditScope.thisOccurrence) {
-      seriesEdit = editOfOccurrence<T>(
-        series: occurrence.series,
-        date: occurrence.key.date,
-        shown: occurrence.shown,
-        written: zonedEntryOf(edit.entry, zone),
-      );
-    } else {
-      final boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
-      final locked = _lockedWhole(occurrence, boundary);
-      if (locked != null) {
-        throw locked;
-      }
-      final detachedIds = <String>{};
-      seriesEdit = editOfOccurrences<T>(
-        series: occurrence.series,
-        shown: occurrence.shown,
-        edit: edit,
-        boundary: boundary,
-        nextSeriesId: seriesIds.take,
-        nextEntryId: () {
-          while (true) {
-            final next = "entry-$nextEntryId";
-            nextEntryId++;
-            if (_index.stored(next) == null && detachedIds.add(next)) {
-              return next;
-            }
-          }
-        },
-        zone: zone,
-      );
-    }
-    final warned = _checkAndApply(seriesEdit, rules);
-    _nextSeriesId = seriesIds.next;
-    _nextId = nextEntryId;
-    return _writeOf(seriesEdit, warned);
+    return _writeSeries(SeriesWriteRequest<T>.edit(edit, rules));
   }
 
   /// Deletes the live occurrence of a held series [delete]'s id names and
@@ -1156,25 +1038,58 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
     CalendarOccurrenceDelete delete,
     CalendarSeriesRules<T> rules,
   ) async {
-    _checkRulesClock(rules);
-    final scope = delete.scope;
-    final occurrence = _liveOccurrence(delete.id, "delete");
-    DateTime? boundary;
-    if (scope != CalendarEditScope.thisOccurrence) {
-      boundary = lockBoundaryOf<T>(rules.editRules, rules.now);
-      final locked = _lockedWhole(occurrence, boundary);
-      if (locked != null) {
-        throw locked;
-      }
-    }
-    final seriesEdit = deleteOfOccurrences<T>(
-      series: occurrence.series,
-      date: occurrence.key.date,
-      scope: scope,
-      boundary: boundary,
+    return _writeSeries(SeriesWriteRequest<T>.delete(delete, rules));
+  }
+
+  /// Runs [request] through the pipeline every store shares
+  /// ([planSeriesWrite]), then checks its edit and applies it
+  /// ([_checkAndApply]), and answers what it stored. The series and the
+  /// entries the edit adds take the next `series-<n>` and `entry-<n>` that
+  /// no held series, held entry or held entry's id naming an occurrence
+  /// has, the store counting up from them once the edit is applied, so a
+  /// refused write uses up no number.
+  CalendarSeriesWrite<T> _writeSeries(SeriesWriteRequest<T> request) {
+    late final named = _seriesIdsNamedByEntries();
+    final seriesIds = NumberedIds(
+      "series",
+      next: _nextSeriesId,
+      taken: (id) {
+        return _series.containsKey(id) || named.contains(id);
+      },
     );
-    final warned = _checkAndApply(seriesEdit, rules);
-    return _writeOf(seriesEdit, warned);
+    final entryIds = NumberedIds(
+      "entry",
+      next: _nextId,
+      taken: (id) {
+        return _index.stored(id) != null;
+      },
+    );
+    final edit = planSeriesWrite<T>(
+      request: request,
+      zone: zone,
+      resolve: () {
+        return _liveOccurrence(request.occurrenceId!, request.argumentName);
+      },
+      seriesHeld: _series.containsKey,
+      seriesIdsNamedByEntries: () {
+        return named;
+      },
+      nextSeriesId: seriesIds.take,
+      nextEntryId: entryIds.take,
+    )!;
+    final warned = _checkAndApply(edit, request.rules);
+    _nextSeriesId = seriesIds.next;
+    _nextId = entryIds.next;
+    return _writeOf(edit, warned);
+  }
+
+  /// The series ids the held entries' ids name as occurrences'
+  /// (`CalendarOccurrenceKey.entryId`).
+  Set<String> _seriesIdsNamedByEntries() {
+    return <String>{
+      for (final entry in _index.storedEntries)
+        ?occurrenceKeyOfId(entry.id!)?.seriesId,
+    };
   }
 
   /// What [edit] stored, as a series write completes with it: each series
@@ -1246,45 +1161,5 @@ base class MemoryCalendarStore<T> extends CalendarStore<T> {
         ),
       ),
     );
-  }
-}
-
-/// The ids a series write may give a series it adds: `series-<n>`,
-/// counting from [next], skipping each id a held series has or a held
-/// entry's id names as an occurrence's (`CalendarOccurrenceKey.entryId`),
-/// so no id a write gives names two entries. The store takes [next] back
-/// once the write is applied, so a refused write uses up no number.
-final class _SeriesIds<T> {
-  _SeriesIds(this._series, this._entries, this.next);
-
-  final Map<String, CalendarSeries<T>> _series;
-  final CalendarEntryIndex<T> _entries;
-
-  /// The number of the next `series-<n>` id [take] tries.
-  int next;
-
-  /// The series ids held entries' ids name as occurrences', read once, at
-  /// the first id a held series does not take.
-  late final Set<String> _namedByEntries = <String>{
-    for (final entry in _entries.storedEntries)
-      if (occurrenceKeyOfId(entry.id!) case final key?) key.seriesId,
-  };
-
-  /// Whether [id] is taken: a held series has it, or a held entry's id
-  /// names an occurrence of a series of that id.
-  bool takes(String id) {
-    return _series.containsKey(id) || _namedByEntries.contains(id);
-  }
-
-  /// The next `series-<n>` id from [next] that is not taken, counting
-  /// [next] past it.
-  String take() {
-    while (true) {
-      final id = "series-$next";
-      next++;
-      if (!takes(id)) {
-        return id;
-      }
-    }
   }
 }

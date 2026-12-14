@@ -62,6 +62,33 @@ final class SeriesEdit<T> {
   final DateTime? onlyDate;
 }
 
+/// A live occurrence a series write names, as a store holds it: its held
+/// [series], its [key] and the entry the store [shown] it as, on the
+/// store's clock.
+typedef SeriesOccurrence<T> = ({
+  CalendarSeries<T> series,
+  CalendarOccurrenceKey key,
+  CalendarEntry<T> shown,
+});
+
+/// The times a scoped write gives a series: its start minute, wall length
+/// and kind on the series' clock, and [delta], the days it moves the
+/// series' dates by.
+typedef SeriesMove = ({
+  int startMinute,
+  int wallLengthMinutes,
+  bool isAllDay,
+  int delta,
+});
+
+/// Whether [rules]' current time is on the clock of [zone], the device's
+/// where it is null: a `TZDateTime` of [zone], or a plain local time where
+/// it is null. Throws the [ArgumentError] of [zoneOf] for a plain UTC
+/// time.
+bool seriesRulesOnClock<T>(CalendarSeriesRules<T> rules, Location? zone) {
+  return zoneOf(rules.now.time) == zone;
+}
+
 /// The write of [series]' occurrence on [date]'s year, month and day, which
 /// the store shows as [shown], null where it is cancelled, and which the
 /// write takes to [written], null to cancel it.
@@ -476,6 +503,106 @@ int? lockStartDayOf<T>(CalendarSeries<T> series, DateTime boundary) {
   return null;
 }
 
+/// The times a scoped write of [entry], on the store's clock, gives
+/// [series] from its occurrence on the day numbered [date]: where
+/// [timesDiffer] is false, the series' own start minute, wall length and
+/// kind with a delta of 0; otherwise [entry]'s on the series' clock, an
+/// all-day entry's dates read on its own clock, with the days from [date]
+/// to its start's date there.
+SeriesMove seriesMoveOf<T>(
+  CalendarSeries<T> series,
+  CalendarEntry<T> entry,
+  int date, {
+  required bool timesDiffer,
+}) {
+  if (!timesDiffer) {
+    return (
+      startMinute: series.startMinute,
+      wallLengthMinutes: series.wallLengthMinutes,
+      isAllDay: series.isAllDay,
+      delta: 0,
+    );
+  }
+  if (entry.isAllDay) {
+    final first = CalendarDates.dayNumber(entry.start);
+    return (
+      startMinute: 0,
+      wallLengthMinutes:
+          (CalendarDates.dayNumber(entry.end) - first) *
+          CalendarDates.minutesPerDay,
+      isAllDay: true,
+      delta: first - date,
+    );
+  }
+  final from = CalendarDates.inZone(entry.start, zone: series.zone);
+  final to = CalendarDates.inZone(entry.end, zone: series.zone);
+  final span = CalendarDates.wallSpanOf(from, to);
+  return (
+    startMinute: CalendarDates.minuteOfDay(from),
+    wallLengthMinutes: span.end - span.start,
+    isAllDay: false,
+    delta: CalendarDates.dayNumber(from) - date,
+  );
+}
+
+/// The rule and the ending a scoped write gives [series] where its dates
+/// move by [delta]: [rule] where given, else the series' rule, moved by
+/// [delta] where it is not 0 ([CalendarRecurrenceRule.shiftedBy]), null
+/// where it cannot move; and [ending] where given, else the series'
+/// ending, an ending on a date moved by [delta] where its rule moves.
+({CalendarRecurrenceRule? rule, CalendarRecurrenceEnd ending})
+scopedRuleOf<T>(
+  CalendarSeries<T> series, {
+  required CalendarRecurrenceRule? rule,
+  required CalendarRecurrenceEnd? ending,
+  required int delta,
+}) {
+  if (rule != null || delta == 0) {
+    return (rule: rule ?? series.rule, ending: ending ?? series.ending);
+  }
+  final moved = series.rule.shiftedBy(delta);
+  if (moved == null) {
+    return (rule: null, ending: ending ?? series.ending);
+  }
+  final endDate = series.ending.date;
+  if (ending != null || endDate == null) {
+    return (rule: moved, ending: ending ?? series.ending);
+  }
+  return (
+    rule: moved,
+    ending: CalendarRecurrenceEnd.onDate(
+      CalendarDates.dateOfDayNumber(CalendarDates.dayNumber(endDate) + delta),
+    ),
+  );
+}
+
+/// The day number a scoped write of [series] starts at, on its clock: the
+/// later of [date], or the series' first day for
+/// [CalendarEditScope.all], and [openDay], the first day the history lock
+/// leaves open where it closes any ([lockStartDayOf]).
+int scopedStartDayOf<T>(
+  CalendarSeries<T> series, {
+  required CalendarEditScope scope,
+  required int date,
+  required int? openDay,
+}) {
+  final start = scope == CalendarEditScope.all ? seriesFirstDay(series) : date;
+  return openDay == null ? start : math.max(start, openDay);
+}
+
+/// [series]' ending from the day numbered [day] on: an ending after a
+/// count less the dates the series makes before [day]
+/// ([CalendarSeries.countBefore]), and any other ending as it holds it.
+CalendarRecurrenceEnd seriesEndingFrom<T>(CalendarSeries<T> series, int day) {
+  final count = series.ending.count;
+  if (count == null) {
+    return series.ending;
+  }
+  return CalendarRecurrenceEnd.afterCount(
+    count - series.countBefore(CalendarDates.dateOfDayNumber(day)),
+  );
+}
+
 /// The edit of [series]' occurrence [shown], as the store shows it, to
 /// [edit]'s entry over [edit]'s scope, under the history lock's [boundary]
 /// where given, with [nextSeriesId] naming a series a split adds and
@@ -530,61 +657,47 @@ SeriesEdit<T> editOfOccurrences<T>({
     );
   }
   final differing = occurrenceFieldsDiffering(entry, shown);
-  var startMinute = series.startMinute;
-  var wallLength = series.wallLengthMinutes;
-  var isAllDay = series.isAllDay;
-  var delta = 0;
-  if (differing.times) {
-    if (entry.isAllDay) {
-      final first = CalendarDates.dayNumber(entry.start);
-      startMinute = 0;
-      wallLength =
-          (CalendarDates.dayNumber(entry.end) - first) *
-          CalendarDates.minutesPerDay;
-      delta = first - date;
-    } else {
-      final from = CalendarDates.inZone(entry.start, zone: series.zone);
-      final to = CalendarDates.inZone(entry.end, zone: series.zone);
-      final span = CalendarDates.wallSpanOf(from, to);
-      startMinute = CalendarDates.minuteOfDay(from);
-      wallLength = span.end - span.start;
-      delta = CalendarDates.dayNumber(from) - date;
-    }
-    isAllDay = entry.isAllDay;
+  final move = seriesMoveOf<T>(
+    series,
+    entry,
+    date,
+    timesDiffer: differing.times,
+  );
+  final startMinute = move.startMinute;
+  final wallLength = move.wallLengthMinutes;
+  final isAllDay = move.isAllDay;
+  final delta = move.delta;
+  final scoped = scopedRuleOf<T>(
+    series,
+    rule: edit.rule,
+    ending: edit.ending,
+    delta: delta,
+  );
+  final rule = scoped.rule;
+  if (rule == null) {
+    throw ArgumentError.value(
+      series.rule,
+      "rule",
+      "The rule cannot move its dates by $delta days; give a rule",
+    );
   }
-  var rule = edit.rule ?? series.rule;
-  var ending = edit.ending ?? series.ending;
-  if (edit.rule == null && delta != 0) {
-    final moved = series.rule.shiftedBy(delta);
-    if (moved == null) {
-      throw ArgumentError.value(
-        series.rule,
-        "rule",
-        "The rule cannot move its dates by $delta days; give a rule",
-      );
-    }
-    rule = moved;
-    final endDate = series.ending.date;
-    if (edit.ending == null && endDate != null) {
-      ending = CalendarRecurrenceEnd.onDate(
-        CalendarDates.dateOfDayNumber(CalendarDates.dayNumber(endDate) + delta),
-      );
-    }
-  }
+  var ending = scoped.ending;
   final first = seriesFirstDay(series);
-  var start = edit.scope == CalendarEditScope.all ? first : date;
+  int? open;
   if (boundary != null) {
-    final open = lockStartDayOf(series, boundary);
+    open = lockStartDayOf(series, boundary);
     if (open == null) {
       throw StateError("The history lock leaves no date of $series open");
     }
-    start = math.max(start, open);
   }
-  final count = ending.count;
-  if (edit.ending == null && count != null && start > first) {
-    ending = CalendarRecurrenceEnd.afterCount(
-      count - series.countBefore(CalendarDates.dateOfDayNumber(start)),
-    );
+  final start = scopedStartDayOf<T>(
+    series,
+    scope: edit.scope,
+    date: date,
+    openDay: open,
+  );
+  if (edit.ending == null && ending.count != null && start > first) {
+    ending = seriesEndingFrom<T>(series, start);
   }
   final changes = seriesChangesByDay(series);
   final cancelled = seriesCancelledDays(series);
@@ -693,16 +806,19 @@ SeriesEdit<T> deleteOfOccurrences<T>({
     return editOfOccurrence<T>(series: series, date: date);
   }
   final first = seriesFirstDay(series);
-  var start = scope == CalendarEditScope.all
-      ? first
-      : CalendarDates.dayNumber(date);
+  int? open;
   if (boundary != null) {
-    final open = lockStartDayOf(series, boundary);
+    open = lockStartDayOf(series, boundary);
     if (open == null) {
       throw StateError("The history lock leaves no date of $series open");
     }
-    start = math.max(start, open);
   }
+  final start = scopedStartDayOf<T>(
+    series,
+    scope: scope,
+    date: CalendarDates.dayNumber(date),
+    openDay: open,
+  );
   return SeriesEdit<T>(
     parts: <SeriesEditPart<T>>[
       seriesEditPartOf<T>(

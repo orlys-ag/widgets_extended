@@ -1,5 +1,7 @@
-/// The series template a store runs its series writes through: a host's
-/// own store on it writing as the in-memory store does.
+/// The series template a store runs its series writes through, and the
+/// pipeline every store shares: a host's own store on it writing as the
+/// in-memory store does, the caching store's refusals in the shared order,
+/// and the ids the stores give what a write adds.
 library;
 
 import 'dart:ui' show Color;
@@ -9,6 +11,7 @@ import 'package:widgets_extended/scheduling/scheduling.dart';
 
 import '../policy/booking_doubles.dart';
 import '../zones.dart';
+import 'series_source_doubles.dart' as doubles;
 
 const Color blue = Color(0xFF2050A0);
 
@@ -435,4 +438,213 @@ void main() {
     );
     expect(memory.storedSeries("series-3"), isNull);
   }, skip: true);
+
+  group("ST3 the caching store refuses a series write in the shared order", () {
+    test("a disposed store refuses a write with rules on another clock with "
+        "its StateError", () async {
+      final source = doubles.HeldZonedSeriesSource()..answersNow = true;
+      final store = doubles.seriesStoreOf(source);
+      doubles.disposeStore(store);
+      final offClock = CalendarSeriesRules<String>(
+        editRules: CalendarEditRules<String>(
+          policy: const UnrestrictedEditPolicy<String>(),
+          hours: CalendarDayHours.allDay,
+          slotMinutes: 15,
+        ),
+        now: CalendarNow(
+          time: DateTime(2026, 12, 6, 12),
+          today: DateTime(2026, 12, 6),
+        ),
+      );
+      // Setup sanity: a store not disposed refuses the rules' clock.
+      final live = doubles.seriesStoreOf(source);
+      await expectLater(
+        live.createSeries(doubles.weekly(id: null), offClock),
+        throwsA(
+          isA<ArgumentError>().having((error) {
+            return error.name;
+          }, "name", "rules"),
+        ),
+      );
+      await expectLater(
+        store.createSeries(doubles.weekly(id: null), offClock),
+        throwsA(isA<StateError>()),
+      );
+      expect(source.seriesWrites, isEmpty);
+    });
+
+    test("a write past one occurrence on a series a write in flight locks, "
+        "which the history lock also closes whole, fails as pending", () async {
+      final past = doubles.weekly(
+        first: doubles.date(2026, 11, 23),
+        ending: CalendarRecurrenceEnd.afterCount(2),
+      );
+      final source = doubles.HeldZonedSeriesSource()
+        ..answersNow = true
+        ..seriesOf = (read) {
+          return <CalendarSeries<String>>[past];
+        };
+      final store = doubles.seriesStoreOf(source);
+      store.show(doubles.date(2026, 11, 23), doubles.date(2026, 12, 6));
+      await doubles.settle();
+      source.holdsSeriesWrites = true;
+      final first = store.storedEntry("standup@2026-11-30")!;
+      final inFlight = store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: first.copyWith(title: "Sync"),
+          scope: CalendarEditScope.thisOccurrence,
+        ),
+        doubles.unrestricted,
+      );
+      await doubles.settle();
+      // Setup sanity: the first write is in flight at the source, and the
+      // history lock closes the series whole for the second, which writes
+      // no locked series under unrestricted rules.
+      expect(source.heldSeriesWrites, hasLength(1));
+      final locked = doubles.rulesOf(const HistoryLockPolicy<String>());
+      final shown = store.storedEntry("standup@2026-11-23")!;
+      final memory = MemoryCalendarStore<String>(
+        series: <CalendarSeries<String>>[past],
+        zone: doubles.newYork,
+      );
+      addTearDown(memory.dispose);
+      await expectLater(
+        memory.updateOccurrences(
+          CalendarOccurrenceEdit<String>(
+            entry: memory
+                .storedEntry("standup@2026-11-23")!
+                .copyWith(title: "Retro"),
+            scope: CalendarEditScope.thisAndFollowing,
+          ),
+          locked,
+        ),
+        throwsA(isA<CalendarSeriesRefusedException>()),
+      );
+      await expectLater(
+        store.updateOccurrences(
+          CalendarOccurrenceEdit<String>(
+            entry: shown.copyWith(title: "Retro"),
+            scope: CalendarEditScope.thisAndFollowing,
+          ),
+          locked,
+        ),
+        throwsA(
+          isA<CalendarWritePendingException>().having((error) {
+            return error.id;
+          }, "id", "standup@2026-11-30"),
+        ),
+      );
+      source.heldSeriesWrites.single.complete(
+        source.storedWrite(source.seriesWrites.single),
+      );
+      await inFlight;
+    });
+  });
+
+  group("ST6 the ids a series write gives what it adds", () {
+    test("the in-memory store's created series skip a held series' id and "
+        "an id a plain entry names, and count up across writes", () async {
+      final store = MemoryCalendarStore<String>(
+        entries: <CalendarEntry<String>>[
+          CalendarEntry<String>(
+            id: "series-2@2026-12-07",
+            start: DateTime(2026, 12, 7, 14),
+            end: DateTime(2026, 12, 7, 15),
+            title: "Named",
+            color: blue,
+            payload: "Named",
+          ),
+        ],
+        series: <CalendarSeries<String>>[
+          CalendarSeries<String>(
+            id: "series-1",
+            start: DateTime(2026, 12, 7, 9),
+            end: DateTime(2026, 12, 7, 10),
+            rule: mondays,
+            title: "Held",
+            color: blue,
+            payload: "Held",
+          ),
+        ],
+      );
+      addTearDown(store.dispose);
+
+      /// The id of the series a create of a weekly series stores.
+      Future<String?> created() async {
+        final written = await store.createSeries(
+          CalendarSeries<String>(
+            start: DateTime(2026, 12, 8, 9),
+            end: DateTime(2026, 12, 8, 10),
+            rule: CalendarWeeklyRecurrence(
+              weekdays: CalendarWeekdaySet.of(const <int>[1]),
+            ),
+            title: "Added",
+            color: blue,
+            payload: "Added",
+          ),
+          free(),
+        );
+        return written.series.single.id;
+      }
+
+      expect(await created(), "series-3");
+      expect(await created(), "series-4");
+      await store.deleteOccurrences(
+        CalendarOccurrenceDelete(
+          id: "series-3@2026-12-08",
+          scope: CalendarEditScope.all,
+        ),
+        free(),
+      );
+      // Setup sanity: series-3 is free again.
+      expect(store.storedSeries("series-3"), isNull);
+      expect(await created(), "series-5");
+    });
+
+    test("the caching store's provisional id is picked anew after its "
+        "check's reads, past an entry they brought whose id names it", () async {
+      final named = doubles.timedEntry(
+        "series-1@2027-01-04",
+        doubles.ny(2027, 1, 4, 9),
+        doubles.ny(2027, 1, 4, 10),
+      );
+      final source = doubles.HeldZonedSeriesSource()
+        ..answersNow = true
+        ..entriesOf = (read) {
+          return <CalendarEntry<String>>[
+            if (named.start.isBefore(read.end) && named.end.isAfter(read.first))
+              named,
+          ];
+        };
+      final store = doubles.seriesStoreOf(source);
+      doubles.showWeek1(store);
+      await doubles.settle();
+      // Setup sanity: the store has not read the entry's day.
+      expect(store.storedEntry("series-1@2027-01-04"), isNull);
+      Object? caught;
+      try {
+        await store.createSeries(
+          doubles.weekly(id: null, first: doubles.date(2027, 1, 4)),
+          doubles.noOverlaps(),
+        );
+      } on CalendarSeriesRefusedException catch (error) {
+        caught = error;
+      }
+      expect(store.storedEntry("series-1@2027-01-04"), named);
+      expect(source.seriesWrites, isEmpty);
+      final refused = (caught! as CalendarSeriesRefusedException).refused;
+      expect(
+        <String>[for (final check in refused) check.key.entryId],
+        <String>["series-2@2027-01-04"],
+      );
+      expect(
+        refused.single.problems,
+        contains(
+          isA<CalendarScheduleOverlapRefused<String>>().having((problem) {
+            return problem.other.id;
+          }, "other", "series-1@2027-01-04"),
+        ),
+      );
+    });
+  });
 }
