@@ -38,8 +38,10 @@ cites.
 4. On a failure, find the root cause. Fix a failure inside the step's scope and
    run again. A failure that shows the plan wrong (a missing requirement, a
    contradiction, a wrong invariant, a citation that does not say what the plan
-   claims, a repro that passes on the base commit, a mutation that leaves its
-   test passing) is a blocking finding: stop, without inventing design.
+   claims) is a blocking finding: stop, without inventing design. A wrong claim
+   of the plan about a test (a repro that passes on the base commit, a test a
+   mutation leaves green, a path a test cannot reach) is not one: correct the
+   test as the prompt says and report the correction.
 5. A step the prompt says to rework gets new commits; never rewrite or revert a
    committed step.
 6. When your context is compacted (the conversation so far is replaced by a

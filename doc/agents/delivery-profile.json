@@ -386,6 +386,7 @@
   "budget": {
     "rounds": 4,
     "implementationRevisions": 2,
-    "fixLoops": 1
+    "fixLoops": 1,
+    "decisionFailures": 3
   }
 }

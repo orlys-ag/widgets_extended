@@ -39,12 +39,12 @@ const STATUS_INFO = {
   'needs-scope': {
     meaning: 'The draft or a revision returned scope questions, or a round raised a failing scope finding.',
     next: ['revise'],
-    action: 'Settle every question and scope finding with the owner, correct `requirements`, then resume.',
+    action: 'Settle every question and scope finding with the owner, correct `requirements`, then resume. A caller holding the owner\'s delegation settles the first such stop of a run itself and takes every later one to the owner.',
   },
   'budget-spent': {
-    meaning: 'The critique revisions or the implementation revisions of this launch are spent with failing findings open.',
+    meaning: 'The run\'s critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows.',
     next: ['revise', 'steps'],
-    action: 'Read `diagnosis`. Resume to revise with a fresh budget, or approve the plan with `ownerApproval` and `start: "steps"`.',
+    action: 'Take `diagnosis` and the run\'s `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`.',
   },
   'failed': {
     meaning: 'An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which.',
@@ -163,9 +163,9 @@ const PROFILE_KEYS = {
   citations: { required: false, about: 'An object of settings that a plan check reads from this file itself; the workflow accepts it unread.' },
   defectClasses: { required: false, about: 'The defect classes a finding may name; the result counts them per run.' },
   roles: { required: false, about: 'Per role (planner, critic, extractor, builder, reviewer), optional `model` and `effort` for its agents.' },
-  budget: { required: true, about: '`rounds` (critique revisions per launch), `implementationRevisions` (revisions after approval per launch) and `fixLoops` (fix rounds after a review), all integers.' },
+  budget: { required: true, about: '`rounds` (critique revisions), `implementationRevisions` (revisions after approval), `fixLoops` (fix rounds after a review) and `decisionFailures` (the rounds one decision may fail in), each bounding the whole run across its launches, all integers.' },
 }
-const BUDGET_KEYS = ['rounds', 'implementationRevisions', 'fixLoops']
+const BUDGET_KEYS = ['rounds', 'implementationRevisions', 'fixLoops', 'decisionFailures']
 
 // Every argument the script reads. An unknown name is a caller's typo, which
 // would otherwise fall back to a default with no message anywhere.
@@ -439,13 +439,15 @@ function validateProfile(p) {
   if (!isObject(p.budget) || Object.keys(p.budget).sort().join() !== [...BUDGET_KEYS].sort().join()
     || !Number.isInteger(p.budget.rounds) || p.budget.rounds < 1
     || !Number.isInteger(p.budget.implementationRevisions) || p.budget.implementationRevisions < 0
-    || !Number.isInteger(p.budget.fixLoops) || p.budget.fixLoops < 0) {
-    fail(`.budget must hold exactly ${BUDGET_KEYS.join(', ')}: integers, rounds at least 1`)
+    || !Number.isInteger(p.budget.fixLoops) || p.budget.fixLoops < 0
+    || !Number.isInteger(p.budget.decisionFailures) || p.budget.decisionFailures < 1) {
+    fail(`.budget must hold exactly ${BUDGET_KEYS.join(', ')}: integers, rounds and decisionFailures at least 1`)
   }
 }
 
-// A launch may override the profile's budget; a quoted number is rejected
-// rather than coerced, since it would otherwise select the default silently.
+// The owner may raise the run's budget at a launch; a quoted number is
+// rejected rather than coerced, since it would otherwise select the default
+// silently.
 const BUDGET = { ...profile.budget }
 if (argsObj.budget !== undefined) {
   const b = argsObj.budget
@@ -453,8 +455,8 @@ if (argsObj.budget !== undefined) {
     throw new Error(`args.budget may hold only ${BUDGET_KEYS.join(', ')}, as non-negative integers`)
   }
   Object.assign(BUDGET, b)
-  if (BUDGET.rounds < 1) {
-    throw new Error('args.budget.rounds must be at least 1')
+  if (BUDGET.rounds < 1 || BUDGET.decisionFailures < 1) {
+    throw new Error('args.budget.rounds and args.budget.decisionFailures must be at least 1')
   }
 }
 
@@ -764,12 +766,13 @@ const BUILD_SCHEMA = obj({
     commit: COMMIT_ID,
   })),
   carried: arr(obj({ id: str, addressed: bool, evidence: str })),
-  mutations: arr(obj({ decision: { type: 'string', pattern: '^d[0-9]+$' }, test: str, test_failed: bool, sha_before: str, sha_after: str })),
+  mutations: arr(obj({ decision: { type: 'string', pattern: '^d[0-9]+$' }, test: str, test_failed: bool, unpinned: str, sha_before: str, sha_after: str })),
   final_gates: arr(GATE_RUN),
   changed_files: arr(str),
   complete: bool,
   last_step: int,
   blocking_findings: arr(BASE_FINDING),
+  test_corrections: arr(obj({ test: str, claim: str, correction: str, evidence: str })),
   discoveries: arr(str),
 })
 const FIX_SCHEMA = obj({
@@ -797,8 +800,8 @@ const ACCEPTANCE_SCHEMA = obj({
 const S = initialRecord || resume === null ? {} : resume
 const mapOfSets = o => new Map(Object.entries(o ?? {}).map(([k, v]) => [k, new Set(v)]))
 const plain = m => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
-const emptyBuild = () => ({ branch: null, lastStep: -1, verified: [], addressed: [], repros: [], mutations: {}, changedFiles: [], discoveries: [], rework: null })
-const emptyMetrics = () => ({ launches: 0, statuses: {}, agents: {}, implementationRevisions: 0, fixLoops: 0, handovers: 0, failingByLens: {}, defectClasses: {} })
+const emptyBuild = () => ({ branch: null, lastStep: -1, verified: [], addressed: [], repros: [], mutations: {}, changedFiles: [], corrections: [], discoveries: [], rework: null })
+const emptyMetrics = () => ({ launches: 0, statuses: {}, agents: {}, critiqueRevisions: 0, implementationRevisions: 0, fixLoops: 0, handovers: 0, failingByLens: {}, defectClasses: {} })
 
 // Critique rounds run so far, cumulative across launches.
 let round = S.round ?? 0
@@ -852,8 +855,6 @@ if (steps && steps.repros.some(r => typeof r === 'string')) {
 }
 const metrics = { ...emptyMetrics(), ...(S.metrics ?? {}) }
 metrics.launches += 1
-// What this launch has spent of its budget.
-const spent = { rounds: 0, implementationRevisions: 0, fixLoops: 0 }
 let stepsCalls = 0
 let buildCalls = 0
 
@@ -1213,6 +1214,9 @@ function probeFailed(at, pending, probed) {
 // ---- revise --------------------------------------------------------------
 
 function revisePrompt(number, findings, obligations, origin) {
+  // A decision failing round after round usually serves a requirement it
+  // cannot meet cheaply; the revision puts the relaxed requirement beside it.
+  const struggling = unique(findings.filter(isFailing).map(f => f.decision).filter(d => d && d !== 'none' && (failRounds.get(d)?.size ?? 0) >= 2))
   const fromBuild = origin === 'build'
   return [
     `Mode: revision ${number} (${origin}).`,
@@ -1236,6 +1240,9 @@ function revisePrompt(number, findings, obligations, origin) {
     fromBuild ? `These findings came from building the approved plan: the builder committed steps through ${build.lastStep} on ${build.branch ?? buildBranch}. Change the plan where it is wrong; the builder reworks the committed steps that carry a decision you change.` : ``,
     obligations.length > 0
       ? `Re-rank these decisions, do not patch them: ${obligations.join(', ')}. For each, add the findings to its table as evidence, re-apply the gate and the ranking criteria (the snapshot holds the option it replaces), record which option now ranks first and why (keeping rank 1 is allowed when the record says why), and update its dependents.`
+      : ``,
+    struggling.length > 0
+      ? `These decisions have failed in two rounds or more: ${struggling.map(d => `${d} (rounds ${[...failRounds.get(d)].sort((a, b) => a - b).join(', ')})`).join('; ')}. For each, add to its table an option that relaxes the requirement behind those failures, naming the requirement, gated and ranked as any option (method section 7); where it ranks first, put the relaxed requirement in scope_questions.`
       : ``,
     `A fix rewrites the sentence that was wrong; it never appends a note, and the plan never says what it used to say (method section 2.6).`,
     `Append a "## Revision ${number}" record to ${auditPath}, creating the file with a one-line title if it does not exist: one line per finding received, giving its id, its source (lens and round, or probe, steps, build or owner), kind, severity and outcome. No other prose.`,
@@ -1402,17 +1409,32 @@ async function converge(initial) {
       pendingLenses = null
       return
     }
-    if (spent.rounds >= BUDGET.rounds) {
+    // A decision that keeps failing is a requirement the design cannot meet
+    // as stated, which no further revision settles: the owner does.
+    const stuck = unique(failing.map(f => f.decision).filter(d => d && d !== 'none'))
+      .filter(d => (failRounds.get(d)?.size ?? 0) >= BUDGET.decisionFailures)
+    if (stuck.length > 0) {
+      pendingRerank = unique([...pendingRerank, ...rerank])
+      pendingLenses = failingLenses.map(l => l.key)
+      stop('budget-spent', 'revise', {
+        round: at,
+        budget: 'decisionFailures',
+        stuck,
+        diagnosis: diagnosis(),
+        note: `${stuck.join(', ')} failed in ${BUDGET.decisionFailures} round(s) or more. ${STATUS_INFO['budget-spent'].action}`,
+      })
+    }
+    if (metrics.critiqueRevisions >= BUDGET.rounds) {
       pendingRerank = unique([...pendingRerank, ...rerank])
       pendingLenses = failingLenses.map(l => l.key)
       stop('budget-spent', 'revise', {
         round: at,
         budget: 'rounds',
         diagnosis: diagnosis(),
-        note: `The ${BUDGET.rounds} critique revision(s) of this launch are spent with failing findings open. ${STATUS_INFO['budget-spent'].action}`,
+        note: `The run's ${BUDGET.rounds} critique revision(s) are spent with failing findings open. ${STATUS_INFO['budget-spent'].action}`,
       })
     }
-    spent.rounds += 1
+    metrics.critiqueRevisions += 1
     pendingLenses = failingLenses.map(l => l.key)
     await revise('critique', rerank)
     pending = [...failingLenses, CONSISTENCY_LENS]
@@ -1468,7 +1490,7 @@ function stepsPrompt(problems, reported) {
     `- pins: one per decision: decision, codeSite (where its rule lands), test (the named test that pins it, or the check the plan names when it lands only in documents).`,
     `- criteria: one per acceptance criterion: number (its number above) and steps (the step numbers whose signals check it, 0 for a repro).`,
     `- carried: one per carried finding: id, step (the step it lands in, or -1), obsolete ('' or why it no longer applies).`,
-    `- gaps: each thing above the plan does not state, with title, location (the plan anchor where it belongs) and why (what the plan says there, quoted, and what it lacks). Never infer a file list, a signal or a pin the plan lacks.`,
+    `- gaps: each thing above the plan does not state, with title, location (the plan anchor where it belongs) and why (what the plan says there, quoted, and what it lacks). Never infer a file list, a signal or a pin the plan lacks. A test, an assertion or a check that a carried finding above asks for is no gap: that finding is placed in the step where it lands, and the builder addresses it there.`,
   ].filter(Boolean).join('\n')
 }
 
@@ -1568,12 +1590,13 @@ async function extract() {
 
 const stepLine = v => `- ${v.title} (${v.commit}), carrying ${v.decisions.join(', ') || 'no decision'}`
 
-// Why a pin's recorded mutation does not show its rule pinned, or null when it
-// does.
+// Why a pin's recorded mutation is unsettled, or null when it is settled: its
+// test failed, or the builder recorded why no test shows the rule, which the
+// reviewer then judges.
 function mutationProblem(p) {
   const m = build.mutations[p.decision]
   return !m ? `${p.decision} has no mutation`
-    : !m.test_failed ? `${p.decision}'s mutation left ${m.test} passing`
+    : !m.test_failed && !nonEmpty(m.unpinned) ? `${p.decision}'s mutation left ${m.test} passing, and unpinned gives no reason`
     : !nonEmpty(m.sha_before) || m.sha_before !== m.sha_after ? `${p.decision}'s code site was not restored to its recorded SHA-256`
     : null
 }
@@ -1615,7 +1638,7 @@ function buildPrompt(problems) {
     JSON.stringify(steps.list.map(s => ({ ...s, gates: requiredGates('step', s.files).map(g => g.name) })), null, 2),
     `Each step's gates are the step-scope gates its declared files trigger. Final gates the declared files trigger: ${requiredGates('final', unique(steps.list.flatMap(s => s.files))).map(g => g.name).join(', ') || 'none'}. A file you change outside a step's declared list may trigger more: the conditions below decide.`,
     steps.repros.length === 0 ? `The plan names no repro, so there is no step 0.` : ``,
-    reprosLeft.length > 0 ? `Step 0, the repros, each with its id: ${reprosLeft.map(t => `${t.id} (${t.test})`).join('; ')}. Commit them first, and run each on the base commit's code: each must fail. A repro that passes there is a blocking finding.` : ``,
+    reprosLeft.length > 0 ? `Step 0, the repros, each with its id: ${reprosLeft.map(t => `${t.id} (${t.test})`).join('; ')}. Commit them first, and run each on the base commit's code: each must fail. A repro that passes there: strengthen it until it fails there, still testing what the plan says it shows, and report the change in test_corrections; it is a blocking finding only where no test shows the defect on the base commit.` : ``,
     reprosDone.length > 0 ? `Repros an earlier dispatch committed and recorded failing on the base commit, which you do not run again: ${reprosDone.map(t => t.id).join(', ')}.` : ``,
     pinsLeft.length > 0 ? `Pins, one mutation each after the last step:\n${JSON.stringify(pinsLeft, null, 2)}` : ``,
     pinsDone.length > 0 ? `Pins an earlier dispatch mutated, which you do not mutate again: ${pinsDone.map(p => `${p.decision} (${p.test})`).join(', ')}.` : ``,
@@ -1635,10 +1658,10 @@ function buildPrompt(problems) {
     `Procedure (method section 8.3):`,
     `1. Build, in order, every step of the list that no verified step above covers. The Step: trailers on the branch (git log ${baseRef}..${buildBranch} --format=%B) show where an earlier dispatch stopped; a step committed there but not listed as verified is reported built, after you run its signal and gates again, and a commit whose message says its step is unfinished holds partial work: finish that step from it.`,
     `2. For each step: make the change; run its signal; run every step-scope gate whose condition matches the files the step changed; commit the step's files, staging by path, with a message whose last line is the trailer Step: <n>. Every document and comment the step touches must be true at its commit.`,
-    `3. After the last step, one mutation per pin listed to mutate: record the code site file's SHA-256, break the rule there, run the pin's test and observe it fail, restore the file, record the SHA-256 again. A test that stays green is a blocking finding: the rule is unpinned.`,
+    `3. After the last step, one mutation per pin listed to mutate: record the code site file's SHA-256, break the rule there, run the pin's test and observe it fail, restore the file, record the SHA-256 again. A test that stays green: strengthen it, or pin the rule with another test, until a break of the rule turns it red, and report the change in test_corrections; where no test you can write shows the break in anything a caller observes, record the mutation with unpinned saying why, and go on.`,
     `4. Then run every final-scope gate whose condition matches the files changed since the base commit.`,
-    `A failure that shows the plan wrong stops you: report it in blocking_findings, with your last committed step in last_step. A minor slip you fix within its step and list in discoveries.`,
-    `Report via StructuredOutput: stopped (true only if that check stopped you); precondition (what that check found); branch; approval_recorded; plan_checks (each plan check by name, with passed and a note); repros (each repro you ran on the base commit: id, the R<n> step 0 gives it, and failed_on_base); steps (EVERY step of the list: n, status built or kept, signal_passed, gates you ran with name and passed, changed_files, commit: its full 40-character ID, as git rev-parse prints it); carried (each carried finding listed to address: id, addressed, and evidence, the test or check that shows it, or the confirmed reason it is obsolete); mutations (each mutation you made: decision, test, test_failed, sha_before, sha_after); final_gates; changed_files (git diff --name-only ${baseRef}..${buildBranch}); complete (true only after the final gates); last_step; blocking_findings; discoveries.`,
+    `A claim of the Testing Plan that the build shows wrong about a test (a repro, an assertion or a pin that cannot fail as written, a path a test cannot reach) is yours to correct as above, never a blocking finding. A failure that shows a decision, a step or a criterion wrong stops you: report it in blocking_findings, with your last committed step in last_step. A minor slip you fix within its step and list in discoveries.`,
+    `Report via StructuredOutput: stopped (true only if that check stopped you); precondition (what that check found); branch; approval_recorded; plan_checks (each plan check by name, with passed and a note); repros (each repro you ran on the base commit: id, the R<n> step 0 gives it, and failed_on_base); steps (EVERY step of the list: n, status built or kept, signal_passed, gates you ran with name and passed, changed_files, commit: its full 40-character ID, as git rev-parse prints it); carried (each carried finding listed to address: id, addressed, and evidence, the test or check that shows it, or the confirmed reason it is obsolete); mutations (each mutation you made: decision, test, test_failed, unpinned ('' or why no test you could write shows the rule), sha_before, sha_after); final_gates; changed_files (git diff --name-only ${baseRef}..${buildBranch}); complete (true only after the final gates); last_step; blocking_findings; test_corrections (each claim of the plan about a test you corrected: test, claim (what the plan says), correction (what you changed), evidence (the run that shows it)); discoveries.`,
   ].filter(Boolean).join('\n')
 }
 
@@ -1663,6 +1686,11 @@ function mergeBuild(r) {
     build.mutations[m.decision] = m
   }
   build.changedFiles = unique([...build.changedFiles, ...r.changed_files.map(normalisePath)])
+  const correctionKey = c => `${c.test}\n${c.correction}`
+  build.corrections = [
+    ...build.corrections,
+    ...r.test_corrections.filter(c => !build.corrections.some(x => correctionKey(x) === correctionKey(c))),
+  ]
   build.discoveries = unique([...build.discoveries, ...r.discoveries])
   if (r.approval_recorded && approval) {
     approval.recorded = true
@@ -1802,14 +1830,13 @@ async function buildPhase() {
 async function implementationRevision(findings, origin) {
   received = received.concat(findings)
   pendingLenses = SURFACE_LENS ? [SURFACE] : null
-  if (spent.implementationRevisions >= BUDGET.implementationRevisions) {
+  if (metrics.implementationRevisions >= BUDGET.implementationRevisions) {
     stop('budget-spent', 'revise', {
       budget: 'implementationRevisions',
       diagnosis: diagnosis(),
-      note: `The ${BUDGET.implementationRevisions} implementation revision(s) of this launch are spent; the ${origin} raised blocking findings. ${STATUS_INFO['budget-spent'].action}`,
+      note: `The run's ${BUDGET.implementationRevisions} implementation revision(s) are spent; the ${origin} raised blocking findings. ${STATUS_INFO['budget-spent'].action}`,
     })
   }
-  spent.implementationRevisions += 1
   metrics.implementationRevisions += 1
   await revise(origin, [])
   pendingLenses = null
@@ -1847,12 +1874,24 @@ function reviewPrompt(loop, previous) {
     GUIDANCE.length > 0 ? `The architecture rules of the modules it touches: ${GUIDANCE.join(', ')}.` : ``,
     reviewConventionsLine,
     hotPathBlock,
+    build.corrections.length > 0
+      ? [`The builder corrected these claims of the plan about its tests; judge each as part of the change:`, ...build.corrections.map(c => `- ${c.test}: ${c.claim} -> ${c.correction} (${c.evidence})`)].join('\n')
+      : ``,
+    unpinnedRules().length > 0
+      ? [`The builder found no test that shows these rules broken; judge whether each rule is needed, and report a needed one that no test pins as a finding:`, ...unpinnedRules().map(m => `- ${m.decision}, broken under ${m.test}: ${m.unpinned}`)].join('\n')
+      : ``,
     previous.length > 0 ? `Review ${loop}. The previous review raised the findings below, and a fix followed. Judge every criterion again from scratch, and say in each finding's evidence whether a previous one is resolved:\n${JSON.stringify(previous, null, 2)}` : ``,
     `Write your acceptance document to ${acceptancePath}, replacing any earlier one.`,
     `Read each changed file in full. For each one git tracks, run git diff ${baseRef} ${branch} -- <file>. Run the tests the criteria name with ${branch} checked out, then switch back to the branch you started on.`,
     `In the document, quote each criterion verbatim and mark it met, partial or unmet with the evidence you observed: the test you ran or the file:line you read. Then list your findings about the code.`,
     `Report via StructuredOutput: criteria (one per criterion: its number above, status and evidence) and findings.`,
   ].filter(Boolean).join('\n')
+}
+
+// The recorded mutations whose rule no test showed broken, each with the
+// builder's reason.
+function unpinnedRules() {
+  return Object.values(build.mutations).filter(m => !m.test_failed && nonEmpty(m.unpinned))
 }
 
 // A review judges each criterion exactly once, by its number.
@@ -1939,14 +1978,13 @@ async function acceptPhase() {
     const criteria = requirements.acceptance_criteria.map((c, i) => ({ number: i + 1, criterion: c, status: judged[i][0].status, evidence: judged[i][0].evidence }))
     const unmet = criteria.filter(x => x.status !== 'met')
     const serious = review.findings.filter(f => FAILING_SEVERITIES.includes(f.severity)).map((f, i) => ({ ...f, id: `review-${loop}-${i + 1}` }))
-    const fields = { acceptance: { criteria, findings: review.findings }, discoveries: build.discoveries }
+    const fields = { acceptance: { criteria, findings: review.findings }, testCorrections: build.corrections, unpinned: unpinnedRules(), discoveries: build.discoveries }
     if (unmet.length === 0 && serious.length === 0) {
       stop('accepted', 'done', { ...fields, note: 'Every acceptance criterion is met and the reviewer raised no blocking or major finding.' })
     }
-    if (spent.fixLoops >= BUDGET.fixLoops) {
-      stop('acceptance-gaps', 'done', { ...fields, note: `Gaps remain after ${spent.fixLoops} fix round(s). ${STATUS_INFO['acceptance-gaps'].action}` })
+    if (metrics.fixLoops >= BUDGET.fixLoops) {
+      stop('acceptance-gaps', 'done', { ...fields, note: `Gaps remain after ${metrics.fixLoops} fix round(s). ${STATUS_INFO['acceptance-gaps'].action}` })
     }
-    spent.fixLoops += 1
     metrics.fixLoops += 1
     const gaps = [
       ...unmet.map(x => ({ id: `criterion-${x.number}`, location: 'acceptance criteria', severity: 'blocking', title: `Criterion not met: ${x.criterion}`, why: `${x.status}: ${x.evidence}`, suggested_direction: 'Make the criterion hold, shown by the check it names.' })),
@@ -2007,12 +2045,40 @@ async function draft() {
   }
 }
 
+// A run resumed at its revision spends the budget that revision belongs to
+// before dispatching anything, so a run stopped for a spent budget goes on only
+// once the owner raises it. A revision after a scope stop alone spends none.
+function chargeResumedRevision() {
+  const spentStop = (budget, note) => stop('budget-spent', 'revise', { budget, diagnosis: diagnosis(), note: `${note} ${STATUS_INFO['budget-spent'].action}` })
+  if (received.some(f => f.lens === 'build' || f.lens === 'steps')) {
+    if (metrics.implementationRevisions >= BUDGET.implementationRevisions) {
+      spentStop('implementationRevisions', `The run's ${BUDGET.implementationRevisions} implementation revision(s) are spent.`)
+    }
+    metrics.implementationRevisions += 1
+    return
+  }
+  const failing = received.filter(f => isFailing(f) && f.kind !== 'scope')
+  if (failing.length === 0) {
+    return
+  }
+  const stuck = unique(failing.map(f => f.decision).filter(d => d && d !== 'none'))
+    .filter(d => (failRounds.get(d)?.size ?? 0) >= BUDGET.decisionFailures)
+  if (stuck.length > 0) {
+    stop('budget-spent', 'revise', { budget: 'decisionFailures', stuck, diagnosis: diagnosis(), note: `${stuck.join(', ')} failed in ${BUDGET.decisionFailures} round(s) or more. ${STATUS_INFO['budget-spent'].action}` })
+  }
+  if (metrics.critiqueRevisions >= BUDGET.rounds) {
+    spentStop('rounds', `The run's ${BUDGET.rounds} critique revision(s) are spent.`)
+  }
+  metrics.critiqueRevisions += 1
+}
+
 async function main() {
   if (START === 'draft') {
     await draft()
   }
   let opened = false
   if (START === 'revise') {
+    chargeResumedRevision()
     received = received.concat(priorFindings.map(f => ({ ...f, id: `owner-r${revisions}-${f.id}`, lens: 'owner' })))
     log(`Resuming at the revision with ${received.length} finding(s).`)
     await revise(priorFindings.length > 0 ? 'owner' : 'resume', [])
