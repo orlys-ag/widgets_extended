@@ -171,19 +171,14 @@ class LayoutAdmissionPolicy<TKey, TData> {
   /// from the floor, so an enter's sub-pixel rows cannot reach it and the
   /// mass-mount cap the two views impose is untouched.
   ///
-  /// The loop stops once both views agree no later row could be admitted
-  /// AND the floor does not hold for the current row. That still terminates:
-  /// live offsets are monotonically non-decreasing, so once a row's
-  /// `liveOffset` reaches [paintRegionEnd] the floor is false for every
-  /// later row, animating or not, and the two-view stop condition applies
-  /// unchanged.
-  ///
-  /// The stop is CONSERVATIVE where both views are exhausted at an
-  /// ANIMATING row whose live offset is still inside the paint region: the
-  /// walk ends at that row, so the floor reaches no further. It still
-  /// admits no fewer rows than it did before the floor existed, both the
-  /// stop and the admission only gained a disjunct, but it does mean the
-  /// floor does not repair a blank band that begins below such a row.
+  /// Both views are monotone, so once both have failed no later row can
+  /// pass either, and only the floor can still admit one. From the first
+  /// row where that holds and the floor does not, the walk hands over to
+  /// [admitPaintFloorFrom], which carries the floor alone past the rows it
+  /// does not cover, those whose extents animate, to the end of the paint
+  /// region. A still row below an animating one is therefore built
+  /// wherever the viewport shows it, and no animating row is admitted by
+  /// that hand-over, so the cap the two views put on an expand stands.
   ///
   /// On the BULK arm ([BulkAdmissionView] non-null) the same two views take
   /// closed forms, and nothing else about the rule changes:
@@ -322,46 +317,86 @@ class LayoutAdmissionPolicy<TKey, TData> {
           liveOffset < paintRegionEnd &&
           liveOffset + liveExtent > paintRegionStart;
 
-      // Both views failed and the floor does not hold: offsets and
-      // accumulators only grow, and `liveOffset` is monotonically
-      // non-decreasing on both arms (the bulk live position is a sum of
-      // two non-decreasing prefix sums of non-negative extents), so once
-      // it reaches `paintRegionEnd` the floor is false for every later
-      // row. No future row can be admitted BY THIS WALK, which is the
-      // whole decision on the non-bulk arm and on a bulk EXPAND. On a
-      // bulk COLLAPSE it is phase 1 only: the post view's prefix is
-      // resolved after this loop, by binary search, and admits survivors
-      // past this break.
+      // Phase 1 ends where the views can admit no later row and the floor
+      // does not hold for this one. Offsets and accumulators only grow,
+      // and `liveOffset` is monotonically non-decreasing on both arms (the
+      // bulk live position is a sum of two non-decreasing prefix sums of
+      // non-negative extents), so a failed view stays failed.
       //
-      // The stop is CONSERVATIVE, and that is the whole of what the guarded
-      // floor gives up. The floor is guarded on `!isAnimating`, so if both
-      // views are exhausted at an ANIMATING row whose live offset is still
-      // inside the paint region (the accumulator update below charges an
-      // animating row its FULL extent while its live offset reflects the
-      // shrunken animated position, which is what caps mass-mounting on
-      // frame 1 of an expand), the walk ends at that row even though a
-      // later NON-animating row at the same live offset would have
-      // satisfied the floor. Ending there admits no fewer rows than this
-      // loop admitted before the floor existed, since both the stop and the
-      // admission below only gained a disjunct; it bounds how far the floor
-      // reaches, it does not change what an expand mounts. Breaking on
-      // `liveOffset >= paintRegionEnd` instead would reach those rows and
-      // hold the loop open across the whole entering subtree, which is
-      // exactly what the guard exists to prevent. A row below the stop that
-      // was mounted on an earlier frame still paints in the right place:
-      // the post-sticky parentData refresh rewrites `layoutOffset` for
-      // mounted off-cache rows.
-      if (!liveBudgetOk && !postBudgetOk && !paintFloor) {
-        break;
-      }
-      if (bulkView != null && !liveBudgetOk && !paintFloor) {
-        // Bulk arm: the live view (plus the floor) is the whole of phase
-        // 1. On an EXPAND the post view is identical to the live view, so
-        // nothing is lost; on a COLLAPSE members keep the post
-        // accumulator flat, so waiting for the post view to fail would
-        // walk the entire collapsing subtree, which is the O(N) the
-        // collapse phase's binary search exists to avoid. Survivors past
-        // this cut are admitted by that phase, not by this walk.
+      // On the bulk arm the live view (plus the floor) is the whole of
+      // phase 1. On an EXPAND the post view is identical to the live view,
+      // so nothing is lost; on a COLLAPSE members keep the post
+      // accumulator flat, so waiting for the post view to fail would walk
+      // the entire collapsing subtree, which is the O(N) the collapse
+      // phase's binary search exists to avoid. Survivors past this cut
+      // are admitted by that phase, which covers every survivor the live
+      // view shows: a survivor's post offset, `stableCumulative[i]` plus
+      // the members' live share before the window, is never past its live
+      // offset, `stableCumulative[i] + value * fullCumulative[i]`.
+      //
+      // Anywhere else only the floor can admit a later row, and this row
+      // can fail it while later ones hold it: it animates, its extent
+      // charged in full while its live offset reflects the shrunken
+      // animated position, which is what caps mass-mounting on frame 1 of
+      // an expand, or it lies above the paint region. [admitPaintFloorFrom]
+      // carries the floor on from here.
+      if (!paintFloor &&
+          !liveBudgetOk &&
+          (!postBudgetOk || bulkView != null)) {
+        if (bulkView == null) {
+          final floorEnd = admitPaintFloorFrom(
+            fromIndex: i,
+            paintRegionStart: paintRegionStart,
+            paintRegionEnd: paintRegionEnd,
+            topOf: (int visibleIndex, int nid) {
+              return nodeOffsetsByNid[nid];
+            },
+            extentOf: (int nid) {
+              return nodeExtentsByNid[nid];
+            },
+            admitRow: (int nid, int visibleIndex, double top) {
+              inCacheRegionByNid[nid] = 1;
+              onCacheRegionAdmit(nid, visibleIndex);
+              return nodeExtentsByNid[nid];
+            },
+          );
+          if (floorEnd > i) {
+            cacheEndIndex = floorEnd;
+          }
+        } else if (!bulkView.isCollapsing) {
+          final stable = bulkView.stableCumulative;
+          final full = bulkView.fullCumulative;
+          final value = bulkView.value;
+          final n = visibleNodes.length;
+          final floorEnd = admitPaintFloorFrom(
+            fromIndex: i,
+            paintRegionStart: paintRegionStart,
+            paintRegionEnd: paintRegionEnd,
+            topOf: (int visibleIndex, int nid) {
+              return stable[visibleIndex] + value * full[visibleIndex];
+            },
+            extentOf: _controller.getEstimatedExtentNid,
+            admitRow: (int nid, int visibleIndex, double top) {
+              inCacheRegionByNid[nid] = 1;
+              onCacheRegionAdmit(nid, visibleIndex);
+              return _controller.getEstimatedExtentNid(nid);
+            },
+            // Members animate and the floor does not cover them; a
+            // non-member of positive extent is where `stableCumulative`
+            // rises, so one binary search skips a run of members. A
+            // zero-extent non-member does not raise it, so the hop cannot
+            // see one; that case visits every row.
+            nextCandidate: bulkView.hasZeroExtentNonMember
+                ? null
+                : (int from) {
+                    final k = _firstGreater(stable, from + 1, n, stable[from]);
+                    return k > n ? n : k - 1;
+                  },
+          );
+          if (floorEnd > i) {
+            cacheEndIndex = floorEnd;
+          }
+        }
         break;
       }
 
@@ -434,6 +469,65 @@ class LayoutAdmissionPolicy<TKey, TData> {
       );
     }
     return cacheEndIndex;
+  }
+
+  /// The paint floor on its own, from visible index [fromIndex] on: admits,
+  /// in ascending visible order, every row the floor covers
+  /// ([paintFloorCovers]) whose span meets
+  /// `[paintRegionStart, paintRegionEnd)`, passes over the rows it does not
+  /// cover, whose extents animate, without admitting them, and stops at the
+  /// first row that starts at or past [paintRegionEnd]. Returns one past
+  /// the last row it admitted, or [fromIndex] when it admitted none.
+  ///
+  /// [topOf] and [extentOf] give a row's top and extent as the caller
+  /// stores them. [admitRow] admits a row at the top this method placed it
+  /// at and returns the extent the next row is placed after: the stored one
+  /// when the caller places rows by stored extents, or a measurement when
+  /// the caller measures each row it admits, in which case every later top
+  /// moves by the difference. [topShift] moves every stored top by a change
+  /// the caller made before [fromIndex]. [nextCandidate], when given,
+  /// returns the first index at or after its argument that the floor could
+  /// cover, letting a caller with an index of the rows that do not animate
+  /// skip runs of rows that do; without it every row is visited.
+  ///
+  /// It visits at most the rows from [fromIndex] that start before
+  /// [paintRegionEnd].
+  int admitPaintFloorFrom({
+    required int fromIndex,
+    required double paintRegionStart,
+    required double paintRegionEnd,
+    required double Function(int visibleIndex, int nid) topOf,
+    required double Function(int nid) extentOf,
+    required double Function(int nid, int visibleIndex, double top) admitRow,
+    double topShift = 0.0,
+    int Function(int from)? nextCandidate,
+  }) {
+    final orderNids = _controller.orderNidsView;
+    final n = _controller.visibleNodeCount;
+    int end = fromIndex;
+    double shift = topShift;
+    for (int i = fromIndex; i < n; i++) {
+      if (nextCandidate != null) {
+        i = nextCandidate(i);
+        if (i >= n) {
+          break;
+        }
+      }
+      final nid = orderNids[i];
+      final top = topOf(i, nid) + shift;
+      if (top >= paintRegionEnd) {
+        break;
+      }
+      if (!paintFloorCovers(nid)) {
+        continue;
+      }
+      final extent = extentOf(nid);
+      if (top + extent > paintRegionStart) {
+        shift += admitRow(nid, i, top) - extent;
+        end = i + 1;
+      }
+    }
+    return end;
   }
 
   /// Phase 2 of a bulk COLLAPSE: admits the surviving (non-member) rows

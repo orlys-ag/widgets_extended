@@ -671,31 +671,40 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// drift emit corrections forever against the viewport's cycle cap.
   static const double _kScrollCorrectionEpsilon = 0.01;
 
-  /// Corrections emitted since the last settled layout. Reset at the
-  /// single point reached only by a layout that did NOT emit one (beside
-  /// the checkpoint writes before `didFinishLayout`), which is exactly
-  /// "this frame's layout settled": the viewport re-runs layout after a
-  /// correction and stops only when one returns without one.
-  /// Deliberately no frame identity: `currentFrameTimeStamp` does not
-  /// advance across a `tester.pump()` with no duration, and the
-  /// scheduler exposes no public frame counter. The budget is
-  /// load-bearing, not defensive: a leading band of rows SHORTER than
-  /// the estimate yields a negative correction that exposes a fresh
-  /// unmeasured band each cycle, which without a budget outgrows the
-  /// viewport's ten-cycle cap; with it, the residual converges over
-  /// frames (each correction consumes real over-estimate, measured
-  /// extents are stored once, so the remaining residual strictly
-  /// decreases).
+  /// Corrections emitted in the current frame, spent against
+  /// [_kMaxCorrectionsPerFrame]. The budget is load-bearing, not
+  /// defensive: a leading band of rows SHORTER than the estimate yields a
+  /// negative correction that exposes a fresh unmeasured band each cycle,
+  /// which without a budget outgrows the viewport's ten-cycle cap.
+  ///
+  /// A layout that finds the budget spent does not record the
+  /// measurements that would need a correction: `canCorrectScroll` in
+  /// [performLayout] holds them back, so the residual stays owed rather
+  /// than lost, and [_scheduleCorrectionFollowUp] asks for the next
+  /// frame's layout, which measures those rows again under a fresh budget.
+  /// Each correction consumes real over-estimate, so the residual
+  /// converges over frames.
+  ///
+  /// Reset at the end of a layout that emitted no correction and held
+  /// nothing back for the budget, which is where the frame's layout
+  /// settles: the viewport re-runs layout after a correction and stops
+  /// only when one returns without one. A layout that held back for the
+  /// budget leaves it spent, so a re-run in the same frame holds back
+  /// too, and the follow-up's post-frame callback resets it. Deliberately
+  /// no frame identity: `currentFrameTimeStamp` does not advance across a
+  /// `tester.pump()` with no duration, and the scheduler exposes no public
+  /// frame counter.
   int _correctionsThisFrame = 0;
   static const int _kMaxCorrectionsPerFrame = 2;
 
-  /// Ask for one more layout so a correction the per-frame budget
-  /// refused is applied on the next frame instead of being dropped: a
-  /// viewport whose dimensions did not change schedules no further
-  /// layout on its own.
+  /// Asks for one more layout, on the next frame and under a fresh
+  /// correction budget, to record and correct the measurements a layout
+  /// held back because this frame's budget was spent: a viewport whose
+  /// dimensions did not change schedules no further layout on its own.
   void _scheduleCorrectionFollowUp() {
     SchedulerBinding.instance.ensureVisualUpdate();
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      _correctionsThisFrame = 0;
       if (attached) {
         markNeedsLayout();
       }
@@ -1956,21 +1965,22 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// [_evictUnretainedChildren]'s FLIP gate exists to prevent and which no
   /// test otherwise pins.
   ///
-  /// Scoped to frames with slide activity: a row can legitimately be
-  /// unbuilt and on-screen for one frame during structural churn, before
-  /// the layout that admits it. Scoped as well to the rows admission
-  /// promises to build on screen ([LayoutAdmissionPolicy.paintFloorCovers]):
-  /// a row whose extent animates is left to the budget views, so the
-  /// entering rows of a large expand stay unbuilt while they sit on screen
-  /// at small extents, by design rather than as a hole.
+  /// Checked on every frame, slides or not: admission builds every row its
+  /// paint floor covers wherever the viewport shows it, carrying the floor
+  /// past animating rows ([LayoutAdmissionPolicy.admitPaintFloorFrom]), and
+  /// the layout applies the floor again on the heights it has just
+  /// measured ([_admitRowsMeasurementBroughtOnScreen]), so no frame may
+  /// show such a hole. Scoped to the rows admission promises to build on
+  /// screen
+  /// ([LayoutAdmissionPolicy.paintFloorCovers]): a row whose extent
+  /// animates is left to the budget views, so the entering rows of a large
+  /// expand stay unbuilt while they sit on screen at small extents, by
+  /// design rather than as a hole.
   bool _debugAssertUnbuiltRowIsOffScreen({
     required int i,
     required int nid,
     required TKey nodeId,
   }) {
-    if (!controller.hasActiveSlides) {
-      return true;
-    }
     if (controller.isPendingDeletion(nodeId)) {
       return true;
     }
@@ -2641,15 +2651,24 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
 
   /// Lays out a single node's child and updates extent bookkeeping.
   ///
-  /// Returns the actual animated extent, or null if the child doesn't exist.
-  /// Uses a consistent width-tight, height-flexible constraint shape so
-  /// rows can change height at the same width. Flutter's built-in
-  /// `RenderBox.layout` short-circuit handles the unchanged case efficiently.
-  ({double extent, RenderBox child})? _layoutNodeChild(
+  /// Records the child's height as the node's measured full extent
+  /// ([TreeController.setFullExtent]) unless [record] is false, which a
+  /// caller passes for a row whose measurement it may hold back and then
+  /// records itself if it keeps it. Only a row that is not animating may
+  /// pass false: its animated extent is its height whether or not the
+  /// height is recorded first.
+  ///
+  /// Returns the actual animated extent, the child's height, and the
+  /// child, or null if the child doesn't exist. Uses a consistent
+  /// width-tight, height-flexible constraint shape so rows can change
+  /// height at the same width. Flutter's built-in `RenderBox.layout`
+  /// short-circuit handles the unchanged case efficiently.
+  ({double extent, double height, RenderBox child})? _layoutNodeChild(
     TKey nodeId,
     int nid,
-    double crossAxisExtent,
-  ) {
+    double crossAxisExtent, {
+    bool record = true,
+  }) {
     final child = getChildForNode(nodeId);
     if (child == null) return null;
 
@@ -2666,19 +2685,81 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // where neither constraints nor needs-layout changed. This ensures
     // internally-dirty children (from setState) still get processed.
     child.layout(childConstraints, parentUsesSize: true);
-    controller.setFullExtent(nodeId, child.size.height);
+    final height = child.size.height;
+    assert(record || !controller.isAnimatingNid(nid));
+    if (record) {
+      controller.setFullExtent(nodeId, height);
+    }
 
-    final actualAnimatedExtent = controller.getAnimatedExtentNid(
-      nid,
-      child.size.height,
-    );
+    final actualAnimatedExtent = controller.getAnimatedExtentNid(nid, height);
 
     final parentData = child.parentData! as SliverTreeParentData;
     parentData.nodeId = nodeId;
     parentData.indent = indent;
     parentData.visibleExtent = actualAnimatedExtent;
 
-    return (extent: actualAnimatedExtent, child: child);
+    return (extent: actualAnimatedExtent, height: height, child: child);
+  }
+
+  /// [LayoutAdmissionPolicy.admit]'s paint floor, carried past the rows
+  /// admission admitted onto the heights the measurement loop has just
+  /// taken. Admission places each row by its stored extent, which for a
+  /// row never measured is a guess ([TreeController.defaultExtent]); when
+  /// the admitted rows measure shorter than that, rows admission placed
+  /// below the viewport sit inside it, and no layout would build them
+  /// until something else asked for one. From [fromIndex], every row of
+  /// which moved by [measuredShift], this builds them through
+  /// [LayoutAdmissionPolicy.admitPaintFloorFrom], measuring each before
+  /// placing the next, so the floor holds on measured heights: every row
+  /// it covers whose span meets the paint region is built, and rows whose
+  /// extents animate are passed over as admission passes them.
+  ///
+  /// Each row is admitted as admission admits one, flag and sparse track,
+  /// with its offset and measured extent slots written, so the offset
+  /// recompute and the parentData rewrite after the measurement loop cover
+  /// these rows too. Visits every row from [fromIndex] that starts before
+  /// [paintRegionEnd]; it runs only on a layout whose measurements changed
+  /// an extent. Returns the total change in extent its measurements made,
+  /// for the caller's scroll extent.
+  double _admitRowsMeasurementBroughtOnScreen({
+    required int fromIndex,
+    required double measuredShift,
+    required double paintRegionStart,
+    required double paintRegionEnd,
+    required double crossAxisExtent,
+  }) {
+    double extentDelta = 0.0;
+    _admission.admitPaintFloorFrom(
+      fromIndex: fromIndex,
+      paintRegionStart: paintRegionStart,
+      paintRegionEnd: paintRegionEnd,
+      // Pre-measurement geometry on both arms: the bulk cumulatives are
+      // still the authority until the extent-change handler drops them.
+      topOf: _structuralOffsetAt,
+      // The chain Pass 1 places rows by; on the bulk arm a row's own slot
+      // is not written.
+      extentOf: controller.getCurrentExtentNid,
+      topShift: measuredShift,
+      admitRow: (int nid, int visibleIndex, double top) {
+        final storedExtent = controller.getCurrentExtentNid(nid);
+        final nodeId = controller.keyOfNid(nid);
+        if (nodeId == null) {
+          return storedExtent;
+        }
+        _inCacheRegionByNid[nid] = 1;
+        _writeCacheRegionNid(nid);
+        invokeLayoutCallback<SliverConstraints>((SliverConstraints _) {
+          childManager?.createChild(nodeId);
+        });
+        final measured = _layoutNodeChild(nodeId, nid, crossAxisExtent);
+        final extent = measured?.extent ?? storedExtent;
+        _nodeOffsetsByNid[nid] = top;
+        _nodeExtentsByNid[nid] = extent;
+        extentDelta += extent - storedExtent;
+        return extent;
+      },
+    );
+    return extentDelta;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -3063,10 +3144,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     debugLastLayoutUsedBulkAdmission = bulkView != null;
     // The returned `cacheEndIndex` is an iteration bound, never a
-    // membership test, and after the sparse-track switch no in-layout
-    // consumer reads it: freshness is [_inCacheRegionByNid] per nid and
-    // enumeration is [_writtenCacheRegionNids]. Discarded.
-    _admission.admit(
+    // membership test: freshness is [_inCacheRegionByNid] per nid and
+    // enumeration is [_writtenCacheRegionNids]. Its one reader is
+    // [_admitRowsMeasurementBroughtOnScreen], which resumes the paint
+    // floor where admission stopped.
+    final cacheEndIndex = _admission.admit(
       cacheStartIndex: cacheStartIndex,
       visibleNodes: visibleNodes,
       nodeOffsetsByNid: _nodeOffsetsByNid,
@@ -3110,33 +3192,80 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     bool extentsChanged = false;
     int firstChangedIdx = visibleNodes.length;
     double aboveAnchorDelta = 0.0;
+    final double scrollExtentBeforeMeasurement = totalScrollExtent;
+
+    // H1: a row entirely above the viewport top that measures to a new
+    // extent shifts everything below it, and the layout emits a
+    // scrollOffsetCorrection that moves `pixels` with the content. Decided
+    // before measuring, because a measurement the layout cannot correct
+    // must not be recorded: its rows stay at their stored extents, owed to
+    // a later layout that can, and the content does not move.
+    //
+    // `correctionsAllowed` is a RE-ENTRANCY gate, not a displacement
+    // gate: the emit aborts this method and the viewport re-runs it at a
+    // different scrollOffset, which must not replay the once-per-frame
+    // pre-Pass-1 slide pipeline (ghost normalization fires on
+    // scrollChanged; the baseline slot is CONSUME-ONCE and its slides
+    // bind to this frame's viewport, so the re-run would get null and
+    // could redo none of it). FLIP-only for the family's usual reason
+    // asked of a re-entrancy question: a held preview never goes idle,
+    // and the composed flag would refuse every correction for the whole
+    // of a drag, precisely when the offset array is read against
+    // `pixels` on every pointer event (the accumulator itself reads only
+    // STRUCTURAL offsets, so displacement is not the issue). Carve-out
+    // inventory category (e), SCROLL-CORRECTION RE-ENTRANCY. Read here,
+    // after the slide pipeline has run, so the measurements and the emit
+    // see one answer.
+    final bool correctionsAllowed =
+        !controller.hasActiveFlipSlides && !_composer.hasGhosts;
+    final bool canCorrectScroll =
+        correctionsAllowed && _correctionsThisFrame < _kMaxCorrectionsPerFrame;
+    bool measurementHeldBack = false;
     int firstChangedTrackPos = _writtenCacheRegionNidsLen; // none yet
 
     for (int pos = 0; pos < _writtenCacheRegionNidsLen; pos++) {
       final nid = _writtenCacheRegionNids[pos];
       final nodeId = controller.keyOfNid(nid);
       if (nodeId == null) continue;
-      final measured = _layoutNodeChild(nodeId, nid, crossAxisExtent);
+      final estimatedExtent = _nodeExtentsByNid[nid];
+      // The offset compare IS "this row lies entirely above the anchor
+      // row", the same comparison `_findFirstVisibleIndex` binary-searches,
+      // evaluated on pre-measurement geometry: this loop writes no
+      // offsets. Animating rows are excluded: their movement is the
+      // animation's, already accounted for by Pass 1, not a measurement
+      // residual.
+      final bool aboveAnchor =
+          _nodeOffsetsByNid[nid] + estimatedExtent <= scrollOffset &&
+          !controller.isAnimatingNid(nid);
+      final bool mayHoldBack = aboveAnchor && !canCorrectScroll;
+      final measured = _layoutNodeChild(
+        nodeId,
+        nid,
+        crossAxisExtent,
+        record: !mayHoldBack,
+      );
       if (measured == null) continue;
       final actualAnimatedExtent = measured.extent;
 
-      final estimatedExtent = _nodeExtentsByNid[nid];
+      if (mayHoldBack) {
+        if (actualAnimatedExtent != estimatedExtent) {
+          // Owed to a layout that can correct it. The row keeps the
+          // stored extent the offsets below were built from, and paints
+          // clipped to it, so a child taller than that slot cannot reach
+          // into the viewport.
+          measurementHeldBack = true;
+          final parentData =
+              measured.child.parentData! as SliverTreeParentData;
+          parentData.layoutOffset = _nodeOffsetsByNid[nid];
+          parentData.visibleExtent = estimatedExtent;
+          continue;
+        }
+        controller.setFullExtent(nodeId, measured.height);
+      }
       if (actualAnimatedExtent != estimatedExtent) {
         _nodeExtentsByNid[nid] = actualAnimatedExtent;
         totalScrollExtent += actualAnimatedExtent - estimatedExtent;
-        // H1: a row entirely above the viewport top, measured to a new
-        // extent, shifts everything below it; accumulate the residual so
-        // the frame can emit a scrollOffsetCorrection that moves
-        // `pixels` with the content. The offset compare IS "this row
-        // lies entirely above the anchor row", the same comparison
-        // `_findFirstVisibleIndex` binary-searches, evaluated on
-        // pre-measurement geometry: `estimatedExtent` was read before
-        // the slot was overwritten, and this loop writes no offsets.
-        // Animating rows are excluded: their movement is the
-        // animation's, already accounted for by Pass 1, not a
-        // measurement residual.
-        if (_nodeOffsetsByNid[nid] + estimatedExtent <= scrollOffset &&
-            !controller.isAnimatingNid(nid)) {
+        if (aboveAnchor) {
           aboveAnchorDelta += actualAnimatedExtent - estimatedExtent;
         }
         if (!extentsChanged) {
@@ -3151,6 +3280,21 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
 
       final parentData = measured.child.parentData! as SliverTreeParentData;
       parentData.layoutOffset = _nodeOffsetsByNid[nid];
+    }
+
+    // Admission decided from stored extents, guesses for rows never
+    // measured; when the measurements just taken changed them, rows it
+    // placed below the viewport may now sit inside it. Every admitted row
+    // precedes `cacheEndIndex`, so every row from there on moved by the
+    // whole measured change.
+    if (extentsChanged && cacheEndIndex < visibleNodes.length) {
+      totalScrollExtent += _admitRowsMeasurementBroughtOnScreen(
+        fromIndex: cacheEndIndex,
+        measuredShift: totalScrollExtent - scrollExtentBeforeMeasurement,
+        paintRegionStart: scrollOffset,
+        paintRegionEnd: scrollOffset + remainingPaintExtent,
+        crossAxisExtent: crossAxisExtent,
+      );
     }
 
     // Only recompute offsets if actual extents differed from estimates.
@@ -3302,23 +3446,41 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         // member holds a previous frame's product (or a never-written 0.0)
         // and the exact `!=` below fires on nothing.
         final priorExtent = controller.getCurrentExtentNid(nid);
-        final measured = _layoutNodeChild(nodeId, nid, crossAxisExtent);
+        // H1: the same residual class as the measurement loop, held back
+        // under the same rule. Position test through the structural
+        // authority: these nids are off-cache by construction, so their
+        // raw offset slots are stale on a bulk frame (M7's rule). The
+        // compare is a guard, not a formality: no sticky gate asserts the
+        // candidate's BOTTOM is above `scrollOffset`.
+        final visIdx = _controller.visibleIndexOfNid(nid);
+        final bool aboveAnchor =
+            visIdx >= 0 &&
+            _structuralOffsetAt(visIdx, nid) + priorExtent <= scrollOffset &&
+            !controller.isAnimatingNid(nid);
+        final bool mayHoldBack = aboveAnchor && !canCorrectScroll;
+        final measured = _layoutNodeChild(
+          nodeId,
+          nid,
+          crossAxisExtent,
+          record: !mayHoldBack,
+        );
         if (measured != null) {
           final extent = measured.extent;
+          if (mayHoldBack && extent != priorExtent) {
+            measurementHeldBack = true;
+            _nodeExtentsByNid[nid] = priorExtent;
+            final parentData =
+                measured.child.parentData! as SliverTreeParentData;
+            parentData.visibleExtent = priorExtent;
+            continue;
+          }
+          if (mayHoldBack) {
+            controller.setFullExtent(nodeId, measured.height);
+          }
           _nodeExtentsByNid[nid] = extent;
           if (extent != priorExtent) {
             stickyExtentsChanged = true;
-            // H1: the same residual class as the measurement loop.
-            // Position test through the structural authority: these nids
-            // are off-cache by construction, so their raw offset slots
-            // are stale on a bulk frame (M7's rule). The compare is a
-            // guard, not a formality: no sticky gate asserts the
-            // candidate's BOTTOM is above `scrollOffset`.
-            final visIdx = _controller.visibleIndexOfNid(nid);
-            if (visIdx >= 0 &&
-                _structuralOffsetAt(visIdx, nid) + priorExtent <=
-                    scrollOffset &&
-                !controller.isAnimatingNid(nid)) {
+            if (aboveAnchor) {
               aboveAnchorDelta += extent - priorExtent;
             }
           }
@@ -3401,30 +3563,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // Calculate paint extent
     // ────────────────────────────────────────────────────────────────────────
     // H1: emit the anchor-preserving correction ONCE, after both
-    // measurement sources, budgeted per frame (see the fields' docs).
-    // `correctionsAllowed` is a RE-ENTRANCY gate, not a displacement
-    // gate: the emit aborts this method and the viewport re-runs it at a
-    // different scrollOffset, which must not replay the once-per-frame
-    // pre-Pass-1 slide pipeline (ghost normalization fires on
-    // scrollChanged; the baseline slot is CONSUME-ONCE and its slides
-    // bind to this frame's viewport, so the re-run would get null and
-    // could redo none of it). FLIP-only for the family's usual reason
-    // asked of a re-entrancy question: a held preview never goes idle,
-    // and the composed flag would refuse every correction for the whole
-    // of a drag, precisely when the offset array is read against
-    // `pixels` on every pointer event (the accumulator itself reads only
-    // STRUCTURAL offsets, so displacement is not the issue). Carve-out
-    // inventory category (e), SCROLL-CORRECTION RE-ENTRANCY.
-    final bool correctionsAllowed =
-        !controller.hasActiveFlipSlides && !_composer.hasGhosts;
-    final bool wantsCorrection =
-        correctionsAllowed &&
-        aboveAnchorDelta.abs() > _kScrollCorrectionEpsilon;
-    if (wantsCorrection && _correctionsThisFrame >= _kMaxCorrectionsPerFrame) {
-      // Budget spent for this frame. Consume the rest next frame instead
-      // of dropping it, then fall through and finish the layout.
-      _scheduleCorrectionFollowUp();
-    } else if (wantsCorrection) {
+    // measurement sources. Never refused here: both recorded their
+    // above-anchor residual only under `canCorrectScroll`, and a layout
+    // that could not correct held it back instead.
+    final bool heldBackForBudget = measurementHeldBack && correctionsAllowed;
+    if (aboveAnchorDelta.abs() > _kScrollCorrectionEpsilon) {
+      assert(canCorrectScroll);
       _correctionsThisFrame++;
       // Replicate the settled checkpoint so the same-frame re-run starts
       // consistent: without these, the re-run would force a redundant
@@ -3436,6 +3580,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       geometry = SliverGeometry(scrollOffsetCorrection: aboveAnchorDelta);
       childManager?.didFinishLayout();
       return;
+    }
+    if (heldBackForBudget) {
+      // A measurement held back for a running slide waits instead for
+      // the layout the slide's settle runs.
+      _scheduleCorrectionFollowUp();
     }
 
     // Rows are contiguous by construction: every Pass 1 branch writes
@@ -3690,7 +3839,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       }
     }
 
-    _correctionsThisFrame = 0;
+    if (!heldBackForBudget) {
+      _correctionsThisFrame = 0;
+    }
     _lastVisibleNodeCount = visibleNodes.length;
     _lastTotalScrollExtent = totalScrollExtent;
     _animationsWereActive = hasAnimations;
