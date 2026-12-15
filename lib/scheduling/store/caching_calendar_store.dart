@@ -3746,17 +3746,19 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// the span after it and whether it stamps. Its id blocks are the blocks
   /// pending for it at its order that hold an open day at its order of
   /// [span] or of its occurrence of [key]'s date, every block pending for
-  /// it where that lookup throws, taken in ascending order. Each block's
-  /// expansion over its runs at the value's order ([_expansionOf]) makes
-  /// the span its occurrence of the id where that has a part on a read day
-  /// at its order outside its own days, its failed runs and the runs
-  /// thrown in the blocks taken so far; and otherwise drops a span with an
-  /// open day in the block, unless the span lies on a run that threw there
-  /// and on an open day of another block outside those failed runs, which
-  /// decides it: taken next where pending for the value, and leaving the
-  /// span otherwise. Where no block made or dropped the span, one replayed
-  /// by an earlier value with an open day in a block the value had worked
-  /// out is dropped, as that derivation would have.
+  /// it where that lookup throws, taken in the order [_pendingBlocksOf]
+  /// gives them: ascending, or [_OldClock.pending]'s for a value a zone
+  /// change carried. Each block's expansion over its runs at the value's
+  /// order ([_expansionOf]) makes the span its occurrence of the id where
+  /// that has a part on a read day at its order outside its own days, its
+  /// failed runs and the runs thrown in the blocks taken so far; and
+  /// otherwise drops a span with an open day in the block, unless the span
+  /// lies on a run that threw there and on an open day of another block
+  /// outside those failed runs, which decides it: taken next where pending
+  /// for the value, and leaving the span otherwise. Where no block made or
+  /// dropped the span, one replayed by an earlier value with an open day in
+  /// a block the value had worked out is dropped, as that derivation would
+  /// have.
   ({_Span? span, bool stamps}) _replayValue(
     _OwedValue<T> value,
     CalendarOccurrenceKey key,
