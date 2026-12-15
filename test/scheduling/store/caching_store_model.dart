@@ -1044,8 +1044,16 @@ class FuzzOptions {
     this.series = false,
     this.opaqueSeries = false,
     this.skipSnaps = false,
+    this.farBlock = false,
   }) : assert(!series || zonedSource, "A series source is zoned"),
-       assert(!opaqueSeries || series, "Opaque series are a source's series");
+       assert(!opaqueSeries || series, "Opaque series are a source's series"),
+       assert(!farBlock || series, "A far block holds a source's series");
+
+  /// Whether the run first reads, through one prefetch answered before its
+  /// first step, seven days past every block of 32 days holding a day its
+  /// calls and checks name, which none of them names again, so a value a
+  /// series read owes stays pending there.
+  final bool farBlock;
 
   /// Whether the series source answers, on half its series reads, each
   /// series as a new value of an [OpaqueRule], which equals no value
@@ -1328,6 +1336,12 @@ class FuzzRun {
       "zoneChanges $zoneChanges streamMode $streamMode"
       "${options.zonedSource ? " zoned source" : ""}",
     );
+    if (options.farBlock) {
+      _call("prefetch(${u0 + 64}..${u0 + 70})", () {
+        store.prefetch(date(u0 + 64), date(u0 + 70));
+      });
+      _settleAll();
+    }
     for (step = 0; step < options.steps; step++) {
       _randomStep();
       if (problems.length > 20) {

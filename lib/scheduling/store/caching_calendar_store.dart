@@ -34,7 +34,7 @@ void noteUnansweredRecordExamine() {
 }
 
 /// The blocks a caching store has derived a series' owed value over, one
-/// per generation, in a debug build. Tests read differences.
+/// per value, in a debug build. Tests read differences.
 int debugSeriesDerivationCount = 0;
 
 /// Adds one to [debugSeriesDerivationCount] in a debug build.
@@ -184,10 +184,10 @@ typedef _DerivationError = ({
   bool comparing,
 });
 
-/// The last generation's expansion of an owed series over a run of the
-/// days a read opens holding its first or last day, from the run's first
-/// day to [last]: what it [made], or its [failure], kept unreported for
-/// the test of the records the read leaves unanswered
+/// The value a series owes, expanded over a run of the days a read opens
+/// holding its first or last day, from the run's first day to [last]: what
+/// it [made], or its [failure], kept unreported for the test of the
+/// records the read leaves unanswered
 /// ([CachingCalendarStore._deriveOpenedEdges]).
 typedef _EdgeExpansion<T> = ({
   int last,
@@ -357,8 +357,8 @@ final class _OwedValue<T> {
   final int first;
   final int last;
 
-  /// The generation's number, counted up by each generation the store
-  /// adds ([CachingCalendarStore._owedCount]).
+  /// The value's number, counted up by each value the store owes
+  /// ([CachingCalendarStore._owedCount]).
   final int number;
 
   /// The tick reserved at the owing read's apply, at which the read days
@@ -378,17 +378,17 @@ final class _OwedValue<T> {
   /// which no derivation expands again.
   final List<({int first, int last})> failed;
 
-  /// The ids no derivation of the generation resolves: the owing read's
+  /// The ids no derivation of the value resolves: the owing read's
   /// own occurrences of the series, and those a stamp later than [at]
   /// held at its apply.
   final Set<String> kept;
 
-  /// The blocks derived for the generation: those a derivation of it
+  /// The blocks derived for the value: those a derivation of it
   /// reached, and the blocks of the owing read's days holding no open day
   /// outside them.
   final Set<int> derived = <int>{};
 
-  /// The blocks still to derive for the generation.
+  /// The blocks still to derive for the value.
   int pending = 0;
 
   /// What the value is among its series' kept values ([_Superseded.values]):
@@ -1000,22 +1000,34 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// equality, shows that value on every day the store has read from the read's
 /// own call on, owing it over the blocks of 32 days outside the read that hold
 /// read days. A read costs the expansion of its own days, and where it opens
-/// days, of the runs it opens holding its first or last day for each value
-/// still owed there; each other block costs, in the first later call that reads
-/// it, the expansion of that block's days for each value owed there where the
-/// call reads the block's days, [visitBooked], a conflict report, a slot search
-/// and a series write's check included, and of the one series it names where
-/// the call reads one occurrence, [storedEntry] and the options queries
-/// included. A series put, a drop, a write's answer or a contested series
+/// days, of the runs it opens holding its first or last day for the value each
+/// series owes there, whatever reads and writes are in flight, beside what its
+/// answer's comparisons with replaced values cost; each other block costs, in
+/// the first later call that reads it, the expansion of that block's days for
+/// the value each series owes there where the call reads the block's days,
+/// [visitBooked], a conflict report, a slot search and a series write's check
+/// included, and of the one series it names where the call reads one
+/// occurrence, [storedEntry] and the options queries included. A value a later
+/// read replaces puts no occurrence on a day after the replacement. A read or
+/// write sent before the replacement still finds, for each id it answers or
+/// writes that the store does not hold, what the replaced values set on it, at
+/// one occurrence lookup per replaced value and the expansion of each block of
+/// 32 days that holds the id and that value had not worked out, or of every
+/// block it had not worked out where that lookup throws, each block expanded
+/// once per value. A series put, a drop, a write's answer or a contested series
 /// expands the series it names over the blocks not yet worked out for it, and a
 /// zone change every owed series. A throw of such an expansion is reported
 /// through [FlutterError.reportError] within the call that works out the block,
 /// once per block, and the days it leaves without the series' occurrences are
 /// taken as changed, and so read again, from a call of the store's own right
-/// after that call; the store reports none over a block no call worked out
-/// before a later read replaced the value, while no read or write sent before
-/// that later read is in flight. Beyond what such a call works out, reports and
-/// takes as changed, a call that reads what the store holds changes nothing. A
+/// after that call; a value a later read replaces reports none, and leaves no
+/// day taken as changed, over the blocks no call worked out before the
+/// replacement, whether or not a call sent before the replacement is in flight.
+/// A zone change with a read or write in flight works out every owed value over
+/// the days it is owed on, and, with a write in flight, expands each value a
+/// later read replaced over every block of 32 days it had not worked out.
+/// Beyond what such a call works out, reports and takes as changed, a call that
+/// reads what the store holds changes nothing. A
 /// zone change keeps the records and reads their occurrences again with the
 /// days.
 ///
@@ -1378,9 +1390,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   int _owedCount = 0;
 
   /// By block of 32 days (`day >> 5`), for each block holding an open day,
-  /// the number of the generation through which the block has derived
-  /// every generation: [_owedCount] when its first day opens and again
-  /// once [_deriveBlock] derives it. A block is pending for a generation
+  /// the number of the owed value through which the block has derived
+  /// every owed value: [_owedCount] when its first day opens and again
+  /// once [_deriveBlock] derives it. A block is pending for an owed value
   /// numbered above its mark that has not derived it ([_isPending]).
   final Map<int, int> _blockMarks = <int, int>{};
 
@@ -1396,8 +1408,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   int _dayOrder = 0;
 
   /// The times [_pruneEntryTimes] has cleared [_entryTimes], so a stamp a
-  /// generation's owing read set still stands while the count is the one
-  /// the generation took ([_OwedValue.prunes]).
+  /// value's owing read set still stands while the count is the one the
+  /// value took ([_OwedValue.prunes]).
   int _entryTimePrunes = 0;
 
   /// The days each read filled while a read sent before it was in flight,
@@ -1415,10 +1427,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   bool _derivedMarksScheduled = false;
 
   /// The ids [_stored] has settled while [_owed] is not empty since a
-  /// generation was last added, so a later lookup of one costs one set
-  /// lookup before the index's. It holds each id once, so no more ids than
-  /// the store was asked for or answered over that time, and empties when
-  /// a generation is added, when nothing is owed and at a zone change.
+  /// value was last owed, so a later lookup of one costs one set lookup
+  /// before the index's. It holds each id once, so no more ids than the
+  /// store was asked for or answered over that time, and empties when a
+  /// value is owed, when nothing is owed and at a zone change.
   final Set<String> _settled = <String>{};
 
   /// The series under a write of a series, a series write or a write of one
@@ -3935,7 +3947,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// on entry, noting each series it tests in
   /// [debugSeriesBlockExamineCount]. Once its derivations are done it
   /// reports the throws they met, then runs again while a read re-entering
-  /// the store from a report has added a generation above the mark it
+  /// the store from a report has left a value owed above the mark it
   /// raised.
   void _deriveBlock(int block) {
     while (true) {
@@ -3976,8 +3988,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// owed: it walks the span's blocks, or where the span holds more blocks
   /// than are marked, the marked blocks within it, collected first, since
   /// a derivation's report may re-enter the store and open days. It walks
-  /// again while a read re-entering the store from a report has added a
-  /// generation, which may be pending at a block it has passed.
+  /// again while a read re-entering the store from a report has left a
+  /// value owed, which may be pending at a block it has passed.
   void _deriveDays(int first, int last) {
     if (_owed.isEmpty) {
       return;
@@ -4004,7 +4016,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Derives [block] ([_deriveBlock]) where its mark is below
-  /// [_owedCount], a generation being pending there.
+  /// [_owedCount], an owed value being pending there.
   void _deriveMarkedBlock(int block) {
     noteSeriesBlockExamine();
     final mark = _blockMarks[block];
@@ -7325,13 +7337,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _deriveSeries(id);
       }
     }
-    if (_writesSentAt.isNotEmpty ||
-        _creating > 0 ||
-        _seriesLocks.values.any((lock) {
-          return lock.sentAt != null;
-        })) {
-      _materializeSuperseded();
-    }
     final old = zone;
     final opened = <int>{};
     final spans = <({int first, int last})>[];
@@ -7378,6 +7383,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       return zonedEntryOf(entry, next);
     }, days: opened);
     final others = _rereadSpans(spans);
+    // The commit clears the replaced values, so their replays go into the
+    // stamps first for a write or a create in flight across it. A refile
+    // that throws leaves them kept for its comparisons, and so comes first.
+    if (_writesSentAt.isNotEmpty ||
+        _creating > 0 ||
+        _seriesLocks.values.any((lock) {
+          return lock.sentAt != null;
+        })) {
+      _materializeSuperseded();
+    }
     return () {
       _batch(() {
         final waiters = <Completer<void>>[];

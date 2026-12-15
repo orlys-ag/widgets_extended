@@ -1656,8 +1656,12 @@ void main() {
       expect(rise, greaterThan(0));
     });
 
-    test("(f) a throwing block", () async {
-      final (:one, :held) = await heldRead();
+    /// (f)'s reads: `d` titled "V" on [ThrowsPastRule] of 2026-12-08 from
+    /// 2026-12-01, owed over block 649, then `d` titled "B" cancelling
+    /// 2026-12-08, read in block 648, which replaces it.
+    Future<void> replaceThrowing(
+      ({HeldZonedSeriesSource source, CachingCalendarStore<String> store}) one,
+    ) async {
       await readOf(
         one,
         date(2026, 11, 30),
@@ -1678,7 +1682,14 @@ void main() {
           d(title: "B", cancelled: <DateTime>[date(2026, 12, 8)]),
         ],
       );
+    }
+
+    test("(f) a throwing block", () async {
+      final errors = recordReportedErrors();
+      final (:one, :held) = await heldRead();
+      await replaceThrowing(one);
       final replays = debugSupersededReplayCount;
+      final reported = errors.length;
       held.answer(entries: <CalendarEntry<String>>[plain]);
       await settle();
       expect(one.store.storedEntry("d@2026-12-08"), plain);
@@ -1688,6 +1699,8 @@ void main() {
         "d@2026-12-08",
       ]);
       expect(debugSupersededReplayCount, greaterThan(replays));
+      expect(errors, hasLength(reported));
+      expect(one.store.isStale(date(2026, 12, 10)), isFalse);
     });
 
     test("(g) the ascending order", () async {
@@ -1725,6 +1738,29 @@ void main() {
       expect(idsOn(one.store, date(2026, 12, 12)), isEmpty);
       expect(idsOn(one.store, date(2027, 3, 1)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
+      expect(errors, hasLength(reported));
+    });
+
+    test("(h) a throwing materialization", () async {
+      final errors = recordReportedErrors();
+      final one = byHand();
+      await readOf(
+        one,
+        date(2026, 12, 7),
+        date(2026, 12, 13),
+        series: <CalendarSeries<String>>[week1],
+      );
+      one.source.holdsWrites = true;
+      final create = one.store.create(
+        timedEntry(null, ny(2027, 3, 1, 10), ny(2027, 3, 1, 11)),
+      );
+      unawaited(create.then((_) {}, onError: (Object error) {}));
+      await settle();
+      expect(one.source.heldWrites, hasLength(1));
+      await replaceThrowing(one);
+      final reported = errors.length;
+      zoneOffline(one, losAngeles);
+      await settle();
       expect(errors, hasLength(reported));
     });
   });
