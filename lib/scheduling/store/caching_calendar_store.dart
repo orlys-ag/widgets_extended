@@ -202,11 +202,20 @@ typedef _Mark = ({Object error, int order});
 
 /// A read day.
 class _Day {
-  _Day(this.shownAt, this.filledAt);
+  _Day(this.shownAt, this.filledAt, {this.readOrder = 0, this.openedOrder = 0});
 
   /// The count of [CachingCalendarStore.show] calls made when the day was
   /// first read.
   final int shownAt;
+
+  /// The [CachingCalendarStore._dayOrder] of the read that first filled the
+  /// day; 0 for a day a zone change re-keyed.
+  final int readOrder;
+
+  /// The [CachingCalendarStore._dayOrder] of the read that opened the day;
+  /// 0 where the day was open before that read filled it, as a day a zone
+  /// change left open is, and for a day a zone change re-keyed.
+  final int openedOrder;
 
   /// The store's clock when the read that last filled the day was sent.
   int filledAt;
@@ -1280,6 +1289,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// once [_deriveBlock] derives it. A block is pending for a generation
   /// numbered above its mark that has not derived it ([_isPending]).
   final Map<int, int> _blockMarks = <int, int>{};
+
+  /// By block of 32 days, the mark [_blockMarks] gave the block when its
+  /// first day opened, which no derivation raises: a block is pending for
+  /// a value no derivation works out any more where this mark is below the
+  /// value's number and the value had not derived it.
+  final Map<int, int> _blockFirstMarks = <int, int>{};
+
+  /// The applies of reads since the last zone change, counted up at the
+  /// start of each ([_applyRead]), which orders the days the reads open
+  /// and fill ([_Day.openedOrder], [_Day.readOrder]).
+  int _dayOrder = 0;
 
   /// The times [_pruneEntryTimes] has cleared [_entryTimes], so a stamp a
   /// generation's owing read set still stands while the count is the one
@@ -2626,16 +2646,23 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     _SeriesAnswer<T>? seriesAnswer,
   }) {
     final at = read.sentAt;
+    final order = ++_dayOrder;
     final opened = <int>[
       for (var day = read.first; day <= read.last; day++)
         if (!_days.containsKey(day)) day,
     ];
+    final wasOpen = <int>{
+      for (final day in opened)
+        if (_index.isOpen(day)) day,
+    };
     _index.open(opened);
     if (_source.readsSeries) {
       for (final day in opened) {
-        _blockMarks.putIfAbsent(day >> 5, () {
-          return _owedCount;
-        });
+        final block = day >> 5;
+        if (!_blockMarks.containsKey(block)) {
+          _blockMarks[block] = _owedCount;
+          _blockFirstMarks[block] = _owedCount;
+        }
       }
     }
     final edges = opened.isEmpty || _owed.isEmpty
@@ -2646,7 +2673,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     for (var day = read.first; day <= read.last; day++) {
       final record = _days[day];
       if (record == null) {
-        _days[day] = _Day(_showCount, at);
+        _days[day] = _Day(
+          _showCount,
+          at,
+          readOrder: order,
+          openedOrder: wasOpen.contains(day) ? 0 : order,
+        );
         _failedDays.remove(day);
         filled.add(day);
       } else if (record.filledAt < at) {
@@ -6908,9 +6940,12 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _laterFills.clear();
         _derivedMarks.clear();
         _blockMarks.clear();
+        _blockFirstMarks.clear();
+        _dayOrder = 0;
         if (_source.readsSeries) {
           for (final day in index.openDays) {
             _blockMarks[day >> 5] = _owedCount;
+            _blockFirstMarks[day >> 5] = _owedCount;
           }
         }
         _days.clear();
