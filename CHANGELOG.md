@@ -1308,6 +1308,29 @@ layout builds. Layout leaves those rows unbuilt on purpose while they sit on
 screen at small extents, so that an expand does not mount its whole subtree in
 one frame; the check now covers only the rows layout promises to build on
 screen.
+- Fix: rows shorter than the height the tree assumes for a row it has not
+measured (`TreeController.defaultExtent`, 48 px) left part of the viewport
+blank: the first layout of a tree of such rows, or a jump into rows not yet
+measured, built only the rows that 48 px guesses filled, and the rest of the
+viewport stayed empty until something else asked for a layout. A layout now
+builds the rows its measurements bring on screen.
+- Fix: a row that is not animating, below rows whose extents animate, stayed
+unbuilt and blank while on screen when a scroll during the animation brought
+it into view for the first time, as an animated `animateScrollToKey` through
+an expanding ancestor does. Such a row is now built wherever the viewport
+shows it; growing rows still mount within the expand's budget.
+- Fix: when rows above the top of the viewport measured at a height other
+than their estimate, the scroll correction that keeps the top row in place
+was lost if the frame had already made its two corrections, or if a slide
+animation was running, so the content stayed shifted for good. Such a
+measurement now waits for a layout that can make its correction, and the top
+row keeps its place throughout. A jump to `TreeController.scrollOffsetOf`
+in between lands where it should. In the calendar, opening Agenda lost such
+a correction of a few pixels, leaving the list that far from the row it had
+jumped to, and the day list could leave blank rows at its bottom.
+- Fix: in debug builds the check that reports a row painted on screen with
+no render box ran only while a slide animation ran; it now runs on every
+frame, sparing only rows whose extents animate.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

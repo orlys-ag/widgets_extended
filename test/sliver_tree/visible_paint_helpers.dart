@@ -37,10 +37,10 @@ class _ClipRecorder extends PaintingContext {
   }
 }
 
-/// The part of [row], a child of [sliver], that [sliver] paints inside the
-/// viewport, in sliver paint space, or null when none of it is. When the
-/// row is painted more than once, the largest visible part.
-Rect? visiblePaintedRect(RenderSliver sliver, RenderBox row) {
+/// Every child [sliver] paints with the part of it inside the viewport, in
+/// sliver paint space and paint order, leaving out the children painted
+/// wholly outside it.
+List<({RenderObject child, Rect visible})> _visiblePaints(RenderSliver sliver) {
   final viewport =
       Offset.zero &
       Size(
@@ -49,18 +49,55 @@ Rect? visiblePaintedRect(RenderSliver sliver, RenderBox row) {
       );
   final recorder = _ClipRecorder(ContainerLayer(), viewport);
   sliver.paint(recorder, Offset.zero);
-  Rect? best;
+  final visiblePaints = <({RenderObject child, Rect visible})>[];
   for (final painted in recorder.painted) {
-    if (!identical(painted.child, row)) {
-      continue;
-    }
     final visible = painted.rect.intersect(painted.clip).intersect(viewport);
     if (visible.width <= 0 || visible.height <= 0) {
       continue;
     }
-    if (best == null || visible.height > best.height) {
-      best = visible;
+    visiblePaints.add((child: painted.child, visible: visible));
+  }
+  return visiblePaints;
+}
+
+/// The part of [row], a child of [sliver], that [sliver] paints inside the
+/// viewport, in sliver paint space, or null when none of it is. When the
+/// row is painted more than once, the largest visible part.
+Rect? visiblePaintedRect(RenderSliver sliver, RenderBox row) {
+  Rect? best;
+  for (final paint in _visiblePaints(sliver)) {
+    if (!identical(paint.child, row)) {
+      continue;
+    }
+    if (best == null || paint.visible.height > best.height) {
+      best = paint.visible;
     }
   }
   return best;
+}
+
+/// The vertical bands of [sliver]'s paint region, `[0, paintExtent)` in
+/// sliver paint space, that no painted child covers, as `(top, bottom)`
+/// pairs in ascending order. Empty when the painted children cover the
+/// whole region.
+List<(double, double)> unpaintedBands(RenderSliver sliver) {
+  final visible = [for (final paint in _visiblePaints(sliver)) paint.visible]
+    ..sort((a, b) {
+      return a.top.compareTo(b.top);
+    });
+  final end = sliver.geometry!.paintExtent;
+  final bands = <(double, double)>[];
+  var covered = 0.0;
+  for (final rect in visible) {
+    if (rect.top > covered) {
+      bands.add((covered, rect.top));
+    }
+    if (rect.bottom > covered) {
+      covered = rect.bottom;
+    }
+  }
+  if (covered < end) {
+    bands.add((covered, end));
+  }
+  return bands;
 }
