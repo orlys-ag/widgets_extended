@@ -85,7 +85,7 @@ class _ExitGhost<TKey> {
 /// `TreeReorderController` binds to for drag-and-drop (row hit-testing,
 /// eviction pinning, FLIP baseline staging, coordinate conversion).
 class RenderSliverTree<TKey, TData> extends RenderSliver
-    implements ReorderRenderPort<TKey>, TreeRenderHost {
+    implements ReorderRenderPort<TKey>, TreeRenderHost<TKey> {
   /// Creates a render sliver tree.
   RenderSliverTree({
     required TreeController<TKey, TData> controller,
@@ -144,6 +144,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // otherwise feed garbage entries to the new controller's layout.
     _phantomExitGhosts = null;
     _phantomClipAnchors = null;
+    _clipAnchorsMigratedThisLayout = null;
     _composer.rebindController(value);
     _sticky.controller = value;
     _admission.controller = value;
@@ -751,6 +752,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// their clip inside [_phantomExitGhosts]' consolidated records.
   Map<TKey, TKey>? _phantomClipAnchors;
 
+  /// Keys whose EXIT clip Step 0a ([_pruneSettledPhantomExitGhosts])
+  /// moved into [_phantomClipAnchors] during the current layout. A
+  /// re-promoted ADJACENT ghost has no slide of its own until this
+  /// layout's consume composes one from where the ghost was painted, so
+  /// the consume's own-slide clip prune must not judge these keys by their
+  /// delta before that install. Step 0a resets the set at the start of
+  /// every layout.
+  Set<TKey>? _clipAnchorsMigratedThisLayout;
+
   /// Consolidated exit-ghost state: one [_ExitGhost] record per hidden
   /// ghost row, so the anchor, direction flag, edge and clip flag can
   /// never fall out of lockstep, and the `edge != null` XOR `clipped`
@@ -1009,16 +1019,20 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // (currentDelta == 0 AND currentDeltaX == 0). New phantom processing
     // below will overwrite any entry whose key is touched this cycle.
     //
-    // Only ENTRY-phantom entries live here: exit ghosts carry their clip
-    // inside their consolidated [_ExitGhost] record, whose lifecycle
-    // Step 0a owns under the dual settle criterion. That makes the
-    // adjacent-ghost hazard, own-slide pruning stripping a
-    // still-absorbing ghost's EXIT clip, structurally impossible. The
-    // own-slide
-    // criterion below is correct for entry phantoms.
+    // Exit ghosts carry their clip inside their consolidated [_ExitGhost]
+    // record, whose lifecycle Step 0a owns under the dual settle
+    // criterion ([_exitGhostIsLive]), so the own-slide criterion below
+    // never sees a ghost still being absorbed. The one exception is a
+    // ghost Step 0a re-promoted in this layout: its clip moved here, and
+    // an ADJACENT ghost has no slide of its own until this consume
+    // composes one, so this layout's migrated keys are kept.
+    final migrated = _clipAnchorsMigratedThisLayout;
     _phantomClipAnchors?.removeWhere((key, _) {
       final nid = _controller.nidOf(key);
       if (nid < 0) return true; // key gone entirely
+      if (migrated != null && migrated.contains(key)) {
+        return false;
+      }
       return _controller.getSlideDeltaNid(nid) == 0.0 &&
           _controller.getSlideDeltaXNid(nid) == 0.0;
     });
@@ -1944,8 +1958,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///
   /// Scoped to frames with slide activity: a row can legitimately be
   /// unbuilt and on-screen for one frame during structural churn, before
-  /// the layout that admits it, and only a composed offset can put a row
-  /// in view from a structural position layout never admitted.
+  /// the layout that admits it. Scoped as well to the rows admission
+  /// promises to build on screen ([LayoutAdmissionPolicy.paintFloorCovers]):
+  /// a row whose extent animates is left to the budget views, so the
+  /// entering rows of a large expand stay unbuilt while they sit on screen
+  /// at small extents, by design rather than as a hole.
   bool _debugAssertUnbuiltRowIsOffScreen({
     required int i,
     required int nid,
@@ -1955,6 +1972,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       return true;
     }
     if (controller.isPendingDeletion(nodeId)) {
+      return true;
+    }
+    if (!_admission.paintFloorCovers(nid)) {
       return true;
     }
     final painted =
@@ -2437,6 +2457,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // alongside it.
     _phantomExitGhosts = null;
     _phantomClipAnchors = null;
+    _clipAnchorsMigratedThisLayout = null;
     // Out-of-layout scratch can hold extents against the now-stale
     // controller state; drop it so re-attach materializes fresh.
     _findFirstScratchCumulative = null;
@@ -2719,6 +2740,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       _composer.reset();
       _phantomExitGhosts = null;
       _phantomClipAnchors = null;
+      _clipAnchorsMigratedThisLayout = null;
       _lastObservedScrollOffset = double.nan;
       _structureChanged = true;
       _lastVisibleNodeCount = 0;
@@ -4055,39 +4077,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         final ghostSlideX = hasXSlides
             ? controller.getSlideDeltaXNid(ghostNid)
             : 0.0;
-        // An ADJACENT exit-ghost has ZERO own-slide (its baseline already
-        // equals the settled destination-header position) yet is NOT done:
-        // it must keep painting (stationary, getting progressively occluded)
-        // while its anchor, the destination header, slides UP to absorb it.
-        // So "settled" requires BOTH the ghost AND its anchor to be at rest.
-        // (Edge ghosts: their off-screen anchor carries slide 0, so the
-        // anchor term drops out and this reduces to the ghost's own delta.)
-        //
-        // "At rest" is FLIP-ONLY ([TreeController.getFlipSlideDeltaNid]),
-        // never the COMPOSED delta that feeds `paintedY` below. An exit
-        // ghost is an artifact of a FLIP slide exactly as an edge ghost is,
-        // and a make-room preview offset is HELD rather than decaying
-        // (`_reorder_preview_engine.dart`), so a composed read here
-        // never goes idle for the length of a drag: the ghost would keep
-        // painting, keep its unconditional [isNodeRetained] pin, and keep
-        // `findRowAtPaintedY` on its O(N) full scan. This gate and Step
-        // 0a's prune criterion ([_pruneSettledPhantomExitGhosts]) are a
-        // PAIR and MUST read the SAME delta: one decides whether a row
-        // stays a ghost, the other whether it paints as one. The
-        // edge-ghost side does the same thing, at the per-entry gate in
-        // the edge-ghost pass against `_ghost_registry.dart`'s
-        // `pruneSettled`.
-        //
-        // The X read needs no FLIP-only form: previews are Y offsets, so
-        // [TreeController.getSlideDeltaXNid] is already FLIP-only, the
-        // same argument `_ghost_registry.dart` makes for its own X read.
-        final ghostFlip = controller.getFlipSlideDeltaNid(ghostNid);
-        final anchorNidForGate = controller.nidOf(anchorKey);
-        final anchorFlip = anchorNidForGate >= 0
-            ? controller.getFlipSlideDeltaNid(anchorNidForGate)
-            : 0.0;
-        if (ghostFlip == 0.0 && ghostSlideX == 0.0 && anchorFlip == 0.0) {
-          // Settled: Step 0a reaps on next layout.
+        // Settled by the one exit-ghost criterion: Step 0a reaps on next
+        // layout.
+        if (!_exitGhostIsLive(
+          ghostNid: ghostNid,
+          anchorKey: anchorKey,
+          ghostDeltaX: ghostSlideX,
+        )) {
           continue;
         }
         final ghostChild = getChildForNode(ghostKey);
@@ -4464,6 +4460,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// entries can't accumulate while other slides are still in flight.
   /// Paint passes can iterate the map read-only after this runs.
   void _pruneSettledPhantomExitGhosts() {
+    _clipAnchorsMigratedThisLayout = null;
     final ghosts = _phantomExitGhosts;
     if (ghosts == null || ghosts.isEmpty) return;
     ghosts.removeWhere((ghostKey, ghost) {
@@ -4484,37 +4481,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       if (controller.isVisible(ghostKey)) {
         if (ghost.clipped) {
           (_phantomClipAnchors ??= <TKey, TKey>{})[ghostKey] = ghost.anchor;
+          (_clipAnchorsMigratedThisLayout ??= <TKey>{}).add(ghostKey);
         }
         return true;
       }
-      final dy = controller.getFlipSlideDeltaNid(nid);
-      final dx = controller.getSlideDeltaXNid(nid);
-      // Keep an ADJACENT (zero own-slide) exit-ghost alive while its anchor,
-      // the destination header, is still sliding up to absorb it. Reaping on
-      // the ghost's own delta alone would drop it on the first layout (its
-      // delta is 0 from the start), which is the vanish. "Settled" = ghost AND
-      // anchor
-      // both at rest. Edge ghosts: off-screen anchor slide is 0, so the
-      // anchor term drops out and this reduces to the ghost's own delta.
-      //
-      // Both delta reads are FLIP-ONLY
-      // ([TreeController.getFlipSlideDeltaNid]), matching Pass A.5's
-      // per-ghost gate symbol for symbol, because the two are a PAIR: one
-      // decides whether a row stays a ghost, the other whether it paints
-      // as one, and splitting them makes the row vanish for a frame (a
-      // preview cancels a live FLIP delta) or paint at a displaced band
-      // after retiring. A preview offset is HELD, never decaying
-      // (`_reorder_preview_engine.dart`), so the COMPOSED read this
-      // replaces kept every exit ghost alive for the whole of a drag,
-      // pinned its render box through [isNodeRetained], and forced
-      // `findRowAtPaintedY` onto its O(N) full scan. `dx` needs no
-      // FLIP-only form: previews are Y offsets, so
-      // [TreeController.getSlideDeltaXNid] is already FLIP-only.
-      final anchorNid = controller.nidOf(ghost.anchor);
-      final anchorDy = anchorNid >= 0
-          ? controller.getFlipSlideDeltaNid(anchorNid)
-          : 0.0;
-      return dy == 0.0 && dx == 0.0 && anchorDy == 0.0;
+      return !_exitGhostIsLive(
+        ghostNid: nid,
+        anchorKey: ghost.anchor,
+        ghostDeltaX: controller.getSlideDeltaXNid(nid),
+      );
     });
     if (ghosts.isEmpty) {
       _phantomExitGhosts = null;
@@ -4522,6 +4497,60 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     if (_phantomClipAnchors != null && _phantomClipAnchors!.isEmpty) {
       _phantomClipAnchors = null;
     }
+  }
+
+  /// Whether the exit ghost of [ghostNid], anchored on [anchorKey], is
+  /// still live: the ghost has a FLIP Y delta or an X delta
+  /// ([ghostDeltaX]), or its anchor has a FLIP Y delta. An ADJACENT ghost
+  /// has no delta of its own from the start and stays live while its
+  /// anchor, the destination header, slides up to absorb it; reaping it on
+  /// its own delta would drop it on the first layout. An edge ghost's
+  /// off-screen anchor has no delta, so the anchor term drops out.
+  ///
+  /// The one criterion of the exit-ghost lifecycle. Step 0a's prune
+  /// ([_pruneSettledPhantomExitGhosts]), Pass A.5's per-ghost paint gate,
+  /// [applyPaintTransform]'s exit-ghost branch and [paintsExitGhost] all
+  /// read it, so whether a row stays a ghost, paints as one, reports its
+  /// transform as one and counts as painted for the controller cannot
+  /// disagree: a split makes a row vanish for a frame or paint at a
+  /// displaced band.
+  ///
+  /// The Y reads are FLIP-only ([TreeController.getFlipSlideDeltaNid]): a
+  /// make-room preview offset is HELD rather than decaying
+  /// (`_reorder_preview_engine.dart`), so a composed read would keep every
+  /// exit ghost live for a whole drag, pinning its render box through
+  /// [isNodeRetained] and keeping `findRowAtPaintedY` on its O(N) full
+  /// scan. X needs no FLIP-only form: previews are Y offsets, so
+  /// [TreeController.getSlideDeltaXNid] is already FLIP-only.
+  bool _exitGhostIsLive({
+    required int ghostNid,
+    required TKey anchorKey,
+    required double ghostDeltaX,
+  }) {
+    if (controller.getFlipSlideDeltaNid(ghostNid) != 0.0 ||
+        ghostDeltaX != 0.0) {
+      return true;
+    }
+    final anchorNid = controller.nidOf(anchorKey);
+    return anchorNid >= 0 &&
+        controller.getFlipSlideDeltaNid(anchorNid) != 0.0;
+  }
+
+  /// [TreeRenderHost] query: whether this sliver paints [key] as an exit
+  /// ghost, by the criterion its paint pass applies ([_exitGhostIsLive]).
+  @override
+  bool paintsExitGhost(TKey key) {
+    final ghost = _phantomExitGhosts?[key];
+    if (ghost == null) {
+      return false;
+    }
+    final nid = controller.nidOf(key);
+    return nid >= 0 &&
+        _exitGhostIsLive(
+          ghostNid: nid,
+          anchorKey: ghost.anchor,
+          ghostDeltaX: controller.getSlideDeltaXNid(nid),
+        );
   }
 
   /// The direction-aware EXIT convergence "tuck" (a non-negative scalar
@@ -5069,10 +5098,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // Exit-ghost rows (the anchor-based `_phantomExitGhosts` model) paint
     // in Pass A.5 at the shared base plus the ghost's own composed delta,
     // never at `parentData.layoutOffset`. Mirror that here, gated on the
-    // SAME FLIP-only liveness question the Pass A.5 gate and Step 0a's
-    // prune ask (a PAIR: a transform reading a different delta than the
-    // paint it mirrors reports the row at a position nothing paints).
-    // Carve-out inventory category (c), EXIT-ghost LIFECYCLE. No
+    // one exit-ghost criterion the Pass A.5 gate reads
+    // ([_exitGhostIsLive]): a transform gated differently from the paint
+    // it mirrors reports the row at a position nothing paints. No
     // `yAdjust`: Pass A.5 applies none. Fall through when the gate fails
     // or the base is unresolvable, so a settled ghost reports its
     // structural slot, the same fallback rule as the edge-ghost branch
@@ -5081,12 +5109,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         ? null
         : _phantomExitGhosts![typedNodeId];
     if (exitGhost != null && typedNodeId != null && nid >= 0) {
-      final ghostFlip = controller.getFlipSlideDeltaNid(nid);
-      final anchorNidForGate = controller.nidOf(exitGhost.anchor);
-      final anchorFlip = anchorNidForGate >= 0
-          ? controller.getFlipSlideDeltaNid(anchorNidForGate)
-          : 0.0;
-      if (ghostFlip != 0.0 || slideDeltaX != 0.0 || anchorFlip != 0.0) {
+      if (_exitGhostIsLive(
+        ghostNid: nid,
+        anchorKey: exitGhost.anchor,
+        ghostDeltaX: slideDeltaX,
+      )) {
         final ghostBase = _exitGhostPaintedBaseScrollSpace(
           ghostKey: typedNodeId,
           ghost: exitGhost,

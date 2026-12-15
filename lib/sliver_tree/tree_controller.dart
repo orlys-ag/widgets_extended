@@ -40,11 +40,18 @@ part '_tree_controller_helpers.dart';
 /// **Internal contract**: this interface is part of the sliver-render-object
 /// staging protocol. External callers should not implement or depend on it.
 /// One implementer, `RenderSliverTree`, which registers ITSELF so the
-/// registry can also read render-side CONFIG (the sticky depth) without a
-/// second back-channel (M20).
-abstract interface class TreeRenderHost {
+/// registry can also read render-side state without a second back-channel:
+/// the sticky depth, and which hidden rows it still paints as exit ghosts.
+abstract interface class TreeRenderHost<TKey> {
   bool stageSlideBaseline({required Duration duration, required Curve curve});
   int get maxStickyDepth;
+
+  /// Whether the host paints [key] as an exit ghost: a row outside the
+  /// visible order that still slides into, or waits to be absorbed by, the
+  /// collapsed ancestor it moved under. The host owns that state; the
+  /// controller cannot read it from slide deltas, because an ADJACENT
+  /// ghost has none of its own while its anchor slides up to absorb it.
+  bool paintsExitGhost(TKey key);
 }
 
 /// Controller for a [SliverTree] widget.
@@ -651,7 +658,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   final List<TKey> _partitionHiddenScratch = <TKey>[];
 
   // Private field: already invisible across files.
-  final Set<TreeRenderHost> _renderHosts = <TreeRenderHost>{};
+  final Set<TreeRenderHost<TKey>> _renderHosts = <TreeRenderHost<TKey>>{};
 
   /// Phantom-anchor relationships staged by `moveNode(animate: true)` for
   /// keys whose moved subtree was hidden at mutation time (because the old
@@ -686,7 +693,9 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// slides into the new parent's row and disappears behind it.
   ///
   /// Symmetric to [_pendingPhantomAnchors] (the entry case). Drained by
-  /// the render object during baseline consumption.
+  /// the render object during baseline consumption. Until then
+  /// [_isPaintedOutsideOrder] reads its keys as rows still painted, so an
+  /// expand in the same frame continues them instead of entering them.
   Map<TKey, TKey>? _pendingExitPhantomAnchors;
 
   /// Returns and clears the staged exit-phantom relationships. Companion
@@ -716,7 +725,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   ///
   /// **Internal contract**: the staging protocol is sliver-render-object-
   /// specific; external callers will get inconsistent results.
-  void registerRenderHost(TreeRenderHost host) {
+  void registerRenderHost(TreeRenderHost<TKey> host) {
     _renderHosts.add(host);
   }
 
@@ -724,7 +733,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// of a host that was never registered (no-op).
   ///
   /// **Internal contract**: see [registerRenderHost].
-  void unregisterRenderHost(TreeRenderHost host) {
+  void unregisterRenderHost(TreeRenderHost<TKey> host) {
     _renderHosts.remove(host);
   }
 
@@ -782,20 +791,59 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// staging and the removal logic.
   int debugVisibleDescendantsWalkCount = 0;
 
-  /// Whether [key] currently has a live (non-zero) FLIP slide delta, which,
-  /// because exit ghosts slide toward their anchor's SETTLED y, is also true
-  /// for any in-flight exit-ghost (its delta is non-zero for the whole
-  /// traversal). Gates base-change staging so idle expand/collapse stays
-  /// free of staging
-  /// overhead. No need to peek the render layer's `_phantomExitGhosts`: a live
-  /// exit-ghost always carries a non-zero slide delta here.
-  bool _hasLiveSlideOrExitGhost(TKey key) => getSlideDelta(key) != 0.0;
+  /// Whether [key] has a live (non-zero) slide delta or is painted as an
+  /// exit ghost ([_anyHostPaintsExitGhost]). Gates base-change staging so
+  /// idle expand/collapse stays free of staging overhead. The delta alone
+  /// misses an ADJACENT exit ghost, whose own delta is zero while its
+  /// anchor slides up to absorb it, so the host is asked as well.
+  bool _hasLiveSlideOrExitGhost(TKey key) {
+    return getSlideDelta(key) != 0.0 || _anyHostPaintsExitGhost(key);
+  }
+
+  /// Whether an attached render host paints [key] as an exit ghost
+  /// ([TreeRenderHost.paintsExitGhost]). O(hosts), one in practice.
+  bool _anyHostPaintsExitGhost(TKey key) {
+    for (final host in _renderHosts) {
+      if (host.paintsExitGhost(key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The O(1) gate in front of [_isPaintedOutsideOrder]: false when no row
+  /// outside the visible order can be painted, because no animated
+  /// [moveNode] hid a painted row this frame and no slide runs, and an exit
+  /// ghost paints only while it or its anchor has a FLIP slide. A reveal
+  /// reads it once, so an idle reveal does no per-row work.
+  bool get _mayPaintRowsOutsideOrder {
+    return _pendingExitPhantomAnchors != null || hasActiveSlides;
+  }
+
+  /// Whether [key], which is not in the visible order, is painted anyway:
+  /// a row an animated [moveNode] put under a collapsed parent this frame
+  /// while it was painted (the next layout's consume turns it into an exit
+  /// ghost), or an exit ghost a render host still paints
+  /// ([_anyHostPaintsExitGhost]).
+  ///
+  /// A reveal continues such a row instead of entering it: [expand] and
+  /// [expandAll] insert it into the visible order at its full extent, in
+  /// no operation group, bulk group or standalone enter, and the staged
+  /// FLIP baseline slides it from where it was painted, as it slides a row
+  /// moved under an expanded parent. Entering it would clip it to an
+  /// extent growing from zero. Read only behind [_mayPaintRowsOutsideOrder].
+  bool _isPaintedOutsideOrder(TKey key) {
+    return (_pendingExitPhantomAnchors?.containsKey(key) ?? false) ||
+        _anyHostPaintsExitGhost(key);
+  }
 
   /// Stages a slide baseline (first-wins) when a row whose structural
   /// base is about to change currently has a live slide/ghost. Called from
-  /// [expand]/[collapse] BEFORE the structural mutation so the captured
-  /// painted positions are the FLIP "before". The next `performLayout` consume
-  /// composes `newDelta = currentPaintedPosition - newStructuralOffset` through
+  /// [expand]/[collapse], and from [expandAll] for the rows it continues
+  /// (see [_isPaintedOutsideOrder]), BEFORE the structural mutation so the
+  /// captured painted positions are the FLIP "before". The next
+  /// `performLayout` consume composes
+  /// `newDelta = currentPaintedPosition - newStructuralOffset` through
   /// the engine's existing composition path, preserving painted position
   /// across the base change (no teleport, no extra layout pass).
   ///
@@ -813,13 +861,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// `expand_collapse_staging_gate_test.dart`).
   ///
   /// The gate is sound for exit ghosts too: a ghost is a FLIP-engine
-  /// artifact whose delta lives in the slide engine (the ghost registry's
-  /// own prune criterion reads the engine delta, `_ghost_registry.dart`),
-  /// and [hasActiveSlides] is the composed union
-  /// `_slide.hasActive || _preview.hasActive`, a superset of the FLIP
-  /// flag. A false gate therefore implies no engine slide and no held
-  /// preview anywhere, which implies no row could pass the per-row probe
-  /// below.
+  /// artifact, painted only while it or its anchor has an engine delta
+  /// ([TreeRenderHost.paintsExitGhost]), and [hasActiveSlides] is the
+  /// composed union `_slide.hasActive || _preview.hasActive`, a superset
+  /// of the FLIP flag. A false gate therefore implies no engine slide and
+  /// no held preview anywhere, which implies no row could pass the per-row
+  /// probe below.
   void _stageSlideBaselineForBaseChange(Iterable<TKey> Function() rows) {
     if (!hasActiveSlides) {
       return;
@@ -4072,6 +4119,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     }
 
     // Animated expand
+    final mayPaintOutsideOrder = _mayPaintRowsOutsideOrder;
     final existingGroup = _opGroupAt(key);
     if (existingGroup != null) {
       // Path 1: Reversing a collapse: group already exists.
@@ -4129,10 +4177,15 @@ class TreeController<TKey, TData> extends ChangeNotifier {
           );
         } else if (!_order.contains(nodeId)) {
           // New node not yet visible: insert at correct sibling position
-          // and animate. _insertNodeIntoVisibleOrder appends at the end of
-          // the grandparent's subtree, which drops the node past its
-          // following siblings when they are already in the visible order.
+          // and animate it in, unless [_isPaintedOutsideOrder] holds and
+          // the staged FLIP slide carries it instead.
+          // _insertNodeIntoVisibleOrder appends at the end of the
+          // grandparent's subtree, which drops the node past its following
+          // siblings when they are already in the visible order.
           _insertNewNodeAmongSiblings(nodeId);
+          if (mayPaintOutsideOrder && _isPaintedOutsideOrder(nodeId)) {
+            continue;
+          }
           _startStandaloneEnterAnimation(
             nodeId,
             family: TreeAnimationFamily.expandCollapse,
@@ -4189,6 +4242,10 @@ class TreeController<TKey, TData> extends ChangeNotifier {
       final nodesToInsert = <TKey>[];
       for (final nodeId in nodesToShow) {
         if (_isPendingDeletion(nodeId)) continue;
+        nodesToInsert.add(nodeId);
+        if (mayPaintOutsideOrder && _isPaintedOutsideOrder(nodeId)) {
+          continue;
+        }
         final capturedExtent = _captureAndRemoveFromGroups(nodeId);
         final nge = NodeGroupExtent(
           startExtent: capturedExtent ?? 0.0,
@@ -4196,7 +4253,6 @@ class TreeController<TKey, TData> extends ChangeNotifier {
         );
         group.members[nodeId] = nge;
         _setOperationGroup(nodeId, key);
-        nodesToInsert.add(nodeId);
       }
       final insertIndex = parentIndex + 1;
       _order.insertAllKeys(insertIndex, nodesToInsert);
@@ -4214,7 +4270,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
       _spliceIntoVisibleOrderAfter(
         parentIndex,
         nodesToShow,
-        onVisit: (nodeId, _) {
+        onVisit: (nodeId, alreadyVisible) {
+          if (!alreadyVisible &&
+              mayPaintOutsideOrder &&
+              _isPaintedOutsideOrder(nodeId)) {
+            return;
+          }
           final capturedExtent = _captureAndRemoveFromGroups(nodeId);
           group.members[nodeId] = NodeGroupExtent(
             startExtent: capturedExtent ?? 0.0,
@@ -4456,6 +4517,10 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     final nodesToExpand = <TKey>[];
     final nodesToShow = <TKey>[];
     final nodesToReverseExit = <TKey>[];
+    // Revealed rows that [_isPaintedOutsideOrder] continues instead of
+    // entering; null while there are none.
+    List<TKey>? nodesToContinue;
+    final mayPaintOutsideOrder = _mayPaintRowsOutsideOrder;
     // Scratch for the expansion-gated flatten harvest below.
     final flattenScratch = <TKey>[];
 
@@ -4500,7 +4565,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
               // Preserve the child-level invariants: skip nodes already
               // in the order (e.g. still animating an exit under this
               // collapsed ancestor) and pending-deletion nodes.
-              if (!_order.contains(k) && !_isPendingDeletion(k)) {
+              if (_order.contains(k) || _isPendingDeletion(k)) {
+                continue;
+              }
+              if (mayPaintOutsideOrder && _isPaintedOutsideOrder(k)) {
+                (nodesToContinue ??= <TKey>[]).add(k);
+              } else {
                 nodesToShow.add(k);
               }
             }
@@ -4548,6 +4618,14 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     }
     if (nodesToExpand.isEmpty && nodesToReverseExit.isEmpty) {
       return;
+    }
+    // A continued row that is still sliding moves from its exit ghost's
+    // paint to its structural slot. Stage the FLIP baseline before the
+    // mutation, as [expand] does, so the consume keeps it where it was
+    // painted instead of re-applying its delta to the new base.
+    final continued = nodesToContinue;
+    if (continued != null) {
+      _stageSlideBaselineForBaseChange(() => continued);
     }
     // Batch update expansion states. Skip per-call ancestors-expanded
     // propagation, we rebuild it wholesale below in O(N).

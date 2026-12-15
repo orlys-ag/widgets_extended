@@ -98,6 +98,19 @@ class LayoutAdmissionPolicy<TKey, TData> {
     _controller = value;
   }
 
+  /// Whether [admit]'s paint floor covers [nid]: true when layout builds
+  /// the row wherever its live span meets the paint region, whatever the
+  /// budget views say. False while the row's extent animates, the rows the
+  /// floor's `!isAnimating` guard leaves to the budget views. Those charge
+  /// such a row its full extent, so an expand mounts no more rows than the
+  /// budget allows, and its entering rows past them stay unbuilt while they
+  /// sit on screen at small extents. The same rule as that guard, read
+  /// through the controller's animation mirror, which unions the standalone,
+  /// operation-group and bulk sources the guard reads on both arms.
+  bool paintFloorCovers(int nid) {
+    return !_controller.isAnimatingNid(nid);
+  }
+
   /// Admits cache-region members into [inCacheRegionByNid] (writes 1) and
   /// fires `onCacheRegionAdmit(nid, visibleIndex)` for each admitted nid,
   /// in ascending visible-index order. The callback carries the index
