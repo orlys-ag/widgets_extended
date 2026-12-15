@@ -223,6 +223,60 @@ void main() {
     expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
   }, timeout: const Timeout(Duration(minutes: 10)));
 
+  test("over a series source, whose series other clients put, change and "
+      "remove and the store writes by scope and by occurrence, with every "
+      "change announced, mostly as puts and removals, a share of its series "
+      "reads answering new values of no value equality, the store agrees "
+      "with the source on every seed, reaching two kept values", () {
+    final summary = _fuzz(
+      const FuzzOptions(
+        zonedSource: true,
+        series: true,
+        streamMode: 0,
+        opaqueSeries: true,
+      ),
+    );
+    for (final path in <String>[
+      "path:series-put-new",
+      "path:series-changed",
+      "path:series-removed",
+      "path:series-read-answers-another",
+      "path:series-answer-differs",
+      "path:series-write-answered",
+      "path:series-lock-refused",
+      "path:occurrence-write",
+      "path:series-answer-opaque",
+      "path:series-reowed-kept",
+      "path:series-open-unread-shown",
+      "path:series-derived-in-read",
+      "path:series-superseded-twice",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, skip: true, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("over a series source, calls on blocks no read derived: one call in "
+      "three runs with no snapshot or check around it, and the store agrees "
+      "with the source on every seed, reaching two kept values", () {
+    final summary = _fuzz(
+      const FuzzOptions(
+        zonedSource: true,
+        series: true,
+        streamMode: 0,
+        opaqueSeries: true,
+        skipSnaps: true,
+      ),
+    );
+    for (final path in <String>[
+      "path:series-derived-by-call",
+      "path:series-superseded-twice",
+    ]) {
+      expect(summary.counts[path], greaterThan(0), reason: path);
+    }
+    expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+  }, skip: true, timeout: const Timeout(Duration(minutes: 10)));
+
   test("over a series source answering availability, with answers within "
       "the call, reads served late, writes racing reads and zone changes, "
       "the store agrees with the source on every seed", () {

@@ -6,7 +6,10 @@
 /// expanded with, [BackwardRule] and [ThrowsPastRule]; and what the
 /// series test files share: their zones, `standup` and its kin, the rules
 /// they check writes under, the store they read through and
-/// [recordReportedErrors], which records what the store reports.
+/// [recordReportedErrors], which records what the store reports; and the
+/// sources the lazy series tests build on: [OpaqueDaily], a rule of no
+/// value equality, [block651] and [dayOf], [TenSeries], [scripted] and the
+/// [Watched] store over it.
 library;
 
 import 'dart:async';
@@ -453,3 +456,131 @@ HeldRead lastRead(HeldSeriesCalls source) {
     last: date(read.last.year, read.last.month, read.last.day),
   );
 }
+
+/// A daily rule declaring no `==`, so each of its series compares by its
+/// other fields and the rule's identity.
+final class OpaqueDaily extends CalendarRecurrenceRule {
+  const OpaqueDaily();
+
+  @override
+  int? firstDayFrom(int first, int day) {
+    return day < first ? first : day;
+  }
+}
+
+/// The day number of 2027-01-14, the first day of the block of 32 days
+/// numbered 651.
+const int block651 = 20832;
+
+/// The date of the day numbered [day].
+DateTime dayOf(int day) {
+  return CalendarDates.dateOfDayNumber(day);
+}
+
+/// A source answering within the call, on each read, ten daily series `s0`
+/// to `s9` built anew, each of the payload counting the series reads
+/// answered, or where [freshRules] is true of the payload "0" and a rule
+/// built anew, so equal to the read before's only in what it makes, the
+/// last read's in [answered]: from the read [keptFrom], if given, on, the
+/// series the read before it answered; and first [night], if given. Each
+/// answer leaves out the ids in [left], and titles each series it builds
+/// [title], or by its id while that is null.
+final class TenSeries {
+  TenSeries({
+    int? keptFrom,
+    CalendarSeries<String>? night,
+    bool freshRules = false,
+  }) {
+    source
+      ..answersNow = true
+      ..seriesOf = (read) {
+        reads++;
+        if (keptFrom != null && reads >= keptFrom) {
+          return <CalendarSeries<String>>[
+            for (final series in answered)
+              if (!left.contains(series.id)) series,
+          ];
+        }
+        return answered = <CalendarSeries<String>>[
+          ?night?.copyWith(payload: "$reads"),
+          for (var i = 0; i < 10; i++)
+            if (!left.contains("s$i"))
+              weekly(
+                id: "s$i",
+                first: date(2020, 1, 1),
+                title: title,
+                rule: freshRules ? OpaqueDaily() : const OpaqueDaily(),
+              ).copyWith(payload: freshRules ? "0" : "$reads"),
+        ];
+      };
+  }
+
+  /// A store holding the [n] days before 2027-01-14, the first day of
+  /// block 651, then that day, whose read answers each series as a new
+  /// value, applying the announcements of [changes], if given.
+  CachingCalendarStore<String> held([
+    int n = 60,
+    Stream<CalendarSourceChange<String>>? changes,
+  ]) {
+    final store = seriesStoreOf(source, changes: changes);
+    store
+      ..prefetch(dayOf(block651 - n), dayOf(block651 - 1))
+      ..prefetch(dayOf(block651), dayOf(block651));
+    return store;
+  }
+
+  final HeldZonedSeriesSource source = HeldZonedSeriesSource();
+
+  /// The series reads answered.
+  int reads = 0;
+
+  /// The series the last read answered.
+  List<CalendarSeries<String>> answered = <CalendarSeries<String>>[];
+
+  /// The ids of the series each answer leaves out.
+  final Set<String> left = <String>{};
+
+  /// The title of each series an answer builds, its id while null.
+  String? title;
+}
+
+/// A source answering within the call, on each read, the series
+/// [series] holds.
+HeldZonedSeriesSource scripted(List<CalendarSeries<String>> Function() series) {
+  return HeldZonedSeriesSource()
+    ..answersNow = true
+    ..seriesOf = (read) {
+      return series();
+    };
+}
+
+/// A store over a source answering within the call from [script], with
+/// the announcements of [changes], counting its notifications and keeping
+/// its stale reports and the days of each read it sent.
+final class Watched {
+  Watched(List<CalendarSeries<String>> Function() script)
+    : source = scripted(script) {
+    store = seriesStoreOf(source, changes: changes.stream);
+    store
+      ..addListener(() {
+        notifications++;
+      })
+      ..addStaleDaysListener((days) {
+        stale.add("$days");
+      });
+    addTearDown(changes.close);
+  }
+
+  final HeldZonedSeriesSource source;
+  final StreamController<CalendarSourceChange<String>> changes =
+      StreamController<CalendarSourceChange<String>>.broadcast(sync: true);
+  late final CachingCalendarStore<String> store;
+  int notifications = 0;
+  final List<String> stale = <String>[];
+
+  /// The days of each read the store sent, in order.
+  List<String> get reads {
+    return <String>[for (final read in source.readsNow) "$read"];
+  }
+}
+

@@ -20,77 +20,6 @@ import '../policy/booking_doubles.dart';
 import '../zones.dart';
 import 'series_source_doubles.dart';
 
-/// A daily rule declaring no `==`, so each of its series compares by its
-/// other fields and the rule's identity.
-final class OpaqueDaily extends CalendarRecurrenceRule {
-  const OpaqueDaily();
-
-  @override
-  int? firstDayFrom(int first, int day) {
-    return day < first ? first : day;
-  }
-}
-
-/// The day number of 2027-01-14, the first day of the block of 32 days
-/// numbered 651.
-const int block651 = 20832;
-
-/// The date of the day numbered [day].
-DateTime dayOf(int day) {
-  return CalendarDates.dateOfDayNumber(day);
-}
-
-/// A source answering within the call, on each read, ten daily series `s0`
-/// to `s9` built anew, each of the payload counting the series reads
-/// answered, or where [freshRules] is true of the payload "0" and a rule
-/// built anew, so equal to the read before's only in what it makes, the
-/// last read's in [answered]: from the read [keptFrom], if given, on, the
-/// series the read before it answered; and first [night], if given.
-final class TenSeries {
-  TenSeries({
-    int? keptFrom,
-    CalendarSeries<String>? night,
-    bool freshRules = false,
-  }) {
-    source
-      ..answersNow = true
-      ..seriesOf = (read) {
-        reads++;
-        if (keptFrom != null && reads >= keptFrom) {
-          return answered;
-        }
-        return answered = <CalendarSeries<String>>[
-          ?night?.copyWith(payload: "$reads"),
-          for (var i = 0; i < 10; i++)
-            weekly(
-              id: "s$i",
-              first: date(2020, 1, 1),
-              rule: freshRules ? OpaqueDaily() : const OpaqueDaily(),
-            ).copyWith(payload: freshRules ? "0" : "$reads"),
-        ];
-      };
-  }
-
-  /// A store holding the [n] days before 2027-01-14, the first day of
-  /// block 651, then that day, whose read answers each series as a new
-  /// value.
-  CachingCalendarStore<String> held([int n = 60]) {
-    final store = seriesStoreOf(source);
-    store
-      ..prefetch(dayOf(block651 - n), dayOf(block651 - 1))
-      ..prefetch(dayOf(block651), dayOf(block651));
-    return store;
-  }
-
-  final HeldZonedSeriesSource source = HeldZonedSeriesSource();
-
-  /// The series reads answered.
-  int reads = 0;
-
-  /// The series the last read answered.
-  List<CalendarSeries<String>> answered = <CalendarSeries<String>>[];
-}
-
 /// A source answering within the call, on each read, of the series `w0`
 /// to `w4`, each on one weekday from Monday to Friday from its first in
 /// 2020, and `gone`, daily from 2020-01-01, those making an occurrence on
@@ -131,46 +60,6 @@ final class WeekdaySeries {
 
   /// The series the source leaves out of its answers.
   final Set<String> left = <String>{};
-}
-
-/// A source answering within the call, on each read, the series
-/// [series] holds.
-HeldZonedSeriesSource scripted(List<CalendarSeries<String>> Function() series) {
-  return HeldZonedSeriesSource()
-    ..answersNow = true
-    ..seriesOf = (read) {
-      return series();
-    };
-}
-
-/// A store over a source answering within the call from [script], with
-/// the announcements of [changes], counting its notifications and keeping
-/// its stale reports and the days of each read it sent.
-final class Watched {
-  Watched(List<CalendarSeries<String>> Function() script)
-    : source = scripted(script) {
-    store = seriesStoreOf(source, changes: changes.stream);
-    store
-      ..addListener(() {
-        notifications++;
-      })
-      ..addStaleDaysListener((days) {
-        stale.add("$days");
-      });
-    addTearDown(changes.close);
-  }
-
-  final HeldZonedSeriesSource source;
-  final StreamController<CalendarSourceChange<String>> changes =
-      StreamController<CalendarSourceChange<String>>.broadcast(sync: true);
-  late final CachingCalendarStore<String> store;
-  int notifications = 0;
-  final List<String> stale = <String>[];
-
-  /// The days of each read the store sent, in order.
-  List<String> get reads {
-    return <String>[for (final read in source.readsNow) "$read"];
-  }
 }
 
 /// The days from [first] to [last].

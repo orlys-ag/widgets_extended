@@ -26,7 +26,7 @@ import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
-    show debugSeriesDerivationCount;
+    show debugSeriesDerivationCount, debugSupersededValueCount;
 
 import '../zones.dart';
 
@@ -89,6 +89,12 @@ class PendingRead {
       Completer<CalendarSourceAvailability>();
   final Completer<List<CalendarSeries<String>>> seriesCompleter =
       Completer<List<CalendarSeries<String>>>();
+
+  /// Whether the read's series answer holds an [OpaqueRule] value of a
+  /// series two or more of whose earlier [OpaqueRule] answers the store
+  /// applied after the earliest read or write still in flight was sent
+  /// ([FuzzRun._noteOpaqueAnswer]).
+  bool supersedesTwice = false;
 
   bool get isOpen {
     return open.isNotEmpty;
@@ -336,6 +342,7 @@ class FuzzSource implements CalendarDataSource<String> {
       return last..sent.add(call);
     }
     final read = PendingRead(a, b, run.epoch, zone: zone)..sent.add(call);
+    run.sends[read] = run.sendCount++;
     _lastRead = read;
     readLog.add(read);
     return read;
@@ -577,6 +584,7 @@ class FuzzSource implements CalendarDataSource<String> {
         return write;
       }
     }
+    run.sends[write] = run.sendCount++;
     writes.add(write);
     if (run.rng.nextDouble() < 0.15) {
       apply(write);
@@ -1185,6 +1193,17 @@ class FuzzRun {
   /// The series whose last answer the store heard from a read was of an
   /// [OpaqueRule].
   final Set<String> opaqueLast = <String>{};
+
+  /// One count over the sends of reads and writes held in flight and the
+  /// applies of reads, and each read's and write's place in it.
+  int sendCount = 0;
+  final Map<Object, int> sends = Map<Object, int>.identity();
+
+  /// By series id, the applies of the store's reads answering it with an
+  /// [OpaqueRule] value, each with its zone epoch and its place in
+  /// [sendCount].
+  final Map<String, List<({int epoch, int applied})>> opaqueApplied =
+      <String, List<({int epoch, int applied})>>{};
 
   /// The reads whose failure fails a refresh: a refresh's own, and the read
   /// of the shown range a zone change sends while one waits.
@@ -2108,6 +2127,7 @@ class FuzzRun {
       if (kind == ReadCall.series && options.opaqueSeries && !stale) {
         _noteOpaqueAnswer(read);
       }
+      final superseded = debugSupersededValueCount;
       _call("$call ${read.first}..${read.last} answers $answer", () {
         switch (kind) {
           case ReadCall.entries:
@@ -2128,6 +2148,12 @@ class FuzzRun {
       if (read.isOpen) {
         count("path:read-awaits-its-other-call");
         return;
+      }
+      if (options.opaqueSeries && !stale) {
+        if (read.supersedesTwice && debugSupersededValueCount > superseded) {
+          count("path:series-superseded-twice");
+        }
+        _noteOpaqueApplied(read);
       }
       if (!stale) {
         refreshFailedDays.clear();
@@ -2561,6 +2587,56 @@ class FuzzRun {
       }
       if (!opaqueLast.add(id) && earlier) {
         count("path:series-reowed-kept");
+      }
+      if (_opaqueAppliedSince(read, id) >= 2) {
+        read.supersedesTwice = true;
+      }
+    }
+  }
+
+  /// How many [OpaqueRule] answers of the series [id], of this zone epoch,
+  /// the store applied after the earliest send of a read of this epoch
+  /// other than [read], or of a write, still in flight; 0 where none is.
+  int _opaqueAppliedSince(PendingRead read, String id) {
+    int? earliest;
+    for (final other in source.reads) {
+      final sent = sends[other];
+      if (other != read &&
+          other.epoch == epoch &&
+          sent != null &&
+          (earliest == null || sent < earliest)) {
+        earliest = sent;
+      }
+    }
+    for (final write in source.writes) {
+      final sent = sends[write];
+      if (sent != null && (earliest == null || sent < earliest)) {
+        earliest = sent;
+      }
+    }
+    if (earliest == null) {
+      return 0;
+    }
+    return <({int epoch, int applied})>[
+      for (final one
+          in opaqueApplied[id] ?? const <({int epoch, int applied})>[])
+        if (one.epoch == epoch && one.applied > earliest) one,
+    ].length;
+  }
+
+  /// Notes the apply of [read], finished with its series answer, of each
+  /// [OpaqueRule] value it answered.
+  void _noteOpaqueApplied(PendingRead read) {
+    if (!read.sent.contains(ReadCall.series)) {
+      return;
+    }
+    final applied = sendCount++;
+    for (final value in read.series) {
+      if (value.rule is OpaqueRule) {
+        (opaqueApplied[value.id!] ??= <({int epoch, int applied})>[]).add((
+          epoch: epoch,
+          applied: applied,
+        ));
       }
     }
   }

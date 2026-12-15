@@ -58,6 +58,33 @@ void noteSeriesBlockExamine() {
   }());
 }
 
+/// The owed values a caching store has kept unworked, after a read replaced
+/// them, for the reads and writes sent before that read, in a debug build.
+/// Tests read differences.
+int debugSupersededValueCount = 0;
+
+/// Adds one to [debugSupersededValueCount] in a debug build.
+void noteSupersededValue() {
+  assert(() {
+    debugSupersededValueCount++;
+    return true;
+  }());
+}
+
+/// The decisions a caching store has replayed from a replaced value, for a
+/// comparison of one id by a read or a write sent before the replacement,
+/// and for a zone change made while such a write is in flight, in a debug
+/// build. Tests read differences.
+int debugSupersededReplayCount = 0;
+
+/// Adds one to [debugSupersededReplayCount] in a debug build.
+void noteSupersededReplay() {
+  assert(() {
+    debugSupersededReplayCount++;
+    return true;
+  }());
+}
+
 /// One read in flight, over the store's own [CalendarDates.dayNumber]s
 /// [first] to [last], on the clock the store reads: a
 /// [CalendarZonedDataSource] is asked for those days, and a
