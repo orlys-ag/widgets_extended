@@ -13,7 +13,9 @@ Landing Order, Decisions and Testing Plan; the prompt says what to report.
   Landing Order entry and the sections it links, a pin from its decision's code
   site and pinning test, a repro from the Testing Plan.
 - Never infer a value the plan does not state. A missing file list, signal, pin
-  or criterion check is a gap, located at the plan anchor where it belongs.
+  or criterion check is a gap, located at the plan anchor where it belongs. A
+  test or check a carried finding asks for is that finding's placement, never
+  a gap.
 - A carried finding that the plan has made moot is obsolete, with the reason;
   any other lands in the step whose files it concerns.
 - Report through StructuredOutput; the workflow reads only that value.

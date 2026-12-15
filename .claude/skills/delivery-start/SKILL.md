@@ -109,7 +109,12 @@ Record each answer where a stage reads it:
 - A bound becomes an acceptance criterion that fails on the base commit,
   counted by a test where it can be: a count is deterministic, and a timing
   needs the protocol of method section 11.
-- A limit or an invariant becomes a constraint.
+- A limit or an invariant becomes a constraint. A constraint that keeps
+  behaviour unchanged names the documents and tests that state that behaviour,
+  and any behaviour the owner wants kept that none of them states; never "as
+  the current code does" (method section 2.9). That phrase also keeps what the
+  code does by accident of timing, of a call in flight or of a thrown error,
+  which a change of cost cannot keep without the cost it removes.
 - A choice becomes an entry in `requirements.decisions` with its evidence,
   labelled design-only when nothing measured it (method section 3), so the
   planner names the check that will test it.
@@ -134,7 +139,7 @@ Record each answer where a stage reads it:
     "open_questions": ["Genuinely undecided; the planner resolves these"],
     "decisions": ["Optional. A decision the user already made, with its evidence"]
   },
-  "budget": {"rounds": "Optional integers overriding the profile's budget for this launch"}
+  "budget": {"rounds": "Optional integers raising the run's budget, given only by the owner"}
 }
 ```
 
@@ -157,7 +162,9 @@ Record each answer where a stage reads it:
   itself.
 - `baseRef` is `git rev-parse HEAD` at the first launch (step 7); a resumed run
   passes the one its records hold.
-- `budget` is optional, with integer values; quoted numbers are rejected.
+- `budget` is optional, with integer values; quoted numbers are rejected. Each
+  value bounds the whole run across its launches, and only the owner raises
+  it.
 
 ## Step 6: confirm
 
@@ -176,7 +183,8 @@ method section 10, plainly:
 > checks make for their records. Proceed?
 
 Launch only on an explicit yes via `AskUserQuestion`. The user can set
-`budget` to trade thoroughness for cost.
+`budget` to trade thoroughness for cost; it bounds the whole run, so a spent
+budget stops the run for the user however often it is resumed.
 
 ## Step 7: launch
 
@@ -206,8 +214,9 @@ Launch only on an explicit yes via `AskUserQuestion`. The user can set
 Pass the run record's contents as `resume`, with the args of the first launch
 and any requirement the user settled corrected. The run starts at the record's
 `phase`. `start`, `priorFindings`, `ownerApproval` and `budget` change a
-resumed run as method section 10 says; a `priorFindings` entry has these
-fields, all required strings:
+resumed run as method section 10 says, which also says which stops go back to
+the user before a resume; a `priorFindings` entry has these fields, all
+required strings:
 
 ```json
 {
@@ -258,7 +267,7 @@ the checkout on its branch, possibly with uncommitted changes. Run
 |---|---|---|
 | `accepted` | Every acceptance criterion is met and the reviewer raised no blocking or major finding. | Review the branch diff and the acceptance document. Merging is the owner's decision. |
 | `acceptance-gaps` | After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed. | Read `acceptance`; fix by hand, or start a successor run with the gaps as its requirements once this branch is merged. |
-| `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | Settle every question and scope finding with the owner, correct `requirements`, then resume. |
-| `budget-spent` | The critique revisions or the implementation revisions of this launch are spent with failing findings open. | Read `diagnosis`. Resume to revise with a fresh budget, or approve the plan with `ownerApproval` and `start: "steps"`. |
+| `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | Settle every question and scope finding with the owner, correct `requirements`, then resume. A caller holding the owner's delegation settles the first such stop of a run itself and takes every later one to the owner. |
+| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows. | Take `diagnosis` and the run's `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`. |
 | `failed` | An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which. | Clear the reason (restore the checkout when an agent died after switching branches), then resume: the run starts at the phase its state names. |
 <!-- end generated -->

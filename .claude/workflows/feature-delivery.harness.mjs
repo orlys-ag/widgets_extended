@@ -129,7 +129,7 @@ const FIXTURE = {
   planChecks: [{ name: 'cites', stamp: 'check {plan} --stamp', verify: 'check {plan}', rebase: 'check {plan} --rebase', note: 'Accept with --accept.' }],
   defectClasses: ['stale-summary', 'unverified-claim'],
   roles: { planner: { effort: 'xhigh' }, extractor: { model: 'small', effort: 'low' } },
-  budget: { rounds: 3, implementationRevisions: 1, fixLoops: 1 },
+  budget: { rounds: 3, implementationRevisions: 1, fixLoops: 1, decisionFailures: 3 },
 }
 const SLUG = 'harness-run'
 const DATE = '2026-10-09'
@@ -235,12 +235,13 @@ function buildResult(ctx, over = {}) {
     repros: steps.repros.map(r => ({ id: r.id, failed_on_base: true })),
     carried: (steps.carried ?? []).map(c => ({ id: c.id, addressed: true, evidence: c.step === -1 ? c.obsolete : 'test_carried' })),
     steps: steps.steps.map(s => ({ n: s.n, status: 'built', signal_passed: true, gates: stepGates, changed_files: s.files, commit: commitOf(s.n) })),
-    mutations: steps.pins.map(p => ({ decision: p.decision, test: p.test, test_failed: true, sha_before: 'aa', sha_after: 'aa' })),
+    mutations: steps.pins.map(p => ({ decision: p.decision, test: p.test, test_failed: true, unpinned: '', sha_before: 'aa', sha_after: 'aa' })),
     final_gates: profile.gates.filter(g => g.scope === 'final').map(g => ({ name: g.name, passed: true })),
     changed_files: [...new Set(steps.steps.flatMap(s => s.files))],
     complete: true,
     last_step: steps.steps.length,
     blocking_findings: [],
+    test_corrections: [],
     discoveries: [],
     ...over,
   }
@@ -504,23 +505,28 @@ const T1 = [
     expect(blind.result?.status === 'failed' && (blind.result?.lensesMissing ?? []).join() === 'surface' && blind.labels.filter(l => l === 'critic:surface:r1').length === 2, `coverage twice: ${blind.result?.status}`)
   }],
 
-  ['T1g', 'a spent round budget returns the diagnosis; resuming gets a fresh budget, or the owner approves', async ({ expect }) => {
+  ['T1g', 'a spent round budget returns the diagnosis; it bounds the whole run, so a resume goes on only with the owner\'s raised budget or approval', async ({ expect }) => {
     const rank = () => finding({ id: 'stuck', severity: 'major', kind: 'rank', decision: 'd2' })
     const always = label => /^critic:evidence:r[1-4]$/.test(label) ? critic('evidence', [rank()]) : undefined
-    const r = await run({ respond: always })
+    const patient = { ...FIXTURE.budget, decisionFailures: 9 }
+    const args = over => ({ ...withProfile({ budget: patient }), ...over })
+    const r = await run({ args: args(), respond: always })
     expect(r.result?.status === 'budget-spent' && r.result?.phase === 'revise' && r.result?.budget === 'rounds', `status ${r.result?.status}, budget ${r.result?.budget}`)
     expect(r.labels.filter(l => l.startsWith('plan:revise')).length === FIXTURE.budget.rounds, `revisions ${r.labels.filter(l => l.startsWith('plan:revise')).join(' ')}`)
     const d2 = (r.result?.diagnosis ?? []).find(d => d.decision === 'd2')
     expect(d2 && d2.rounds.join() === '1,2,3,4' && d2.reranked === true, `diagnosis ${JSON.stringify(r.result?.diagnosis)}`)
     const st = r.result?.state
+    expect(st?.metrics?.critiqueRevisions === FIXTURE.budget.rounds, `critique revisions ${st?.metrics?.critiqueRevisions}`)
 
-    const fresh = await run({ args: baseArgs({ resume: st }) })
-    expect(fresh.labels[0] === 'plan:revise-4' && fresh.labels.includes('critic:evidence:r5'), `the resumed run: ${fresh.labels.slice(0, 3).join(' ')}`)
-    expect(fresh.result?.status === 'accepted', `with a fresh budget: ${fresh.result?.status}`)
+    const unraised = await run({ args: args({ resume: st }) })
+    expect(unraised.result?.status === 'budget-spent' && unraised.result?.budget === 'rounds' && unraised.calls.length === 0, `a resume with the budget spent: ${unraised.result?.status}, ${unraised.labels.join(' ')}`)
+    const raised = await run({ args: args({ resume: st, budget: { rounds: FIXTURE.budget.rounds + 1 } }) })
+    expect(raised.labels[0] === 'plan:revise-4' && raised.labels.includes('critic:evidence:r5'), `the resumed run: ${raised.labels.slice(0, 3).join(' ')}`)
+    expect(raised.result?.status === 'accepted', `with the owner's raised budget: ${raised.result?.status}`)
 
-    const unapproved = await run({ args: baseArgs({ resume: st, start: 'steps' }) })
+    const unapproved = await run({ args: args({ resume: st, start: 'steps' }) })
     expect(unapproved.error && unapproved.calls.length === 0, 'a start past failing findings without the owner did not throw')
-    const owner = await run({ args: baseArgs({ resume: st, start: 'steps', ownerApproval: 'The owner accepts d2 as ranked.' }) })
+    const owner = await run({ args: args({ resume: st, start: 'steps', ownerApproval: 'The owner accepts d2 as ranked.' }) })
     expect(owner.labels[0] === 'steps' && owner.result?.status === 'accepted', `the owner's approval: ${owner.labels[0]}, ${owner.result?.status}`)
     expect(/Basis: the owner's approval: The owner accepts d2 as ranked\./.test(owner.prompt('build')) && /evidence-r4-1, evidence, rank, major: not revised, by the owner's approval/.test(owner.prompt('build')),
       'the Approval record does not carry the owner\'s basis and the finding it skips')
@@ -627,8 +633,11 @@ const T1 = [
     const st = again.result?.state ?? {}
     expect(again.result?.status === 'budget-spent' && again.result?.budget === 'implementationRevisions' && st.phase === 'revise', `a second blocking finding: ${again.result?.status}`)
     expect((st.received ?? []).some(f => f.lens === 'build') && JSON.stringify(st.pendingLenses) === '["surface"]', `the owed finding or the re-round is lost: ${JSON.stringify(st.pendingLenses)}`)
-    const resumed = await run({ args: baseArgs({ resume: st }) })
+    const unraised = await run({ args: baseArgs({ resume: st }) })
+    expect(unraised.result?.status === 'budget-spent' && unraised.result?.budget === 'implementationRevisions' && unraised.calls.length === 0, `a resume with the run's implementation revisions spent: ${unraised.result?.status}, ${unraised.labels.join(' ')}`)
+    const resumed = await run({ args: baseArgs({ resume: st, budget: { implementationRevisions: FIXTURE.budget.implementationRevisions + 1 } }) })
     expect(resumed.labels[0] === 'plan:revise-2' && round(resumed.labels, 3) === 'consistency surface', `the resumed run: ${resumed.labels.slice(0, 3).join(' ')}`)
+    expect(resumed.result?.state?.metrics?.implementationRevisions === FIXTURE.budget.implementationRevisions + 1, `the resumed revision is not charged: ${resumed.result?.state?.metrics?.implementationRevisions}`)
   }],
 
   ['T1k', 'the build report is checked against the steps, the gates, the pins and the repros', async ({ expect }) => {
@@ -875,6 +884,44 @@ const T1 = [
     expect(/## Approval\n\nRound 1\. Basis: converged/.test(b), 'the Approval record lacks its round or basis')
     expect(SWEEP.every(k => b.includes(k)) && b.includes('Premises: none.'), 'the Approval record lacks the lenses or the premises')
     expect(/surface-r1-1, surface, consistency, nit: left open/.test(b) && /surface-r1-2, surface, implementation, minor: carried/.test(b), 'the Approval record lacks a clean round\'s finding')
+  }],
+
+  ['T1y', 'a decision that fails in as many rounds as the budget allows stops the run for the owner, and from its second failing round the revision must offer to relax its requirement', async ({ expect }) => {
+    const rank = () => finding({ severity: 'major', kind: 'rank', decision: 'd2' })
+    const always = label => /^critic:evidence:r[0-9]+$/.test(label) ? critic('evidence', [rank()]) : undefined
+    const r = await run({ respond: always })
+    expect(r.result?.status === 'budget-spent' && r.result?.budget === 'decisionFailures' && (r.result?.stuck ?? []).join() === 'd2', `status ${r.result?.status}, budget ${r.result?.budget}, stuck ${JSON.stringify(r.result?.stuck)}`)
+    expect(r.labels.filter(l => l.startsWith('plan:revise')).join(' ') === 'plan:revise-1 plan:revise-2', `revisions ${r.labels.filter(l => l.startsWith('plan:revise')).join(' ')}`)
+    expect(!/relaxes the requirement/.test(r.prompt('plan:revise-1')), 'a decision failing in one round is told to relax its requirement')
+    expect(/These decisions have failed in two rounds or more: d2 \(rounds 1, 2\)\. For each, add to its table an option that relaxes the requirement/.test(r.prompt('plan:revise-2')), 'the second failing round does not oblige the revision to relax the requirement')
+    const st = r.result?.state
+    const unraised = await run({ args: baseArgs({ resume: st }), respond: always })
+    expect(unraised.result?.status === 'budget-spent' && unraised.result?.budget === 'decisionFailures' && unraised.calls.length === 0, `a resume with the decision still stuck: ${unraised.result?.status}, ${unraised.labels.join(' ')}`)
+    const raised = await run({ args: baseArgs({ resume: st, budget: { decisionFailures: 4 } }) })
+    expect(raised.labels[0] === 'plan:revise-3' && raised.result?.status === 'accepted', `with the owner's raised budget: ${raised.labels[0]}, ${raised.result?.status}`)
+  }],
+
+  ['T1z', 'the builder corrects a wrong test claim and records a rule no test shows broken, and the reviewer judges both; an unexplained green mutation is a breach', async ({ expect }) => {
+    const correction = { test: 'test_d1', claim: 'Breaking d1 fails test_d1.', correction: 'test_d1 now asserts the order.', evidence: 'test_d1 failed with d1 broken.' }
+    const corrected = (n, p, ctx) => {
+      const base = buildResult(ctx)
+      return { ...base, test_corrections: [correction], mutations: base.mutations.map(m => m.decision === 'd2' ? { ...m, test_failed: false, unpinned: 'Every caller reads d2 through d1, which decides first.' } : m) }
+    }
+    const r = await run({ respond: respondWith({ build: corrected }) })
+    expect(r.result?.status === 'accepted' && !r.labels.includes('build-2'), `status ${r.result?.status}, labels ${r.labels.join(' ')}`)
+    const review = r.prompt('accept')
+    expect(/test_d1: Breaking d1 fails test_d1\. -> test_d1 now asserts the order\. \(test_d1 failed with d1 broken\.\)/.test(review), 'the reviewer is not told the test correction')
+    expect(/judge whether each rule is needed[^\n]*\n- d2, broken under test_d2: Every caller reads d2 through d1, which decides first\./.test(review), 'the reviewer is not told the unpinned rule')
+    expect((r.result?.testCorrections ?? []).length === 1 && (r.result?.unpinned ?? []).map(m => m.decision).join() === 'd2', `the result lacks them: ${JSON.stringify(r.result?.unpinned)}`)
+    expect(/A claim of the Testing Plan that the build shows wrong about a test[^\n]*never a blocking finding\./.test(r.prompt('build')), 'the builder is not told a wrong test claim is its to correct')
+    expect(/A test, an assertion or a check that a carried finding above asks for is no gap/.test(r.prompt('steps')), 'the extractor is not told a carried finding\'s test is no gap')
+
+    const silent = (n, p, ctx) => {
+      const base = buildResult(ctx)
+      return { ...base, mutations: base.mutations.map(m => m.decision === 'd2' ? { ...m, test_failed: false } : m) }
+    }
+    const breach = await run({ respond: respondWith({ build: silent }) })
+    expect(breach.labels.includes('build-2') && /d2's mutation left test_d2 passing, and unpinned gives no reason/.test(breach.prompt('build-2')), `an unexplained green mutation: ${breach.labels.join(' ')}`)
   }],
 
   ['T1x', 'critics are told the carried findings and the owner decisions, and not to restate them', async ({ expect }) => {

@@ -154,7 +154,21 @@ decision's rank or a named test rests on, and that reading the source cannot
 settle. Read the source first, and list a premise only when reading is not
 enough: each has an id, its decision, the claim, and the smallest experiment
 that settles it. The probe runs the experiments; section 8.2 gives each
-outcome and what it does to the plan.
+outcome and what it does to the plan. A premise that a test reaches a state is
+measured in the code under test, by a counter or a probe there, never in the
+test's own model of that code: a model shows that the state can occur, not
+that the code reaches it under the test.
+
+### 2.9 Departures from today's behaviour
+
+A constraint that keeps behaviour unchanged keeps what its documents and named
+tests state, and what the owner names. Where the design departs from what the
+current code does and none of those states it, and that outcome hangs on
+timing, on an unrelated call in flight, on a thrown error or on an order no
+contract states, the decision records the departure in its Assessment. Any
+other departure from a constraint is a scope question. The draft raises every
+such question together, so the owner settles them in one pass; a revision
+raises a new one only for a departure a finding shows.
 
 ---
 
@@ -322,12 +336,18 @@ The script approves the plan when all of these hold:
 3. No premise is open.
 
 The approval states its basis and claims nothing beyond the lenses that swept.
-Each launch may spend the profile's `budget.rounds` critique revisions; a round
-that still fails after that ends the run `budget-spent`, with the diagnosis:
-each failing decision, the rounds it failed in, and whether a re-rank (section
-7) was obliged. The owner resumes it with a fresh budget, or approves the plan
-by stating the basis in `ownerApproval`. The Approval record (section 10) holds
-the round, the basis, the premises and the findings since the last revision.
+A run may spend the profile's `budget.rounds` critique revisions across all its
+launches; a round that still fails after that ends the run `budget-spent`, with
+the diagnosis: each failing decision, the rounds it failed in, and whether a
+re-rank (section 7) was obliged. A round in which a decision has failed in
+`budget.decisionFailures` rounds also ends the run `budget-spent`, naming it
+stuck: a decision that keeps failing serves a requirement the design cannot
+meet as stated, which the owner settles. The owner resumes such a run by
+raising `budget`, by relaxing the requirement (and raising `decisionFailures`
+so the decision is tried again), or by approving the plan with the basis in
+`ownerApproval`; a resume that raises nothing stops again before it dispatches
+an agent. The Approval record (section 10) holds the round, the basis, the
+premises and the findings since the last revision.
 
 ---
 
@@ -359,6 +379,11 @@ gate and the ranking, and the snapshot keeps the option it replaces. Keeping
 rank 1 is allowed when the record says why. Any other fix may patch the chosen
 option in place.
 
+Relaxing: a decision a failing finding names that has failed in two rounds or
+more gets, in the revision, an option that relaxes the requirement behind
+those failures, naming the requirement, gated and ranked as any option. Where
+it ranks first, the relaxed requirement goes to the owner as a scope question.
+
 The next `consistency` lens receives the snapshot, every finding the revision
 received with the outcome it recorded, the decisions it changed, its re-rank
 obligations, and the lenses that did not re-run, whose cleared ground it
@@ -384,7 +409,9 @@ returns:
 - each acceptance criterion, by its number, with the steps whose signals check
   it (step 0 for a repro);
 - each carried finding with the step it lands in, or why it no longer applies;
-- every gap: what it needs that the plan does not state.
+- every gap: what it needs that the plan does not state. A test, an assertion
+  or a check that a carried finding asks for is that finding's placement,
+  never a gap.
 
 The script checks the extraction: the decisions it reads are the ones the run
 recorded, the steps are numbered without gaps, each has files, a signal and an
@@ -430,7 +457,10 @@ The builder works on the build branch:
    own commits changed is the plan being applied; any other whose claim no
    longer holds is a blocking finding.
 3. Step 0: it commits the repros and reports each one failing on the base
-   commit by its id. A repro that passes there is a blocking finding.
+   commit by its id. A repro that passes there is strengthened until it fails
+   there, still testing what the plan says it shows, and reported as a test
+   correction; it is a blocking finding only where no test shows the defect on
+   the base commit.
 4. For each step, it makes the change, runs the step's signal, runs every gate
    of `step` scope whose `when` matches the files the step changed (the script
    lists those of its declared files), and commits the step's files, staging by
@@ -445,8 +475,12 @@ The builder works on the build branch:
 5. After the last step, one mutation per pin: it records the SHA-256 of the
    code site's file, breaks the rule there, runs the pin's test and observes it
    fail, restores the file and records the SHA-256 again, which must match.
-   Only a mutation shows a rule is pinned; a test that stays green is a
-   blocking finding.
+   Only a mutation shows a rule is pinned. A test that stays green is
+   strengthened, or the rule is pinned with another test, until a break of the
+   rule turns it red, and the change is reported as a test correction; where no
+   test the builder can write shows the break in anything a caller observes,
+   the mutation is recorded unpinned with the reason, and the reviewer judges
+   whether the rule is needed.
 6. It runs every gate of `final` scope whose `when` matches the files changed
    since the base commit.
 
@@ -455,7 +489,8 @@ dispatch passed its signal and the gates its files trigger, which verifies it;
 each step kept was verified by an earlier dispatch, under its title and the
 same commit, and passed its signal again; every carried finding was addressed or confirmed
 obsolete; every plan check was reported; every repro failed on the base
-commit; every pin was mutated and restored; the final gates passed; and the
+commit; every pin was mutated and restored, its test failing or the rule
+recorded unpinned with a reason; the final gates passed; and the
 Approval record was appended. A report that breaks this is sent back once with
 its problems, and a second breach ends the run `failed`. A builder whose
 context is compacted hands over: a report that stops before the final gates
@@ -470,14 +505,19 @@ addendum as the project's runtime rules. On a hot path it adds none of
 the costs they name unless the plan's decision for that code accepts it; a
 step that cannot be built without one shows the plan wrong.
 
-A failure that shows the plan wrong stops the builder, which reports a
-blocking finding and its last committed step. A minor slip, such as a comment
-that a step leaves false, is fixed within the step and reported as a discovery.
+A claim of the Testing Plan that the build shows wrong about a test (a repro,
+an assertion or a pin that cannot fail as written, a path a test cannot reach)
+is a test correction, which the builder makes and reports, never a blocking
+finding. A failure that shows a decision, a step or a criterion wrong stops the
+builder, which reports a blocking finding and its last committed step. A minor
+slip, such as a comment that a step leaves false, is fixed within the step and
+reported as a discovery.
 
 ### 8.4 Implementation revisions
 
 A blocking finding from the extractor or the builder starts a revision inside
-the run, bounded by the profile's `budget.implementationRevisions` per launch:
+the run, bounded by the profile's `budget.implementationRevisions` across the
+run:
 
 1. The planner revises (section 7).
 2. A round of the `consistency` and `surface` lenses, and of those
@@ -500,7 +540,8 @@ A spent budget ends the run `budget-spent`.
 A reviewer who never reads the plan closes the run. It receives the request and
 the acceptance criteria verbatim, the owner's user-visible behaviour,
 constraints and non-goals, the base commit, the build branch, the files the
-builder changed, and the hot paths and runtime rules the builder received;
+builder changed, the builder's test corrections and the rules it recorded
+unpinned, and the hot paths and runtime rules the builder received;
 reads every changed file in full; runs the tests the criteria name; and writes
 the acceptance document: each criterion quoted and marked met, partial or unmet
 with its evidence, then its findings about the code. A cost the performance
@@ -532,7 +573,7 @@ or alters.
 | `accepted` | Every acceptance criterion is met and the reviewer raised no blocking or major finding. | `done` |
 | `acceptance-gaps` | After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed. | `done` |
 | `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | `revise` |
-| `budget-spent` | The critique revisions or the implementation revisions of this launch are spent with failing findings open. | `revise` or `steps` |
+| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows. | `revise` or `steps` |
 | `failed` | An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which. | the phase its state names |
 <!-- end generated -->
 
@@ -569,8 +610,14 @@ or at `start`:
 - `ownerApproval` states the owner's basis, and is required to start past the
   critique when no clean round approved this version of the plan, or past
   failing findings a revision has not received.
-- `budget` overrides the profile's budget for one launch; every launch has the
-  full budget otherwise.
+- `budget` raises the run's budget: each value bounds the whole run across its
+  launches. Only the owner raises it.
+
+A caller holding the owner's delegation settles a run's first `needs-scope`
+stop itself. It takes every later `needs-scope` stop, and every
+`budget-spent` stop, to the owner with the run's `metrics`, the wall time since
+the first launch and the simplest option the diagnosis allows, before it
+resumes the run.
 
 A run killed before its result arrived wrote no new record. In the launching
 session it resumes through the runtime's `resumeFromRunId`, which returns its
@@ -593,8 +640,9 @@ consistency lens, plus the `runtime` and `evidence` lenses when it changes a
 decision; open premises add the probe; an agent dispatched again adds
 one. The state's `round` and `revisions` count the rounds and revisions, and
 its `metrics` count the launches, the statuses returned, the agents by role,
-the implementation revisions, the fix loops, the builder handovers, the
-failing findings by lens and the defect classes found. The `Run` records give the wall time.
+the critique revisions, the implementation revisions, the fix loops, the
+builder handovers, the failing findings by lens and the defect classes found.
+The `Run` records give the wall time.
 
 ---
 
@@ -637,7 +685,7 @@ cannot read files. Every key has a reader:
 - `citations` (optional): An object of settings that a plan check reads from this file itself; the workflow accepts it unread.
 - `defectClasses` (optional): The defect classes a finding may name; the result counts them per run.
 - `roles` (optional): Per role (planner, critic, extractor, builder, reviewer), optional `model` and `effort` for its agents.
-- `budget` (required): `rounds` (critique revisions per launch), `implementationRevisions` (revisions after approval per launch) and `fixLoops` (fix rounds after a review), all integers.
+- `budget` (required): `rounds` (critique revisions), `implementationRevisions` (revisions after approval), `fixLoops` (fix rounds after a review) and `decisionFailures` (the rounds one decision may fail in), each bounding the whole run across its launches, all integers.
 <!-- end generated -->
 
 Whether a role's `model` resolves at run time is unverified until a run uses
