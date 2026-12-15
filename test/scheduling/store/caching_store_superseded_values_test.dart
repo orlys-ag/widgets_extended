@@ -15,7 +15,7 @@ import 'package:widgets_extended/scheduling/entries/calendar_series.dart'
     show debugOccurrenceBuildCount, occurrencesOverDays;
 import 'package:widgets_extended/scheduling/scheduling.dart';
 import 'package:widgets_extended/scheduling/store/caching_calendar_store.dart'
-    show debugSupersededReplayCount;
+    show debugSupersededReplayCount, debugSupersededValueCount;
 
 import '../zones.dart';
 import 'series_source_doubles.dart';
@@ -1071,7 +1071,7 @@ void main() {
           <int>[for (final i in reads) lateRises[i]],
           <int>[for (final i in reads) referenceRises[i]],
         );
-      }, skip: true);
+      });
     }
   });
 
@@ -1255,7 +1255,7 @@ void main() {
     expect(errors, isEmpty);
     expect(store.isStale(date(2027, 1, 25)), isFalse);
     expect(source.readsNow, hasLength(reads + 1));
-  }, skip: true);
+  });
 
   group("R6 a plain entry under a replaced value's id stays shown", () {
     for (final held in <String>["a read", "an update"]) {
@@ -1314,7 +1314,7 @@ void main() {
           expect(store.storedEntry("d@2026-12-08")?.title, "P2");
           expect(store.storedEntry("d@2026-12-08"), source.replaced.single);
         }
-      }, skip: true);
+      });
     }
   });
 
@@ -1472,7 +1472,7 @@ void main() {
     expect(errors, isEmpty);
     store.entriesOn(date(2027, 1, 25));
     expect(errors.whereType<StateError>(), hasLength(1));
-  }, skip: true);
+  });
 
   group("R3 CSV3 comparisons against replaced values", () {
     final week1 = d(cancelled: <DateTime>[date(2026, 12, 8)]);
@@ -1583,7 +1583,7 @@ void main() {
       await settle();
       expectRefused(one.store);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(b) an update held", () async {
       final (:one, :update) = await heldUpdate();
@@ -1594,7 +1594,7 @@ void main() {
       await update;
       expectRefused(one.store);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(c) a later value worked out whole", () async {
       final (:one, :held) = await heldRead();
@@ -1605,7 +1605,7 @@ void main() {
       await settle();
       expectRefused(one.store);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(d) four values, each replaced while block 650 is pending for "
         "it", () async {
@@ -1641,7 +1641,7 @@ void main() {
       await settle();
       expectRefused(one.store);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(e) a zone change with the update held", () async {
       final (:one, :update) = await heldUpdate();
@@ -1654,7 +1654,7 @@ void main() {
       await update;
       expectRefused(one.store);
       expect(rise, greaterThan(0));
-    }, skip: true);
+    });
 
     test("(f) a throwing block", () async {
       final (:one, :held) = await heldRead();
@@ -1688,7 +1688,7 @@ void main() {
         "d@2026-12-08",
       ]);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(g) the ascending order", () async {
       final errors = recordReportedErrors();
@@ -1726,7 +1726,7 @@ void main() {
       expect(idsOn(one.store, date(2027, 3, 1)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
       expect(errors, hasLength(reported));
-    }, skip: true);
+    });
   });
 
   group("R7 a carried value replaced while an earlier call is held", () {
@@ -2042,11 +2042,15 @@ void main() {
   }, skip: true);
 
   test("CSV4 the base commit's outcomes with calls in flight", () async {
+    final kept = debugSupersededValueCount;
     await _expectDigests("CSV4", _Csv4.new, csv4BaseDigests);
+    expect(debugSupersededValueCount, greaterThan(kept));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test("CSV8 the replay over interleavings", () async {
+    final replays = debugSupersededReplayCount;
     await _expectDigests("CSV8", _Csv8.new, csv8BaseDigests);
+    expect(debugSupersededReplayCount, greaterThan(replays));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test("CSV6 a drop builds no more than the base commit, and marks its "

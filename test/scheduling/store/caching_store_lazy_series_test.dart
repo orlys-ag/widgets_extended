@@ -989,14 +989,14 @@ void main() {
         rises.add(debugSeriesDerivationCount - derivations);
         store.entriesOn(date(2026, 12, 21));
         // A read opening 2027-01-04, in block 650, now derived: its own
-        // day's expansion, then, per earlier generation kept, one of the
-        // opened day and its take's occurrence of that date.
+        // day's expansion alone, the values later reads replaced being
+        // expanded nowhere, whatever is in flight.
         final builds = debugOccurrenceBuildCount;
         store.prefetch(date(2027, 1, 4), date(2027, 1, 4));
         openingBuilds.add(debugOccurrenceBuildCount - builds);
       }
-      expect(rises, <int>[3, 1]);
-      expect(openingBuilds, <int>[5, 1]);
+      expect(rises, <int>[1, 1]);
+      expect(openingBuilds, <int>[1, 1]);
     });
   });
 

@@ -326,10 +326,12 @@ final class _SeriesAnswer<T> {
   }
 }
 
-/// A value a read set as a series' record otherwise than `==` to it, one
-/// generation of the series, which the store applies over each block of 32
-/// days holding an open day outside the read's days the first time it
-/// derives that block ([CachingCalendarStore._derive]).
+/// A value a read set as a series' record otherwise than `==` to it, which
+/// the store applies over each block of 32 days holding an open day
+/// outside the read's days the first time it derives that block
+/// ([CachingCalendarStore._derive]) while the value is owed; and, once a
+/// later read replaces it or it is worked out while its series keeps
+/// replaced values, one of those values ([_Superseded]).
 final class _OwedValue<T> {
   _OwedValue({
     required this.value,
@@ -388,6 +390,93 @@ final class _OwedValue<T> {
 
   /// The blocks still to derive for the generation.
   int pending = 0;
+
+  /// What the value is among its series' kept values ([_Superseded.values]):
+  /// [_KeptKind.replaced] where a later read replaced it while it was owed,
+  /// and [_KeptKind.worked] where it was worked out, or its read left no
+  /// block pending, while its series kept replaced values.
+  _KeptKind kind = _KeptKind.replaced;
+
+  /// The send of the read that answered the series otherwise after this
+  /// value, null while the value is its series' newest.
+  int? successorAt;
+
+  /// [CachingCalendarStore._dayOrder] before the apply of the read that
+  /// replaced the value, as of which its replay reads the days open and
+  /// read and the blocks pending for it.
+  int order = 0;
+
+  /// Whether the stamps the value's derivations would set stood when it
+  /// was replaced or worked out: [stamps], with no prune since its apply.
+  bool stood = false;
+
+  /// A replaced value's occurrence of each id's date its replay asked for,
+  /// on the store's clock, or whether the lookup threw
+  /// ([CachingCalendarStore._replay]).
+  final Map<String, ({CalendarEntry<T>? occurrence, bool threw})> lookups =
+      <String, ({CalendarEntry<T>? occurrence, bool threw})>{};
+
+  /// A replaced value's expansion of each block its replay or a zone
+  /// change's materialization expanded, over the block's open days at its
+  /// [order] outside its own days and [failed]: the occurrences it [made]
+  /// on the store's clock, and the runs over which it [threw].
+  final Map<int, _BlockExpansion<T>> expansions = <int, _BlockExpansion<T>>{};
+}
+
+/// A replaced value's expansion of one block ([_OwedValue.expansions]).
+typedef _BlockExpansion<T> = ({
+  List<CalendarEntry<T>> made,
+  List<({int first, int last})> threw,
+});
+
+/// A span of instants an occurrence's entry held or would hold, in a
+/// replay ([CachingCalendarStore._replay]): [replayed] where a replaced
+/// value's decision made it, and not where it is the index's own.
+typedef _Span = ({DateTime start, DateTime end, bool replayed});
+
+/// The two kinds of value a series keeps once a read replaced its owed
+/// value ([_OwedValue.kind]).
+enum _KeptKind {
+  /// Replaced while owed, its blocks still pending for it at its
+  /// replacement never worked out.
+  replaced,
+
+  /// Worked out, or left owed nowhere by its read.
+  worked,
+}
+
+/// What last set or forgot an occurrence's entry while its series keeps
+/// replaced values ([_Superseded.decided]): for a forget, the forgotten
+/// entry's [start] and [end], and the send of the value whose derivation
+/// forgot it, [forgettingValueAt]; and the [stamp] the entry held before
+/// a forget, or that a set left.
+typedef _Decided = ({
+  DateTime? start,
+  DateTime? end,
+  _EntryTime? stamp,
+  int? forgettingValueAt,
+});
+
+/// A series' values a later read replaced while a read or a write sent
+/// before that read is in flight, with its newest value once worked out
+/// ([CachingCalendarStore._superseded]).
+final class _Superseded<T> {
+  _Superseded(this.bound);
+
+  /// The values, oldest first: each replaced one, with its
+  /// [_OwedValue.successorAt], and last the newest, once worked out or left
+  /// owed nowhere by its read, with none until a later read answers the
+  /// series otherwise.
+  final List<_OwedValue<T>> values = <_OwedValue<T>>[];
+
+  /// The send of the series' newest value: a call sent at or after it
+  /// compares the stamps as they stand.
+  int bound;
+
+  /// By occurrence id, the latest set or forget of the entry while the
+  /// series is kept here, from which a comparison of an id the index does
+  /// not hold replays the values.
+  final Map<String, _Decided> decided = <String, _Decided>{};
 }
 
 /// A write of a series on a store over a series source, from its call to
@@ -1272,15 +1361,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// removal, which supersedes a read sent before it.
   final Map<String, _SeriesTime<T>> _seriesTimes = <String, _SeriesTime<T>>{};
 
-  /// By series id, the generations of the series still owed over a block,
-  /// oldest first: each value a read set otherwise than `==` to the record
-  /// while a block holding an open day outside its days was not derived
-  /// for it ([_derive]). Its keys are records of [_series], and each list's
-  /// last value is its record's or one `==` to it.
-  final Map<String, List<_OwedValue<T>>> _owed =
-      <String, List<_OwedValue<T>>>{};
+  /// By series id, the one value the series still owes over a block: the
+  /// value a read set otherwise than `==` to the record while a block
+  /// holding an open day outside its days was not derived for it
+  /// ([_derive]). Its keys are records of [_series], and each value is its
+  /// record's or one `==` to it. A read answering the series otherwise
+  /// replaces it ([_oweSeries]), and no derivation works it out after.
+  final Map<String, _OwedValue<T>> _owed = <String, _OwedValue<T>>{};
 
-  /// The generations the store has added, which numbers the next.
+  /// By series id, the values reads replaced while a read or a write sent
+  /// before the replacing read is in flight, kept unworked to answer that
+  /// call's comparisons of the ids the index does not hold ([_timeOf]).
+  final Map<String, _Superseded<T>> _superseded = <String, _Superseded<T>>{};
+
+  /// The owed values the store has added, which numbers the next.
   int _owedCount = 0;
 
   /// By block of 32 days (`day >> 5`), for each block holding an open day,
@@ -1319,9 +1413,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Whether a microtask runs [_flushDerivedMarks].
   bool _derivedMarksScheduled = false;
-
-  /// The series [_owed] holds more than one generation of.
-  final Set<String> _reowed = <String>{};
 
   /// The ids [_stored] has settled while [_owed] is not empty since a
   /// generation was last added, so a later lookup of one costs one set
@@ -2737,7 +2828,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       final id = entry.id!;
       answered.add(id);
       _stored(id, own);
-      final time = _entryTimes[id];
+      final time = _timeOf(id, at);
       if (time != null && time.at > taken) {
         if (taken != at) {
           return;
@@ -3294,15 +3385,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Applies the value [read] sets as the record of the series [id]
   /// otherwise than `==` to it ([_SeriesAnswer.owed]), before the read's
   /// entries and occurrences are taken, and returns whether what the store
-  /// answers changed. It forgets each held occurrence of the series filed
-  /// under the read's days that the read does not answer and no stamp
-  /// later than its send keeps, stamping it at that send; marks changed
-  /// each of [failed], the runs of the read days later reads filled over
-  /// which the value's expansion threw; and adds the value as a generation
-  /// of the series ([_OwedValue]) pending over each block holding an open
-  /// day, less those of the read's days holding none outside them, which
-  /// it then derives whole ([_deriveSeries]). A read leaving no block
-  /// pending adds no generation.
+  /// answers changed. It first replaces the value the series owes, if any,
+  /// which no derivation works out after ([_supersede]). It then forgets
+  /// each held occurrence of the series filed under the read's days that
+  /// the read does not answer and no stamp later than its send keeps,
+  /// stamping it at that send; marks changed each of [failed], the runs of
+  /// the read days later reads filled over which the value's expansion
+  /// threw; and owes the value ([_OwedValue]) over each block holding an
+  /// open day, less those of the read's days holding none outside them. A
+  /// read leaving no block pending owes nothing, its value then joining
+  /// the series' kept values as their newest where it has any.
   bool _oweSeries(
     _Read read,
     _SeriesAnswer<T> answer,
@@ -3310,6 +3402,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     List<({int first, int last})> failed,
   ) {
     final at = read.sentAt;
+    _supersede(id, at);
     final own = <String>{
       for (final (:occurrence, at: _) in answer.occurrences)
         if (occurrence.occurrenceKey?.seriesId == id) occurrence.id!,
@@ -3362,13 +3455,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
     }
     owed.pending = _blockMarks.length - owed.derived.length;
+    final superseded = _superseded[id];
     if (owed.pending == 0) {
+      if (superseded != null) {
+        _keepWorked(superseded, owed);
+      }
       return changed;
     }
     _owedCount = owed.number;
     _settled.clear();
-    (_owed[id] ??= <_OwedValue<T>>[]).add(owed);
-    _dropEarlierGenerations(id);
+    _owed[id] = owed;
+    superseded?.bound = at;
     final named = _seriesLocks[id]?.named;
     if (named != null) {
       _stored(named);
@@ -3376,32 +3473,429 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return true;
   }
 
-  /// Drops each earlier generation of the series [id] that no read in
-  /// flight and no write in flight was sent before the next generation's
-  /// owing read ([_earliestSendInFlight]). The next generation's
-  /// derivation supersedes every put and forget of a dropped one, so
-  /// dropping it changes only stamps, which nothing then in flight
-  /// compares. Keeps [_reowed].
-  void _dropEarlierGenerations(String id) {
-    final generations = _owed[id];
-    if (generations == null) {
-      _reowed.remove(id);
+  /// Replaces the value the series [id] owes, if any, as a read sent at
+  /// the clock [at] answers the series otherwise: the value leaves
+  /// [_owed] unworked and is kept as a replaced value in [_superseded]
+  /// while a read or a write sent before [at] is in flight, noted in
+  /// [debugSupersededValueCount]; where the series owes none, its newest
+  /// kept value, if any, takes [at] as its successor's send. The series'
+  /// kept values are then pruned ([_pruneSuperseded]).
+  void _supersede(String id, int at) {
+    final owed = _owed.remove(id);
+    if (owed != null) {
+      if (_owed.isEmpty) {
+        _settled.clear();
+      }
+      owed
+        ..kind = _KeptKind.replaced
+        ..successorAt = at
+        ..order = _dayOrder - 1
+        ..stood = owed.stamps && owed.prunes == _entryTimePrunes;
+      final superseded = _superseded[id] ??= _Superseded<T>(owed.at);
+      superseded.values.add(owed);
+      _pruneSuperseded(id);
+      if (identical(_superseded[id]?.values.last, owed)) {
+        noteSupersededValue();
+      }
+      return;
+    }
+    final superseded = _superseded[id];
+    if (superseded == null) {
+      return;
+    }
+    superseded.values.last.successorAt ??= at;
+    _pruneSuperseded(id);
+  }
+
+  /// Adds [owed], worked out or owed nowhere by its read, to [superseded],
+  /// its series' kept values, as their newest, whose send bounds the calls
+  /// that replay them ([_Superseded.bound]).
+  void _keepWorked(_Superseded<T> superseded, _OwedValue<T> owed) {
+    owed
+      ..kind = _KeptKind.worked
+      ..order = _dayOrder
+      ..stood = owed.stamps && owed.prunes == _entryTimePrunes;
+    superseded.values.add(owed);
+    superseded.bound = owed.at;
+  }
+
+  /// Drops the values of the series [id] kept in [_superseded], oldest
+  /// first, that no read or write in flight was sent before the send of
+  /// the read that answered the series after them
+  /// ([_earliestSendInFlight]), and the series' entry once it keeps no
+  /// value with such a successor: no call left compares the stamps they
+  /// would set.
+  void _pruneSuperseded(String id) {
+    final superseded = _superseded[id];
+    if (superseded == null) {
       return;
     }
     final earliest = _earliestSendInFlight();
-    var keptFrom = generations.length - 1;
-    while (keptFrom > 0 &&
-        earliest != null &&
-        earliest < generations[keptFrom].at) {
-      keptFrom--;
+    final values = superseded.values;
+    var dropped = 0;
+    while (dropped < values.length) {
+      final successorAt = values[dropped].successorAt;
+      if (successorAt == null ||
+          (earliest != null && earliest < successorAt)) {
+        break;
+      }
+      dropped++;
     }
-    if (keptFrom > 0) {
-      generations.removeRange(0, keptFrom);
+    if (dropped > 0) {
+      values.removeRange(0, dropped);
     }
-    if (generations.length > 1) {
-      _reowed.add(id);
+    if (values.every((value) {
+      return value.successorAt == null;
+    })) {
+      _superseded.remove(id);
+    }
+  }
+
+  /// The stamp that a comparison of [id] by a call sent at the clock
+  /// [sentAt] reads: [_entryTimes]' own, but where [id] names an
+  /// occurrence of a series keeping replaced values ([_superseded]), the
+  /// call was sent before the series' newest value and the index does not
+  /// hold the id, the stamp the derivations of every value the series kept
+  /// would have left on it ([_replay]). A read's take, a write's answer and
+  /// its contradiction test read it, each once the id is settled
+  /// ([_stored]).
+  _EntryTime? _timeOf(String id, int sentAt) {
+    if (_superseded.isEmpty) {
+      return _entryTimes[id];
+    }
+    final key = occurrenceKeyOfId(id);
+    final superseded = key == null ? null : _superseded[key.seriesId];
+    if (key == null ||
+        superseded == null ||
+        sentAt >= superseded.bound ||
+        _index.stored(id) != null) {
+      return _entryTimes[id];
+    }
+    return _replay(id, key, superseded);
+  }
+
+  /// The stamp the derivations of every value [superseded] keeps for the
+  /// series of [key], [id]'s, and of the value it owes, would have left on
+  /// [id], the index holding none of it: from the id's latest set or forget
+  /// ([_Superseded.decided]), or with none from its stamp and no span, it
+  /// folds the values oldest first. A value applies the recorded forget
+  /// where it made it, a span being held; leaves the id where it or a later
+  /// value keeps it, or the stamp is above its send; and otherwise, where
+  /// replaced, decides the id as its own derivation of its id blocks would
+  /// have ([_replayValue]), noted in [debugSupersededReplayCount], and
+  /// where worked out or owed, drops a span an earlier value replayed. Each
+  /// value that drops or makes the span stamps its send where its stamps
+  /// stood. Nothing it expands is reported or marks a day.
+  _EntryTime? _replay(
+    String id,
+    CalendarOccurrenceKey key,
+    _Superseded<T> superseded,
+  ) {
+    final record = superseded.decided[id];
+    final recordStart = record?.start;
+    final recordEnd = record?.end;
+    _Span? span = recordStart == null || recordEnd == null
+        ? null
+        : (start: recordStart, end: recordEnd, replayed: false);
+    var stamp = record == null ? _entryTimes[id] : record.stamp;
+    final forgettingValueAt = record?.forgettingValueAt;
+    final owed = _owed[key.seriesId];
+    final values = <_OwedValue<T>>[...superseded.values, ?owed];
+    for (var i = 0; i < values.length; i++) {
+      final value = values[i];
+      final isOwed = identical(value, owed);
+      final stood = isOwed
+          ? value.stamps && value.prunes == _entryTimePrunes
+          : value.stood;
+      final stampOf = stood ? _EntryTime(value.at) : stamp;
+      if (span != null && value.at == forgettingValueAt) {
+        span = null;
+        stamp = stampOf;
+        continue;
+      }
+      var leaves = stamp != null && stamp.at > value.at;
+      for (var later = i; !leaves && later < values.length; later++) {
+        leaves = values[later].kept.contains(id);
+      }
+      if (leaves) {
+        continue;
+      }
+      if (!isOwed && value.kind == _KeptKind.replaced) {
+        noteSupersededReplay();
+        final decision = _replayValue(value, key, id, span);
+        span = decision.span;
+        if (decision.stamps) {
+          stamp = stampOf;
+        }
+      } else if (span != null && span.replayed) {
+        span = null;
+        stamp = stampOf;
+      }
+    }
+    return stamp;
+  }
+
+  /// The decision of [id], of [key], that [value], a replaced value, would
+  /// have made in its derivations of its id blocks, [span] held before it:
+  /// the span after it and whether it stamps. Its id blocks are the blocks
+  /// pending for it at its order that hold an open day at its order of
+  /// [span] or of its occurrence of [key]'s date, every block pending for
+  /// it where that lookup throws, taken in ascending order. Each block's
+  /// expansion over its runs at the value's order ([_expansionOf]) makes
+  /// the span its occurrence of the id where that has a part on a read day
+  /// at its order outside its own days, its failed runs and the runs
+  /// thrown in the blocks taken so far; and otherwise drops a span with an
+  /// open day in the block, unless the span lies on a run that threw there
+  /// and on an open day of another block outside those failed runs, which
+  /// decides it: taken next where pending for the value, and leaving the
+  /// span otherwise. Where no block made or dropped the span, one replayed
+  /// by an earlier value with an open day in a block the value had worked
+  /// out is dropped, as that derivation would have.
+  ({_Span? span, bool stamps}) _replayValue(
+    _OwedValue<T> value,
+    CalendarOccurrenceKey key,
+    String id,
+    _Span? span,
+  ) {
+    final lookup = value.lookups[id] ??= _lookupOf(value, key);
+    final pending = _pendingBlocksOf(value);
+    final List<int> queue;
+    if (lookup.threw) {
+      queue = pending;
     } else {
-      _reowed.remove(id);
+      final blocks = <int>{
+        if (span != null) ..._blocksAtOrder(value, span.start, span.end),
+        if (lookup.occurrence case final occurrence?)
+          ..._blocksAtOrder(value, occurrence.start, occurrence.end),
+      };
+      queue = <int>[
+        for (final block in pending)
+          if (blocks.contains(block)) block,
+      ];
+    }
+    var held = span;
+    final thrown = <({int first, int last})>[];
+    final taken = <int>{};
+    var decided = false;
+    var stamps = false;
+    while (queue.isNotEmpty) {
+      final block = queue.removeAt(0);
+      if (!taken.add(block)) {
+        continue;
+      }
+      final expansion = _expansionOf(value, block);
+      thrown.addAll(expansion.threw);
+      CalendarEntry<T>? made;
+      for (final occurrence in expansion.made) {
+        if (occurrence.id == id) {
+          made = occurrence;
+          break;
+        }
+      }
+      if (made != null &&
+          _onReadDayAtOrder(value, made.start, made.end, thrown)) {
+        held = (start: made.start, end: made.end, replayed: true);
+        decided = true;
+        stamps = true;
+        continue;
+      }
+      final current = held;
+      if (current == null ||
+          !_blocksAtOrder(value, current.start, current.end).contains(block)) {
+        continue;
+      }
+      final other = _replayDecidingBlock(
+        value,
+        current,
+        expansion.threw,
+        block,
+        thrown,
+      );
+      if (other != null) {
+        if (!taken.contains(other) && _isPendingAtOrder(value, other)) {
+          queue.insert(0, other);
+        }
+        continue;
+      }
+      held = null;
+      decided = true;
+      stamps = true;
+    }
+    final current = held;
+    if (!decided && current != null && current.replayed) {
+      for (final block in _blocksAtOrder(value, current.start, current.end)) {
+        if (value.derived.contains(block)) {
+          held = null;
+          stamps = true;
+          break;
+        }
+      }
+    }
+    return (span: held, stamps: stamps);
+  }
+
+  /// [value]'s occurrence of [key]'s date on the store's clock, or whether
+  /// the lookup threw, for its replay.
+  ({CalendarEntry<T>? occurrence, bool threw}) _lookupOf(
+    _OwedValue<T> value,
+    CalendarOccurrenceKey key,
+  ) {
+    try {
+      return (
+        occurrence: value.value.occurrenceOn(key.date)?.onClockOf(zone),
+        threw: false,
+      );
+    } on Object {
+      return (occurrence: null, threw: true);
+    }
+  }
+
+  /// [value]'s expansion of [block], once per value and block: over the
+  /// runs of the block's days open at the value's order outside its own
+  /// days and its failed runs, each run whose expansion throws making
+  /// nothing, its throw neither reported nor marking a day.
+  _BlockExpansion<T> _expansionOf(_OwedValue<T> value, int block) {
+    return value.expansions[block] ??= () {
+      final start = block << 5;
+      final made = <CalendarEntry<T>>[];
+      final threw = <({int first, int last})>[];
+      for (final run in _runsOf(<int>[
+        for (var day = start; day < start + 32; day++)
+          if (_isOpenAtOrder(value, day) &&
+              (day < value.first || day > value.last) &&
+              !_inRuns(value.failed, day))
+            day,
+      ])) {
+        try {
+          made.addAll(_occurrencesOver(value.value, run.first, run.last));
+        } on Object {
+          threw.add(run);
+        }
+      }
+      return (made: made, threw: threw);
+    }();
+  }
+
+  /// The blocks pending for [value], a replaced value, at its replacement,
+  /// ascending: those whose first mark is below its number that it had not
+  /// derived ([_blockFirstMarks]).
+  List<int> _pendingBlocksOf(_OwedValue<T> value) {
+    return <int>[
+      for (final block in _blockFirstMarks.keys)
+        if (_isPendingAtOrder(value, block)) block,
+    ]..sort();
+  }
+
+  /// Whether [block] was pending for [value], a replaced value, at its
+  /// replacement.
+  bool _isPendingAtOrder(_OwedValue<T> value, int block) {
+    final mark = _blockFirstMarks[block];
+    return mark != null &&
+        mark < value.number &&
+        !value.derived.contains(block);
+  }
+
+  /// Whether [day] was open at [value]'s order: open, and opened by no
+  /// read applied after it.
+  bool _isOpenAtOrder(_OwedValue<T> value, int day) {
+    return _index.isOpen(day) &&
+        (_days[day]?.openedOrder ?? 0) <= value.order;
+  }
+
+  /// The blocks of the days from [start] to [end] on the store's clock
+  /// open at [value]'s order.
+  Set<int> _blocksAtOrder(_OwedValue<T> value, DateTime start, DateTime end) {
+    final first = CalendarDates.dayNumber(start);
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    return <int>{
+      for (var day = first; day <= last; day++)
+        if (_isOpenAtOrder(value, day)) day >> 5,
+    };
+  }
+
+  /// Whether the days from [start] to [end] on the store's clock hold a day
+  /// read at [value]'s order outside its own days, its failed runs and
+  /// [thrown].
+  bool _onReadDayAtOrder(
+    _OwedValue<T> value,
+    DateTime start,
+    DateTime end,
+    List<({int first, int last})> thrown,
+  ) {
+    final last = CalendarDates.lastDayNumberOf(start, end);
+    for (var day = CalendarDates.dayNumber(start); day <= last; day++) {
+      final record = _days[day];
+      if (record != null &&
+          record.readOrder <= value.order &&
+          (day < value.first || day > value.last) &&
+          !_inRuns(value.failed, day) &&
+          !_inRuns(thrown, day)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The block other than [block] that decides [span] in [value]'s replay,
+  /// as [_decidingBlock] answers for a derivation: where the span lies on
+  /// a run of [threw], those [block]'s expansion threw over, and on a day
+  /// of another block open at the value's order outside its failed runs
+  /// and [thrown], the runs thrown so far, that block; null otherwise.
+  int? _replayDecidingBlock(
+    _OwedValue<T> value,
+    _Span span,
+    List<({int first, int last})> threw,
+    int block,
+    List<({int first, int last})> thrown,
+  ) {
+    final first = CalendarDates.dayNumber(span.start);
+    final last = CalendarDates.lastDayNumberOf(span.start, span.end);
+    var onThrown = false;
+    int? other;
+    for (var day = first; day <= last; day++) {
+      if (day >> 5 == block) {
+        onThrown = onThrown || _inRuns(threw, day);
+      } else if (other == null &&
+          _isOpenAtOrder(value, day) &&
+          !_inRuns(value.failed, day) &&
+          !_inRuns(thrown, day)) {
+        other = day >> 5;
+      }
+    }
+    return onThrown ? other : null;
+  }
+
+  /// Writes into [_entryTimes] the stamp each series' kept values leave on
+  /// each id they may decide that the index does not hold ([_replay]), so
+  /// a write or a create in flight across a zone change, which clears
+  /// them, compares what they set: the ids of their records, and those
+  /// each replaced value makes over the blocks pending for it at its
+  /// order, which it expands there unreported.
+  void _materializeSuperseded() {
+    for (final superseded in _superseded.values) {
+      final candidates = <String>{...superseded.decided.keys};
+      for (final value in superseded.values) {
+        if (value.kind != _KeptKind.replaced) {
+          continue;
+        }
+        for (final block in _pendingBlocksOf(value)) {
+          for (final occurrence in _expansionOf(value, block).made) {
+            candidates.add(occurrence.id!);
+          }
+        }
+      }
+      for (final id in candidates) {
+        final key = occurrenceKeyOfId(id);
+        if (key == null || _index.stored(id) != null) {
+          continue;
+        }
+        final stamp = _replay(id, key, superseded);
+        if (stamp == null) {
+          _entryTimes.remove(id);
+        } else {
+          _entryTimes[id] = stamp;
+        }
+      }
     }
   }
 
@@ -3519,14 +4013,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
-  /// The entry the index stores under [id], once the owed series of the
-  /// occurrence [id] names is derived where the occurrence lies
+  /// The entry the index stores under [id], once the value the series of
+  /// the occurrence [id] names owes is derived where the occurrence lies
   /// ([_settle]). While nothing is owed, for an id it settled since a
-  /// generation was last added ([_settled]), and for an occurrence the
-  /// series' last generation keeps, it reads the index alone. It reports
-  /// the throws its derivations met once they are done, and settles the
-  /// id again while a read re-entering the store from a report has added
-  /// a generation.
+  /// value was last owed ([_settled]), and for an occurrence the owed
+  /// value keeps, it reads the index alone. It reports the throws its
+  /// derivations met once they are done, and settles the id again while a
+  /// read re-entering the store from a report has left a value owed.
   CalendarEntry<T>? _stored(String id, [CalendarEntry<T>? own]) {
     while (_owed.isNotEmpty && !_settled.contains(id)) {
       _settled.add(id);
@@ -3541,13 +4034,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return _index.stored(id);
   }
 
-  /// Derives, for [_stored], the owed series of the occurrence [id] names
-  /// over the pending blocks of the held entry's open days, and where the
-  /// index then holds no entry of the id, over those of the open days of
-  /// each generation's occurrence of its date, [own], an occurrence of a
-  /// read's answer made from the record or a value `==` to it, standing
-  /// for the last generation's: an expansion that throws derives the
-  /// series whole, unreported. Adds the derivations' throws to [errors].
+  /// Derives, for [_stored], the value the series of the occurrence [id]
+  /// names owes over the pending blocks of the held entry's open days, and
+  /// where the index then holds no entry of the id, over those of the open
+  /// days of the value's occurrence of its date, [own], an occurrence of a
+  /// read's answer made from the record or a value `==` to it, standing for
+  /// it: a lookup that throws derives the series whole, unreported. A value
+  /// a read replaced is derived nowhere. Adds the derivations' throws to
+  /// [errors].
   void _settle(
     String id,
     CalendarEntry<T>? own,
@@ -3558,8 +4052,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       return;
     }
     final seriesId = key.seriesId;
-    var generations = _owed[seriesId];
-    if (generations == null || generations.last.kept.contains(id)) {
+    final owed = _owed[seriesId];
+    if (owed == null || owed.kept.contains(id)) {
       return;
     }
     final held = _index.stored(id);
@@ -3571,29 +4065,23 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         return;
       }
     }
-    generations = _owed[seriesId];
-    if (generations == null) {
+    final now = _owed[seriesId];
+    if (now == null) {
       return;
     }
-    final blocks = <int>{};
-    for (final owed in List<_OwedValue<T>>.of(generations)) {
-      CalendarEntry<T>? occurrence;
-      if (own != null && identical(owed, generations.last)) {
-        occurrence = own;
-      } else {
-        try {
-          occurrence = owed.value.occurrenceOn(key.date)?.onClockOf(zone);
-        } on Object {
-          _deriveWhole(seriesId, errors);
-          return;
-        }
-      }
-      if (occurrence != null) {
-        blocks.addAll(_blocksOf(occurrence));
+    CalendarEntry<T>? occurrence = own;
+    if (occurrence == null) {
+      try {
+        occurrence = now.value.occurrenceOn(key.date)?.onClockOf(zone);
+      } on Object {
+        _deriveWhole(seriesId, errors);
+        return;
       }
     }
-    for (final block in blocks) {
-      _deriveIfPending(seriesId, block, errors);
+    if (occurrence != null) {
+      for (final block in _blocksOf(occurrence)) {
+        _deriveIfPending(seriesId, block, errors);
+      }
     }
   }
 
@@ -3607,31 +4095,26 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     };
   }
 
-  /// Derives [block] for the series [id] where it is pending for one of
-  /// its generations ([_derive]), adding the throws to [errors].
+  /// Derives [block] for the series [id] where it is pending for the value
+  /// the series owes ([_derive]), adding the throws to [errors].
   void _deriveIfPending(String id, int block, List<_DerivationError> errors) {
-    final generations = _owed[id];
-    if (generations != null &&
-        generations.any((owed) {
-          return _isPending(owed, block);
-        })) {
+    final owed = _owed[id];
+    if (owed != null && _isPending(owed, block)) {
       _derive(id, block, errors);
     }
   }
 
-  /// Derives the series [id] over every block pending for one of its
-  /// generations, adding the throws to [errors], and returns whether what
-  /// the store answers changed.
+  /// Derives the series [id] over every block pending for the value it
+  /// owes, adding the throws to [errors], and returns whether what the
+  /// store answers changed.
   bool _deriveWhole(String id, List<_DerivationError> errors) {
     var changed = false;
     for (final block in List<int>.of(_blockMarks.keys)) {
-      final generations = _owed[id];
-      if (generations == null) {
+      final owed = _owed[id];
+      if (owed == null) {
         break;
       }
-      if (generations.any((owed) {
-        return _isPending(owed, block);
-      })) {
+      if (_isPending(owed, block)) {
         changed = _derive(id, block, errors) || changed;
       }
     }
@@ -3639,21 +4122,21 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// For [read], which opens [opened], derives what the opening's filings
-  /// need before the read's days become read: for each owed series, each
-  /// generation's value is expanded over each run of [opened] holding the
-  /// read's first or last day, and over that day alone where the read does
-  /// not open it, the last generation's occurrences being the read's own
-  /// where it answered the series from its record or a value `==` to it
+  /// need before the read's days become read: for each owed series, its
+  /// owed value is expanded over each run of [opened] holding the read's
+  /// first or last day, and over that day alone where the read does not
+  /// open it, its occurrences being the read's own where it answered the
+  /// series from its record or a value `==` to it
   /// ([_SeriesAnswer.recorded]); then the series is derived over the
   /// pending blocks of the open days of each held occurrence filed under
   /// those two days and of each occurrence those expansions make, an
   /// occurrence covering an opened day and a day outside the read covering
   /// one of those two, and the throws of those derivations are reported.
   /// An expansion that throws derives the series whole and is kept
-  /// unreported. Answers, by series id and by a run's first day, the last
-  /// generation's expansions of the runs of [opened], each throw kept with
-  /// its run, which the test of the records the read leaves unanswered
-  /// takes in place of its own ([_testUnansweredRecords]).
+  /// unreported. Answers, by series id and by a run's first day, the owed
+  /// value's expansions of the runs of [opened], each throw kept with its
+  /// run, which the test of the records the read leaves unanswered takes
+  /// in place of its own ([_testUnansweredRecords]).
   Map<String, Map<int, _EdgeExpansion<T>>> _deriveOpenedEdges(
     _Read read,
     List<int> opened,
@@ -3673,8 +4156,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final expansions = <String, Map<int, _EdgeExpansion<T>>>{};
     final errors = <_DerivationError>[];
     for (final id in List<String>.of(_owed.keys)) {
-      final generations = _owed[id];
-      if (generations == null) {
+      final owed = _owed[id];
+      if (owed == null) {
         continue;
       }
       final blocks = <int>{};
@@ -3687,48 +4170,45 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
       final own = answer != null && answer.recorded.contains(id);
       var whole = false;
-      for (final owed in List<_OwedValue<T>>.of(generations)) {
-        final isLast = identical(owed, generations.last);
-        for (final run in edges) {
-          final opens = opened.contains(run.first);
-          List<CalendarEntry<T>> made;
-          if (isLast && own) {
-            made = <CalendarEntry<T>>[
-              for (final (:occurrence, at: _) in answer.occurrences)
-                if (occurrence.occurrenceKey?.seriesId == id &&
-                    CalendarDates.dayNumber(occurrence.start) <= run.last &&
-                    CalendarDates.lastDayNumberOf(
-                          occurrence.start,
-                          occurrence.end,
-                        ) >=
-                        run.first)
-                  occurrence,
-            ];
-          } else {
-            try {
-              made = _occurrencesOver(owed.value, run.first, run.last);
-            } on Object catch (exception, stack) {
-              whole = true;
-              if (isLast && opens) {
-                (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
-                  last: run.last,
-                  made: const <Never>[],
-                  failure: (exception: exception, stack: stack),
-                );
-              }
-              continue;
+      for (final run in edges) {
+        final opens = opened.contains(run.first);
+        List<CalendarEntry<T>> made;
+        if (own) {
+          made = <CalendarEntry<T>>[
+            for (final (:occurrence, at: _) in answer.occurrences)
+              if (occurrence.occurrenceKey?.seriesId == id &&
+                  CalendarDates.dayNumber(occurrence.start) <= run.last &&
+                  CalendarDates.lastDayNumberOf(
+                        occurrence.start,
+                        occurrence.end,
+                      ) >=
+                      run.first)
+                occurrence,
+          ];
+        } else {
+          try {
+            made = _occurrencesOver(owed.value, run.first, run.last);
+          } on Object catch (exception, stack) {
+            whole = true;
+            if (opens) {
+              (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
+                last: run.last,
+                made: const <Never>[],
+                failure: (exception: exception, stack: stack),
+              );
             }
+            continue;
           }
-          if (isLast && opens) {
-            (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
-              last: run.last,
-              made: made,
-              failure: null,
-            );
-          }
-          for (final occurrence in made) {
-            blocks.addAll(_blocksOf(occurrence));
-          }
+        }
+        if (opens) {
+          (expansions[id] ??= <int, _EdgeExpansion<T>>{})[run.first] = (
+            last: run.last,
+            made: made,
+            failure: null,
+          );
+        }
+        for (final occurrence in made) {
+          blocks.addAll(_blocksOf(occurrence));
         }
       }
       if (whole) {
@@ -3755,19 +4235,18 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return false;
   }
 
-  /// Whether [block] is pending for [owed]: marked below its number and
-  /// not derived for it.
+  /// Whether [block] is pending for [owed], the value its series owes:
+  /// marked below its number and not derived for it.
   bool _isPending(_OwedValue<T> owed, int block) {
     final mark = _blockMarks[block];
     return mark != null && mark < owed.number && !owed.derived.contains(block);
   }
 
-  /// Derives the series [id] alone over each block pending for one of its
-  /// generations, and returns whether what the store answers changed.
-  /// Once every block is derived it reports the throws it met through
+  /// Derives the series [id] alone over each block pending for the value
+  /// it owes, and returns whether what the store answers changed. Once
+  /// every block is derived it reports the throws it met through
   /// [FlutterError.reportError], then runs again while a read re-entering
-  /// the store from a report has left the series owed by a generation it
-  /// added.
+  /// the store from a report has left the series owing a value it added.
   bool _deriveSeries(String id) {
     var changed = false;
     while (true) {
@@ -3781,81 +4260,66 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
-  /// Derives the block [block] for each generation of the series [id]
-  /// pending there, oldest first ([_deriveGeneration]), noting it derived
-  /// for each first, then each block whose derivation decides a held
-  /// occurrence this one left ([_deriveGeneration]'s `chained`), and
-  /// returns whether what the store answers changed. It adds the throws it
-  /// meets to [errors] for its caller to report once its derivations are
-  /// done, and drops each generation left pending nowhere, and the series
-  /// from [_owed] once it has none. It notifies nothing and marks no day:
-  /// the owing read announced what it puts, and the days its expansions
-  /// throw over are marked by [_flushDerivedMarks].
+  /// Derives the block [block] for the value the series [id] owes, where
+  /// it is pending there ([_deriveGeneration]), noting it derived first,
+  /// then each block whose derivation decides a held occurrence this one
+  /// left ([_deriveGeneration]'s `chained`), and returns whether what the
+  /// store answers changed. It adds the throws it meets to [errors] for
+  /// its caller to report once its derivations are done, and once the
+  /// value is left pending nowhere drops it from [_owed], keeping it as
+  /// the newest of its series' kept values where the series keeps any
+  /// ([_keepWorked]). It notifies nothing and marks no day: the owing read
+  /// announced what it puts, and the days its expansions throw over are
+  /// marked by [_flushDerivedMarks].
   bool _derive(String id, int block, List<_DerivationError> errors) {
-    final generations = _owed[id];
-    if (generations == null) {
+    final owed = _owed[id];
+    if (owed == null || !_isPending(owed, block)) {
       return false;
     }
-    var changed = false;
+    owed.derived.add(block);
+    owed.pending--;
+    noteSeriesDerivation();
     final chained = <int>{};
-    for (final owed in List<_OwedValue<T>>.of(generations)) {
-      if (!_isPending(owed, block)) {
-        continue;
+    var changed = _deriveGeneration(id, owed, block, errors, chained);
+    if (owed.pending == 0 && identical(_owed[id], owed)) {
+      _owed.remove(id);
+      if (_owed.isEmpty) {
+        _settled.clear();
       }
-      owed.derived.add(block);
-      owed.pending--;
-      noteSeriesDerivation();
-      final later = <_OwedValue<T>>[
-        for (final next in generations)
-          if (next.number > owed.number) next,
-      ];
-      changed =
-          _deriveGeneration(id, owed, later, block, errors, chained) || changed;
-      if (owed.pending == 0) {
-        generations.remove(owed);
-        if (generations.length < 2) {
-          _reowed.remove(id);
-        }
-        if (generations.isEmpty && identical(_owed[id], generations)) {
-          _owed.remove(id);
-          if (_owed.isEmpty) {
-            _settled.clear();
-          }
-        }
+      final superseded = _superseded[id];
+      if (superseded != null) {
+        _keepWorked(superseded, owed);
       }
     }
     for (final other in chained) {
       final now = _owed[id];
-      if (now != null &&
-          now.any((owed) {
-            return _isPending(owed, other);
-          })) {
+      if (now != null && _isPending(now, other)) {
         changed = _derive(id, other, errors) || changed;
       }
     }
     return changed;
   }
 
-  /// Derives [block] for [owed], a generation of the series [id], whose
-  /// [later] generations follow it, and returns whether what the store
-  /// answers changed. It expands the value over each run of the block's
-  /// open days outside the generation's days and its failed runs, keeping
-  /// each occurrence with a part on a read day outside them, in any block;
-  /// a run whose expansion throws makes nothing, joins the failed runs and
-  /// queues its days' marks. It then resolves each made occurrence and each
-  /// held occurrence of the series filed under the block's open days, but
-  /// the ids the generation or a later one keeps, those a stamp later than
-  /// the owing read's send holds and those a later generation decided on a
-  /// block it derived: each is stamped as the owing read's apply would have
-  /// stamped it where that stamp would still stand, each made occurrence
-  /// differing from the held one is put and each other held one forgotten,
-  /// except one on a run that threw here and on an open day of another
-  /// block outside the failed runs, which that block decides, added to
-  /// [chained].
+  /// Derives [block] for [owed], the value the series [id] owes, and
+  /// returns whether what the store answers changed. It expands the value
+  /// over each run of the block's open days outside the value's days and
+  /// its failed runs, keeping each occurrence with a part on a read day
+  /// outside them, in any block; a run whose expansion throws makes
+  /// nothing, joins the failed runs and queues its days' marks. It then
+  /// resolves each made occurrence and each held occurrence of the series
+  /// filed under the block's open days, but the ids the value keeps and
+  /// those a stamp later than the owing read's send holds: each is stamped
+  /// as the owing read's apply would have stamped it where that stamp
+  /// would still stand, each made occurrence differing from the held one
+  /// is put and each other held one forgotten, except one on a run that
+  /// threw here and on an open day of another block outside the failed
+  /// runs, which that block decides, added to [chained]. Where the series
+  /// keeps replaced values, each forget leaves the id's record there
+  /// ([_Superseded.decided]): the forgotten entry's instants, the stamp it
+  /// held before, and the value's send.
   bool _deriveGeneration(
     String id,
     _OwedValue<T> owed,
-    List<_OwedValue<T>> later,
     int block,
     List<_DerivationError> errors,
     Set<int> chained,
@@ -3899,19 +4363,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       if (owed.kept.contains(entryId)) {
         return true;
       }
-      for (final next in later) {
-        if (next.kept.contains(entryId)) {
-          return true;
-        }
-      }
       final time = _entryTimes[entryId];
-      if (time != null && time.at > at) {
-        return true;
-      }
-      final entry = held[entryId] ?? _index.stored(entryId);
-      return entry != null &&
-          later.isNotEmpty &&
-          _decidedByLater(entry, block, later);
+      return time != null && time.at > at;
     }
 
     final resolved = <String>{
@@ -3919,6 +4372,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         if (!leaves(entryId)) entryId,
     };
     final stamps = owed.stamps && _entryTimePrunes == owed.prunes;
+    final superseded = _superseded[id];
     var changed = false;
     final puts = <CalendarEntry<T>>[];
     for (final entryId in resolved) {
@@ -3930,12 +4384,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           continue;
         }
       }
+      final before = _entryTimes[entryId];
       if (stamps) {
         _entryTimes[entryId] = _EntryTime(at);
       }
       if (occurrence == null) {
-        if (_index.forget(entryId) != null) {
+        final forgotten = _index.forget(entryId);
+        if (forgotten != null) {
           changed = true;
+          superseded?.decided[entryId] = (
+            start: forgotten.start,
+            end: forgotten.end,
+            stamp: before,
+            forgettingValueAt: at,
+          );
         }
       } else if (_differsQuietly(_index.stored(entryId), occurrence, errors)) {
         puts.add(occurrence);
@@ -3973,34 +4435,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return false;
   }
 
-  /// Whether [entry], held, lies on an open day of a block other than
-  /// [block] already derived for one of [later].
-  bool _decidedByLater(
-    CalendarEntry<T> entry,
-    int block,
-    List<_OwedValue<T>> later,
-  ) {
-    final first = CalendarDates.dayNumber(entry.start);
-    final last = CalendarDates.lastDayNumberOf(entry.start, entry.end);
-    for (var day = first; day <= last; day++) {
-      final other = day >> 5;
-      if (other == block || !_index.isOpen(day)) {
-        continue;
-      }
-      final mark = _blockMarks[other];
-      for (final next in later) {
-        if ((mark != null && mark >= next.number) ||
-            next.derived.contains(other)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
   /// The block other than [block] that decides [entry], a held occurrence
   /// [owed]'s expansion of [block] did not make: where it lies on a run of
-  /// [threw] and on an open day of another block outside the generation's
+  /// [threw] and on an open day of another block outside the value's
   /// failed runs, that block; null otherwise.
   int? _decidingBlock(
     _OwedValue<T> owed,
@@ -4228,7 +4665,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [forgottenBy], if given, removed it, over the stamp [beneath] of what
   /// else last set or removed it; and where [checksReadsAfter] is given, a
   /// write's answer was stamped, against which a read sent after that
-  /// clock and before [at] is checked.
+  /// clock and before [at] is checked. Where [id] names an occurrence of a
+  /// series that keeps replaced values, the stamp is also the id's record
+  /// there ([_Superseded.decided]), from which a comparison replays them.
   void _setTime(
     String id,
     int at, {
@@ -4239,24 +4678,38 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (!_inFlight) {
       return;
     }
-    _entryTimes[id] = _EntryTime(
+    final time = _EntryTime(
       at,
       forgottenBy: forgottenBy,
       checksReadsAfter: checksReadsAfter,
       beneath: beneath,
     );
+    _entryTimes[id] = time;
+    if (_superseded.isEmpty) {
+      return;
+    }
+    final superseded = _superseded[occurrenceKeyOfId(id)?.seriesId];
+    if (superseded != null) {
+      superseded.decided[id] = (
+        start: null,
+        end: null,
+        stamp: time,
+        forgettingValueAt: null,
+      );
+    }
   }
 
   /// Drops [_entryTimes] once no read or write is in flight, counting the
-  /// clear in [_entryTimePrunes].
+  /// clear in [_entryTimePrunes], and prunes each series' kept values
+  /// ([_pruneSuperseded]).
   void _pruneEntryTimes() {
     if (!_inFlight) {
       _entryTimes.clear();
       _seriesTimes.clear();
       _entryTimePrunes++;
     }
-    for (final id in List<String>.of(_reowed)) {
-      _dropEarlierGenerations(id);
+    for (final id in List<String>.of(_superseded.keys)) {
+      _pruneSuperseded(id);
     }
   }
 
@@ -6752,8 +7205,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }) {
     final held = _stored(id);
     final differs = _differs(held, answer);
-    final time = _entryTimes[id];
-    if (differs && _contradicted(id, answer, sentAt)) {
+    final time = _timeOf(id, sentAt);
+    if (differs && _contradicted(time, answer, sentAt)) {
       _markBoth(held, answer);
       _stampKept(id, time, sentAt);
       if (readsChanged) {
@@ -6789,15 +7242,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Whether a change announced since the clock [sentAt], or a read sent
-  /// since, contradicts [answer], a write's answer under [id] other than
-  /// the entry held: the change or the read's answer set or removed the
-  /// entry, unless the latest to do so was a read whose answer removed it
-  /// from days [answer] does not cover and nothing else set or removed it
-  /// since [sentAt] before that read ([_EntryTime.beneath]); or the read
-  /// filled a day [answer] covers, and so left the entry other than
-  /// [answer] there.
-  bool _contradicted(String id, CalendarEntry<T>? answer, int sentAt) {
-    final time = _entryTimes[id];
+  /// since, contradicts [answer], a write's answer other than the entry
+  /// held, whose id [time] stamps ([_timeOf]): the change or the read's
+  /// answer set or removed the entry, unless the latest to do so was a read
+  /// whose answer removed it from days [answer] does not cover and nothing
+  /// else set or removed it since [sentAt] before that read
+  /// ([_EntryTime.beneath]); or the read filled a day [answer] covers, and
+  /// so left the entry other than [answer] there.
+  bool _contradicted(_EntryTime? time, CalendarEntry<T>? answer, int sentAt) {
     if (time != null && time.at > sentAt) {
       final beneath = time.beneath;
       if (!_removedElsewhere(time, answer) ||
@@ -6865,13 +7317,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     // A read re-entering the store from a derivation's report may leave
     // another series owed, so the series are derived again until a pass
-    // adds no generation.
+    // adds no owed value.
     int? count;
     while (_owed.isNotEmpty && count != _owedCount) {
       count = _owedCount;
       for (final id in List<String>.of(_owed.keys)) {
         _deriveSeries(id);
       }
+    }
+    if (_writesSentAt.isNotEmpty ||
+        _creating > 0 ||
+        _seriesLocks.values.any((lock) {
+          return lock.sentAt != null;
+        })) {
+      _materializeSuperseded();
     }
     final old = zone;
     final opened = <int>{};
@@ -6935,7 +7394,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _reads.clear();
         _index = index;
         _owed.clear();
-        _reowed.clear();
+        _superseded.clear();
         _settled.clear();
         _laterFills.clear();
         _derivedMarks.clear();
