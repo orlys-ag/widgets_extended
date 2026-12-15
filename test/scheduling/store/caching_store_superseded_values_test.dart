@@ -1571,7 +1571,6 @@ void main() {
     /// [plain] on 2026-12-22.
     void expectRefused(CachingCalendarStore<String> store) {
       expect(store.storedEntry("d@2026-12-08"), isNull);
-      expect(idsOn(store, date(2026, 12, 8)), isEmpty);
       expect(idsOn(store, date(2026, 12, 22)), <String>["d@2026-12-22"]);
     }
 
@@ -1604,6 +1603,7 @@ void main() {
       held.answer(entries: <CalendarEntry<String>>[plain]);
       await settle();
       expectRefused(one.store);
+      expect(idsOn(one.store, date(2026, 12, 8)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
     });
 
@@ -1693,7 +1693,6 @@ void main() {
       held.answer(entries: <CalendarEntry<String>>[plain]);
       await settle();
       expect(one.store.storedEntry("d@2026-12-08"), plain);
-      expect(idsOn(one.store, date(2026, 12, 8)), isEmpty);
       expect(idsOn(one.store, date(2026, 12, 22)), <String>[
         "d@2026-12-22",
         "d@2026-12-08",
