@@ -1014,9 +1014,24 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// one occurrence lookup per replaced value and the expansion of each block of
 /// 32 days that holds the id and that value had not worked out, or of every
 /// block it had not worked out where that lookup throws, each block expanded
-/// once per value. A series put, a drop, a write's answer or a contested series
-/// expands the series it names over the blocks not yet worked out for it, and a
-/// zone change every owed series. A throw of such an expansion is reported
+/// once per value. A contested series expands the series it names over the
+/// blocks not yet worked out for it, and a zone change every owed series.
+/// With no other read or write in flight, a removal ends the series' owed value
+/// without working any of its occurrences out; so does a put whose value
+/// differs from the record, where comparing the two throws nothing, and a
+/// series write's answer naming one series in all, answered or removed, where
+/// no detached entry it carries names an occurrence of that series, nothing
+/// announced or read since the write's send set or removed the series, no read
+/// sent since the later of that send and the record's setting filled a day,
+/// and, for an answered series, its value differs from the record and comparing
+/// the two throws nothing. None of them reports a throw of the value it ends.
+/// Where such a put is refused or such an answer fails its check, the value
+/// stays owed, its throw reported in the first call reading each of its blocks.
+/// Every other removal, put or answer, an answer naming two series or more
+/// among them, works the value out first. A read dropping a series as out of
+/// date first works out the value still owed over the days it is owed on, whose
+/// occurrences' days are among those the drop reads again. A throw of an
+/// expansion that works a value out is reported
 /// through [FlutterError.reportError] within the call that works out the block,
 /// once per block, and the days it leaves without the series' occurrences are
 /// taken as changed, and so read again, from a call of the store's own right
@@ -4615,6 +4630,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
   }
 
+  /// Whether [series] differs from [held], as `!=` answers, or null where
+  /// comparing them throws, the throw held unreported for the caller to
+  /// compare again through [_seriesDiffers].
+  bool? _seriesDiffersQuietly(
+    CalendarSeries<T>? held,
+    CalendarSeries<T>? series,
+  ) {
+    try {
+      return held != series;
+    } on Object {
+      return null;
+    }
+  }
+
   /// Reports [exception], thrown by a series' rule or payload while the
   /// store worked out or compared its occurrences, through
   /// [FlutterError.reportError].
@@ -4954,11 +4983,27 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// or holding a plain own time, or whose expansion throws, which runs
   /// before anything of it is applied, stores nothing and takes every
   /// entry to have changed, since no caller waits on an announced change to
-  /// fail to. It first works out the values the series still owes
-  /// ([_deriveSeries]), so a read re-entering the store from that
-  /// derivation's report comes before the put, which supersedes it.
+  /// fail to.
+  ///
+  /// It first decides which value the series owes it ends unworked: where
+  /// nothing is in flight ([_endsUnworked]) and [series] differs from the
+  /// record, compared with a throw of `==` held unreported, the value
+  /// owed, which the put ends once it stores [series] ([_settleOwed]), so
+  /// it reports none of its throws. Otherwise it first works out the value
+  /// the series owes ([_deriveSeries]), so a read re-entering the store
+  /// from that derivation's report comes before the put, which supersedes
+  /// it. A put that stores nothing leaves the value it decided to end
+  /// owed.
   void _applySeriesPut(CalendarSeries<T> series) {
-    _deriveSeries(series.id!);
+    final id = series.id!;
+    final owed = _owed[id];
+    final differs = owed != null && _endsUnworked()
+        ? _seriesDiffersQuietly(_series[id]?.value, series)
+        : null;
+    final ending = differs == true ? owed : null;
+    if (ending == null) {
+      _deriveSeries(id);
+    }
     final List<CalendarEntry<T>> made;
     try {
       _checkSeriesClock(series);
@@ -4970,16 +5015,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       _changeAll();
       return;
     }
-    final id = series.id!;
     final at = ++_clock;
     _setSeriesTime(id, series, at);
     final held = _index.occurrenceIdsOf(id);
     var changed = false;
     if (_series.containsKey(id) || held.isNotEmpty || made.isNotEmpty) {
-      changed = _seriesDiffers(_series[id]?.value, series);
+      changed = ending != null || _seriesDiffers(_series[id]?.value, series);
       _setRecord(id, series, at);
     }
-    changed = _putOccurrences(id, made, at) || changed;
+    changed = _putOccurrences(id, made, at, ending: ending) || changed;
     if (changed) {
       _notify();
     }
@@ -4989,14 +5033,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// days, where it differs from the held one, and forgets each held
   /// occurrence of the series it does not make, each stamped at the clock
   /// [at], with [checksReadsAfter] where a write's answer is stored;
-  /// returns whether the index changed.
+  /// returns whether the index changed. It first ends [ending], the value
+  /// its caller decided to end unworked, and works out what the series
+  /// still owes ([_settleOwed]).
   bool _putOccurrences(
     String id,
     List<CalendarEntry<T>> made,
     int at, {
     int? checksReadsAfter,
+    _OwedValue<T>? ending,
   }) {
-    _deriveSeries(id);
+    _settleOwed(id, ending);
     var changed = false;
     final madeIds = <String>{};
     final puts = <CalendarEntry<T>>[];
@@ -5027,12 +5074,19 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Removes the series [id], which the series source announced removed:
   /// stamps it removed at a new tick, forgets its held occurrences, each
-  /// stamped at that tick, and drops its record.
+  /// stamped at that tick, and drops its record. Where nothing is in
+  /// flight ([_endsUnworked]) it ends the value the series owes unworked
+  /// before it forgets them ([_settleOwed]), reporting none of its throws;
+  /// otherwise it first works that value out ([_deriveSeries]).
   void _applySeriesRemoved(String id) {
-    _deriveSeries(id);
+    final ending = _endsUnworked() ? _owed[id] : null;
+    if (ending == null) {
+      _deriveSeries(id);
+    }
     final at = ++_clock;
     _setSeriesTime(id, null, at);
     var changed = _series.remove(id) != null;
+    _settleOwed(id, ending);
     for (final held in List<String>.of(_index.occurrenceIdsOf(id))) {
       _setTime(held, at);
       _index.forget(held);
@@ -5040,6 +5094,38 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }
     if (changed) {
       _notify();
+    }
+  }
+
+  /// Whether a change may end a series' owed value without working it out:
+  /// no read, no entry write and no create is in flight, and no write of a
+  /// series but, where [answering], the one whose answer is being stored.
+  /// Nothing then compares a stamp the value's working-out would set, so
+  /// ending it changes nothing a later call reads.
+  bool _endsUnworked({bool answering = false}) {
+    return _reads.isEmpty &&
+        _writesSentAt.isEmpty &&
+        _creating == 0 &&
+        _seriesWriting == (answering ? 1 : 0);
+  }
+
+  /// Ends [ending], the value a change decided to end unworked, where the
+  /// series [id] still owes that same value ([_endOwed]), then works out
+  /// whatever the series still owes ([_deriveSeries]): a value a read
+  /// re-entering the store after the change's first step left owed.
+  void _settleOwed(String id, _OwedValue<T>? ending) {
+    if (ending != null && identical(_owed[id], ending)) {
+      _endOwed(id);
+    }
+    _deriveSeries(id);
+  }
+
+  /// Removes the value the series [id] owes, unworked, clearing [_settled]
+  /// once nothing is owed.
+  void _endOwed(String id) {
+    _owed.remove(id);
+    if (_owed.isEmpty) {
+      _settled.clear();
     }
   }
 
@@ -6651,10 +6737,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// disposed, stores it ([_storeSeriesAnswer]); and completes a series
   /// write with the answered series, the removed ones as held, and
   /// [warned], the check's warnings, keyed by the answered ids, and a write
-  /// of one occurrence's entry as [_completeOccurrenceWrite] does. It first
-  /// works out the values each series the answer names still owes
-  /// ([_deriveSeries]), so a read re-entering the store from that
-  /// derivation's report comes before the answer is expanded and stored.
+  /// of one occurrence's entry as [_completeOccurrenceWrite] does.
+  ///
+  /// It first decides which owed value it ends unworked
+  /// ([_answerEnding]): one of the one series an answer names, which the
+  /// store ends once it stores the answer ([_storeSeriesAnswer]), so it
+  /// reports none of its throws, and which stays owed where the answer
+  /// fails. It works out the values each other series the answer names
+  /// still owes ([_deriveSeries]), so a read re-entering the store from
+  /// that derivation's report comes before the answer is expanded and
+  /// stored.
   void _seriesWriteAnswered(
     _WriteOfSeries<T> write,
     SeriesEdit<T> edit,
@@ -6663,12 +6755,14 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     int sentAt,
     List<CalendarOccurrenceCheck> warned,
   ) {
+    _OwedValue<T>? ending;
     if (!_disposed) {
+      ending = _answerEnding(answer, sentAt);
       for (final series in <CalendarSeries<T>>[
         ...answer.series,
         ...answer.removed,
       ]) {
-        if (series.id case final id?) {
+        if (series.id case final id? when ending == null) {
           _deriveSeries(id);
         }
       }
@@ -6719,7 +6813,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       ],
     );
     if (!_disposed) {
-      _storeSeriesAnswer(answer, made, detached, sentAt);
+      _storeSeriesAnswer(answer, made, detached, sentAt, ending: ending);
     }
     _endSeriesWrite(write);
     switch (write) {
@@ -6728,6 +6822,46 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       case _OccurrenceWrite<T>():
         _completeOccurrenceWrite(write, answer.series.single);
     }
+  }
+
+  /// The value owed by the one series [answer], a series write's answer
+  /// sent at the clock [sentAt], names in all, answered or removed, that
+  /// the store ends unworked once it stores the answer; null where it ends
+  /// none. It ends it where nothing but the answering write is in flight
+  /// ([_endsUnworked]) and no detached entry names an occurrence of the
+  /// series; where nothing announced or read since [sentAt] set or removed
+  /// the series ([_laterSeriesTime]) and no read sent since the later of
+  /// [sentAt] and the record's clock filled a day, so the answer cannot be
+  /// contested ([_seriesAnswerContradicted]); and, for an answered series,
+  /// where it differs from the record, compared with a throw of `==` held
+  /// unreported, so storing it changes what the store holds.
+  _OwedValue<T>? _answerEnding(
+    CalendarZonedSeriesSourceWrite<T> answer,
+    int sentAt,
+  ) {
+    if (answer.series.length + answer.removed.length != 1) {
+      return null;
+    }
+    final answered = answer.series.isEmpty ? null : answer.series.single;
+    final id = (answered ?? answer.removed.single).id;
+    final owed = id == null ? null : _owed[id];
+    if (id == null || owed == null || !_endsUnworked(answering: true)) {
+      return null;
+    }
+    for (final entry in answer.detached) {
+      if (occurrenceKeyOfId(entry.id ?? "")?.seriesId == id) {
+        return null;
+      }
+    }
+    if (_laterSeriesTime(id, sentAt) != null ||
+        _newestFillAt > math.max(sentAt, _series[id]?.at ?? 0)) {
+      return null;
+    }
+    if (answered != null &&
+        !(_seriesDiffersQuietly(_series[id]?.value, answered) ?? false)) {
+      return null;
+    }
+    return owed;
   }
 
   /// Completes [write], a write of one occurrence's entry whose answer
@@ -6847,12 +6981,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// drops it, at a new tick of the clock, applied over the open days as
   /// an announced put or removal is, each occurrence stamped at that tick
   /// with [sentAt] as the clock after which a read is checked against it.
+  /// Where [ending] is given, the value the answer's one series owes that
+  /// [_seriesWriteAnswered] decided to end unworked, the answer is known
+  /// to differ from the record, and its put ends that value
+  /// ([_putOccurrences]).
   void _storeSeriesAnswer(
     CalendarZonedSeriesSourceWrite<T> answer,
     List<List<CalendarEntry<T>>> made,
     List<CalendarEntry<T>> detached,
-    int sentAt,
-  ) {
+    int sentAt, {
+    _OwedValue<T>? ending,
+  }) {
     final at = ++_clock;
     var changed = false;
     for (var index = 0; index < answer.series.length; index++) {
@@ -6863,11 +7002,20 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         _markContestedSeries(id, <CalendarSeries<T>>[value], ++_clock);
         continue;
       }
-      changed = _seriesDiffers(_series[id]?.value, value) || changed;
+      changed =
+          ending != null ||
+          _seriesDiffers(_series[id]?.value, value) ||
+          changed;
       _setRecord(id, value, at);
       _setSeriesTime(id, value, at, checksReadsAfter: sentAt);
       changed =
-          _putOccurrences(id, occurrences, at, checksReadsAfter: sentAt) ||
+          _putOccurrences(
+            id,
+            occurrences,
+            at,
+            checksReadsAfter: sentAt,
+            ending: ending,
+          ) ||
           changed;
     }
     for (final removed in answer.removed) {
@@ -6880,7 +7028,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       changed = _series.remove(id) != null || changed;
       _setSeriesTime(id, null, at, checksReadsAfter: sentAt);
       changed =
-          _putOccurrences(id, const <Never>[], at, checksReadsAfter: sentAt) ||
+          _putOccurrences(
+            id,
+            const <Never>[],
+            at,
+            checksReadsAfter: sentAt,
+            ending: ending,
+          ) ||
           changed;
     }
     for (final entry in detached) {

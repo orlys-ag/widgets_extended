@@ -290,7 +290,23 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   once per value. A zone change with a read or write in flight works out
   every owed value over the days it is owed on, and, with a write in
   flight, expands each value a later read replaced over every block of 32
-  days it had not worked out. Every call reading a
+  days it had not worked out. With no other read or write in flight, a
+  removal ends the series' owed value without working any of its
+  occurrences out; so does a put whose value differs from the record,
+  where comparing the two throws nothing, and a series write's answer
+  naming one series in all, answered or removed, where no detached entry
+  it carries names an occurrence of that series, nothing announced or read
+  since the write's send set or removed the series, no read sent since the
+  later of that send and the record's setting filled a day, and, for an
+  answered series, its value differs from the record and comparing the two
+  throws nothing. None of them reports a throw of the value it ends. Where
+  such a put is refused or such an answer fails its check, the value stays
+  owed, its throw reported in the first call reading each of its blocks.
+  Every other removal, put or answer, an answer naming two series or more
+  among them, works the value out first. A read dropping a series as out of
+  date first works out the value still owed over the days it is owed on,
+  whose occurrences' days are among those the drop reads again. Every call
+  reading a
   series' occurrences, among them a booked read, a lookup by id, the options
   queries, a conflict report, the slot search, a series write's check and a
   zone change, first works out those it reads, and changes nothing else a

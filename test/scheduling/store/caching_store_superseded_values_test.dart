@@ -1215,7 +1215,7 @@ void main() {
           }
         }
         expect(extras, <int>[extras.first, extras.first, extras.first]);
-      }, skip: true);
+      }, skip: change == "zone");
     }
   });
 
@@ -1380,7 +1380,7 @@ void main() {
           }),
           isEmpty,
         );
-      }, skip: true);
+      });
     }
   });
 
