@@ -51,6 +51,21 @@ String _divergence(FuzzSummary summary) {
   return buffer.toString();
 }
 
+/// Runs the far pass of an opaque series test, its [options] setting
+/// [FuzzOptions.farBlock], and expects it to reach a read applying a value
+/// of a series while the store keeps an owed value the read replaces
+/// (`path:series-superseded-twice`), agreeing with the source on every
+/// seed.
+void _expectSupersededTwice(FuzzOptions options) {
+  final summary = _fuzz(options);
+  expect(
+    summary.counts["path:series-superseded-twice"],
+    greaterThan(0),
+    reason: "path:series-superseded-twice",
+  );
+  expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+}
+
 FuzzSummary _fuzz(FuzzOptions options) {
   return runFuzz(
     _cachingStore,
@@ -201,6 +216,15 @@ void main() {
       expect(summary.counts[path], greaterThan(0), reason: path);
     }
     expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+    _expectSupersededTwice(
+      const FuzzOptions(
+        zonedSource: true,
+        series: true,
+        streamMode: 0,
+        opaqueSeries: true,
+        farBlock: true,
+      ),
+    );
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test("over a series source, calls on blocks no read derived: one call in "
@@ -221,6 +245,16 @@ void main() {
       reason: "path:series-derived-by-call",
     );
     expect(summary.problemSeeds.keys, isEmpty, reason: _divergence(summary));
+    _expectSupersededTwice(
+      const FuzzOptions(
+        zonedSource: true,
+        series: true,
+        streamMode: 0,
+        opaqueSeries: true,
+        skipSnaps: true,
+        farBlock: true,
+      ),
+    );
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test("over a series source answering availability, with answers within "

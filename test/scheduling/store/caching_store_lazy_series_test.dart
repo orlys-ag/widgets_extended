@@ -20,77 +20,6 @@ import '../policy/booking_doubles.dart';
 import '../zones.dart';
 import 'series_source_doubles.dart';
 
-/// A daily rule declaring no `==`, so each of its series compares by its
-/// other fields and the rule's identity.
-final class OpaqueDaily extends CalendarRecurrenceRule {
-  const OpaqueDaily();
-
-  @override
-  int? firstDayFrom(int first, int day) {
-    return day < first ? first : day;
-  }
-}
-
-/// The day number of 2027-01-14, the first day of the block of 32 days
-/// numbered 651.
-const int block651 = 20832;
-
-/// The date of the day numbered [day].
-DateTime dayOf(int day) {
-  return CalendarDates.dateOfDayNumber(day);
-}
-
-/// A source answering within the call, on each read, ten daily series `s0`
-/// to `s9` built anew, each of the payload counting the series reads
-/// answered, or where [freshRules] is true of the payload "0" and a rule
-/// built anew, so equal to the read before's only in what it makes, the
-/// last read's in [answered]: from the read [keptFrom], if given, on, the
-/// series the read before it answered; and first [night], if given.
-final class TenSeries {
-  TenSeries({
-    int? keptFrom,
-    CalendarSeries<String>? night,
-    bool freshRules = false,
-  }) {
-    source
-      ..answersNow = true
-      ..seriesOf = (read) {
-        reads++;
-        if (keptFrom != null && reads >= keptFrom) {
-          return answered;
-        }
-        return answered = <CalendarSeries<String>>[
-          ?night?.copyWith(payload: "$reads"),
-          for (var i = 0; i < 10; i++)
-            weekly(
-              id: "s$i",
-              first: date(2020, 1, 1),
-              rule: freshRules ? OpaqueDaily() : const OpaqueDaily(),
-            ).copyWith(payload: freshRules ? "0" : "$reads"),
-        ];
-      };
-  }
-
-  /// A store holding the [n] days before 2027-01-14, the first day of
-  /// block 651, then that day, whose read answers each series as a new
-  /// value.
-  CachingCalendarStore<String> held([int n = 60]) {
-    final store = seriesStoreOf(source);
-    store
-      ..prefetch(dayOf(block651 - n), dayOf(block651 - 1))
-      ..prefetch(dayOf(block651), dayOf(block651));
-    return store;
-  }
-
-  final HeldZonedSeriesSource source = HeldZonedSeriesSource();
-
-  /// The series reads answered.
-  int reads = 0;
-
-  /// The series the last read answered.
-  List<CalendarSeries<String>> answered = <CalendarSeries<String>>[];
-}
-
 /// A source answering within the call, on each read, of the series `w0`
 /// to `w4`, each on one weekday from Monday to Friday from its first in
 /// 2020, and `gone`, daily from 2020-01-01, those making an occurrence on
@@ -131,46 +60,6 @@ final class WeekdaySeries {
 
   /// The series the source leaves out of its answers.
   final Set<String> left = <String>{};
-}
-
-/// A source answering within the call, on each read, the series
-/// [series] holds.
-HeldZonedSeriesSource scripted(List<CalendarSeries<String>> Function() series) {
-  return HeldZonedSeriesSource()
-    ..answersNow = true
-    ..seriesOf = (read) {
-      return series();
-    };
-}
-
-/// A store over a source answering within the call from [script], with
-/// the announcements of [changes], counting its notifications and keeping
-/// its stale reports and the days of each read it sent.
-final class Watched {
-  Watched(List<CalendarSeries<String>> Function() script)
-    : source = scripted(script) {
-    store = seriesStoreOf(source, changes: changes.stream);
-    store
-      ..addListener(() {
-        notifications++;
-      })
-      ..addStaleDaysListener((days) {
-        stale.add("$days");
-      });
-    addTearDown(changes.close);
-  }
-
-  final HeldZonedSeriesSource source;
-  final StreamController<CalendarSourceChange<String>> changes =
-      StreamController<CalendarSourceChange<String>>.broadcast(sync: true);
-  late final CachingCalendarStore<String> store;
-  int notifications = 0;
-  final List<String> stale = <String>[];
-
-  /// The days of each read the store sent, in order.
-  List<String> get reads {
-    return <String>[for (final read in source.readsNow) "$read"];
-  }
 }
 
 /// The days from [first] to [last].
@@ -1100,14 +989,14 @@ void main() {
         rises.add(debugSeriesDerivationCount - derivations);
         store.entriesOn(date(2026, 12, 21));
         // A read opening 2027-01-04, in block 650, now derived: its own
-        // day's expansion, then, per earlier generation kept, one of the
-        // opened day and its take's occurrence of that date.
+        // day's expansion alone, the values later reads replaced being
+        // expanded nowhere, whatever is in flight.
         final builds = debugOccurrenceBuildCount;
         store.prefetch(date(2027, 1, 4), date(2027, 1, 4));
         openingBuilds.add(debugOccurrenceBuildCount - builds);
       }
-      expect(rises, <int>[3, 1]);
-      expect(openingBuilds, <int>[5, 1]);
+      expect(rises, <int>[1, 1]);
+      expect(openingBuilds, <int>[1, 1]);
     });
   });
 
@@ -1427,7 +1316,82 @@ void main() {
       expect(store.storedSeries("standup")?.title, "C");
     });
 
-    test("an announced put of the series, worked out before it applies", () {
+    test("a zone change with nothing in flight, carrying the owed value to "
+        "the first call reading its block", () async {
+      final x1 = weekly(id: "x", title: "X1");
+      final throwing = weekly(
+        title: "B",
+        rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+      );
+      final source = HeldZonedSeriesSource()
+        ..answersNow = true
+        ..seriesOf = (read) {
+          return <CalendarSeries<String>>[standup, x1];
+        };
+      final store = seriesStoreOf(source)
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      source.seriesOf = (read) {
+        return <CalendarSeries<String>>[throwing, x1];
+      };
+      store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          source.seriesOf = (read) {
+            return <CalendarSeries<String>>[
+              throwing,
+              weekly(id: "x", title: "X2"),
+            ];
+          };
+          source.answersNow = true;
+          store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+          source.answersNow = false;
+        }
+      };
+      final stale = <String>[];
+      store.addStaleDaysListener((days) {
+        stale.add("${days.first}..${days.last}");
+      });
+      final reads = source.readsNow.length;
+      source.answersNow = false;
+      store.zone = losAngeles;
+      expect(errors, isEmpty);
+      expect(source.readsNow, hasLength(reads));
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 21)))
+            if (shown.id.startsWith("x@")) "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["x@2026-12-21 X2"],
+      );
+      expect(errors.whereType<StateError>(), hasLength(1));
+      expect(source.readsNow, hasLength(reads + 1));
+      expect(store.storedSeries("x")?.title, "X2");
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 7)))
+            if (shown.id.startsWith("x@")) "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["x@2026-12-07 X2"],
+      );
+      for (final read in heldReadsOf(source)) {
+        read.answer(series: source.seriesOf(read.read));
+      }
+      await settle();
+      expect(stale, isEmpty);
+      expect(<bool>[
+        for (var day = 21; day <= 27; day++)
+          store.isStale(date(2026, 12, day)),
+      ], everyElement(isFalse));
+    });
+
+    test("an announced put of the series, worked out before it applies while a read is in flight", () {
       var answer = <CalendarSeries<String>>[standup];
       final one = Watched(() {
         return answer;
@@ -1442,6 +1406,10 @@ void main() {
         ),
       ];
       one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      one.source.answersNow = false;
+      one.store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      one.source.answersNow = true;
+      expect(one.source.reads, hasLength(1));
       final errors = <Object>[];
       final onError = FlutterError.onError;
       addTearDown(() {
@@ -1471,7 +1439,7 @@ void main() {
       );
     });
 
-    test("a series write's answer, worked out before it applies", () async {
+    test("a series write's answer, worked out before it applies while a read is in flight", () async {
       var answer = <CalendarSeries<String>>[standup];
       final one = Watched(() {
         return answer;
@@ -1486,6 +1454,10 @@ void main() {
         ),
       ];
       one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      one.source.answersNow = false;
+      one.store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      one.source.answersNow = true;
+      expect(one.source.reads, hasLength(1));
       final errors = <Object>[];
       final onError = FlutterError.onError;
       addTearDown(() {
@@ -1526,7 +1498,7 @@ void main() {
       );
     });
 
-    test("a zone change, worked out whole before it refiles", () {
+    test("a zone change, worked out whole before it refiles while a read is in flight", () {
       final x1 = weekly(id: "x", title: "X1");
       final throwing = weekly(
         title: "B",
@@ -1544,6 +1516,10 @@ void main() {
         return <CalendarSeries<String>>[throwing, x1];
       };
       store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      source.answersNow = false;
+      store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      source.answersNow = true;
+      expect(source.reads, hasLength(1));
       final errors = <Object>[];
       final onError = FlutterError.onError;
       addTearDown(() {
@@ -1573,6 +1549,111 @@ void main() {
             if (shown.id.startsWith("x@")) "${shown.id} ${shown.entry.title}",
         ],
         <String>["x@2026-12-07 X2"],
+      );
+    });
+  });
+
+  group("CSL18 a change ending an owed value with nothing else in flight "
+      "reports no throw of it", () {
+    test("an announced put of the series with nothing in flight, ending the "
+        "owed value unworked", () {
+      var answer = <CalendarSeries<String>>[standup];
+      final one = Watched(() {
+        return answer;
+      });
+      one.store
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      answer = <CalendarSeries<String>>[
+        weekly(
+          title: "B",
+          rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+        ),
+      ];
+      one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          answer = <CalendarSeries<String>>[weekly(title: "C")];
+          one.store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+        }
+      };
+      final reads = one.source.readsNow.length;
+      one.changes.add(CalendarSeriesPut<String>(weekly(title: "P")));
+      expect(errors.whereType<StateError>(), isEmpty);
+      expect(one.source.readsNow, hasLength(reads));
+      expect(one.store.storedSeries("standup")?.title, "P");
+      expect(
+        <String>[
+          for (final shown in one.store.entriesBetween(
+            date(2026, 11, 23),
+            date(2026, 12, 27),
+          ))
+            "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["standup@2026-12-07 P", "standup@2026-12-21 P"],
+      );
+    });
+
+    test("a series write's answer with nothing else in flight, ending the "
+        "owed value unworked", () async {
+      var answer = <CalendarSeries<String>>[standup];
+      final one = Watched(() {
+        return answer;
+      });
+      one.store
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      answer = <CalendarSeries<String>>[
+        weekly(
+          title: "B",
+          rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+        ),
+      ];
+      one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          answer = <CalendarSeries<String>>[weekly(title: "C")];
+          one.store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+        }
+      };
+      final reads = one.source.readsNow.length;
+      await one.store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: timedEntry(
+            "standup@2026-12-07",
+            ny(2026, 12, 7, 9),
+            ny(2026, 12, 7, 10),
+          ).copyWith(title: "W"),
+          scope: CalendarEditScope.all,
+          rule: mondays,
+        ),
+        rulesOf(const UnrestrictedEditPolicy<String>(), horizonDays: 1),
+      );
+      expect(errors.whereType<StateError>(), isEmpty);
+      expect(one.source.readsNow, hasLength(reads));
+      final record = one.store.storedSeries("standup")?.title;
+      expect(record, "W");
+      expect(
+        <String>[
+          for (final shown in one.store.entriesBetween(
+            date(2026, 11, 23),
+            date(2026, 12, 27),
+          ))
+            "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["standup@2026-12-07 $record", "standup@2026-12-21 $record"],
       );
     });
   });

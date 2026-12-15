@@ -276,12 +276,51 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   in the first later call reading that block, the value being owed there
   until then. A read costs the
   expansion of its own days, and where it opens days, of the opened runs
-  holding its first or last day for each value still owed there; each other
-  block of 32 days costs, in the first later call reading it, the expansion
-  of that block's days for each value owed there. Every call reading a
-  series' occurrences, among them a booked read, a lookup by id, the options
-  queries, a conflict report, the slot search, a series write's check and a
-  zone change, first works out those it reads, and changes nothing else a
+  holding its first or last day for the value each series owes there,
+  whatever reads and writes are in flight, beside what its answer's
+  comparisons with replaced values cost; each other block of 32 days costs,
+  in the first later call reading it, the expansion of that block's days
+  for the value each series owes there. A value a later read replaces puts
+  no occurrence on a day after the replacement. A read or write sent before
+  the replacement still finds, for each id it answers or writes that the
+  store does not hold, what the replaced values set on it, at one
+  occurrence lookup per replaced value and the expansion of each block of
+  32 days that holds the id and that value had not worked out, or of every
+  block it had not worked out where that lookup throws, each block expanded
+  once per value. A zone change with a read or write in flight works out
+  every owed value over the days it is owed on, and, with a write in
+  flight, expands each value a later read replaced over every block of 32
+  days it had not worked out. With no other read or write in flight, a
+  removal ends the series' owed value without working any of its
+  occurrences out; so does a put whose value differs from the record,
+  where comparing the two throws nothing, and a series write's answer
+  naming one series in all, answered or removed, where no detached entry
+  it carries names an occurrence of that series, nothing announced or read
+  since the write's send set or removed the series, no read sent since the
+  later of that send and the record's setting filled a day, and, for an
+  answered series, its value differs from the record and comparing the two
+  throws nothing. None of them reports a throw of the value it ends. Where
+  such a put is refused or such an answer fails its check, the value stays
+  owed, its throw reported in the first call reading each of its blocks.
+  Every other removal, put or answer, an answer naming two series or more
+  among them, works the value out first. A read dropping a series as out of
+  date first works out the value still owed over the days it is owed on,
+  whose occurrences' days are among those the drop reads again.
+  A zone change with no read or write in flight works out none of the
+  values reads left owed, where the new zone keeps whole-minute offsets and
+  skips no date whole from two days and the values' longest length before
+  each run of days the store holds open to as long after it, and over the times
+  of each of their own changes meeting those spans, and can hold every
+  entry the store holds; otherwise it first works every owed value out, so
+  it is refused exactly where the new zone cannot hold an entry that
+  leaves held. A value it does not work out stays owed over the days its
+  instants lie on, until a call reads them, a read answering the series
+  otherwise replaces it, or a later zone change works it out; its throw is
+  reported once, in the call that works its block out, and its days are
+  not taken as changed. Every call reading a series' occurrences, among
+  them a booked read, a lookup by id, the options queries, a conflict
+  report, the slot search and a series write's check, first works out
+  those it reads, and changes nothing else a
   host reads but as follows: a throw of an expansion over days outside the
   read is reported through `FlutterError.reportError` within the call that
   works out their block, once per block, and those days are taken as
@@ -289,10 +328,11 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   a shown one at once. The store reports none over days it never expands the
   value over: a value a read withholds or whose read fails, over the read
   days outside it that no later read filled, and a value a later read
-  replaces while no read or write sent before that later read is in flight,
-  over the blocks no call worked out before the replacement, whose days it
-  neither reports stale nor reads again. A value is tested over the days
-  reads sent after it filled: where it makes a live occurrence on such a
+  replaces, whether or not a read or write sent before the replacement is
+  in flight, over the blocks no call worked out before the replacement,
+  whose days it neither takes as changed, reports stale nor reads again. A
+  value is tested over the days reads sent after it filled: where it makes
+  a live occurrence on such a
   day, the value is out of date, and so is any record. A read leaving out a
   series whose record makes a live occurrence on a day it fills shows that
   record out of date, tested over the entries held on the days it fills,
