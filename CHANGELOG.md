@@ -461,9 +461,10 @@ lookup per replaced value and the expansion of each 32-day block that holds
 the id and that value had not worked out, or of every block it had not worked
 out where that lookup throws, each block expanded once per value. A contested
 series expands the series it names over the blocks not yet worked out for it.
-With no other read or write in flight, a removal ends the series' owed value without working any of its occurrences
-out; so does a put whose value differs from the record, where comparing the
-two throws nothing, and a series write's answer naming one series in all,
+With no other read or write in flight, a removal ends the series' owed value
+without working any of its occurrences out; so does a put whose value differs
+from the record, where comparing the two throws nothing, and a series write's
+answer naming one series in all,
 answered or removed, where no detached entry it carries names an occurrence of
 that series, nothing announced or read since the write's send set or removed
 the series, no read sent since the later of that send and the record's setting

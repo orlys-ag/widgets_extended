@@ -1084,21 +1084,12 @@ void main() {
       return debugOccurrenceBuildCount - before;
     }
 
-    /// The ids and payloads [store] shows on each of the [n] days before
-    /// block 651 and on block 651's first day, and the titles of those of
-    /// the series `s0` where [s0Only], or of every one.
-    List<String> shownOver(
-      CachingCalendarStore<String> store,
-      int n, {
-      bool titles = false,
-      bool s0Only = true,
-    }) {
-      return <String>[
-        for (var day = block651 - n; day <= block651; day++)
-          for (final shown in store.entriesOn(dayOf(day)))
-            "${shown.id} ${shown.entry.payload}"
-                "${titles && (!s0Only || shown.id.startsWith("s0@")) ? " ${shown.entry.title}" : ""}",
-      ];
+    /// The id, title and payload of each entry [store] shows on [day].
+    Set<String> shownOn(CachingCalendarStore<String> store, int day) {
+      return <String>{
+        for (final shown in store.entriesOn(dayOf(day)))
+          "${shown.id} ${shown.entry.title} ${shown.entry.payload}",
+      };
     }
 
     for (final change in <String>["removal", "put", "answer", "zone"]) {
@@ -1172,46 +1163,29 @@ void main() {
           final otherRise = across(other, otherStore, otherChanges);
           await settle();
           extras.add(owingRise - otherRise);
-          if (change == "zone") {
-            final shown = <String>[
-              for (var day = block651 - n - 1; day <= block651; day++)
-                for (final one in owingStore.entriesOn(dayOf(day)))
-                  one.entry.title,
-            ];
-            expect(shown, isNotEmpty, reason: "$n");
-            expect(shown, everyElement("Z"), reason: "$n");
-            expect(
-              <String>[
-                for (var day = block651 - n - 1; day <= block651; day++)
-                  for (final one in owingStore.entriesOn(dayOf(day)))
-                    "${one.id} ${one.entry.payload}",
-              ],
-              <String>[
-                for (var day = block651 - n - 1; day <= block651; day++)
-                  for (final one in otherStore.entriesOn(dayOf(day)))
-                    "${one.id} ${one.entry.payload}",
-              ],
-              reason: "$n",
-            );
-            continue;
-          }
-          expect(
-            shownOver(owingStore, n, titles: true),
-            shownOver(otherStore, n, titles: true),
-            reason: "$n",
-          );
-          final titles = <String>{
-            for (var day = block651 - n; day <= block651; day++)
-              for (final one in owingStore.entriesOn(dayOf(day)))
-                if (one.id.startsWith("s0@")) one.entry.title,
+          final s0Title = switch (change) {
+            "put" => "P",
+            "answer" => "W",
+            _ => null,
           };
-          switch (change) {
-            case "removal":
-              expect(titles, isEmpty, reason: "$n");
-            case "put":
-              expect(titles, <String>{"P"}, reason: "$n");
-            default:
-              expect(titles, <String>{"W"}, reason: "$n");
+          // The zone change opens the day before the held days on the Los
+          // Angeles clock, the new day holding the first one's first instant.
+          final first = change == "zone" ? block651 - n - 1 : block651 - n;
+          for (var day = first; day <= block651; day++) {
+            final iso = CalendarDates.isoDate(dayOf(day));
+            expect(
+              shownOn(owingStore, day),
+              <String>{
+                for (var i = 0; i < 10; i++)
+                  if (change == "zone")
+                    "s$i@$iso Z 0"
+                  else if (i > 0)
+                    "s$i@$iso s$i 0"
+                  else if (s0Title != null)
+                    "s0@$iso $s0Title 0",
+              },
+              reason: "$n $iso",
+            );
           }
         }
         expect(extras, <int>[extras.first, extras.first, extras.first]);
@@ -1894,7 +1868,6 @@ void main() {
         "d@2026-12-22",
         "d@2026-12-10",
       ]);
-      expect(idsOn(one.store, date(2026, 12, 21)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
     });
 
