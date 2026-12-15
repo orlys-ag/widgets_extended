@@ -1290,6 +1290,24 @@ disposes them; a row still waits for a running enter, exit or extent animation
 or FLIP slide before it goes. `TreeChildManager.removeChild`, which
 `SliverTreeElement` left empty, now removes the row, and the render object
 calls it inside its layout.
+- Fix: an animated `TreeController.expand` or `expandAll` grew a row in from
+zero height although the row was still on screen: one an animated `moveNode`
+had put under the collapsed parent in the same frame, or one still sliding into
+that parent, including a row directly above the parent that the parent's header
+was absorbing. The row vanished, then regrew while it slid. `SyncedSliverTree`
+and `SectionedSliverList` did this to every row one sync moved into a parent or
+section that the same sync added, or that gained its first child, and then
+expanded by `initiallyExpanded`, by the per-node or per-section initial
+expansion, or by remembered expansion. Such a row now keeps its full height and
+slides from where it was painted to its new place, as a row moved into an
+expanded parent does; a row the parent's header was absorbing keeps emerging
+from behind that header.
+- Fix: in debug builds, expanding a large subtree while any slide ran reported
+"Row ... paints at ... with no render box" for the entering rows below the ones
+layout builds. Layout leaves those rows unbuilt on purpose while they sit on
+screen at small extents, so that an expand does not mount its whole subtree in
+one frame; the check now covers only the rows layout promises to build on
+screen.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a
