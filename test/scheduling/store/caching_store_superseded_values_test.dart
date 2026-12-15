@@ -228,8 +228,8 @@ CalendarSeriesRules<String> get rulesOfDecember20 {
   );
 }
 
-/// The base commit's digest of each CSV4 seed's transcript, seeds 0 to 49.
-const List<int> csv4BaseDigests = <int>[
+/// The recorded digest of each CSV4 seed's transcript, seeds 0 to 49.
+const List<int> csv4Digests = <int>[
   0x38275195,
   0xd369fba5,
   0xe0271dab,
@@ -282,8 +282,8 @@ const List<int> csv4BaseDigests = <int>[
   0x4e037cc5,
 ];
 
-/// The base commit's digest of each CSV8 seed's transcript, seeds 0 to 49.
-const List<int> csv8BaseDigests = <int>[
+/// The recorded digest of each CSV8 seed's transcript, seeds 0 to 49.
+const List<int> csv8Digests = <int>[
   0x3c70d9b0,
   0x8b297d93,
   0x90bdc80b,
@@ -336,10 +336,28 @@ const List<int> csv8BaseDigests = <int>[
   0x67529678,
 ];
 
-/// The base commit's rise of `debugOccurrenceBuildCount` across CSV6's
+/// The bound on the rise of `debugOccurrenceBuildCount` across CSV6's
 /// dropping read in the owing store, less the other store's, by the days
 /// held.
-const Map<int, int> csv6BaseExtras = <int, int>{60: 60, 600: 600, 1800: 1800};
+const Map<int, int> csv6Extras = <int, int>{60: 60, 600: 600, 1800: 1800};
+
+/// The order [CachingCalendarStore.entriesOn] lists a day's entries in:
+/// by start, end, title and id.
+int _byShownOrder(CalendarEntry<String> a, CalendarEntry<String> b) {
+  final start = a.start.compareTo(b.start);
+  if (start != 0) {
+    return start;
+  }
+  final end = a.end.compareTo(b.end);
+  if (end != 0) {
+    return end;
+  }
+  final title = a.title.compareTo(b.title);
+  if (title != 0) {
+    return title;
+  }
+  return a.id!.compareTo(b.id!);
+}
 
 /// The 32-bit FNV-1a hash of [transcript]'s UTF-16 code units.
 int transcriptDigest(String transcript) {
@@ -885,11 +903,11 @@ final class _Csv8 extends _Transcribed {
 
 /// Runs [script] over seeds 0 to 49 at 30 steps, and, run with
 /// `--dart-define=CSV4_RECORD=true`, prints the digests named [name] in
-/// place of comparing them with [base].
+/// place of comparing them with [recorded].
 Future<void> _expectDigests(
   String name,
   _Transcribed Function(int seed) script,
-  List<int> base,
+  List<int> recorded,
 ) async {
   _Transcribed? current;
   final onError = FlutterError.onError;
@@ -915,7 +933,7 @@ Future<void> _expectDigests(
     );
     return;
   }
-  expect(digests, base);
+  expect(digests, recorded);
 }
 
 /// A store of CSV5 in New York over a source answered by hand, with an
@@ -1048,17 +1066,23 @@ void main() {
           if (held == "read") CalendarDates.dayNumber(date(2028, 1, 3)),
         ]) {
           final iso = CalendarDates.isoDate(dayOf(day));
+          final expected = <CalendarEntry<String>>[
+            for (var i = 0; i < 10; i++)
+              late.answered[i].occurrenceOn(dayOf(day))!.onClockOf(newYork)!,
+            if (held == "create" && iso == "2027-01-13") n,
+            if (held == "series write" && iso == "2027-01-14")
+              late.source.seriesWrites.single.series.single
+                  .occurrenceOn(dayOf(day))!
+                  .onClockOf(newYork)!,
+          ]..sort(_byShownOrder);
           expect(
-            <String>{
+            <(CalendarEntry<String>, bool)>[
               for (final shown in lateStore.entriesOn(dayOf(day)))
-                "${shown.id} ${shown.entry.title} ${shown.entry.payload}",
-            },
-            <String>{
-              for (var i = 0; i < 10; i++) "s$i@$iso s$i 0",
-              if (held == "create" && iso == "2027-01-13") "n n n",
-              if (held == "series write" && iso == "2027-01-14")
-                "x@2027-01-14 x x",
-            },
+                (shown.entry, shown.pending),
+            ],
+            <(CalendarEntry<String>, bool)>[
+              for (final entry in expected) (entry, false),
+            ],
             reason: iso,
           );
         }
@@ -1540,9 +1564,8 @@ void main() {
       return (one: one, update: update);
     }
 
-    /// Expects [store] to hold no entry of `d@2026-12-08`, as the base
-    /// commit holds none: no value's occurrence of 2026-12-08, and not
-    /// [plain] on 2026-12-22.
+    /// Expects [store] to hold no entry of `d@2026-12-08`: no value's
+    /// occurrence of 2026-12-08, and not [plain] on 2026-12-22.
     void expectRefused(CachingCalendarStore<String> store) {
       expect(store.storedEntry("d@2026-12-08"), isNull);
       expect(idsOn(store, date(2026, 12, 22)), <String>["d@2026-12-22"]);
@@ -2049,19 +2072,19 @@ void main() {
     expect(secondShown, contains("x@2026-12-12 G"));
   });
 
-  test("CSV4 the base commit's outcomes with calls in flight", () async {
+  test("CSV4 the recorded outcomes with calls in flight", () async {
     final kept = debugSupersededValueCount;
-    await _expectDigests("CSV4", _Csv4.new, csv4BaseDigests);
+    await _expectDigests("CSV4", _Csv4.new, csv4Digests);
     expect(debugSupersededValueCount, greaterThan(kept));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test("CSV8 the replay over interleavings", () async {
     final replays = debugSupersededReplayCount;
-    await _expectDigests("CSV8", _Csv8.new, csv8BaseDigests);
+    await _expectDigests("CSV8", _Csv8.new, csv8Digests);
     expect(debugSupersededReplayCount, greaterThan(replays));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test("CSV6 a drop builds no more than the base commit, and marks its "
+  test("CSV6 a drop builds within its recorded bound, and marks its "
       "days", () {
     for (final n in <int>[60, 600, 1800]) {
       final owing = TenSeries(freshRules: true, keptFrom: 3);
@@ -2088,7 +2111,7 @@ void main() {
           expect(store.isStale(dayOf(day)), isTrue, reason: "$n $day");
         }
       }
-      expect(rises[0] - rises[1], lessThanOrEqualTo(csv6BaseExtras[n]!));
+      expect(rises[0] - rises[1], lessThanOrEqualTo(csv6Extras[n]!));
       List<String> shown(CachingCalendarStore<String> store) {
         return <String>[
           for (var day = block651 - n; day <= block651 + 1; day++)

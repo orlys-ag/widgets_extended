@@ -388,7 +388,8 @@ final class _OwedValue<T> {
   /// outside them.
   final Set<int> derived = <int>{};
 
-  /// The blocks still to derive for the value.
+  /// The blocks still to derive for a value no zone change carried; a
+  /// carried value's are its [_OldClock.pending].
   int pending = 0;
 
   /// What the value is among its series' kept values ([_Superseded.values]):
@@ -4452,9 +4453,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Derives the block [block] for the value the series [id] owes, where
-  /// it is pending there ([_deriveGeneration]), noting it derived first,
+  /// it is pending there ([_deriveValue]), noting it derived first,
   /// then each block whose derivation decides a held occurrence this one
-  /// left ([_deriveGeneration]'s `chained`), and returns whether what the
+  /// left ([_deriveValue]'s `chained`), and returns whether what the
   /// store answers changed. It adds the throws it meets to [errors] for
   /// its caller to report once its derivations are done, and once the
   /// value is left pending nowhere drops it from [_owed], keeping it as
@@ -4475,7 +4476,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     owed.pending--;
     noteSeriesDerivation();
     final chained = <int>{};
-    var changed = _deriveGeneration(id, owed, block, errors, chained);
+    var changed = _deriveValue(id, owed, block, errors, chained);
     if (owed.pending == 0 && identical(_owed[id], owed)) {
       _owed.remove(id);
       if (_owed.isEmpty) {
@@ -4512,7 +4513,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// keeps replaced values, each forget leaves the id's record there
   /// ([_Superseded.decided]): the forgotten entry's instants, the stamp it
   /// held before, and the value's send.
-  bool _deriveGeneration(
+  bool _deriveValue(
     String id,
     _OwedValue<T> owed,
     int block,
@@ -4687,7 +4688,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Derives the old block [oldBlock] for [owed] on the [old] clock, as
-  /// [_deriveGeneration] derives a block on the store's: expands the value
+  /// [_deriveValue] derives a block on the store's: expands the value
   /// over each run of the block's days of [_OldClock.open] outside its own
   /// days and its failed runs, a run that throws making nothing and joining
   /// the failed runs, its throw added to [errors] with no day queued to be
@@ -8215,7 +8216,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
           again.derived.add(block);
         }
       }
-      again.pending = _blockMarks.length - again.derived.length;
       _owed[id] = again;
     }
   }
