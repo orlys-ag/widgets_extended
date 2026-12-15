@@ -1316,7 +1316,8 @@ void main() {
       expect(store.storedSeries("standup")?.title, "C");
     });
 
-    test("a zone change, worked out whole before it refiles", () {
+    test("a zone change with nothing in flight, carrying the owed value to "
+        "the first call reading its block", () async {
       final x1 = weekly(id: "x", title: "X1");
       final throwing = weekly(
         title: "B",
@@ -1348,12 +1349,27 @@ void main() {
               weekly(id: "x", title: "X2"),
             ];
           };
+          source.answersNow = true;
           store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
           source.answersNow = false;
         }
       };
+      final stale = <String>[];
+      store.addStaleDaysListener((days) {
+        stale.add("${days.first}..${days.last}");
+      });
       final reads = source.readsNow.length;
+      source.answersNow = false;
       store.zone = losAngeles;
+      expect(errors, isEmpty);
+      expect(source.readsNow, hasLength(reads));
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 21)))
+            if (shown.id.startsWith("x@")) "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["x@2026-12-21 X2"],
+      );
       expect(errors.whereType<StateError>(), hasLength(1));
       expect(source.readsNow, hasLength(reads + 1));
       expect(store.storedSeries("x")?.title, "X2");
@@ -1364,6 +1380,15 @@ void main() {
         ],
         <String>["x@2026-12-07 X2"],
       );
+      for (final read in heldReadsOf(source)) {
+        read.answer(series: source.seriesOf(read.read));
+      }
+      await settle();
+      expect(stale, isEmpty);
+      expect(<bool>[
+        for (var day = 21; day <= 27; day++)
+          store.isStale(date(2026, 12, day)),
+      ], everyElement(isFalse));
     });
 
     test("an announced put of the series, worked out before it applies while a read is in flight", () {

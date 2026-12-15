@@ -418,10 +418,59 @@ final class _OwedValue<T> {
 
   /// A replaced value's expansion of each block its replay or a zone
   /// change's materialization expanded, over the block's open days at its
-  /// [order] outside its own days and [failed]: the occurrences it [made]
-  /// on the store's clock, and the runs over which it [threw].
+  /// [order] outside its own days and [failed], or for a value a zone
+  /// change carried over the old block's days of [_OldClock.open] on the
+  /// old clock: the occurrences it [made], and the runs over which it
+  /// [threw].
   final Map<int, _BlockExpansion<T>> expansions = <int, _BlockExpansion<T>>{};
+
+  /// The clock a zone change carried the value from, on which its owing
+  /// read's days, its [failed] runs and its blocks are numbered; null for
+  /// a value owed on the store's own clock.
+  _OldClock? old;
 }
+
+/// The clock a zone change made with nothing in flight carried an owed
+/// value from ([_OwedValue.old]): the zone before the change, and as they
+/// stood on its clock the runs of the [open] days and of the [read] days,
+/// and the blocks of 32 of its days still [pending] for the value. Each
+/// derivation of the value decides those old blocks as that zone change
+/// would have before it refiled, in the order of [pending].
+final class _OldClock {
+  _OldClock({
+    required this.zone,
+    required this.open,
+    required this.read,
+    required this.pending,
+  });
+
+  /// The store's zone before the change.
+  final Location? zone;
+
+  /// The runs of the days open before the change, on [zone]'s clock.
+  final List<({int first, int last})> open;
+
+  /// The runs of the days read before the change, on [zone]'s clock.
+  final List<({int first, int last})> read;
+
+  /// The old blocks pending for the value at the change, in the order the
+  /// store marked them, each leaving as a derivation decides it; frozen
+  /// once a later read replaces the value.
+  final List<int> pending;
+}
+
+/// What a zone change builds before its commit
+/// ([CachingCalendarStore._zoneTail]): the refiled [index], the days [read]
+/// under the new zone, each new day's latest drop in [dropped], the spans
+/// [others] to read again, and the old clock of each owed value it
+/// [carried], by series id.
+typedef _ZoneTail<T> = ({
+  CalendarEntryIndex<T> index,
+  Set<int> read,
+  Map<int, int> dropped,
+  List<({int first, int last})> others,
+  Map<String, _OldClock> carried,
+});
 
 /// A replaced value's expansion of one block ([_OwedValue.expansions]).
 typedef _BlockExpansion<T> = ({
@@ -1015,7 +1064,7 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// 32 days that holds the id and that value had not worked out, or of every
 /// block it had not worked out where that lookup throws, each block expanded
 /// once per value. A contested series expands the series it names over the
-/// blocks not yet worked out for it, and a zone change every owed series.
+/// blocks not yet worked out for it.
 /// With no other read or write in flight, a removal ends the series' owed value
 /// without working any of its occurrences out; so does a put whose value
 /// differs from the record, where comparing the two throws nothing, and a
@@ -1041,6 +1090,17 @@ final class _ZonedSource<T> extends _StoreSource<T> {
 /// A zone change with a read or write in flight works out every owed value over
 /// the days it is owed on, and, with a write in flight, expands each value a
 /// later read replaced over every block of 32 days it had not worked out.
+/// A zone change with no read or write in flight works out none of the values
+/// reads left owed, where the new zone keeps whole-minute offsets and skips no
+/// date whole from two days and the values' longest length before each run of
+/// days the store holds open to as long after it, and over the times of each of
+/// their own changes meeting those spans, and can hold every entry the store
+/// holds; otherwise it first works every owed value out, so it is refused
+/// exactly where the new zone cannot hold an entry that leaves held. A value it
+/// does not work out stays owed over the days its instants lie on, until a call
+/// reads them, a read answering the series otherwise replaces it, or a later
+/// zone change works it out; its throw is reported once, in the call that works
+/// its block out, and its days are not taken as changed.
 /// Beyond what such a call works out, reports and takes as changed, a call that
 /// reads what the store holds changes nothing. A
 /// zone change keeps the records and reads their occurrences again with the
@@ -2632,10 +2692,16 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       }
     }
     if (answered != null && _owed.isNotEmpty) {
+      // A value a zone change carried that the read replaces is worked out
+      // nowhere: the read forgets what it leaves on the read's days.
+      final replaced = <String>{
+        for (final id in seriesAnswer?.owed.keys ?? const <String>[])
+          if (_owed[id]?.old != null) id,
+      };
       for (var block = read.first >> 5; block <= read.last >> 5; block++) {
         final mark = _blockMarks[block];
         if (mark != null && mark < _owedCount) {
-          _deriveBlock(block);
+          _deriveBlock(block, skip: replaced);
         }
       }
     }
@@ -3416,7 +3482,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// which no derivation works out after ([_supersede]). It then forgets
   /// each held occurrence of the series filed under the read's days that
   /// the read does not answer and no stamp later than its send keeps,
-  /// stamping it at that send; marks changed each of [failed], the runs of
+  /// stamping it at that send, and where the replaced value is one a zone
+  /// change carried, which no derivation worked out over the read's days
+  /// before the apply, leaving the forget's record for the replay
+  /// ([_Superseded.decided]); marks changed each of [failed], the runs of
   /// the read days later reads filled over which the value's expansion
   /// threw; and owes the value ([_OwedValue]) over each block holding an
   /// open day, less those of the read's days holding none outside them. A
@@ -3429,6 +3498,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     List<({int first, int last})> failed,
   ) {
     final at = read.sentAt;
+    final replacesCarried = _owed[id]?.old != null;
     _supersede(id, at);
     final own = <String>{
       for (final (:occurrence, at: _) in answer.occurrences)
@@ -3448,8 +3518,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         if (time != null && time.at > at) {
           continue;
         }
-        if (_index.forget(entryId) != null) {
+        final forgotten = _index.forget(entryId);
+        if (forgotten != null) {
           _setTime(entryId, at);
+          if (replacesCarried) {
+            _superseded[id]?.decided[entryId] = (
+              start: forgotten.start,
+              end: forgotten.end,
+              stamp: time,
+              forgettingValueAt: at,
+            );
+          }
           changed = true;
         }
       }
@@ -3749,7 +3828,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       stamps = true;
     }
     final current = held;
-    if (!decided && current != null && current.replayed) {
+    if (!decided &&
+        current != null &&
+        current.replayed &&
+        value.old == null) {
       for (final block in _blocksAtOrder(value, current.start, current.end)) {
         if (value.derived.contains(block)) {
           held = null;
@@ -3761,15 +3843,17 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     return (span: held, stamps: stamps);
   }
 
-  /// [value]'s occurrence of [key]'s date on the store's clock, or whether
-  /// the lookup threw, for its replay.
+  /// [value]'s occurrence of [key]'s date on the store's clock, or on the
+  /// old clock of a value a zone change carried, or whether the lookup
+  /// threw, for its replay.
   ({CalendarEntry<T>? occurrence, bool threw}) _lookupOf(
     _OwedValue<T> value,
     CalendarOccurrenceKey key,
   ) {
+    final clock = value.old == null ? zone : value.old!.zone;
     try {
       return (
-        occurrence: value.value.occurrenceOn(key.date)?.onClockOf(zone),
+        occurrence: value.value.occurrenceOn(key.date)?.onClockOf(clock),
         threw: false,
       );
     } on Object {
@@ -3779,11 +3863,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// [value]'s expansion of [block], once per value and block: over the
   /// runs of the block's days open at the value's order outside its own
-  /// days and its failed runs, each run whose expansion throws making
-  /// nothing, its throw neither reported nor marking a day.
+  /// days and its failed runs, on the old clock for a value a zone change
+  /// carried, each run whose expansion throws making nothing, its throw
+  /// neither reported nor marking a day.
   _BlockExpansion<T> _expansionOf(_OwedValue<T> value, int block) {
     return value.expansions[block] ??= () {
       final start = block << 5;
+      final clock = value.old == null ? zone : value.old!.zone;
       final made = <CalendarEntry<T>>[];
       final threw = <({int first, int last})>[];
       for (final run in _runsOf(<int>[
@@ -3794,7 +3880,9 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
             day,
       ])) {
         try {
-          made.addAll(_occurrencesOver(value.value, run.first, run.last));
+          made.addAll(
+            occurrencesOverDays(value.value, run.first, run.last, clock),
+          );
         } on Object {
           threw.add(run);
         }
@@ -3803,10 +3891,15 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     }();
   }
 
-  /// The blocks pending for [value], a replaced value, at its replacement,
-  /// ascending: those whose first mark is below its number that it had not
-  /// derived ([_blockFirstMarks]).
+  /// The blocks pending for [value], a replaced value, at its replacement:
+  /// ascending, those whose first mark is below its number that it had not
+  /// derived ([_blockFirstMarks]); and for a value a zone change carried,
+  /// its old blocks still pending, in [_OldClock.pending]'s order.
   List<int> _pendingBlocksOf(_OwedValue<T> value) {
+    final old = value.old;
+    if (old != null) {
+      return List<int>.of(old.pending);
+    }
     return <int>[
       for (final block in _blockFirstMarks.keys)
         if (_isPendingAtOrder(value, block)) block,
@@ -3816,6 +3909,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Whether [block] was pending for [value], a replaced value, at its
   /// replacement.
   bool _isPendingAtOrder(_OwedValue<T> value, int block) {
+    final old = value.old;
+    if (old != null) {
+      return old.pending.contains(block);
+    }
     final mark = _blockFirstMarks[block];
     return mark != null &&
         mark < value.number &&
@@ -3823,37 +3920,75 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   }
 
   /// Whether [day] was open at [value]'s order: open, and opened by no
-  /// read applied after it.
+  /// read applied after it; for a value a zone change carried, a day of
+  /// [_OldClock.open].
   bool _isOpenAtOrder(_OwedValue<T> value, int day) {
+    final old = value.old;
+    if (old != null) {
+      return _inRuns(old.open, day);
+    }
     return _index.isOpen(day) &&
         (_days[day]?.openedOrder ?? 0) <= value.order;
   }
 
-  /// The blocks of the days from [start] to [end] on the store's clock
-  /// open at [value]'s order.
+  /// The first and last of the days from [start] to [end] on [value]'s
+  /// clock: the store's, or the old clock of a value a zone change carried.
+  ({int first, int last}) _daysOfValue(
+    _OwedValue<T> value,
+    DateTime start,
+    DateTime end,
+  ) {
+    final old = value.old;
+    if (old != null) {
+      return _daysOnClock(start, end, old.zone);
+    }
+    return (
+      first: CalendarDates.dayNumber(start),
+      last: CalendarDates.lastDayNumberOf(start, end),
+    );
+  }
+
+  /// The first and last of the days from [start] to [end] on [clock]'s
+  /// clock, the device's where it is null.
+  static ({int first, int last}) _daysOnClock(
+    DateTime start,
+    DateTime end,
+    Location? clock,
+  ) {
+    final from = clock == null ? start.toLocal() : TZDateTime.from(start, clock);
+    final to = clock == null ? end.toLocal() : TZDateTime.from(end, clock);
+    return (
+      first: CalendarDates.dayNumber(from),
+      last: CalendarDates.lastDayNumberOf(from, to),
+    );
+  }
+
+  /// The blocks of the days from [start] to [end] on [value]'s clock open
+  /// at [value]'s order.
   Set<int> _blocksAtOrder(_OwedValue<T> value, DateTime start, DateTime end) {
-    final first = CalendarDates.dayNumber(start);
-    final last = CalendarDates.lastDayNumberOf(start, end);
+    final (:first, :last) = _daysOfValue(value, start, end);
     return <int>{
       for (var day = first; day <= last; day++)
         if (_isOpenAtOrder(value, day)) day >> 5,
     };
   }
 
-  /// Whether the days from [start] to [end] on the store's clock hold a day
-  /// read at [value]'s order outside its own days, its failed runs and
-  /// [thrown].
+  /// Whether the days from [start] to [end] on [value]'s clock hold a day
+  /// read at [value]'s order, or of [_OldClock.read] for a value a zone
+  /// change carried, outside its own days, its failed runs and [thrown].
   bool _onReadDayAtOrder(
     _OwedValue<T> value,
     DateTime start,
     DateTime end,
     List<({int first, int last})> thrown,
   ) {
-    final last = CalendarDates.lastDayNumberOf(start, end);
-    for (var day = CalendarDates.dayNumber(start); day <= last; day++) {
-      final record = _days[day];
-      if (record != null &&
-          record.readOrder <= value.order &&
+    final (:first, :last) = _daysOfValue(value, start, end);
+    final old = value.old;
+    for (var day = first; day <= last; day++) {
+      final read = old != null
+          ? _inRuns(old.read, day)
+          : (_days[day]?.readOrder ?? value.order + 1) <= value.order;
+      if (read &&
           (day < value.first || day > value.last) &&
           !_inRuns(value.failed, day) &&
           !_inRuns(thrown, day)) {
@@ -3875,8 +4010,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     int block,
     List<({int first, int last})> thrown,
   ) {
-    final first = CalendarDates.dayNumber(span.start);
-    final last = CalendarDates.lastDayNumberOf(span.start, span.end);
+    final (:first, :last) = _daysOfValue(value, span.start, span.end);
     var onThrown = false;
     int? other;
     for (var day = first; day <= last; day++) {
@@ -3963,22 +4097,33 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// [debugSeriesBlockExamineCount]. Once its derivations are done it
   /// reports the throws they met, then runs again while a read re-entering
   /// the store from a report has left a value owed above the mark it
-  /// raised.
-  void _deriveBlock(int block) {
+  /// raised. It derives none of the series in [skip], and where one of
+  /// them is pending at [block] it raises no mark, so the block stays
+  /// pending for them.
+  void _deriveBlock(int block, {Set<String> skip = const <String>{}}) {
     while (true) {
       final count = _owedCount;
       final errors = <_DerivationError>[];
+      var skipped = false;
       for (final id in List<String>.of(_owed.keys)) {
         noteSeriesBlockExamine();
+        final owed = _owed[id];
+        if (owed != null && skip.contains(id)) {
+          skipped = skipped || _isPending(owed, block);
+          continue;
+        }
         _deriveIfPending(id, block, errors);
       }
       final mark = _blockMarks[block];
-      if (mark != null && mark < count) {
+      if (!skipped && mark != null && mark < count) {
         _blockMarks[block] = count;
       }
       _reportDerivationErrors(errors);
       final now = _blockMarks[block];
-      if (now == null || now >= _owedCount || _owed.isEmpty) {
+      if (now == null ||
+          now >= _owedCount ||
+          _owed.isEmpty ||
+          (skipped && _owedCount == count)) {
         return;
       }
     }
@@ -4133,8 +4278,23 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
 
   /// Derives the series [id] over every block pending for the value it
   /// owes, adding the throws to [errors], and returns whether what the
-  /// store answers changed.
+  /// store answers changed: for a value a zone change carried, each old
+  /// block still pending for it, in [_OldClock.pending]'s order
+  /// ([_decideOldBlock]).
   bool _deriveWhole(String id, List<_DerivationError> errors) {
+    final carried = _owed[id];
+    final old = carried?.old;
+    if (carried != null && old != null) {
+      final decided = <int>[];
+      var changed = false;
+      while (old.pending.isNotEmpty && identical(_owed[id], carried)) {
+        changed =
+            _decideOldBlock(id, carried, old, old.pending.first, errors, decided) ||
+            changed;
+      }
+      _noteCarriedDerived(id, carried, old, null, decided);
+      return changed;
+    }
     var changed = false;
     for (final block in List<int>.of(_blockMarks.keys)) {
       final owed = _owed[id];
@@ -4163,7 +4323,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// unreported. Answers, by series id and by a run's first day, the owed
   /// value's expansions of the runs of [opened], each throw kept with its
   /// run, which the test of the records the read leaves unanswered takes
-  /// in place of its own ([_testUnansweredRecords]).
+  /// in place of its own ([_testUnansweredRecords]). A value a zone change
+  /// carried that [answer] replaces is expanded nowhere.
   Map<String, Map<int, _EdgeExpansion<T>>> _deriveOpenedEdges(
     _Read read,
     List<int> opened,
@@ -4184,7 +4345,8 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     final errors = <_DerivationError>[];
     for (final id in List<String>.of(_owed.keys)) {
       final owed = _owed[id];
-      if (owed == null) {
+      if (owed == null ||
+          (owed.old != null && (answer?.owed.containsKey(id) ?? false))) {
         continue;
       }
       final blocks = <int>{};
@@ -4303,6 +4465,10 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (owed == null || !_isPending(owed, block)) {
       return false;
     }
+    final old = owed.old;
+    if (old != null) {
+      return _deriveCarried(id, owed, old, block, errors);
+    }
     owed.derived.add(block);
     owed.pending--;
     noteSeriesDerivation();
@@ -4351,7 +4517,6 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     List<_DerivationError> errors,
     Set<int> chained,
   ) {
-    final at = owed.at;
     final start = block << 5;
     final open = <int>[
       for (var day = start; day < start + 32; day++)
@@ -4386,6 +4551,31 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
         }
       }
     }
+    return _resolveDerived(id, owed, made, held, errors, chained, (entry) {
+      return _decidingBlock(owed, entry, threw, block);
+    });
+  }
+
+  /// Resolves, for a derivation of [owed], the value the series [id] owes,
+  /// each of [made], its occurrences there, and of [held], the series'
+  /// occurrences the index holds there, but the ids the value keeps and
+  /// those a stamp later than the owing read's send holds: each is stamped
+  /// as the owing read's apply would have stamped it where that stamp
+  /// would still stand, each made occurrence differing from the held one
+  /// is put, and each other held one forgotten, except one [deciding]
+  /// leaves to another block, which it adds to [chained]. Where the series
+  /// keeps replaced values, each forget leaves the id's record there
+  /// ([_Superseded.decided]). Returns whether the index changed.
+  bool _resolveDerived(
+    String id,
+    _OwedValue<T> owed,
+    Map<String, CalendarEntry<T>> made,
+    Map<String, CalendarEntry<T>> held,
+    List<_DerivationError> errors,
+    Set<int> chained,
+    int? Function(CalendarEntry<T> entry) deciding,
+  ) {
+    final at = owed.at;
     bool leaves(String entryId) {
       if (owed.kept.contains(entryId)) {
         return true;
@@ -4405,7 +4595,7 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     for (final entryId in resolved) {
       final occurrence = made[entryId];
       if (occurrence == null) {
-        final other = _decidingBlock(owed, held[entryId]!, threw, block);
+        final other = deciding(held[entryId]!);
         if (other != null) {
           chained.add(other);
           continue;
@@ -4435,6 +4625,244 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       changed = true;
     }
     return changed;
+  }
+
+  /// Derives the new block [block] for [owed], the value the series [id]
+  /// owes on the [old] clock a zone change carried it from: decides each
+  /// old block still pending for it whose open days meet the instants of
+  /// the new block's open days, in [_OldClock.pending]'s order
+  /// ([_decideOldBlock]), then notes the blocks that leaves derived
+  /// ([_noteCarriedDerived]). Returns whether what the store answers
+  /// changed.
+  bool _deriveCarried(
+    String id,
+    _OwedValue<T> owed,
+    _OldClock old,
+    int block,
+    List<_DerivationError> errors,
+  ) {
+    final meeting = _oldBlocksMeeting(old, block);
+    final decided = <int>[];
+    var changed = false;
+    for (final oldBlock in List<int>.of(old.pending)) {
+      if (meeting.contains(oldBlock) &&
+          old.pending.contains(oldBlock) &&
+          identical(_owed[id], owed)) {
+        changed =
+            _decideOldBlock(id, owed, old, oldBlock, errors, decided) ||
+            changed;
+      }
+    }
+    _noteCarriedDerived(id, owed, old, block, decided);
+    return changed;
+  }
+
+  /// Decides the old block [oldBlock] for [owed], a value a zone change
+  /// carried on the [old] clock, as that zone change's derivation of it
+  /// would have before it refiled ([_deriveOldBlock]): takes it out of
+  /// [_OldClock.pending], adds it to [decided], then decides each old block
+  /// still pending that its derivation leaves a held occurrence to.
+  bool _decideOldBlock(
+    String id,
+    _OwedValue<T> owed,
+    _OldClock old,
+    int oldBlock,
+    List<_DerivationError> errors,
+    List<int> decided,
+  ) {
+    old.pending.remove(oldBlock);
+    decided.add(oldBlock);
+    noteSeriesDerivation();
+    final chained = <int>{};
+    var changed = _deriveOldBlock(id, owed, old, oldBlock, errors, chained);
+    for (final other in chained) {
+      if (identical(_owed[id], owed) && old.pending.contains(other)) {
+        changed =
+            _decideOldBlock(id, owed, old, other, errors, decided) || changed;
+      }
+    }
+    return changed;
+  }
+
+  /// Derives the old block [oldBlock] for [owed] on the [old] clock, as
+  /// [_deriveGeneration] derives a block on the store's: expands the value
+  /// over each run of the block's days of [_OldClock.open] outside its own
+  /// days and its failed runs, a run that throws making nothing and joining
+  /// the failed runs, its throw added to [errors] with no day queued to be
+  /// marked; keeps each occurrence with a part on a day of
+  /// [_OldClock.read] outside them, taken to the store's clock; and
+  /// resolves those and the series' held occurrences whose days on the old
+  /// clock meet the block's open days ([_resolveDerived]), a held one on a
+  /// run that threw here and on an open day of another old block left to
+  /// that block, added to [chained].
+  bool _deriveOldBlock(
+    String id,
+    _OwedValue<T> owed,
+    _OldClock old,
+    int oldBlock,
+    List<_DerivationError> errors,
+    Set<int> chained,
+  ) {
+    final start = oldBlock << 5;
+    final open = <int>[
+      for (var day = start; day < start + 32; day++)
+        if (_inRuns(old.open, day)) day,
+    ];
+    final expanded = <CalendarEntry<T>>[];
+    final threw = <({int first, int last})>[];
+    for (final run in _runsOf(<int>[
+      for (final day in open)
+        if ((day < owed.first || day > owed.last) &&
+            !_inRuns(owed.failed, day))
+          day,
+    ])) {
+      try {
+        expanded.addAll(
+          occurrencesOverDays(owed.value, run.first, run.last, old.zone),
+        );
+      } on Object catch (exception, stack) {
+        errors.add((exception: exception, stack: stack, comparing: false));
+        owed.failed.add(run);
+        threw.add(run);
+      }
+    }
+    final made = <String, CalendarEntry<T>>{
+      for (final occurrence in expanded)
+        if (_onOldReadDay(owed, old, occurrence))
+          occurrence.id!: zonedEntryOf(occurrence, zone),
+    };
+    final held = <String, CalendarEntry<T>>{};
+    for (final (:first, :last) in _runsOf(open)) {
+      final from = _dayAt(dayStartMillis(first, old.zone), zone);
+      final to = _dayAt(dayStartMillis(last + 1, old.zone) - 1, zone);
+      for (var day = from; day <= to; day++) {
+        for (final entry in _index.storedOn(day)) {
+          if (entry.occurrenceKey?.seriesId == id &&
+              _meetsOldBlock(old, entry, oldBlock)) {
+            held[entry.id!] = entry;
+          }
+        }
+      }
+    }
+    return _resolveDerived(id, owed, made, held, errors, chained, (entry) {
+      final (:first, :last) = _daysOnClock(entry.start, entry.end, old.zone);
+      var onThrown = false;
+      int? other;
+      for (var day = first; day <= last; day++) {
+        if (day >> 5 == oldBlock) {
+          onThrown = onThrown || _inRuns(threw, day);
+        } else if (other == null &&
+            _inRuns(old.open, day) &&
+            !_inRuns(owed.failed, day)) {
+          other = day >> 5;
+        }
+      }
+      return onThrown ? other : null;
+    });
+  }
+
+  /// Whether [occurrence], on the [old] clock, has a part on a day of
+  /// [_OldClock.read] outside [owed]'s own days and its failed runs.
+  bool _onOldReadDay(
+    _OwedValue<T> owed,
+    _OldClock old,
+    CalendarEntry<T> occurrence,
+  ) {
+    final (:first, :last) = _daysOnClock(
+      occurrence.start,
+      occurrence.end,
+      old.zone,
+    );
+    for (var day = first; day <= last; day++) {
+      if (_inRuns(old.read, day) &&
+          (day < owed.first || day > owed.last) &&
+          !_inRuns(owed.failed, day)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether [entry]'s days on the [old] clock hold a day of
+  /// [_OldClock.open] in [oldBlock].
+  bool _meetsOldBlock(_OldClock old, CalendarEntry<T> entry, int oldBlock) {
+    final (:first, :last) = _daysOnClock(entry.start, entry.end, old.zone);
+    for (var day = first; day <= last; day++) {
+      if (day >> 5 == oldBlock && _inRuns(old.open, day)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The old blocks holding a day of [_OldClock.open] whose instants meet
+  /// those of the new block [block]'s open days.
+  Set<int> _oldBlocksMeeting(_OldClock old, int block) {
+    final start = block << 5;
+    final blocks = <int>{};
+    for (final (:first, :last) in _runsOf(<int>[
+      for (var day = start; day < start + 32; day++)
+        if (_index.isOpen(day)) day,
+    ])) {
+      final from = _dayAt(dayStartMillis(first, zone), old.zone);
+      final to = _dayAt(dayStartMillis(last + 1, zone) - 1, old.zone);
+      for (var day = from; day <= to; day++) {
+        if (_inRuns(old.open, day)) {
+          blocks.add(day >> 5);
+        }
+      }
+    }
+    return blocks;
+  }
+
+  /// Notes derived for [owed], a value a zone change carried on the [old]
+  /// clock, the new block [block] where given, and each new block meeting
+  /// one of [decided], the old blocks a derivation decided, that meets no
+  /// old block still pending; and once no old block is pending, drops the
+  /// value from [_owed], keeping it as the newest of its series' kept
+  /// values where the series keeps any ([_keepWorked]).
+  void _noteCarriedDerived(
+    String id,
+    _OwedValue<T> owed,
+    _OldClock old,
+    int? block,
+    List<int> decided,
+  ) {
+    if (block != null) {
+      owed.derived.add(block);
+    }
+    final candidates = <int>{};
+    for (final oldBlock in decided) {
+      final start = oldBlock << 5;
+      for (final (:first, :last) in _runsOf(<int>[
+        for (var day = start; day < start + 32; day++)
+          if (_inRuns(old.open, day)) day,
+      ])) {
+        final from = _dayAt(dayStartMillis(first, old.zone), zone);
+        final to = _dayAt(dayStartMillis(last + 1, old.zone) - 1, zone);
+        for (var day = from; day <= to; day++) {
+          if (_index.isOpen(day)) {
+            candidates.add(day >> 5);
+          }
+        }
+      }
+    }
+    for (final candidate in candidates) {
+      if (!owed.derived.contains(candidate) &&
+          !_oldBlocksMeeting(old, candidate).any(old.pending.contains)) {
+        owed.derived.add(candidate);
+      }
+    }
+    if (old.pending.isEmpty && identical(_owed[id], owed)) {
+      _owed.remove(id);
+      if (_owed.isEmpty) {
+        _settled.clear();
+      }
+      final superseded = _superseded[id];
+      if (superseded != null) {
+        _keepWorked(superseded, owed);
+      }
+    }
   }
 
   /// Whether [day] lies in one of [runs].
@@ -7451,7 +7879,13 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
   /// Under a zone [next] to come, builds the entries filed under [next],
   /// the days read and open under it and the spans to read again, changing
   /// nothing beyond what the store's own reads do, as it first works out
-  /// every owed value they would, and answers the function that puts them
+  /// every owed value they would: with no read or write in flight, each
+  /// value an earlier zone change left owed, and then the others only where
+  /// [next]'s clock cannot hold every time they can make near the days the
+  /// store holds or the refile with them unworked throws, carrying them
+  /// unworked otherwise, each still owed on the clock before the change
+  /// until a call reads its days; with a read or write in flight, every
+  /// owed value. It answers the function that puts them
   /// in place: every read
   /// in flight goes stale and hands its wait to the read of the shown range,
   /// which is sent first, and then each other re-read span goes out, all in
@@ -7481,16 +7915,195 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
     if (_disposed) {
       return () {};
     }
-    // A read re-entering the store from a derivation's report may leave
-    // another series owed, so the series are derived again until a pass
-    // adds no owed value.
+    if (!_inFlight) {
+      _workOutOwed(carriedOnly: true);
+    }
+    var carry = !_inFlight && _owed.isNotEmpty && _carriedClockHolds(next);
+    if (!carry) {
+      _workOutOwed();
+    }
+    _ZoneTail<T> tail;
+    try {
+      tail = _zoneTail(next, carry: carry);
+    } on Object {
+      if (!carry) {
+        rethrow;
+      }
+      // The refile throws where an entry the store holds lies at a time the
+      // new clock cannot hold, an occurrence a carried value's working-out
+      // would forget among them, so the values are worked out first and the
+      // tail runs again over what that leaves.
+      carry = false;
+      _workOutOwed();
+      tail = _zoneTail(next, carry: false);
+    }
+    final (:index, :read, :dropped, :others, :carried) = tail;
+    // The commit clears the replaced values, so their replays go into the
+    // stamps first for a write or a create in flight across it. A refile
+    // that throws leaves them kept for its comparisons, and so comes first.
+    if (_writesSentAt.isNotEmpty ||
+        _creating > 0 ||
+        _seriesLocks.values.any((lock) {
+          return lock.sentAt != null;
+        })) {
+      _materializeSuperseded();
+    }
+    final owedBefore = Map<String, _OwedValue<T>>.of(_owed);
+    return () {
+      _batch(() {
+        final waiters = <Completer<void>>[];
+        final checks = <Completer<void>>[];
+        for (final stale in _reads) {
+          stale.stale = true;
+          final done = stale.done;
+          if (done != null) {
+            waiters.add(done);
+          }
+          checks.addAll(stale.checks ?? const <Never>[]);
+          stale.checks = null;
+        }
+        _reads.clear();
+        _index = index;
+        _owed.clear();
+        _superseded.clear();
+        _settled.clear();
+        _laterFills.clear();
+        _derivedMarks.clear();
+        _blockMarks.clear();
+        _blockFirstMarks.clear();
+        _dayOrder = 0;
+        if (_source.readsSeries) {
+          for (final day in index.openDays) {
+            _blockMarks[day >> 5] = _owedCount;
+            _blockFirstMarks[day >> 5] = _owedCount;
+          }
+        }
+        _carryOwed(owedBefore, carried);
+        _days.clear();
+        for (final day in read) {
+          _days[day] = _Day(0, 0)..droppedAt = dropped[day] ?? 0;
+        }
+        final zoneError = StateError(
+          "The store's zone changed while a write of a series waited.",
+        );
+        for (final check in checks) {
+          check.completeError(zoneError);
+        }
+        _failWriteWaits(zoneError);
+        final awaiting = List<_WriteOfSeries<T>>.of(_awaitingSeriesWrites);
+        _awaitingSeriesWrites.clear();
+        for (final write in awaiting) {
+          _failSeriesWrite(write, zoneError);
+        }
+        _failedDays.clear();
+        _allChangedAt = ++_clock;
+        _newestFillAt = 0;
+        final shownFirst = _shownFirst;
+        final shownLast = _shownLast;
+        if (shownFirst != null && shownLast != null) {
+          _send(shownFirst, shownLast, done: _waitingOn(waiters));
+        }
+        for (final span in others) {
+          _send(span.first, span.last);
+        }
+        _pruneEntryTimes();
+        _settleStatus();
+        _notify();
+      });
+    };
+  }
+
+  /// Works out every owed value whole ([_deriveSeries]), or with
+  /// [carriedOnly] each a zone change carried, again until a pass adds no
+  /// owed value, as a read re-entering the store from a derivation's report
+  /// may leave another series owed.
+  void _workOutOwed({bool carriedOnly = false}) {
     int? count;
-    while (_owed.isNotEmpty && count != _owedCount) {
+    while (count != _owedCount) {
       count = _owedCount;
-      for (final id in List<String>.of(_owed.keys)) {
+      final ids = <String>[
+        for (final MapEntry(key: id, value: owed) in _owed.entries)
+          if (!carriedOnly || owed.old != null) id,
+      ];
+      for (final id in ids) {
         _deriveSeries(id);
       }
     }
+  }
+
+  /// Whether a zone change to [next] may carry every owed value unworked:
+  /// [next]'s clock holds every time ([_clockHoldsEveryTime]) over each run
+  /// of open days widened by two days and the values' longest length on
+  /// each side, and over the times of each own change of the values meeting
+  /// such a span, so an occurrence a value makes with a part on a read day,
+  /// and an entry the refile takes, lies at a time it holds.
+  bool _carriedClockHolds(Location? next) {
+    if (next == null) {
+      return false;
+    }
+    var longest = 0;
+    for (final owed in _owed.values) {
+      longest = math.max(longest, owed.value.wallLengthMinutes);
+    }
+    final margin = longest * Duration.millisecondsPerMinute;
+    final ranges = <({int from, int to})>[
+      for (final (:first, :last) in _runsOf(_index.openDays))
+        (
+          from: dayStartMillis(first - 2, zone) - margin,
+          to: dayStartMillis(last + 3, zone) + margin,
+        ),
+    ];
+    final own = <({int from, int to})>[];
+    for (final owed in _owed.values) {
+      for (final change in owed.value.changes.values) {
+        final times = change.times;
+        if (times == null) {
+          continue;
+        }
+        final from = times.start.millisecondsSinceEpoch;
+        final to = times.end.millisecondsSinceEpoch;
+        if (ranges.any((range) {
+          return from < range.to && to > range.from;
+        })) {
+          own.add((from: from, to: to));
+        }
+      }
+    }
+    for (final (:from, :to) in <({int from, int to})>[...ranges, ...own]) {
+      if (!_clockHoldsEveryTime(next, from, to)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Whether [zone]'s clock holds every time from [fromMs] to [toMs]: each
+  /// of its offsets there a whole number of minutes, and no transition
+  /// there raising its offset by 24 hours or more, which skips a date whole.
+  static bool _clockHoldsEveryTime(Location zone, int fromMs, int toMs) {
+    var span = zone.lookupTimeZone(fromMs);
+    while (true) {
+      final offset = span.timeZone.offset;
+      if (offset.inMilliseconds % Duration.millisecondsPerMinute != 0) {
+        return false;
+      }
+      if (span.end >= toMs) {
+        return true;
+      }
+      final following = zone.lookupTimeZone(span.end);
+      if (following.timeZone.offset - offset >= const Duration(hours: 24)) {
+        return false;
+      }
+      span = following;
+    }
+  }
+
+  /// The tail of a zone change to [next], built before its commit from the
+  /// store as it stands: the entries refiled under [next] over the days
+  /// open under it, the days read under it, each new day's latest drop,
+  /// the spans to read again, and where [carry] holds each owed value's old
+  /// clock ([_OldClock]). Throws what the refile throws.
+  _ZoneTail<T> _zoneTail(Location? next, {required bool carry}) {
     final old = zone;
     final opened = <int>{};
     final spans = <({int first, int last})>[];
@@ -7537,77 +8150,72 @@ base class CachingCalendarStore<T> extends CalendarStore<T> {
       return zonedEntryOf(entry, next);
     }, days: opened);
     final others = _rereadSpans(spans);
-    // The commit clears the replaced values, so their replays go into the
-    // stamps first for a write or a create in flight across it. A refile
-    // that throws leaves them kept for its comparisons, and so comes first.
-    if (_writesSentAt.isNotEmpty ||
-        _creating > 0 ||
-        _seriesLocks.values.any((lock) {
-          return lock.sentAt != null;
-        })) {
-      _materializeSuperseded();
-    }
-    return () {
-      _batch(() {
-        final waiters = <Completer<void>>[];
-        final checks = <Completer<void>>[];
-        for (final stale in _reads) {
-          stale.stale = true;
-          final done = stale.done;
-          if (done != null) {
-            waiters.add(done);
-          }
-          checks.addAll(stale.checks ?? const <Never>[]);
-          stale.checks = null;
-        }
-        _reads.clear();
-        _index = index;
-        _owed.clear();
-        _superseded.clear();
-        _settled.clear();
-        _laterFills.clear();
-        _derivedMarks.clear();
-        _blockMarks.clear();
-        _blockFirstMarks.clear();
-        _dayOrder = 0;
-        if (_source.readsSeries) {
-          for (final day in index.openDays) {
-            _blockMarks[day >> 5] = _owedCount;
-            _blockFirstMarks[day >> 5] = _owedCount;
-          }
-        }
-        _days.clear();
-        for (final day in read) {
-          _days[day] = _Day(0, 0)..droppedAt = dropped[day] ?? 0;
-        }
-        final zoneError = StateError(
-          "The store's zone changed while a write of a series waited.",
+    final carried = <String, _OldClock>{};
+    if (carry) {
+      final open = _runsOf(_index.openDays);
+      final readRuns = _runsOf(_days.keys);
+      for (final MapEntry(key: id, value: owed) in _owed.entries) {
+        carried[id] = _OldClock(
+          zone: old,
+          open: open,
+          read: readRuns,
+          pending: <int>[
+            for (final block in _blockMarks.keys)
+              if (_isPending(owed, block)) block,
+          ],
         );
-        for (final check in checks) {
-          check.completeError(zoneError);
-        }
-        _failWriteWaits(zoneError);
-        final awaiting = List<_WriteOfSeries<T>>.of(_awaitingSeriesWrites);
-        _awaitingSeriesWrites.clear();
-        for (final write in awaiting) {
-          _failSeriesWrite(write, zoneError);
-        }
-        _failedDays.clear();
-        _allChangedAt = ++_clock;
-        _newestFillAt = 0;
-        final shownFirst = _shownFirst;
-        final shownLast = _shownLast;
-        if (shownFirst != null && shownLast != null) {
-          _send(shownFirst, shownLast, done: _waitingOn(waiters));
-        }
-        for (final span in others) {
-          _send(span.first, span.last);
-        }
-        _pruneEntryTimes();
-        _settleStatus();
-        _notify();
-      });
+      }
+    }
+    return (
+      index: index,
+      read: read,
+      dropped: dropped,
+      others: others,
+      carried: carried,
+    );
+  }
+
+  /// Owes again, at the commit of a zone change, each value of [owed], the
+  /// values owed before it, that [carried] gives an old clock with an old
+  /// block pending: on that clock, under the next number, with each new
+  /// block derived whose open days meet no day of [_OldClock.open] in an
+  /// old block pending for it.
+  void _carryOwed(
+    Map<String, _OwedValue<T>> owed,
+    Map<String, _OldClock> carried,
+  ) {
+    if (carried.isEmpty) {
+      return;
+    }
+    final meeting = <int, Set<int>>{
+      for (final block in _blockMarks.keys)
+        block: _oldBlocksMeeting(carried.values.first, block),
     };
+    for (final MapEntry(key: id, value: clock) in carried.entries) {
+      final value = owed[id];
+      if (value == null || clock.pending.isEmpty) {
+        continue;
+      }
+      final again = _OwedValue<T>(
+        value: value.value,
+        at: value.at,
+        first: value.first,
+        last: value.last,
+        number: ++_owedCount,
+        markAt: value.markAt,
+        stamps: value.stamps,
+        prunes: value.prunes,
+        failed: value.failed,
+        kept: value.kept,
+      )..old = clock;
+      for (final MapEntry(key: block, value: olds) in meeting.entries) {
+        if (!olds.any(clock.pending.contains)) {
+          again.derived.add(block);
+        }
+      }
+      again.pending = _blockMarks.length - again.derived.length;
+      _owed[id] = again;
+    }
   }
 
   /// The maximal runs of consecutive days of [days], ascending.

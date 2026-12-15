@@ -460,9 +460,8 @@ the store does not hold, what the replaced values set on it, at one occurrence
 lookup per replaced value and the expansion of each 32-day block that holds
 the id and that value had not worked out, or of every block it had not worked
 out where that lookup throws, each block expanded once per value. A contested
-series expands the series it names over the blocks not yet worked out for it,
-and a zone change every owed series. With no other read or write in flight, a
-removal ends the series' owed value without working any of its occurrences
+series expands the series it names over the blocks not yet worked out for it.
+With no other read or write in flight, a removal ends the series' owed value without working any of its occurrences
 out; so does a put whose value differs from the record, where comparing the
 two throws nothing, and a series write's answer naming one series in all,
 answered or removed, where no detached entry it carries names an occurrence of
@@ -478,7 +477,18 @@ first works out the value still owed over the days it is owed on, whose
 occurrences' days are among those the drop reads again.
 A zone change with a read or write in flight works out every owed value over
 the days it is owed on, and, with a write in flight, expands each value a later
-read replaced over every 32-day block it had not worked out. A read leaving
+read replaced over every 32-day block it had not worked out.
+A zone change with no read or write in flight works out none of the values
+reads left owed, where the new zone keeps whole-minute offsets and skips no date
+whole from two days and the values' longest length before each run of days the
+store holds open to as long after it, and over the times of each of their own
+changes meeting those spans, and can hold every entry the store holds;
+otherwise it first works every owed value out, so it is refused exactly where
+the new zone cannot hold an entry that leaves held. A value it does not work
+out stays owed over the days its instants lie on, until a call reads them, a
+read answering the series otherwise replaces it, or a later zone change works
+it out; its throw is reported once, in the call that works its block out, and
+its days are not taken as changed. A read leaving
 records unanswered costs the entries on its filled days. A read leaving a value
 owed notifies though its other days' occurrences equal the held ones. A rule's
 throw there is reported in the call that works out the block, once per block,

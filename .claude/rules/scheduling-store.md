@@ -305,11 +305,22 @@ The contract of `CalendarEntryReader`, `CalendarStore` and its two stores, and o
   Every other removal, put or answer, an answer naming two series or more
   among them, works the value out first. A read dropping a series as out of
   date first works out the value still owed over the days it is owed on,
-  whose occurrences' days are among those the drop reads again. Every call
-  reading a
-  series' occurrences, among them a booked read, a lookup by id, the options
-  queries, a conflict report, the slot search, a series write's check and a
-  zone change, first works out those it reads, and changes nothing else a
+  whose occurrences' days are among those the drop reads again.
+  A zone change with no read or write in flight works out none of the
+  values reads left owed, where the new zone keeps whole-minute offsets and
+  skips no date whole from two days and the values' longest length before
+  each run of days the store holds open to as long after it, and over the times
+  of each of their own changes meeting those spans, and can hold every
+  entry the store holds; otherwise it first works every owed value out, so
+  it is refused exactly where the new zone cannot hold an entry that
+  leaves held. A value it does not work out stays owed over the days its
+  instants lie on, until a call reads them, a read answering the series
+  otherwise replaces it, or a later zone change works it out; its throw is
+  reported once, in the call that works its block out, and its days are
+  not taken as changed. Every call reading a series' occurrences, among
+  them a booked read, a lookup by id, the options queries, a conflict
+  report, the slot search and a series write's check, first works out
+  those it reads, and changes nothing else a
   host reads but as follows: a throw of an expansion over days outside the
   read is reported through `FlutterError.reportError` within the call that
   works out their block, once per block, and those days are taken as

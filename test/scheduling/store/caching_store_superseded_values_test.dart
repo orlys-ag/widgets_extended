@@ -1215,7 +1215,7 @@ void main() {
           }
         }
         expect(extras, <int>[extras.first, extras.first, extras.first]);
-      }, skip: change == "zone");
+      });
     }
   });
 
@@ -1419,7 +1419,7 @@ void main() {
     expect(titledOn(store, date(2026, 12, 8)), <String>[
       "standup@2026-12-07 B",
     ]);
-  }, skip: true);
+  });
 
   test("R11 an owed value's throw over a block that only an earlier value's "
       "edge occurrence reaches is reported at the first read of that "
@@ -1837,7 +1837,7 @@ void main() {
       expect(idsOn(one.store, date(2026, 12, 7)), isEmpty);
       expect(idsOn(one.store, date(2026, 12, 9)), <String>["d@2026-12-10"]);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(b) one read covering every open day", () async {
       final one = await carried(
@@ -1866,7 +1866,7 @@ void main() {
       expect(idsOn(one.store, date(2026, 12, 7)), isEmpty);
       expect(idsOn(one.store, date(2026, 12, 9)), <String>["d@2026-12-10"]);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(c) a forget record", () async {
       final one = await carried(
@@ -1896,7 +1896,7 @@ void main() {
       ]);
       expect(idsOn(one.store, date(2026, 12, 21)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
-    }, skip: true);
+    });
 
     test("(d) the old blocks' order", () async {
       final errors = recordReportedErrors();
@@ -1932,7 +1932,7 @@ void main() {
       expect(idsOn(one.store, date(2027, 3, 1)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
       expect(errors, hasLength(reported));
-    }, skip: true);
+    });
 
     /// (e)'s value `a` of `x`, naming New York, weekly from 2026-12-05 at
     /// 23:30 for 90 minutes on [ThrowsPastRule] of 2030-01-01, cancelling
@@ -2020,7 +2020,7 @@ void main() {
       expect(idsOn(one.store, date(2027, 3, 1)), isEmpty);
       expect(debugSupersededReplayCount, greaterThan(replays));
       expect(errors, hasLength(reported));
-    }, skip: true);
+    });
 
     test("(f) a carried value materialized", () async {
       final errors = recordReportedErrors();
@@ -2055,7 +2055,7 @@ void main() {
       expect(one.store.storedEntry("x@2026-12-26"), isNull);
       expect(rise, greaterThan(0));
       expect(grown, 0);
-    }, skip: true);
+    });
   });
 
   test("R10 a carried value's old blocks decided in the order calls reach "
@@ -2074,7 +2074,7 @@ void main() {
     );
     expect(first.store.storedEntry("x@2026-12-12"), isNull);
     expect(secondShown, contains("x@2026-12-12 G"));
-  }, skip: true);
+  });
 
   test("CSV4 the base commit's outcomes with calls in flight", () async {
     final kept = debugSupersededValueCount;
