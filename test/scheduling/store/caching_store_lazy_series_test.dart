@@ -1464,5 +1464,166 @@ void main() {
         <String>["x@2026-12-07 X2"],
       );
     });
+
+    test("an announced put of the series, worked out before it applies while a read is in flight", () {
+      var answer = <CalendarSeries<String>>[standup];
+      final one = Watched(() {
+        return answer;
+      });
+      one.store
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      answer = <CalendarSeries<String>>[
+        weekly(
+          title: "B",
+          rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+        ),
+      ];
+      one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      one.source.answersNow = false;
+      one.store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      one.source.answersNow = true;
+      expect(one.source.reads, hasLength(1));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          answer = <CalendarSeries<String>>[weekly(title: "C")];
+          one.store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+        }
+      };
+      final reads = one.source.readsNow.length;
+      one.changes.add(CalendarSeriesPut<String>(weekly(title: "P")));
+      expect(errors.whereType<StateError>(), hasLength(1));
+      expect(one.source.readsNow, hasLength(reads + 1));
+      expect(one.store.storedSeries("standup")?.title, "P");
+      expect(
+        <String>[
+          for (final shown in one.store.entriesBetween(
+            date(2026, 11, 23),
+            date(2026, 12, 27),
+          ))
+            "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["standup@2026-12-07 P", "standup@2026-12-21 P"],
+      );
+    });
+
+    test("a series write's answer, worked out before it applies while a read is in flight", () async {
+      var answer = <CalendarSeries<String>>[standup];
+      final one = Watched(() {
+        return answer;
+      });
+      one.store
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      answer = <CalendarSeries<String>>[
+        weekly(
+          title: "B",
+          rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+        ),
+      ];
+      one.store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      one.source.answersNow = false;
+      one.store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      one.source.answersNow = true;
+      expect(one.source.reads, hasLength(1));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          answer = <CalendarSeries<String>>[weekly(title: "C")];
+          one.store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+        }
+      };
+      final reads = one.source.readsNow.length;
+      await one.store.updateOccurrences(
+        CalendarOccurrenceEdit<String>(
+          entry: timedEntry(
+            "standup@2026-12-07",
+            ny(2026, 12, 7, 9),
+            ny(2026, 12, 7, 10),
+          ).copyWith(title: "W"),
+          scope: CalendarEditScope.all,
+          rule: mondays,
+        ),
+        rulesOf(const UnrestrictedEditPolicy<String>(), horizonDays: 1),
+      );
+      expect(errors.whereType<StateError>(), hasLength(1));
+      expect(one.source.readsNow, hasLength(reads + 1));
+      final record = one.store.storedSeries("standup")?.title;
+      expect(
+        <String>[
+          for (final shown in one.store.entriesBetween(
+            date(2026, 11, 23),
+            date(2026, 12, 27),
+          ))
+            "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["standup@2026-12-07 $record", "standup@2026-12-21 $record"],
+      );
+    });
+
+    test("a zone change, worked out whole before it refiles while a read is in flight", () {
+      final x1 = weekly(id: "x", title: "X1");
+      final throwing = weekly(
+        title: "B",
+        rule: ThrowsPastRule(CalendarDates.dayNumber(date(2026, 12, 20))),
+      );
+      final source = HeldZonedSeriesSource()
+        ..answersNow = true
+        ..seriesOf = (read) {
+          return <CalendarSeries<String>>[standup, x1];
+        };
+      final store = seriesStoreOf(source)
+        ..prefetch(date(2026, 12, 7), date(2026, 12, 12))
+        ..prefetch(date(2026, 12, 21), date(2026, 12, 27));
+      source.seriesOf = (read) {
+        return <CalendarSeries<String>>[throwing, x1];
+      };
+      store.prefetch(date(2026, 11, 30), date(2026, 12, 6));
+      source.answersNow = false;
+      store.prefetch(date(2027, 3, 1), date(2027, 3, 1));
+      source.answersNow = true;
+      expect(source.reads, hasLength(1));
+      final errors = <Object>[];
+      final onError = FlutterError.onError;
+      addTearDown(() {
+        FlutterError.onError = onError;
+      });
+      FlutterError.onError = (details) {
+        errors.add(details.exception);
+        if (errors.length == 1) {
+          source.seriesOf = (read) {
+            return <CalendarSeries<String>>[
+              throwing,
+              weekly(id: "x", title: "X2"),
+            ];
+          };
+          store.prefetch(date(2026, 11, 23), date(2026, 11, 29));
+          source.answersNow = false;
+        }
+      };
+      final reads = source.readsNow.length;
+      store.zone = losAngeles;
+      expect(errors.whereType<StateError>(), hasLength(1));
+      expect(source.readsNow, hasLength(reads + 1));
+      expect(store.storedSeries("x")?.title, "X2");
+      expect(
+        <String>[
+          for (final shown in store.entriesOn(date(2026, 12, 7)))
+            if (shown.id.startsWith("x@")) "${shown.id} ${shown.entry.title}",
+        ],
+        <String>["x@2026-12-07 X2"],
+      );
+    });
   });
 }
