@@ -139,7 +139,8 @@ Record each answer where a stage reads it:
     "open_questions": ["Genuinely undecided; the planner resolves these"],
     "decisions": ["Optional. A decision the user already made, with its evidence"]
   },
-  "budget": {"rounds": "Optional integers raising the run's budget, given only by the owner"}
+  "budget": {"rounds": "Optional integers raising the run's budget, given only by the owner"},
+  "delegation": "Optional. The owner's words handing the run's decisions to the caller"
 }
 ```
 
@@ -165,6 +166,9 @@ Record each answer where a stage reads it:
 - `budget` is optional, with integer values; quoted numbers are rejected. Each
   value bounds the whole run across its launches, and only the owner raises
   it.
+- `delegation` is set only when the owner has handed the run's decisions to
+  you, quoting the owner's words; pass it again at every resume of the run.
+  Method section 10 says what a delegated run and its caller do.
 
 ## Step 6: confirm
 
@@ -213,10 +217,9 @@ budget stops the run for the user however often it is resumed.
 
 Pass the run record's contents as `resume`, with the args of the first launch
 and any requirement the user settled corrected. The run starts at the record's
-`phase`. `start`, `priorFindings`, `ownerApproval` and `budget` change a
-resumed run as method section 10 says, which also says which stops go back to
-the user before a resume; a `priorFindings` entry has these fields, all
-required strings:
+`phase`. `start`, `priorFindings`, `ownerApproval`, `budget` and `delegation`
+change a resumed run as method section 10 says; a `priorFindings` entry has
+these fields, all required strings:
 
 ```json
 {
@@ -266,8 +269,8 @@ the checkout on its branch, possibly with uncommitted changes. Run
 | `status` | Meaning | Next step |
 |---|---|---|
 | `accepted` | Every acceptance criterion is met and the reviewer raised no blocking or major finding. | Review the branch diff and the acceptance document. Merging is the owner's decision. |
-| `acceptance-gaps` | After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed. | Read `acceptance`; fix by hand, or start a successor run with the gaps as its requirements once this branch is merged. |
-| `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | Settle every question and scope finding with the owner, correct `requirements`, then resume. A caller holding the owner's delegation settles the first such stop of a run itself and takes every later one to the owner. |
-| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows. | Take `diagnosis` and the run's `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`. |
+| `acceptance-gaps` | After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed. | Read `acceptance`; fix by hand, or start a successor run with the gaps as its requirements once this branch is merged. Under a delegation the caller records the gaps and goes on with the next queued work. |
+| `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | Settle every question and scope finding with the owner, correct `requirements`, then resume. Under a delegation the caller settles them itself and resumes at once. |
+| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows; under a delegation, only when the steps cannot be extracted. | Take `diagnosis` and the run's `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`. Under a delegation the caller records it and goes on with the next queued work. |
 | `failed` | An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which. | Clear the reason (restore the checkout when an agent died after switching branches), then resume: the run starts at the phase its state names. |
 <!-- end generated -->

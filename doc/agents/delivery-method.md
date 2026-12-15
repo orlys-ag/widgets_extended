@@ -346,8 +346,19 @@ meet as stated, which the owner settles. The owner resumes such a run by
 raising `budget`, by relaxing the requirement (and raising `decisionFailures`
 so the decision is tried again), or by approving the plan with the basis in
 `ownerApproval`; a resume that raises nothing stops again before it dispatches
-an agent. The Approval record (section 10) holds the round, the basis, the
-premises and the findings since the last revision.
+an agent.
+
+A delegated run (section 10) never stops for these budgets: where a decision is
+stuck, the next revision relaxes the requirement behind its failures, ranking
+that option first unless its gate fails, and the decision's failures count
+again from that round; where a relaxed decision is stuck again, or the critique
+revisions are spent, the plan is approved as it stands, on the delegation, with
+the failing findings recorded as not revised. Each decision is relaxed once,
+so a delegated run's plan phase ends within the budget's rounds plus one
+revision per stuck decision.
+
+The Approval record (section 10) holds the round, the basis, the premises and
+the findings since the last revision.
 
 ---
 
@@ -531,7 +542,10 @@ run:
    revision may renumber the steps, so the builder is told the verified and the
    reworked steps by title and commit, never by number.
 
-A spent budget ends the run `budget-spent`.
+A spent budget ends the run `budget-spent`, except that a delegated run whose
+builder raised the finding goes to acceptance with the branch as it stands, the
+reviewer told the findings the build stopped on, and the result listing them as
+`unresolved`.
 
 ---
 
@@ -573,7 +587,7 @@ or alters.
 | `accepted` | Every acceptance criterion is met and the reviewer raised no blocking or major finding. | `done` |
 | `acceptance-gaps` | After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed. | `done` |
 | `needs-scope` | The draft or a revision returned scope questions, or a round raised a failing scope finding. | `revise` |
-| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows. | `revise` or `steps` |
+| `budget-spent` | The run's critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows; under a delegation, only when the steps cannot be extracted. | `revise` or `steps` |
 | `failed` | An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which. | the phase its state names |
 <!-- end generated -->
 
@@ -612,12 +626,19 @@ or at `start`:
   failing findings a revision has not received.
 - `budget` raises the run's budget: each value bounds the whole run across its
   launches. Only the owner raises it.
+- `delegation` holds the owner's words handing the run's decisions to the
+  caller, at a launch or a resume. A delegated run changes tactics where a
+  budget would stop it (sections 6.4 and 8.4), and its result lists the
+  decisions it relaxed as `relaxed`.
 
-A caller holding the owner's delegation settles a run's first `needs-scope`
-stop itself. It takes every later `needs-scope` stop, and every
-`budget-spent` stop, to the owner with the run's `metrics`, the wall time since
-the first launch and the simplest option the diagnosis allows, before it
-resumes the run.
+A caller holding the owner's delegation passes it as `delegation` at every
+launch and resume of the run, settles each `needs-scope` stop itself and resumes
+at once, and runs the queued work until the owner stops it. A run that ends
+otherwise than `accepted` (a `budget-spent` stop when the steps cannot be
+extracted, `acceptance-gaps`, `failed`) is recorded in its audit file with its
+result, its `metrics` and the wall time since its first launch, and the caller
+goes on with the next queued work; the owner reads the record. A delegation
+never raises `budget`.
 
 A run killed before its result arrived wrote no new record. In the launching
 session it resumes through the runtime's `resumeFromRunId`, which returns its

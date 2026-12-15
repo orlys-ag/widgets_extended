@@ -924,6 +924,43 @@ const T1 = [
     expect(breach.labels.includes('build-2') && /d2's mutation left test_d2 passing, and unpinned gives no reason/.test(breach.prompt('build-2')), `an unexplained green mutation: ${breach.labels.join(' ')}`)
   }],
 
+  ['T1za', 'a delegated run never stops for a budget: it relaxes a stuck decision once, approves the plan as it stands when the revisions are spent, and sends a build the budget cannot revise to review', async ({ expect }) => {
+    const words = 'The owner delegates every decision.'
+    const rank = () => finding({ severity: 'major', kind: 'rank', decision: 'd2' })
+    const always = label => /^critic:evidence:r[0-9]+$/.test(label) ? critic('evidence', [rank()]) : undefined
+
+    const spent = await run({ args: { ...withProfile({ budget: { ...FIXTURE.budget, decisionFailures: 9 } }), delegation: words }, respond: always })
+    expect(spent.result?.status === 'accepted' && !spent.labels.includes(`plan:revise-${FIXTURE.budget.rounds + 1}`), `a spent round budget: ${spent.result?.status}, ${spent.labels.filter(l => l.startsWith('plan:')).join(' ')}`)
+    expect(new RegExp(`Basis: the owner's delegation, the run's ${FIXTURE.budget.rounds} critique revision\\(s\\) spent with failing findings open: ${words}`).test(spent.prompt('build')) && /: not revised, by the owner's delegation/.test(spent.prompt('build')),
+      'the Approval record does not carry the delegation as its basis and the findings it skips')
+
+    const stuck = await run({ args: { ...withProfile({ budget: { ...FIXTURE.budget, rounds: 9, decisionFailures: 2 } }), delegation: words }, respond: always })
+    const relaxing = stuck.labels.filter(l => /The owner's delegation settles the requirement behind these stuck decisions: d2\./.test(stuck.prompt(l)))
+    expect(relaxing.join() === 'plan:revise-2' && !/These decisions have failed in two rounds or more/.test(stuck.prompt('plan:revise-2')), `the relaxing revisions: ${relaxing.join(' ')}`)
+    expect(!/These decisions have failed in two rounds or more/.test(stuck.prompt('plan:revise-3')), 'a relaxed decision\'s failures before its relaxing still count')
+    expect(stuck.result?.status === 'accepted' && (stuck.result?.relaxed ?? []).join() === 'd2' && stuck.result?.state?.relaxedAt?.d2 === 2, `a stuck decision: ${stuck.result?.status}, relaxed ${JSON.stringify(stuck.result?.relaxed)}`)
+    expect(stuck.labels.filter(l => /^plan:revise/.test(l)).join(' ') === 'plan:revise-1 plan:revise-2 plan:revise-3', `the revisions: ${stuck.labels.filter(l => /^plan:/.test(l)).join(' ')}`)
+    expect(new RegExp(`Basis: the owner's delegation, d2 still failing after its requirement was relaxed: ${words}`).test(stuck.prompt('build')), 'a decision failing after its relaxing does not end the plan phase on the delegation')
+
+    const firstBuild = (n, p, ctx) => buildResult(ctx, { complete: false, last_step: 1, steps: [{ n: 1, status: 'built', signal_passed: true, gates: [{ name: 'build', passed: true }], changed_files: ['src/core/widget.ts'], commit: commitOf(1) }], blocking_findings: [BASE_ITEM] })
+    const blocked = await run({
+      args: baseArgs({ delegation: words }),
+      respond: respondWith({ build: firstBuild, 'build-2': (n, p, ctx) => buildResult(ctx, { complete: false, blocking_findings: [{ ...BASE_ITEM, id: 'b2', title: 'Second blocker' }] }) }),
+    })
+    expect(blocked.labels[blocked.labels.length - 1] === 'accept' && !blocked.labels.includes('plan:revise-2'), `a spent implementation budget: ${blocked.labels.slice(-3).join(' ')}`)
+    expect(/The build stopped on these findings[^\n]*\n- Second blocker: w/.test(blocked.prompt('accept')) && (blocked.result?.unresolved ?? []).length === 1, 'the reviewer is not told what stopped the build')
+    expect(blocked.result?.state?.received?.every(f => f.title !== 'Second blocker'), 'the finding sent to review is still owed to a revision')
+
+    const owner = await run({ respond: always })
+    expect(owner.result?.status === 'budget-spent' && owner.result?.budget === 'decisionFailures', `the undelegated run: ${owner.result?.status}`)
+    const handed = await run({ args: baseArgs({ resume: owner.result?.state, delegation: words }), respond: always })
+    expect(handed.labels[0] === 'plan:revise-3' && /The owner's delegation settles the requirement behind these stuck decisions: d2\./.test(handed.prompt('plan:revise-3')) && handed.result?.status === 'accepted',
+      `a delegated resume of a stuck run: ${handed.labels.slice(0, 2).join(' ')}, ${handed.result?.status}`)
+
+    const empty = await run({ args: baseArgs({ delegation: '' }) })
+    expect(empty.error && empty.calls.length === 0, `an empty delegation: ${empty.error ? 'spawned an agent first' : 'did not throw'}`)
+  }],
+
   ['T1x', 'critics are told the carried findings and the owner decisions, and not to restate them', async ({ expect }) => {
     const decision = 'D1. The owner fixed the export format.'
     const r = await run({

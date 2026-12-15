@@ -34,17 +34,17 @@ const STATUS_INFO = {
   'acceptance-gaps': {
     meaning: 'After the fix budget a criterion is still not met or a blocking or major finding remains, or a fix needs the plan changed.',
     next: ['done'],
-    action: 'Read `acceptance`; fix by hand, or start a successor run with the gaps as its requirements once this branch is merged.',
+    action: 'Read `acceptance`; fix by hand, or start a successor run with the gaps as its requirements once this branch is merged. Under a delegation the caller records the gaps and goes on with the next queued work.',
   },
   'needs-scope': {
     meaning: 'The draft or a revision returned scope questions, or a round raised a failing scope finding.',
     next: ['revise'],
-    action: 'Settle every question and scope finding with the owner, correct `requirements`, then resume. A caller holding the owner\'s delegation settles the first such stop of a run itself and takes every later one to the owner.',
+    action: 'Settle every question and scope finding with the owner, correct `requirements`, then resume. Under a delegation the caller settles them itself and resumes at once.',
   },
   'budget-spent': {
-    meaning: 'The run\'s critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows.',
+    meaning: 'The run\'s critique revisions or implementation revisions are spent with failing findings open, or a decision failed in as many rounds as the budget allows; under a delegation, only when the steps cannot be extracted.',
     next: ['revise', 'steps'],
-    action: 'Take `diagnosis` and the run\'s `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`.',
+    action: 'Take `diagnosis` and the run\'s `metrics` to the owner with the simplest option the diagnosis allows; the owner raises `budget`, settles a requirement to relax, or approves the plan with `ownerApproval` and `start: "steps"`. Under a delegation the caller records it and goes on with the next queued work.',
   },
   'failed': {
     meaning: 'An agent returned nothing (it was skipped or died), a result broke its contract twice, a precondition failed, or the probe could not run an experiment; `reason` says which.',
@@ -169,14 +169,17 @@ const BUDGET_KEYS = ['rounds', 'implementationRevisions', 'fixLoops', 'decisionF
 
 // Every argument the script reads. An unknown name is a caller's typo, which
 // would otherwise fall back to a default with no message anywhere.
-const ARG_NAMES = ['slug', 'date', 'request', 'baseRef', 'profile', 'requirements', 'resume', 'start', 'priorFindings', 'ownerApproval', 'budget']
+const ARG_NAMES = ['slug', 'date', 'request', 'baseRef', 'profile', 'requirements', 'resume', 'start', 'priorFindings', 'ownerApproval', 'budget', 'delegation']
 const REQUIRED_ARGS = ['slug', 'date', 'request', 'baseRef', 'profile', 'requirements']
 // The requirement fields every run carries; `decisions` is optional.
 const REQUIRED_FIELDS = ['summary', 'user_visible_behavior', 'acceptance_criteria', 'modules_touched', 'constraints', 'non_goals', 'open_questions']
 
 // The run state every result carries, and the record the start skill writes at
 // a slug's first launch, before any result exists.
-const STATE_KEYS = ['workflow', 'version', 'phase', 'baseRef', 'round', 'swept', 'pendingLenses', 'decisions', 'premises', 'scopeQuestions', 'received', 'carried', 'rankFailRounds', 'failRounds', 'reranked', 'pendingRerank', 'revisions', 'lastRevision', 'approval', 'steps', 'stepGaps', 'build', 'metrics']
+const STATE_KEYS = ['workflow', 'version', 'phase', 'baseRef', 'round', 'swept', 'pendingLenses', 'decisions', 'premises', 'scopeQuestions', 'received', 'carried', 'rankFailRounds', 'failRounds', 'reranked', 'pendingRerank', 'relaxedAt', 'revisions', 'lastRevision', 'approval', 'steps', 'stepGaps', 'build', 'metrics']
+// The state keys a record written before they existed may lack, each read as
+// its empty value.
+const LATER_STATE_KEYS = ['relaxedAt']
 const INITIAL_KEYS = ['baseRef', 'phase', 'version', 'workflow']
 
 // A clean run: the draft, every core sweep lens in round 1, the extractor, the
@@ -537,7 +540,7 @@ if (resume !== null) {
     fail('is an initial record, whose phase is draft')
   }
   if (!initialRecord) {
-    const absent = STATE_KEYS.filter(k => !(k in resume))
+    const absent = STATE_KEYS.filter(k => !(k in resume) && !LATER_STATE_KEYS.includes(k))
     if (absent.length > 0) {
       fail(`is missing ${absent.join(', ')}`)
     }
@@ -553,6 +556,9 @@ if (resume !== null) {
       if (!isObject(resume[k]) || Object.values(resume[k]).some(v => !Array.isArray(v) || !v.every(Number.isInteger))) {
         fail(`.${k} must map each decision to round numbers`)
       }
+    }
+    if ('relaxedAt' in resume && (!isObject(resume.relaxedAt) || !Object.values(resume.relaxedAt).every(Number.isInteger))) {
+      fail('.relaxedAt must map each decision to a round number')
     }
     if (resume.pendingLenses !== null && !isStringArray(resume.pendingLenses, true)) {
       fail('.pendingLenses must be null or an array of lens keys')
@@ -586,6 +592,13 @@ const ownerApproval = argsObj.ownerApproval
 if (ownerApproval !== undefined && !nonEmpty(ownerApproval)) {
   throw new Error('args.ownerApproval must state the owner\'s basis for approving the plan')
 }
+// The owner's words handing the run's decisions to the caller: where a budget
+// would stop the run, a delegated run changes tactics and goes on.
+const delegation = argsObj.delegation
+if (delegation !== undefined && !nonEmpty(delegation)) {
+  throw new Error('args.delegation must state the owner\'s words delegating the run\'s decisions')
+}
+const delegated = delegation !== undefined
 const reaches = p => PHASES.indexOf(START) <= PHASES.indexOf(p)
 const pastCritique = PHASES.indexOf(START) > PHASES.indexOf('critique')
 // A failing finding reaches the plan only through a revision, so a run that
@@ -800,7 +813,7 @@ const ACCEPTANCE_SCHEMA = obj({
 const S = initialRecord || resume === null ? {} : resume
 const mapOfSets = o => new Map(Object.entries(o ?? {}).map(([k, v]) => [k, new Set(v)]))
 const plain = m => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
-const emptyBuild = () => ({ branch: null, lastStep: -1, verified: [], addressed: [], repros: [], mutations: {}, changedFiles: [], corrections: [], discoveries: [], rework: null })
+const emptyBuild = () => ({ branch: null, lastStep: -1, verified: [], addressed: [], repros: [], mutations: {}, changedFiles: [], corrections: [], unresolved: [], discoveries: [], rework: null })
 const emptyMetrics = () => ({ launches: 0, statuses: {}, agents: {}, critiqueRevisions: 0, implementationRevisions: 0, fixLoops: 0, handovers: 0, failingByLens: {}, defectClasses: {} })
 
 // Critique rounds run so far, cumulative across launches.
@@ -825,6 +838,11 @@ const carried = [...(S.carried ?? [])]
 const rankFailRounds = mapOfSets(S.rankFailRounds)
 const failRounds = mapOfSets(S.failRounds)
 const reranked = new Set(S.reranked ?? [])
+// The round at which a delegated run relaxed each decision's requirement; its
+// failures count again from there, once.
+const relaxedAt = { ...(S.relaxedAt ?? {}) }
+// The rounds a decision has failed in since its requirement was relaxed.
+const failuresSince = d => [...(failRounds.get(d) ?? [])].filter(r => r > (relaxedAt[d] ?? 0)).length
 let pendingRerank = [...(S.pendingRerank ?? [])]
 let revisions = S.revisions ?? 0
 let lastRevision = S.lastRevision ?? null
@@ -876,6 +894,7 @@ function exportState(next) {
     failRounds: plain(failRounds),
     reranked: [...reranked],
     pendingRerank,
+    relaxedAt,
     revisions,
     lastRevision,
     approval,
@@ -1213,10 +1232,10 @@ function probeFailed(at, pending, probed) {
 
 // ---- revise --------------------------------------------------------------
 
-function revisePrompt(number, findings, obligations, origin) {
+function revisePrompt(number, findings, obligations, origin, relax) {
   // A decision failing round after round usually serves a requirement it
   // cannot meet cheaply; the revision puts the relaxed requirement beside it.
-  const struggling = unique(findings.filter(isFailing).map(f => f.decision).filter(d => d && d !== 'none' && (failRounds.get(d)?.size ?? 0) >= 2))
+  const struggling = unique(findings.filter(isFailing).map(f => f.decision).filter(d => d && d !== 'none' && !relax.includes(d) && failuresSince(d) >= 2))
   const fromBuild = origin === 'build'
   return [
     `Mode: revision ${number} (${origin}).`,
@@ -1241,8 +1260,11 @@ function revisePrompt(number, findings, obligations, origin) {
     obligations.length > 0
       ? `Re-rank these decisions, do not patch them: ${obligations.join(', ')}. For each, add the findings to its table as evidence, re-apply the gate and the ranking criteria (the snapshot holds the option it replaces), record which option now ranks first and why (keeping rank 1 is allowed when the record says why), and update its dependents.`
       : ``,
+    relax.length > 0
+      ? `The owner's delegation settles the requirement behind these stuck decisions: ${relax.join(', ')}. For each, rank first the option that relaxes the requirement behind its failures, unless its gate fails; name in the decision the requirement it relaxes, as relaxed under the owner's delegation; and put nothing about it in scope_questions.`
+      : ``,
     struggling.length > 0
-      ? `These decisions have failed in two rounds or more: ${struggling.map(d => `${d} (rounds ${[...failRounds.get(d)].sort((a, b) => a - b).join(', ')})`).join('; ')}. For each, add to its table an option that relaxes the requirement behind those failures, naming the requirement, gated and ranked as any option (method section 7); where it ranks first, put the relaxed requirement in scope_questions.`
+      ? `These decisions have failed in two rounds or more: ${struggling.map(d => `${d} (rounds ${[...failRounds.get(d)].filter(r => r > (relaxedAt[d] ?? 0)).sort((a, b) => a - b).join(', ')})`).join('; ')}. For each, add to its table an option that relaxes the requirement behind those failures, naming the requirement, gated and ranked as any option (method section 7); where it ranks first, put the relaxed requirement in scope_questions.`
       : ``,
     `A fix rewrites the sentence that was wrong; it never appends a note, and the plan never says what it used to say (method section 2.6).`,
     `Append a "## Revision ${number}" record to ${auditPath}, creating the file with a one-line title if it does not exist: one line per finding received, giving its id, its source (lens and round, or probe, steps, build or owner), kind, severity and outcome. No other prose.`,
@@ -1252,12 +1274,12 @@ function revisePrompt(number, findings, obligations, origin) {
   ].filter(Boolean).join('\n')
 }
 
-async function revise(origin, rerank) {
+async function revise(origin, rerank, relax = []) {
   phase('Plan')
   const number = revisions + 1
   const findings = received
   const obligations = unique([...pendingRerank, ...rerank])
-  const r = await dispatch('planner', `plan:revise-${number}`, () => revisePrompt(number, findings, obligations, origin), REVISE_SCHEMA, 'Plan')
+  const r = await dispatch('planner', `plan:revise-${number}`, () => revisePrompt(number, findings, obligations, origin, relax), REVISE_SCHEMA, 'Plan')
   if (r === null) {
     pendingRerank = obligations
     failed('revise', 'The planner returned nothing during a revision: it was skipped or died. The findings it was given are still owed to the next one.')
@@ -1332,6 +1354,9 @@ async function revise(origin, rerank) {
 // revision the next round runs the lenses that raised a failing finding plus
 // the consistency lens, any lens that has not yet reported, and, when the
 // revision changed a decision, the lenses that grade a decision's rank.
+// Runs rounds until one is clean, and returns nothing then; a delegated run
+// whose budget is spent returns the basis on which the plan is approved as it
+// stands.
 async function converge(initial) {
   let pending = initial
   for (;;) {
@@ -1410,10 +1435,20 @@ async function converge(initial) {
       return
     }
     // A decision that keeps failing is a requirement the design cannot meet
-    // as stated, which no further revision settles: the owner does.
+    // as stated, which no further revision settles: the owner does. A
+    // delegated run settles it itself: it relaxes that requirement once, and
+    // approves the plan as it stands where the decision fails on after that,
+    // or where its revisions are spent.
     const stuck = unique(failing.map(f => f.decision).filter(d => d && d !== 'none'))
-      .filter(d => (failRounds.get(d)?.size ?? 0) >= BUDGET.decisionFailures)
-    if (stuck.length > 0) {
+      .filter(d => failuresSince(d) >= BUDGET.decisionFailures)
+    const relax = delegated ? stuck.filter(d => relaxedAt[d] === undefined) : []
+    if (delegated && stuck.length > relax.length) {
+      return `the owner's delegation, ${stuck.filter(d => !relax.includes(d)).join(', ')} still failing after its requirement was relaxed: ${delegation}`
+    }
+    if (delegated && relax.length === 0 && metrics.critiqueRevisions >= BUDGET.rounds) {
+      return `the owner's delegation, the run's ${BUDGET.rounds} critique revision(s) spent with failing findings open: ${delegation}`
+    }
+    if (stuck.length > 0 && !delegated) {
       pendingRerank = unique([...pendingRerank, ...rerank])
       pendingLenses = failingLenses.map(l => l.key)
       stop('budget-spent', 'revise', {
@@ -1424,7 +1459,7 @@ async function converge(initial) {
         note: `${stuck.join(', ')} failed in ${BUDGET.decisionFailures} round(s) or more. ${STATUS_INFO['budget-spent'].action}`,
       })
     }
-    if (metrics.critiqueRevisions >= BUDGET.rounds) {
+    if (metrics.critiqueRevisions >= BUDGET.rounds && !delegated) {
       pendingRerank = unique([...pendingRerank, ...rerank])
       pendingLenses = failingLenses.map(l => l.key)
       stop('budget-spent', 'revise', {
@@ -1434,9 +1469,12 @@ async function converge(initial) {
         note: `The run's ${BUDGET.rounds} critique revision(s) are spent with failing findings open. ${STATUS_INFO['budget-spent'].action}`,
       })
     }
+    for (const d of relax) {
+      relaxedAt[d] = at
+    }
     metrics.critiqueRevisions += 1
     pendingLenses = failingLenses.map(l => l.key)
-    await revise('critique', rerank)
+    await revise('critique', rerank, relax)
     pending = [...failingLenses, CONSISTENCY_LENS]
     pendingLenses = null
   }
@@ -1447,7 +1485,8 @@ async function converge(initial) {
 // The plan is approved by this script, not by an agent: the record lists the
 // basis, the premises and the findings of the clean rounds, and the builder
 // appends it to the audit file before its first step.
-function approve(basis) {
+function approve(basis, by) {
+  by = by || 'the owner\'s approval'
   const lines = [
     `## Approval`,
     ``,
@@ -1456,7 +1495,7 @@ function approve(basis) {
     `Findings since the last revision:`,
     ...(received.length > 0
       ? received.map(f => `- ${f.id}, ${f.lens ?? 'owner'}, ${f.kind ?? 'no kind'}, ${f.severity}: ${f.kind === 'implementation' ? 'carried'
-        : FAILING_SEVERITIES.includes(f.severity) && (!f.kind || FAILING_KINDS.includes(f.kind)) ? 'not revised, by the owner\'s approval' : 'left open'}`)
+        : FAILING_SEVERITIES.includes(f.severity) && (!f.kind || FAILING_KINDS.includes(f.kind)) ? `not revised, by ${by}` : 'left open'}`)
       : ['- (none)']),
   ]
   approval = { round, basis, recorded: false, text: lines.join('\n') }
@@ -1828,9 +1867,16 @@ async function buildPhase() {
 // and the plan is approved again. The builder later reworks the committed
 // steps that carry a changed decision.
 async function implementationRevision(findings, origin) {
+  const spent = metrics.implementationRevisions >= BUDGET.implementationRevisions
+  if (spent && delegated && origin === 'build') {
+    // The build goes to the reviewer as it stands, told what stopped it.
+    build.unresolved = [...build.unresolved, ...findings]
+    log('The implementation revisions are spent; under the owner\'s delegation the build goes to review as it stands.')
+    return 'accept'
+  }
   received = received.concat(findings)
   pendingLenses = SURFACE_LENS ? [SURFACE] : null
-  if (metrics.implementationRevisions >= BUDGET.implementationRevisions) {
+  if (spent) {
     stop('budget-spent', 'revise', {
       budget: 'implementationRevisions',
       diagnosis: diagnosis(),
@@ -1840,9 +1886,10 @@ async function implementationRevision(findings, origin) {
   metrics.implementationRevisions += 1
   await revise(origin, [])
   pendingLenses = null
-  await converge([CONSISTENCY_LENS, SURFACE_LENS].filter(Boolean))
-  approve(`converged after implementation revision ${revisions}: the last round raised no failing finding.`)
+  const basis = await converge([CONSISTENCY_LENS, SURFACE_LENS].filter(Boolean))
+  approve(basis ?? `converged after implementation revision ${revisions}: the last round raised no failing finding.`, basis && 'the owner\'s delegation')
   steps = null
+  return 'build'
 }
 
 // ---- accept --------------------------------------------------------------
@@ -1874,6 +1921,9 @@ function reviewPrompt(loop, previous) {
     GUIDANCE.length > 0 ? `The architecture rules of the modules it touches: ${GUIDANCE.join(', ')}.` : ``,
     reviewConventionsLine,
     hotPathBlock,
+    build.unresolved.length > 0
+      ? [`The build stopped on these findings, which the run's budget left unrevised; judge every criterion on the branch as it stands:`, ...build.unresolved.map(f => `- ${f.title}: ${f.why}`)].join('\n')
+      : ``,
     build.corrections.length > 0
       ? [`The builder corrected these claims of the plan about its tests; judge each as part of the change:`, ...build.corrections.map(c => `- ${c.test}: ${c.claim} -> ${c.correction} (${c.evidence})`)].join('\n')
       : ``,
@@ -1978,7 +2028,7 @@ async function acceptPhase() {
     const criteria = requirements.acceptance_criteria.map((c, i) => ({ number: i + 1, criterion: c, status: judged[i][0].status, evidence: judged[i][0].evidence }))
     const unmet = criteria.filter(x => x.status !== 'met')
     const serious = review.findings.filter(f => FAILING_SEVERITIES.includes(f.severity)).map((f, i) => ({ ...f, id: `review-${loop}-${i + 1}` }))
-    const fields = { acceptance: { criteria, findings: review.findings }, testCorrections: build.corrections, unpinned: unpinnedRules(), discoveries: build.discoveries }
+    const fields = { acceptance: { criteria, findings: review.findings }, testCorrections: build.corrections, unpinned: unpinnedRules(), unresolved: build.unresolved, relaxed: Object.keys(relaxedAt), discoveries: build.discoveries }
     if (unmet.length === 0 && serious.length === 0) {
       stop('accepted', 'done', { ...fields, note: 'Every acceptance criterion is met and the reviewer raised no blocking or major finding.' })
     }
@@ -2047,29 +2097,36 @@ async function draft() {
 
 // A run resumed at its revision spends the budget that revision belongs to
 // before dispatching anything, so a run stopped for a spent budget goes on only
-// once the owner raises it. A revision after a scope stop alone spends none.
+// once the owner raises it, or under a delegation. A revision after a scope
+// stop alone spends none. Answers the stuck decisions a delegated run relaxes
+// in the revision.
 function chargeResumedRevision() {
-  const spentStop = (budget, note) => stop('budget-spent', 'revise', { budget, diagnosis: diagnosis(), note: `${note} ${STATUS_INFO['budget-spent'].action}` })
+  const spentStop = (budget, note) => delegated ? undefined : stop('budget-spent', 'revise', { budget, diagnosis: diagnosis(), note: `${note} ${STATUS_INFO['budget-spent'].action}` })
   if (received.some(f => f.lens === 'build' || f.lens === 'steps')) {
     if (metrics.implementationRevisions >= BUDGET.implementationRevisions) {
       spentStop('implementationRevisions', `The run's ${BUDGET.implementationRevisions} implementation revision(s) are spent.`)
     }
     metrics.implementationRevisions += 1
-    return
+    return []
   }
   const failing = received.filter(f => isFailing(f) && f.kind !== 'scope')
   if (failing.length === 0) {
-    return
+    return []
   }
   const stuck = unique(failing.map(f => f.decision).filter(d => d && d !== 'none'))
-    .filter(d => (failRounds.get(d)?.size ?? 0) >= BUDGET.decisionFailures)
-  if (stuck.length > 0) {
+    .filter(d => failuresSince(d) >= BUDGET.decisionFailures)
+  if (stuck.length > 0 && !delegated) {
     stop('budget-spent', 'revise', { budget: 'decisionFailures', stuck, diagnosis: diagnosis(), note: `${stuck.join(', ')} failed in ${BUDGET.decisionFailures} round(s) or more. ${STATUS_INFO['budget-spent'].action}` })
+  }
+  const relax = stuck.filter(d => relaxedAt[d] === undefined)
+  for (const d of relax) {
+    relaxedAt[d] = round
   }
   if (metrics.critiqueRevisions >= BUDGET.rounds) {
     spentStop('rounds', `The run's ${BUDGET.rounds} critique revision(s) are spent.`)
   }
   metrics.critiqueRevisions += 1
+  return relax
 }
 
 async function main() {
@@ -2078,17 +2135,17 @@ async function main() {
   }
   let opened = false
   if (START === 'revise') {
-    chargeResumedRevision()
+    const relax = chargeResumedRevision()
     received = received.concat(priorFindings.map(f => ({ ...f, id: `owner-r${revisions}-${f.id}`, lens: 'owner' })))
     log(`Resuming at the revision with ${received.length} finding(s).`)
-    await revise(priorFindings.length > 0 ? 'owner' : 'resume', [])
+    await revise(priorFindings.length > 0 ? 'owner' : 'resume', [], relax)
     opened = true
   }
   if (reaches('critique')) {
     const queued = (pendingLenses ?? []).map(lensByKey).filter(Boolean)
     pendingLenses = null
-    await converge(opened ? [...queued, CONSISTENCY_LENS] : queued.length > 0 ? queued : SWEEP)
-    approve(`converged: the last round raised no failing finding, these lenses have reported on a version of this plan: ${POOL.filter(l => swept.has(l.key)).map(l => l.key).join(', ')}, and no premise is open.`)
+    const basis = await converge(opened ? [...queued, CONSISTENCY_LENS] : queued.length > 0 ? queued : SWEEP)
+    approve(basis ?? `converged: the last round raised no failing finding, these lenses have reported on a version of this plan: ${POOL.filter(l => swept.has(l.key)).map(l => l.key).join(', ')}, and no premise is open.`, basis && 'the owner\'s delegation')
   } else if (ownerApproval !== undefined) {
     approve(`the owner's approval: ${ownerApproval}`)
   }
@@ -2107,10 +2164,9 @@ async function main() {
         }
       }
       const blocking = await buildPhase()
-      if (blocking.length === 0) {
+      if (blocking.length === 0 || await implementationRevision(blocking, 'build') === 'accept') {
         break
       }
-      await implementationRevision(blocking, 'build')
     }
   }
   await acceptPhase()
