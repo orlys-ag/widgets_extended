@@ -7,10 +7,12 @@
 /// captured the truly-painted positions, while a later one would read
 /// already-mutated state.
 ///
-/// This class owns the slot and its (offsets, viewport, duration, curve)
-/// tuple. It is one of the two collaborators `SlideComposer` holds, the
+/// This class owns the slot and its (offsets, viewport, duration, curve,
+/// stagedExtents) tuple. It is one of the two collaborators `SlideComposer` holds, the
 /// other being `GhostRegistry`.
 library;
+
+import 'dart:typed_data';
 
 import 'package:flutter/animation.dart' show Curve;
 
@@ -25,12 +27,14 @@ final class _SlideBaseline<TKey> {
     required this.viewport,
     required this.duration,
     required this.curve,
+    required this.stagedExtents,
   });
 
   final Map<TKey, ({double y, double x})> offsets;
   final ViewportSnapshot viewport;
   final Duration duration;
   final Curve curve;
+  final Float64List stagedExtents;
 }
 
 /// Holds at most one staged baseline, plus a stamp letting a late expiry
@@ -62,11 +66,17 @@ class SlideBaselineSlot<TKey> {
   /// Stages a baseline. First-wins per frame: returns `true` if the slot
   /// was empty and the baseline was accepted, `false` if a prior stage
   /// in the same frame already filled the slot.
+  ///
+  /// [stagedExtents] holds, by visible index, the current extent of each
+  /// row of the visible order at the stage; its length is the visible
+  /// count, and the first that many keys of [offsets] are those rows in
+  /// visible order.
   bool stage({
     required Map<TKey, ({double y, double x})> offsets,
     required ViewportSnapshot viewport,
     required Duration duration,
     required Curve curve,
+    required Float64List stagedExtents,
   }) {
     if (_pending != null) return false;
     _pending = _SlideBaseline<TKey>(
@@ -74,6 +84,7 @@ class SlideBaselineSlot<TKey> {
       viewport: viewport,
       duration: duration,
       curve: curve,
+      stagedExtents: stagedExtents,
     );
     _pendingStamp = ++_stamp;
     return true;
@@ -101,6 +112,7 @@ class SlideBaselineSlot<TKey> {
     ViewportSnapshot viewport,
     Duration duration,
     Curve curve,
+    Float64List stagedExtents,
   })?
   consume() {
     final pending = _pending;
@@ -111,6 +123,7 @@ class SlideBaselineSlot<TKey> {
       viewport: pending.viewport,
       duration: pending.duration,
       curve: pending.curve,
+      stagedExtents: pending.stagedExtents,
     );
   }
 

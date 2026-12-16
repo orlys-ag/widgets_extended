@@ -1384,6 +1384,18 @@ no slide, a row that a sync or an animated
 under a collapsed parent kept its element mounted, and every later move
 carried it on. It now loses its element in the frame that hides it, as an
 instant collapse's rows do.
+- Fix: a move that hid rows under a collapsed parent or revealed rows from
+one, such as a sync, an animated `TreeController.moveNode` or a
+`SectionedListController.moveItem` across a collapsed section, changed the
+sliver's scroll extent in the frame that applied it, while its rows slid:
+a hide cut the list short under the rows still sliding up into it, so the
+slivers after it and the scroll position jumped, and a reveal grew it at
+once. The extent now moves from its old value to its new one over the
+slide's duration and curve, laying out on each frame meanwhile, and never
+less than the lowest row the tree paints. A batch that joins or leaves no
+row lays out as before. `TreeController.animateScrollToKey` issued while
+such a move eases the extent, or right after one, lands on the settled
+geometry.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

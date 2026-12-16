@@ -290,7 +290,6 @@ void main() {
       expectStandsAt(end, "z", 80);
       expectStandsAt(end, "i", 120);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -348,7 +347,6 @@ void main() {
         );
       }
     },
-    skip: true,
   );
 
   testWidgets(

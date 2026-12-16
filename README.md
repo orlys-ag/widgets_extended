@@ -1703,7 +1703,9 @@ delegate, colours and motions.
 
 All of it runs on one sliver core: viewport-aware lazy building, dense
 integer-indexed state storage, and reorder slides that are paint-only per
-frame, so rows glide without relayout.
+frame, so rows glide without relayout, except a move that hides rows under
+a collapsed parent or reveals them from one, which eases the list's extent
+and lays out on each frame.
 
 ## Learn more
 

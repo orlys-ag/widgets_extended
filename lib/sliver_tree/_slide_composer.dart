@@ -12,6 +12,8 @@
 /// `TreeRenderHost` registration stay on the render object.
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter/animation.dart' show Curve;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -56,12 +58,14 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
     required ViewportSnapshot viewport,
     required Duration duration,
     required Curve curve,
+    required Float64List stagedExtents,
   }) {
     return baselineSlot.stage(
       offsets: offsets,
       viewport: viewport,
       duration: duration,
       curve: curve,
+      stagedExtents: stagedExtents,
     );
   }
 
@@ -72,6 +76,7 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
     ViewportSnapshot viewport,
     Duration duration,
     Curve curve,
+    Float64List stagedExtents,
   })?
   consumeBaseline() => baselineSlot.consume();
 

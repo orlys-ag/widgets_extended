@@ -459,8 +459,12 @@ class ScrollOrchestrator<TKey, TData> {
     // whole duration to the wrong place. Route to the existing follower,
     // which re-derives the target every tick, and hold the returned
     // Future until the tree is quiescent so the final snap lands on
-    // settled geometry.
-    if (duration != Duration.zero && _controller.hasActiveAnimations) {
+    // settled geometry. A running extent-debt term routes here whatever
+    // the duration: it holds `maxScrollExtent` short of the settled
+    // content for its whole length, so even an immediate jump would
+    // clamp to it, and the follower's final snap waits for the term.
+    if ((duration != Duration.zero && _controller.hasActiveAnimations) ||
+        _controller.hasActiveExtentDebt) {
       return await _animatedConcurrentScroll(
         key: key,
         ancestors: const [],
@@ -481,9 +485,12 @@ class ScrollOrchestrator<TKey, TData> {
     // one-sided and therefore safe: the scrollable's content is at least
     // `sliverBaseOffset + treeTotal` once laid out (later slivers only
     // add), so a materially SMALLER observed max proves a layout is
-    // pending. Exactly one wait, never a loop: one frame suffices when
-    // no animation is in flight, and the animating case was routed to
-    // the follower above.
+    // pending. Exactly one wait, never a loop: one laid-out frame shows
+    // the whole content when no animation is in flight and no
+    // extent-debt term runs. The animating case was routed to the
+    // follower above, and a term the awaited layout installs (a move
+    // that reveals rows, staged in the caller's handler) is asked for
+    // again after the wait.
     {
       final position = scrollController.position;
       if (position.hasViewportDimension && position.hasContentDimensions) {
@@ -499,6 +506,20 @@ class ScrollOrchestrator<TKey, TData> {
           if (_disposed || !scrollController.hasClients) return false;
           if (session.cancelled) {
             return false;
+          }
+          if (_controller.hasActiveExtentDebt) {
+            return await _animatedConcurrentScroll(
+              key: key,
+              ancestors: const [],
+              scrollController: scrollController,
+              duration: duration,
+              curve: curve,
+              alignment: alignment,
+              extentEstimator: extentEstimator,
+              sliverBaseOffset: sliverBaseOffset,
+              avoidStickyHeaders: avoidStickyHeaders,
+              waitForQuiescence: true,
+            );
           }
         }
       }
@@ -581,7 +602,9 @@ class ScrollOrchestrator<TKey, TData> {
     // quiescent (`hasActiveAnimations` false) before the final snap, so
     // a scroll issued DURING caller-side animations resolves on settled
     // geometry. The animated-ancestor call site passes false and keeps
-    // its token-based exit bit-for-bit.
+    // its token-based exit. Either way the loop also waits for every
+    // extent-debt term, which holds `maxScrollExtent` short of the
+    // settled content while it runs, whenever the term started.
     required bool waitForQuiescence,
   }) async {
     // Mutable, not captured: a [ScrollController] can detach from one
@@ -733,7 +756,8 @@ class ScrollOrchestrator<TKey, TData> {
         }
         if (scrollDone &&
             expansionDone &&
-            (!waitForQuiescence || !_controller.hasActiveAnimations)) {
+            (!waitForQuiescence || !_controller.hasActiveAnimations) &&
+            !_controller.hasActiveExtentDebt) {
           break;
         }
         await SchedulerBinding.instance.endOfFrame;

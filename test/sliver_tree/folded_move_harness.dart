@@ -99,12 +99,13 @@ typedef FoldedSample = ({
   Map<String, ({double? top, Rect? painted, int paints, int found})> rows,
 });
 
-/// The tree's render object.
+/// The tree's render object, found also while the tree is empty, when its
+/// viewport counts the sliver offstage.
 RenderSliverTree<String, Node> foldedRender(WidgetTester tester) {
   return tester.renderObject<RenderSliverTree<String, Node>>(
     find.byWidgetPredicate((widget) {
       return widget is SliverTree;
-    }),
+    }, skipOffstage: false),
   );
 }
 
@@ -176,6 +177,7 @@ FoldedSample sampleFolded(
 ///
 /// The change is [next], pumped with `pumpWidget`, or [apply], a
 /// controller call followed by a `pump`. An action pumps its own frame.
+/// [onSample] runs after every sample.
 Future<List<FoldedSample>> applyAndSample(
   WidgetTester tester,
   List<String> keys, {
@@ -184,32 +186,38 @@ Future<List<FoldedSample>> applyAndSample(
   Duration duration = const Duration(milliseconds: 250),
   Map<int, Future<void> Function()> actionsAfterEighth =
       const <int, Future<void> Function()>{},
+  void Function()? onSample,
 }) async {
   assert(
     (next == null) != (apply == null),
     "exactly one of next and apply is given",
   );
   final samples = <FoldedSample>[];
+  void sample(String label) {
+    samples.add(sampleFolded(tester, keys, label));
+    onSample?.call();
+  }
+
   if (next != null) {
     await tester.pumpWidget(next);
   } else {
     apply!();
     await tester.pump();
   }
-  samples.add(sampleFolded(tester, keys, "apply"));
+  sample("apply");
   await tester.pump();
-  samples.add(sampleFolded(tester, keys, "pump"));
+  sample("pump");
   for (var k = 1; k <= 8; k++) {
     await tester.pump(duration ~/ 8);
-    samples.add(sampleFolded(tester, keys, "e$k"));
+    sample("e$k");
     final action = actionsAfterEighth[k];
     if (action != null) {
       await action();
-      samples.add(sampleFolded(tester, keys, "a$k"));
+      sample("a$k");
     }
   }
   await tester.pump(duration);
-  samples.add(sampleFolded(tester, keys, "end"));
+  sample("end");
   return samples;
 }
 

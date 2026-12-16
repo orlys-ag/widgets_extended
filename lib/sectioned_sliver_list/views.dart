@@ -127,9 +127,11 @@ class ItemView<K extends Object, Section, Item> {
   ///     section
   ///   - both null: no-op
   ///
-  /// Both forms run a paint-only FLIP slide when [animate] is true (the
-  /// default). See [SectionedListController.moveItem] for exactly what
-  /// slides on each path.
+  /// Both forms run a FLIP slide when [animate] is true (the default). A
+  /// cross-section move into or out of a collapsed section also eases the
+  /// list's extent, laying out on each frame. See
+  /// [SectionedListController.moveItem] for exactly what slides on each
+  /// path.
   void moveTo({K? section, int? index, bool animate = true}) {
     controller.moveItem(
       key,

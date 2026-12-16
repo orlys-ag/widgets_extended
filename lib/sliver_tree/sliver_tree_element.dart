@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'render_sliver_tree.dart';
 import 'sliver_tree_widget.dart';
+import 'tree_controller.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CHILD MANAGER INTERFACE
@@ -106,6 +107,11 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
   /// layout never runs for the whole drag. Ghosts are FLIP artifacts, so
   /// their cleanup has to observe the FLIP transition specifically.
   bool _priorTickHadFlipSlides = false;
+
+  /// Whether the previous animation tick saw an extent-debt term running,
+  /// so a tick after terms ended without a tick of their own still lays
+  /// out the rows' total.
+  bool _priorTickHadExtentDebt = false;
 
   // ══════════════════════════════════════════════════════════════════════════
   // LIFECYCLE
@@ -268,11 +274,15 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
   /// Called on pure animation ticks (no structural change).
   ///
   /// Routes to [RenderObject.markNeedsLayout] for extent animations
-  /// (enter/exit/bulk/op-group), because those change structural layout.
+  /// (enter/exit/bulk/op-group), because those change structural layout,
+  /// and while an extent-debt term runs
+  /// ([TreeControllerInternals.hasActiveExtentDebt]), the one value a
+  /// slide carries that changes layout: the sliver reports its rows' total
+  /// plus its terms, and a sliver sets its geometry only in layout.
   ///
-  /// Routes to [RenderObject.markNeedsPaint] for slide-only ticks: slide
-  /// is paint-only; structural layout is unchanged and marking layout dirty
-  /// would trigger an unnecessary relayout every frame.
+  /// Routes to [RenderObject.markNeedsPaint] for slide-only ticks that
+  /// carry no term: a slide's delta moves a row only in paint, so marking
+  /// layout dirty would trigger an unnecessary relayout every frame.
   ///
   /// The completion tick of an extent animation fires **after** the
   /// controller has cleared its state (so [TreeController.hasActiveAnimations]
@@ -280,6 +290,10 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
   /// extent, which is why [_priorTickHadAnimations] is checked: if the
   /// previous tick saw active animations, the current tick is the settle
   /// tick and must relayout even though the flag is now false.
+  /// [_priorTickHadExtentDebt] plays the same part for terms dropped
+  /// without a tick of their own, such as the purge of a restyle that
+  /// zeroes the reorderSlide family; a term's own completing tick still
+  /// sees it, since the engine notifies before it removes the term.
   ///
   /// Slide-only ticks are routed to [RenderObject.markNeedsPaint]: slides
   /// are paint-only by contract. The build window is computed at the
@@ -301,10 +315,15 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
     final active = c.hasActiveAnimations;
     final hasSlides = c.hasActiveSlides;
     final hasFlipSlides = c.hasActiveFlipSlides;
-    if (active || _priorTickHadAnimations) {
+    final hasExtentDebt = c.hasActiveExtentDebt;
+    if (active ||
+        _priorTickHadAnimations ||
+        hasExtentDebt ||
+        _priorTickHadExtentDebt) {
       // Extent animations (enter/exit/bulk/op-group) change structural
       // layout; _priorTickHadAnimations covers their settle tick, which
-      // fires after the controller cleared its state.
+      // fires after the controller cleared its state. An extent-debt
+      // term changes the reported extent on each tick in the same way.
       renderObject.markNeedsLayout();
     } else if ((_priorTickHadFlipSlides && !hasFlipSlides) ||
         (_priorTickHadSlides && !hasSlides)) {
@@ -346,6 +365,7 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
     _priorTickHadAnimations = active;
     _priorTickHadSlides = hasSlides;
     _priorTickHadFlipSlides = hasFlipSlides;
+    _priorTickHadExtentDebt = hasExtentDebt;
   }
 
   /// Called when a single node's data changed (via [TreeController.updateNode])
