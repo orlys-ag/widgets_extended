@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:widgets_extended/sliver_tree/sliver_tree.dart';
 
 import 'folded_move_harness.dart';
+import 'visible_paint_helpers.dart';
 
 /// Pumps [from], then samples [keys] while the tree syncs to [to].
 Future<List<FoldedSample>> _sync(
@@ -23,6 +24,7 @@ Future<List<FoldedSample>> _sync(
   Map<String, double> rowHeights = const <String, double>{},
   TreeAnimationStyle? style,
   int leadingSpacers = 0,
+  double indentWidth = 0,
   Map<int, Future<void> Function()> actionsAfterEighth =
       const <int, Future<void> Function()>{},
   void Function()? onSample,
@@ -35,6 +37,7 @@ Future<List<FoldedSample>> _sync(
       rowHeights: rowHeights,
       style: style,
       leadingSpacers: leadingSpacers,
+      indentWidth: indentWidth,
     ),
   );
   return applyAndSample(
@@ -49,6 +52,7 @@ Future<List<FoldedSample>> _sync(
       rowHeights: rowHeights,
       style: style,
       leadingSpacers: leadingSpacers,
+      indentWidth: indentWidth,
     ),
   );
 }
@@ -463,6 +467,270 @@ void main() {
         greaterThan(1),
         reason: "setup sanity: x is painted as it slides out",
       );
+    },
+  );
+
+  for (final fixture in <({String name, int fill})>[
+    (name: "far below the viewport", fill: 40),
+    (name: "just below the viewport, where it is built", fill: 14),
+  ]) {
+    testWidgets(
+      "FP18 a row hidden into a folded parent ${fixture.name} is painted "
+      "once and slides from its own place to the viewport's edge",
+      (tester) async {
+        final samples = await _sync(
+          tester,
+          from: [
+            const Node("a", [Node("x")]),
+            for (var i = 0; i < fixture.fill; i++) Node("c$i"),
+            const Node("b", [Node("z")]),
+          ],
+          to: [
+            const Node("a"),
+            for (var i = 0; i < fixture.fill; i++) Node("c$i"),
+            const Node("b", [Node("z"), Node("x")]),
+          ],
+          keys: ["x"],
+        );
+        for (final label in ["apply", "pump"]) {
+          expectStandsAt(sampleAt(samples, label), "x", 40);
+        }
+        var previous = double.negativeInfinity;
+        var paintedSamples = 0;
+        for (final sample in samples) {
+          final x = sample.rows["x"]!;
+          if (x.painted == null) {
+            continue;
+          }
+          paintedSamples++;
+          expect(
+            x.top!,
+            greaterThanOrEqualTo(previous - 0.01),
+            reason: "x slides down at ${sample.label}",
+          );
+          previous = x.top!;
+        }
+        expect(
+          paintedSamples,
+          greaterThan(2),
+          reason: "setup sanity: x is painted as it slides out",
+        );
+      },
+    );
+  }
+
+  for (final fixture in <({String name, int fill})>[
+    (name: "far below the viewport", fill: 40),
+    (name: "just below the viewport, where it is built", fill: 14),
+  ]) {
+    testWidgets(
+      "FP20 a row hidden into a folded parent ${fixture.name} starts at its "
+      "own indent",
+      (tester) async {
+        // x sits at depth 1 under a, so its own indent is 24.
+        final samples = await _sync(
+          tester,
+          from: [
+            const Node("a", [Node("x")]),
+            for (var i = 0; i < fixture.fill; i++) Node("c$i"),
+            const Node("b", [Node("z")]),
+          ],
+          to: [
+            const Node("a"),
+            for (var i = 0; i < fixture.fill; i++) Node("c$i"),
+            const Node("b", [Node("z"), Node("x")]),
+          ],
+          keys: ["x"],
+          indentWidth: 24,
+        );
+        for (final label in ["apply", "pump"]) {
+          expect(
+            sampleAt(samples, label).rows["x"]!.painted?.left,
+            closeTo(24, 0.01),
+            reason: "x's left at $label",
+          );
+        }
+      },
+    );
+  }
+
+  for (final fixture in <({String name, double last})>[
+    (name: "just past", last: 40),
+    (name: "half a pixel inside", last: 39.5),
+  ]) {
+    testWidgets(
+      "FP19 a row hidden into a folded parent that slides to ${fixture.name} "
+      "the viewport's bottom edge converges into it from above and is "
+      "covered by it",
+      (tester) async {
+        // a(x) and b stand at 0 and 80; b moves past 14 rows, the last
+        // `fixture.last` tall, to land at 560 + `fixture.last`.
+        final paintOrder = <({int? x, int? b})>[];
+        final samples = await _sync(
+          tester,
+          from: [
+            const Node("a", [Node("x")]),
+            const Node("b", [Node("z")]),
+            for (var i = 0; i < 14; i++) Node("c$i"),
+          ],
+          to: [
+            const Node("a"),
+            for (var i = 0; i < 14; i++) Node("c$i"),
+            const Node("b", [Node("z"), Node("x")]),
+          ],
+          rowHeights: {"c13": fixture.last},
+          keys: ["b", "x"],
+          onSample: () {
+            final render = foldedRender(tester);
+            final paints = allRowPaints(render);
+            int? indexOf(String key) {
+              final box = render.getChildForNode(key);
+              for (var i = 0; i < paints.length; i++) {
+                if (box != null &&
+                    identical(paints[i].child, box) &&
+                    paints[i].painted != null) {
+                  return i;
+                }
+              }
+              return null;
+            }
+
+            paintOrder.add((x: indexOf("x"), b: indexOf("b")));
+          },
+        );
+        expectStandsAt(sampleAt(samples, "apply"), "b", 80);
+        expectStandsAt(sampleAt(samples, "apply"), "x", 40);
+        var bothPainted = 0;
+        for (var i = 0; i < samples.length; i++) {
+          final sample = samples[i];
+          final x = sample.rows["x"]!;
+          final b = sample.rows["b"]!;
+          if (x.top != null && b.top != null) {
+            expect(
+              x.top!,
+              lessThanOrEqualTo(b.top! + 0.01),
+              reason: "x stays above b's top at ${sample.label}",
+            );
+          }
+          final order = paintOrder[i];
+          if (order.x != null && order.b != null) {
+            bothPainted++;
+            expect(
+              order.b!,
+              greaterThan(order.x!),
+              reason: "b paints over x at ${sample.label}",
+            );
+          }
+        }
+        expect(
+          bothPainted,
+          greaterThan(2),
+          reason: "setup sanity: x and b slide together on screen",
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    "FP22 a row hidden into a folded parent that moves a level deeper, far "
+    "below the viewport, starts at its own indent",
+    (tester) async {
+      // b moves from the roots into d, so its indent goes from 0 to 24 as
+      // x, at 24 under a, moves into b.
+      final samples = await _sync(
+        tester,
+        from: [
+          const Node("a", [Node("x")]),
+          const Node("b", [Node("z")]),
+          for (var i = 0; i < 40; i++) Node("c$i"),
+          const Node("d", [Node("w")]),
+        ],
+        to: [
+          const Node("a"),
+          for (var i = 0; i < 40; i++) Node("c$i"),
+          const Node("d", [
+            Node("w"),
+            Node("b", [Node("z"), Node("x")]),
+          ]),
+        ],
+        keys: ["x"],
+        indentWidth: 24,
+      );
+      for (final label in ["apply", "pump"]) {
+        expect(
+          sampleAt(samples, label).rows["x"]!.painted?.left,
+          closeTo(24, 0.01),
+          reason: "x's left at $label",
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    "FP21 a row hidden into a folded parent that is already sliding out of "
+    "the viewport slides from its own place to the viewport's edge",
+    (tester) async {
+      // b slides from 80 to the end of the list, 1640 px down; three
+      // eighths into that slide x moves into b. b rests off screen, so x
+      // slides to the bottom edge base, 600 + 60 overhang, on its own
+      // slide.
+      await tester.pumpWidget(
+        foldedTree(
+          roots: [
+            const Node("a", [Node("x")]),
+            const Node("b", [Node("z")]),
+            for (var i = 0; i < 40; i++) Node("c$i"),
+          ],
+          folded: const {"b"},
+        ),
+      );
+      await tester.pumpWidget(
+        foldedTree(
+          roots: [
+            const Node("a", [Node("x")]),
+            for (var i = 0; i < 40; i++) Node("c$i"),
+            const Node("b", [Node("z")]),
+          ],
+          folded: const {"b"},
+        ),
+      );
+      await tester.pump();
+      for (var k = 0; k < 3; k++) {
+        await tester.pump(const Duration(milliseconds: 250) ~/ 8);
+      }
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup sanity: b slides out as an edge ghost",
+      );
+      final samples = await applyAndSample(
+        tester,
+        ["x", "b"],
+        next: foldedTree(
+          roots: [
+            const Node("a"),
+            for (var i = 0; i < 40; i++) Node("c$i"),
+            const Node("b", [Node("z"), Node("x")]),
+          ],
+          folded: const {"b"},
+        ),
+      );
+      expect(
+        sampleAt(samples, "apply").rows["b"]!.painted,
+        isNotNull,
+        reason: "setup sanity: b is on screen as x moves into it",
+      );
+      for (var k = 0; k <= 6; k++) {
+        for (final label in k == 0 ? ["apply", "pump"] : ["e$k"]) {
+          expect(
+            sampleAt(samples, label).rows["x"]!.top,
+            isA<double>().having((value) {
+              return value;
+            }, "top", closeTo(660 - 620 * (1 - eased(k)), 0.5)),
+            reason: "x's top at $label",
+          );
+        }
+      }
     },
   );
 

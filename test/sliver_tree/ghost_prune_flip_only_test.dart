@@ -443,6 +443,103 @@ void main() {
     );
 
     testWidgets(
+      "a row whose settled ghost entry awaits a layout is hit and found "
+      "where it paints",
+      (tester) async {
+        // n2 slides out to index 14, just past the viewport's bottom edge
+        // (14 * 40 = 560 against 550), as an edge ghost. A second move
+        // keeps other rows sliding, so no layout runs when n2's own slide
+        // settles and its registry entry stays. A held preview then lifts
+        // n2 back onto the screen, where it paints at its structural top
+        // plus the preview offset.
+        final controller = _controller(tester);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(controller));
+        await tester.pumpAndSettle();
+        final sliver = _sliver(tester);
+        controller.moveNode(
+          "n2",
+          null,
+          index: 14,
+          animate: true,
+          slideDuration: _slide,
+          slideCurve: Curves.linear,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        controller.moveNode(
+          "n0",
+          null,
+          index: 1,
+          animate: true,
+          slideDuration: _slide,
+          slideCurve: Curves.linear,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 210));
+        // Drag n3 (visible index 2) to below n2: indices 3..14 shift up.
+        controller.setReorderPreview(
+          draggedKey: "n3",
+          targetKey: "n2",
+          gapBelowTarget: true,
+          duration: Duration.zero,
+        );
+        final layouts = sliver.debugPerformLayoutCount;
+        await tester.pump();
+
+        final ghostNid = controller.nidOf("n2");
+        expect(
+          controller.getFlipSlideDeltaNid(ghostNid),
+          0.0,
+          reason: "setup: n2's own FLIP slide must have settled",
+        );
+        expect(
+          controller.hasActiveFlipSlides,
+          isTrue,
+          reason: "setup: the second move's rows must still be sliding",
+        );
+        expect(
+          sliver.debugPerformLayoutCount,
+          layouts,
+          reason: "setup: no layout may run, or it prunes the entry",
+        );
+        expect(
+          sliver.debugComposerGhostCount,
+          greaterThan(0),
+          reason: "setup: n2's settled entry must still be registered",
+        );
+        final row = find.byKey(const ValueKey("row-n2"));
+        final rowTop = tester.getTopLeft(row).dy;
+        expect(
+          rowTop,
+          closeTo(520, 0.01),
+          reason: "setup: n2 paints lifted onto the screen",
+        );
+
+        final hit = tester.hitTestOnBinding(Offset(10, rowTop + 15));
+        final box = tester.renderObject(row);
+        expect(
+          hit.path.any((entry) {
+            return identical(entry.target, box);
+          }),
+          isTrue,
+          reason: "a tap where n2 paints hits n2",
+        );
+        final found = sliver.findRowAtPaintedY(rowTop + 15);
+        expect(
+          found == null
+              ? null
+              : "${found.key} at ${found.paintedOffset.toStringAsFixed(1)}",
+          "n2 at ${rowTop.toStringAsFixed(1)}",
+          reason: "the drop-target lookup finds n2 where it paints",
+        );
+
+        controller.clearReorderPreview(animate: false);
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
       "GUARD: a preview settling with no FLIP active still runs a layout",
       (tester) async {
         // Passes today. The fix adds a FLIP-only cleanup trigger; if that

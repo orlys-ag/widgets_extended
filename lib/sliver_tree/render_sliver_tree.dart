@@ -1338,15 +1338,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         // visible at staging time. Can't slide a row with no prior.
         if (!baseline.containsKey(key)) continue;
         // Anchor must be in current (it's the new visible parent, must
-        // be in visibleNodes post-mutation). The visibility question is
-        // CURRENT-TIME ("is the anchor visible NOW"), so use
-        // currentViewport.
+        // be in visibleNodes post-mutation).
         final anchorCurrent = current[anchorKey];
         if (anchorCurrent == null) continue;
-        final anchorOnScreen = currentViewport.intersects(
-          y: anchorCurrent.y,
-          extent: _currentExtentOfKey(anchorKey),
-        );
         // Add the ghost row's own in-flight slideDelta, see entry-phantom
         // block above for the rationale.
         final ghostNid = controller.nidOf(key);
@@ -1356,44 +1350,54 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         final ghostSlideX = ghostNid >= 0
             ? controller.getSlideDeltaXNid(ghostNid)
             : 0.0;
+        // Inject destination = anchor's SETTLED painted position + ghost
+        // row's own slideDelta. The settled y is where the anchor lands
+        // once in-flight extent animations (e.g. an entering placeholder
+        // above it) complete, the correct FLIP "after", PLUS the
+        // anchor's HELD make-room preview offset, which never decays and
+        // is therefore part of the resting position rather than
+        // something the FLIP will unwind (`_reorder_preview_engine.dart`).
+        // That held term is what makes this destination agree with the
+        // Pass A.5 base ([_exitGhostPaintedBaseScrollSpace]); omitting
+        // it at either one of the two sites snaps the ghost by exactly
+        // the preview offset at t=0. Fall back to the
+        // current/animated y if the anchor is somehow absent from the
+        // settled walk (defensive; should not happen for a visible anchor).
+        // Indent (x) is already settled in `anchorCurrent`, so keep it.
+        //
+        // NO STICKY READ (load-bearing): this consume-time destination
+        // MUST NOT read `_sticky.infoForNid` / `pinnedY`. The sticky set
+        // is recomputed by `computeStickyHeaders` later in this same
+        // `performLayout`, after this consume runs, so `_sticky` is
+        // STALE here (prior frame's
+        // value, or null
+        // on the FIRST reparent frame, exactly when the destination set
+        // just changed). Injecting a pinned y here would either corrupt
+        // the slide DISTANCE or read garbage. The sticky-pinned
+        // convergence is applied at PAINT time via
+        // `_anchorPaintedBounds` (Pass A.5 ghost paint + EXIT clip +
+        // Pass A.7), never here.
+        //
+        // The rule is about LAYOUT-DEPENDENT reads, not about the value
+        // being purely structural.
+        // [TreeController.getHeldPreviewDeltaNid] is a dense per-nid read
+        // with no layout dependency and no `_sticky` involvement, so
+        // adding it here is INSIDE the rule, not an exception to it.
+        final anchorNidForDest = controller.nidOf(anchorKey);
+        final settledAnchorY =
+            (settled[anchorKey]?.y ?? anchorCurrent.y) +
+            controller.getHeldPreviewDeltaNid(anchorNidForDest);
+        // The record converges on that destination only when it is on
+        // screen, judged in currentViewport by the clamp's predicate on
+        // where a row comes to rest. An anchor painted on screen while it
+        // slides out to rest off screen gets an edge record, and so does
+        // one with less than a pixel showing, which the clamp sends out
+        // as an edge ghost.
+        final anchorOnScreen = currentViewport.meaningfullyVisible(
+          y: settledAnchorY,
+          extent: _currentExtentOfKey(anchorKey),
+        );
         if (anchorOnScreen) {
-          // Inject destination = anchor's SETTLED painted position + ghost
-          // row's own slideDelta. The settled y is where the anchor lands
-          // once in-flight extent animations (e.g. an entering placeholder
-          // above it) complete, the correct FLIP "after", PLUS the
-          // anchor's HELD make-room preview offset, which never decays and
-          // is therefore part of the resting position rather than
-          // something the FLIP will unwind (`_reorder_preview_engine.dart`).
-          // That held term is what makes this destination agree with the
-          // Pass A.5 base ([_exitGhostPaintedBaseScrollSpace]); omitting
-          // it at either one of the two sites snaps the ghost by exactly
-          // the preview offset at t=0. Fall back to the
-          // current/animated y if the anchor is somehow absent from the
-          // settled walk (defensive; should not happen for a visible anchor).
-          // Indent (x) is already settled in `anchorCurrent`, so keep it.
-          //
-          // NO STICKY READ (load-bearing): this consume-time destination
-          // MUST NOT read `_sticky.infoForNid` / `pinnedY`. The sticky set
-          // is recomputed by `computeStickyHeaders` later in this same
-          // `performLayout`, after this consume runs, so `_sticky` is
-          // STALE here (prior frame's
-          // value, or null
-          // on the FIRST reparent frame, exactly when the destination set
-          // just changed). Injecting a pinned y here would either corrupt
-          // the slide DISTANCE or read garbage. The sticky-pinned
-          // convergence is applied at PAINT time via
-          // `_anchorPaintedBounds` (Pass A.5 ghost paint + EXIT clip +
-          // Pass A.7), never here.
-          //
-          // The rule is about LAYOUT-DEPENDENT reads, not about the value
-          // being purely structural.
-          // [TreeController.getHeldPreviewDeltaNid] is a dense per-nid read
-          // with no layout dependency and no `_sticky` involvement, so
-          // adding it here is INSIDE the rule, not an exception to it.
-          final anchorNidForDest = controller.nidOf(anchorKey);
-          final settledAnchorY =
-              (settled[anchorKey]?.y ?? anchorCurrent.y) +
-              controller.getHeldPreviewDeltaNid(anchorNidForDest);
           // Direction-aware tuck. The card
           // slides toward a SMALLER y (from below) implies UPWARD / body-side
           // approach implies a card TALLER than the collapsed destination
@@ -1430,18 +1434,18 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             clipped: true,
           );
         } else {
-          // Anchor off-screen at consume: ghost slides toward the
-          // current viewport edge (with overhang) nearest the anchor's
-          // structural position. No clip, the ghost simply slides
+          // Anchor rests off-screen: ghost slides toward the current
+          // viewport edge (with overhang) nearest the anchor's settled
+          // position. No clip, the ghost simply slides
           // off-screen and disappears. The consume-time EDGE enum is
-          // persisted (single-writer) so the Pass A.5 EDGE-FALLBACK can
-          // paint the ghost at the LIVE edge when the off-screen anchor
-          // is unmounted.
-          final edge = currentViewport.edgeFor(anchorCurrent.y);
+          // persisted (single-writer) so Pass A.5 paints the ghost from
+          // the LIVE edge, whether or not the off-screen anchor is
+          // mounted.
+          final edge = currentViewport.edgeFor(settledAnchorY);
           final edgeY = currentViewport.baseForEdge(edge);
           current[key] = (
             y: edgeY + ghostSlideY,
-            x: anchorCurrent.x + ghostSlideX,
+            x: controller.getIndent(anchorKey) + ghostSlideX,
           );
           (_phantomExitGhosts ??= <TKey, _ExitGhost<TKey>>{})[key] =
               _ExitGhost<TKey>(anchor: anchorKey, edge: edge);
@@ -1476,12 +1480,6 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       if (cursor == null) continue;
       final anchorCurrent = current[cursor];
       if (anchorCurrent == null) continue;
-      // Current-time visibility check: fallback runs at consume time
-      // and asks whether the new anchor is visible NOW.
-      final anchorOnScreen = currentViewport.intersects(
-        y: anchorCurrent.y,
-        extent: _currentExtentOfKey(cursor),
-      );
       // Add the ghost row's own in-flight slideDelta, same rationale as
       // controller-staged exit-phantom block above.
       final ghostNid = controller.nidOf(key);
@@ -1491,20 +1489,26 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       final ghostSlideX = ghostNid >= 0
           ? controller.getSlideDeltaXNid(ghostNid)
           : 0.0;
+      // Render-side fallback half: same settled-destination substitution
+      // as the controller-staged exit-phantom block above, slide toward
+      // the anchor's settled y, structural plus its HELD preview offset,
+      // not its current/animated y.
+      //
+      // NO STICKY READ (same contract as the controller-staged branch
+      // above): do NOT read `_sticky` here, it is stale at consume time
+      // (before `computeStickyHeaders`). Sticky-pinned convergence is a
+      // PAINT-time re-base via `_anchorPaintedBounds`.
+      final cursorNidForDest = controller.nidOf(cursor);
+      final settledCursorY =
+          (settled[cursor]?.y ?? anchorCurrent.y) +
+          controller.getHeldPreviewDeltaNid(cursorNidForDest);
+      // Clipped or edge by where the anchor rests, as the
+      // controller-staged branch above decides.
+      final anchorOnScreen = currentViewport.meaningfullyVisible(
+        y: settledCursorY,
+        extent: _currentExtentOfKey(cursor),
+      );
       if (anchorOnScreen) {
-        // Render-side fallback half: same settled-destination
-        // substitution as the controller-staged exit-phantom block above,
-        // slide toward the anchor's settled y, structural plus its HELD
-        // preview offset, not its current/animated y.
-        //
-        // NO STICKY READ (same contract as the controller-staged branch
-        // above): do NOT read `_sticky` here, it is stale at consume time
-        // (before `computeStickyHeaders`). Sticky-pinned convergence is a
-        // PAINT-time re-base via `_anchorPaintedBounds`.
-        final cursorNidForDest = controller.nidOf(cursor);
-        final settledCursorY =
-            (settled[cursor]?.y ?? anchorCurrent.y) +
-            controller.getHeldPreviewDeltaNid(cursorNidForDest);
         // Direction-aware tuck: same shared helper, same
         // consume/paint-must-agree discipline as the controller-staged
         // branch above, here using `cursor` (the deepest visible new
@@ -1528,11 +1532,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         (_phantomExitGhosts ??= <TKey, _ExitGhost<TKey>>{})[key] =
             _ExitGhost<TKey>(anchor: cursor, slidUp: slidUp, clipped: true);
       } else {
-        final edge = currentViewport.edgeFor(anchorCurrent.y);
+        final edge = currentViewport.edgeFor(settledCursorY);
         final edgeY = currentViewport.baseForEdge(edge);
         current[key] = (
           y: edgeY + ghostSlideY,
-          x: anchorCurrent.x + ghostSlideX,
+          x: controller.getIndent(cursor) + ghostSlideX,
         );
         // Consume-time edge persisted (single-writer) for the Pass A.5
         // EDGE-FALLBACK: same rationale as the controller-staged branch.
@@ -1582,6 +1586,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       duration: duration,
       curve: curve,
       ghostKeysTouchedThisCycle: ghostKeysTouchedThisCycle,
+      hasExitRecord: (key) {
+        return _phantomExitGhosts?.containsKey(key) ?? false;
+      },
       candidatesOut: candidates,
     );
     _composer.ghosts.removeStaysFromBatch(
@@ -2701,9 +2708,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// so any disagreement between the two formulas becomes a visible t=0
   /// snap of exactly that many pixels.
   ///
-  /// Two branches, mirroring Pass A.5's structure:
-  /// - Anchor mounted: the anchor's **settled** top minus the
-  ///   direction-aware tuck; x is the anchor's live painted indent.
+  /// Both come from the record's kind, the one its consume-time
+  /// destination took, so the ghost starts where it stood.
+  /// - Clipped record: the anchor's **settled** top minus the
+  ///   direction-aware tuck; x is the anchor's live painted indent plus
+  ///   its X slide, so the ghost follows the anchor it converges on.
   ///   "Settled" means where the anchor comes to REST once its FLIP delta
   ///   has decayed to zero, which is NOT the same as "structural": a
   ///   make-room preview offset is HELD rather than decaying
@@ -2732,9 +2741,14 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///   [_anchorPaintedBounds]) differ by exactly the anchor's FLIP delta
   ///   and never by a preview offset. See the Pass A.5 clip commentary for
   ///   the paint-side half of the same statement.
-  /// - Anchor unmounted with a persisted [ViewportEdge] on its
-  ///   [_ExitGhost] record: the LIVE viewport edge base (mirroring the
-  ///   paint fallback); x is the ghost's own indent.
+  /// - Edge record, one with a persisted [ViewportEdge]: the LIVE viewport
+  ///   edge base, whether or not the anchor is mounted. An anchor built
+  ///   in the cache region past that edge would otherwise move the base
+  ///   off the edge the destination was aimed at. x is the anchor's
+  ///   indent alone, as that destination took it: the ghost slides off
+  ///   screen with no anchor to follow, and an X slide the same batch
+  ///   gives the anchor would otherwise shift its start. An edge record
+  ///   whose anchor is freed keeps the ghost's own indent.
   ///
   /// Returns null when the ghost cannot be painted this frame (freed key,
   /// truly orphaned anchor), callers skip the entry.
@@ -2746,20 +2760,25 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final ghostNid = controller.nidOf(ghostKey);
     if (ghostNid < 0) return null;
     final anchorKey = ghost.anchor;
-    final anchorChild = getChildForNode(anchorKey);
-    if (anchorChild == null) {
-      final edge = ghost.edge;
-      if (edge == null) return null;
-      // Callers iterating many ghosts pass a hoisted [viewport] so this
-      // branch does not construct a snapshot per ghost.
+    final anchorNid = controller.nidOf(anchorKey);
+    final edge = ghost.edge;
+    if (edge != null) {
+      // Callers iterating many ghosts pass a hoisted [viewport], so this
+      // branch reads no snapshot per ghost.
       return (
         y: (viewport ?? _currentViewportSnapshot()).baseForEdge(edge),
-        x: controller.getIndent(ghostKey),
+        x: anchorNid >= 0
+            ? controller.getIndentNid(anchorNid)
+            : controller.getIndent(ghostKey),
       );
     }
+    final anchorChild = getChildForNode(anchorKey);
+    if (anchorChild == null) return null;
     final anchorParentData = anchorChild.parentData;
     if (anchorParentData is! SliverTreeParentData) return null;
-    final anchorNid = controller.nidOf(anchorKey);
+    final anchorSlideX = (controller.hasActiveXSlides && anchorNid >= 0)
+        ? controller.getSlideDeltaXNid(anchorNid)
+        : 0.0;
     final anchorPinnedInfo = anchorNid >= 0
         ? _sticky.infoForNid(anchorNid)
         : null;
@@ -2775,9 +2794,6 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       anchorKey: anchorKey,
       slidUp: ghost.slidUp,
     );
-    final anchorSlideX = (controller.hasActiveXSlides && anchorNid >= 0)
-        ? controller.getSlideDeltaXNid(anchorNid)
-        : 0.0;
     return (
       y: settledTopScrollSpace - tuck,
       x: anchorParentData.indent + anchorSlideX,
@@ -3140,8 +3156,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       final slide = controller.getSlideDeltaNid(nid);
       // Edge-ghost rows paint at `liveBaseY + slide`, not at
       // `structural + slide`. Substitute so drag-target lookup lands
-      // on the correct ghost row.
-      final ghostBase = hasEdgeGhosts
+      // on the correct ghost row, by paint's predicate.
+      final ghostBase = hasEdgeGhosts && _paintsAsEdgeGhost(key, nid)
           ? _composer.baseFor(key, viewportForGhosts!)
           : null;
       final paintedOffset = ghostBase != null
@@ -4950,6 +4966,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       final anchorNid = controller.nidOf(anchorKey);
       if (anchorNid < 0) continue; // freed key
       if (_sticky.isSticky(anchorNid)) continue; // Pass B owns it
+      // Pass A.6 paints an edge-ghost anchor, after the exit ghosts.
+      if (_paintsAsEdgeGhost(anchorKey, anchorNid)) continue;
       if (controller.isExitingNid(anchorNid)) continue; // animating out
       final anchorChild = _children[anchorKey];
       if (anchorChild == null) continue; // not mounted in-flow
@@ -5006,15 +5024,16 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // `_computeA7Anchors` selected: Pass A.7 paints each of those exactly
     // once, on top of the ghost. That skip and A.7's paint list are ONE
     // list by construction, so no row falls between the two passes, and
-    // the skip sits ABOVE the sliding-bucket branch below so a row that
-    // is both an edge-ghost row and an exit-ghost anchor cannot be
-    // bucketed AND repainted. Rows with a non-zero slide delta are
-    // deferred to a second sub-pass so they paint on top of static rows,
-    // without this, an upward-moving row that hasn't yet crossed into its
-    // final index slot would be covered by siblings sliding down past it.
-    // Among sliding rows, sort by ascending |delta| so the row that moved
-    // the most (typically the just-dropped row) paints last and lands on
-    // top. Ties preserve natural iteration order.
+    // the skip sits ABOVE the sliding-bucket branch below so a selected
+    // anchor cannot be bucketed AND repainted. An anchor that is itself an
+    // edge-ghost row is never selected: Pass A skips it as one, and Pass
+    // A.6 paints it, after the exit ghosts. Rows with a non-zero slide
+    // delta are deferred to a second sub-pass so they paint on top of
+    // static rows, without this, an upward-moving row that hasn't yet
+    // crossed into its final index slot would be covered by siblings
+    // sliding down past it. Among sliding rows, sort by ascending |delta|
+    // so the row that moved the most (typically the just-dropped row)
+    // paints last and lands on top. Ties preserve natural iteration order.
     final hasEdgeGhosts = _composer.hasGhosts;
     final a7Paints = _computeA7Anchors(
       remainingPaintExtent: remainingPaintExtent,
@@ -5357,9 +5376,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // `(edge != null) ^ clipped`, so the two cases are exhaustive.
     // Sticky anchors are skipped here too, Pass B repaints them
     // deepest-first below. Each anchor is painted EXACTLY ONCE per
-    // frame, by exactly one of {Pass A, Pass A.7 (non-sticky anchor of
-    // an EDGE ghost, which `_computeA7Anchors` removes from Pass A),
-    // Pass B (sticky)}.
+    // frame, by exactly one of {Pass A, Pass A.6 (an anchor that is
+    // itself an edge-ghost row), Pass A.7 (any other non-sticky anchor of
+    // an EDGE ghost, which `_computeA7Anchors` removes from Pass A), Pass
+    // B (sticky)}.
     if (a7Paints != null) {
       for (final a in a7Paints) {
         _paintRow(
@@ -6016,9 +6036,6 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     if (a7Paints != null) {
       a7AnchorNids = <int>{for (final a in a7Paints) a.nid};
     }
-    // Lazy viewport: only built if a ghost row is encountered.
-    ViewportSnapshot? hitViewport;
-
     // Per-row test shared by the idle single loop, the slide-active
     // z-ordered passes, and Phase 2b (edge ghosts).
     bool testRow(int i) {
@@ -6032,19 +6049,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       if (controller.isExitingNid(nid)) return false;
 
       final parentData = child.parentData! as SliverTreeParentData;
-      // Edge-ghost rows paint at `composer.baseFor + slideDelta` (NOT at
-      // structural + slideDelta). Substitute the live edge base for
-      // the structural offset so hit-tests land on the painted (ghost)
-      // position. Lazy: build the snapshot once, only if any ghost is
-      // actually encountered.
-      final double nodeOffset;
-      if (_composer.ghosts.entryFor(nodeId) != null) {
-        hitViewport ??= _currentViewportSnapshot();
-        nodeOffset =
-            _composer.baseFor(nodeId, hitViewport!) ?? parentData.layoutOffset;
-      } else {
-        nodeOffset = parentData.layoutOffset;
-      }
+      // A row paint draws from the live viewport edge is hit there, by
+      // paint's own predicate: an entry whose slide has settled waits
+      // for the next layout's prune, and its row paints from its
+      // structural offset meanwhile.
+      final nodeOffset = _paintBaseOf(
+        key: nodeId,
+        nid: nid,
+        layoutOffset: parentData.layoutOffset,
+      );
       final nodeExtent = parentData.visibleExtent;
 
       // Shift the hit coordinate by the node's current slide delta so a
