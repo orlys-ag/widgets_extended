@@ -1378,6 +1378,12 @@ added after the move stood at its new place while the rows above it slid. The
 layout that applies such a move now re-bases each slide on the heights it
 measures, so every row starts where it stood, and a row added after the move
 starts below the row it follows and slides with it.
+- Fix: under `TreeAnimationStyle.disabled`, or any style that gives the move
+no slide, a row that a sync or an animated
+`TreeController.moveNode` (or a drag dropped into a collapsed parent) hid
+under a collapsed parent kept its element mounted, and every later move
+carried it on. It now loses its element in the frame that hides it, as an
+instant collapse's rows do.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

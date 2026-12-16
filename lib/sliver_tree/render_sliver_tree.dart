@@ -823,7 +823,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// ([_pruneSettledPhantomExitGhosts]) under the dual settle criterion
   /// (ghost AND anchor at rest, FLIP-only: a HELD make-room preview
   /// offset does not keep a record alive), on key free, and on
-  /// re-promotion to visibility.
+  /// re-promotion to visibility. The consume's own layout reaps, by the
+  /// same criterion, a record its slides left without motion
+  /// ([_finishConsumedBaseline]), so a row hidden with nothing to slide
+  /// loses its element in that layout's eviction.
   Map<TKey, _ExitGhost<TKey>>? _phantomExitGhosts;
 
   /// Debug-only, paint-time-only capture of each EXIT phantom ghost's
@@ -1787,6 +1790,27 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     if (registryChanged) {
       _syncPreserveProgressFlags();
+    }
+
+    // A record the consume's slides left without motion, as every one is
+    // when the reorderSlide family is off, would keep its row retained
+    // (isNodeRetained), and the next staged mutation's snapshot would
+    // carry it on. Reap it by the lifecycle's one criterion, so this
+    // layout's eviction drops the row.
+    final ghostRecords = _phantomExitGhosts;
+    if (ghostRecords != null) {
+      ghostRecords.removeWhere((key, record) {
+        final nid = controller.nidOf(key);
+        return nid < 0 ||
+            !_exitGhostIsLive(
+              ghostNid: nid,
+              anchorKey: record.anchor,
+              ghostDeltaX: controller.getSlideDeltaXNid(nid),
+            );
+      });
+      if (ghostRecords.isEmpty) {
+        _phantomExitGhosts = null;
+      }
     }
   }
 
@@ -5041,7 +5065,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// off-screen anchor has no delta, so the anchor term drops out.
   ///
   /// The one criterion of the exit-ghost lifecycle. Step 0a's prune
-  /// ([_pruneSettledPhantomExitGhosts]), Pass A.5's per-ghost paint gate,
+  /// ([_pruneSettledPhantomExitGhosts]), the consume's own prune in
+  /// [_finishConsumedBaseline], Pass A.5's per-ghost paint gate,
   /// [applyPaintTransform]'s exit-ghost branch and [paintsExitGhost] all
   /// read it, so whether a row stays a ghost, paints as one, reports its
   /// transform as one and counts as painted for the controller cannot

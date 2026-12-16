@@ -107,7 +107,6 @@ void main() {
       );
       expect(find.text("bo", skipOffstage: false), findsNothing);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -129,7 +128,6 @@ void main() {
       );
       expect(find.text("x", skipOffstage: false), findsNothing);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -146,7 +144,6 @@ void main() {
       );
       expect(find.text("x", skipOffstage: false), findsNothing);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -200,7 +197,6 @@ void main() {
       );
       expect(find.text("x", skipOffstage: false), findsNothing);
     },
-    skip: true,
   );
 
   testWidgets("FE5 an instant collapse disposes the rows it hides in that "
