@@ -2243,10 +2243,14 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// A call of any duration made while a move eases the extent (see
   /// [moveNode]) follows the moving target and lands on the settled
   /// geometry, and so does a call made after such a move and before the
-  /// next frame, and a call that expands ancestors under
-  /// [AncestorExpansionMode.animated], whenever such a move starts. Any
-  /// other call already running when such a move starts keeps its target,
-  /// and its settle snap clamps to the extent shown when the snap runs.
+  /// next frame. Every call that follows the moving target waits for the
+  /// extent to settle before its final snap, whenever such a move starts:
+  /// besides those, a non-zero-duration call made while tree animations
+  /// are in flight, and a call under [AncestorExpansionMode.animated] that
+  /// expands ancestors with a non-zero [duration] and a non-zero
+  /// `animationStyle.expandCollapse` duration. Any other call already
+  /// running when such a move starts keeps its target, and its settle snap
+  /// clamps to the extent shown when the snap runs.
   ///
   /// Scrolls are single-flight, in both directions: starting one while
   /// another is still in flight cancels the earlier scroll (its future

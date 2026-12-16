@@ -361,7 +361,8 @@ void main() {
   );
 
   testWidgets(
-    "FX5 a sync moving x into a parent it adds expanded keeps 0.0.36's numbers",
+    "FX5 a row moved into an expanded parent the same sync adds keeps its "
+    "height and slides from its own place",
     (tester) async {
       final samples = await _sync(
         tester,
@@ -583,8 +584,8 @@ void main() {
   );
 
   testWidgets(
-    "FX20 a zero expandCollapse under a running reorderSlide puts finding 3's "
-    "sync at its end in the applying frame",
+    "FX20 a zero expandCollapse under a running reorderSlide puts a reveal "
+    "past a root at its end in the applying frame",
     (tester) async {
       const style = TreeAnimationStyle(
         expandCollapse: TreeAnimationSpec(
@@ -1407,7 +1408,7 @@ void main() {
   );
 
   testWidgets(
-    "FX30 nothing the tree paints passes the extent in any criterion's sync",
+    "FX30 nothing the tree paints passes the extent in any folded-move case",
     (tester) async {
       for (final fixture in _reproCases) {
         await tester.pumpWidget(const SizedBox());
@@ -1899,7 +1900,7 @@ void main() {
   );
 }
 
-/// A repro case of the requirements: its sync, every visible row's end
+/// A folded-move case: its sync, every visible row's end
 /// top, the rows it hides, and its end extent.
 typedef _ReproCase = ({
   String name,
@@ -1914,7 +1915,7 @@ typedef _ReproCase = ({
 
 final List<_ReproCase> _reproCases = [
   (
-    name: "finding 1",
+    name: "hide into a folded parent",
     from: _fx1From,
     to: _fx1To,
     folded: const {"b"},
@@ -1935,7 +1936,7 @@ final List<_ReproCase> _reproCases = [
   ),
   for (final h in [40.0, 56.0])
     (
-      name: "finding 3, h = $h",
+      name: "reveal past a root, h = $h",
       from: _fx3From,
       to: _fx3To,
       folded: const {"b"},
@@ -1945,7 +1946,7 @@ final List<_ReproCase> _reproCases = [
       extent: 5 * h,
     ),
   (
-    name: "finding 3, b dropped",
+    name: "reveal past a root, folded parent dropped",
     from: const [
       Node("a", [Node("z")]),
       Node("i"),
@@ -1962,7 +1963,7 @@ final List<_ReproCase> _reproCases = [
     extent: 160,
   ),
   (
-    name: "case A",
+    name: "folded parent dropped before its destination",
     from: const [
       Node("a", [Node("x"), Node("y")]),
       Node("b", [Node("z")]),
@@ -1977,7 +1978,7 @@ final List<_ReproCase> _reproCases = [
     extent: 160,
   ),
   (
-    name: "case B",
+    name: "folded parent dropped after its destination",
     from: const [
       Node("b", [Node("z")]),
       Node("a", [Node("x"), Node("y")]),
@@ -1992,7 +1993,7 @@ final List<_ReproCase> _reproCases = [
     extent: 160,
   ),
   (
-    name: "not a fault",
+    name: "last child moved into a folded parent added after it",
     from: _fx4From,
     to: _fx4To,
     folded: const {"b"},

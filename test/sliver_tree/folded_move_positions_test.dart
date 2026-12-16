@@ -296,8 +296,8 @@ void main() {
   );
 
   testWidgets(
-    "FP5 case A: dropped folded a shrinks in place as x and y slide out from "
-    "behind it",
+    "FP5 a folded parent dropped before its destination shrinks in place as "
+    "x and y slide out from behind it",
     (tester) async {
       final samples = await _sync(
         tester,
@@ -353,8 +353,8 @@ void main() {
   );
 
   testWidgets(
-    "FP6 case B: dropped folded a shrinks inside its space as x and y slide "
-    "out from behind it",
+    "FP6 a folded parent dropped after its destination shrinks inside its "
+    "space as x and y slide out from behind it",
     (tester) async {
       final samples = await _sync(
         tester,
@@ -472,7 +472,8 @@ void main() {
     (name: "a zero", enterExit: Duration.zero),
   ]) {
     testWidgets(
-      "FP15 case B under $name enterExit: a stays inside its space and "
+      "FP15 a folded parent dropped after its destination, under $name "
+      "enterExit: a stays inside its space and "
       "nothing paints past the extent",
       (tester) async {
         const spec = TreeAnimationSpec(
@@ -677,16 +678,17 @@ void main() {
       var paintedSamples = 0;
       for (final sample in samples) {
         final x = sample.rows["x"]!;
+        expect(
+          (x.painted?.height ?? 0.0) +
+              (sample.rows["b"]!.painted?.height ?? 0.0),
+          closeTo(40, 0.01),
+          reason: "x and b paint 40 together at ${sample.label}",
+        );
         if (x.painted == null) {
           continue;
         }
         paintedSamples++;
         expect(x.top, closeTo(80, 0.01), reason: "x's top at ${sample.label}");
-        expect(
-          x.painted!.height + (sample.rows["b"]!.painted?.height ?? 0.0),
-          closeTo(40, 0.01),
-          reason: "x and b paint 40 together at ${sample.label}",
-        );
       }
       expect(
         paintedSamples,
