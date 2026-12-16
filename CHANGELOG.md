@@ -1404,6 +1404,14 @@ space it stood in, and the rows it hid stay hidden until it begins to
 shrink, then slide out from behind it. A sync that re-adds the parent
 before its exit ends keeps it where it was painted, and its rows paint
 whole from then on.
+- Fix: a `SliverReorderableTree` drag preview, the default one, a
+`dragProxyBuilder`'s and the clones of a dragged parent's descendants alike,
+was built in the root `Overlay` without the themes of the page that holds
+the tree, so a row reading `Theme.of` or `InputDecorationTheme.of` drew with
+the app's values while dragged. The preview is now wrapped in the
+`InheritedTheme`s found between the tree and that overlay when the drag
+starts. `Material` is still not carried: a row built from Material widgets
+needs a `dragProxyBuilder` that puts it back.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

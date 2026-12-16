@@ -182,11 +182,13 @@ itemBuilder: (context, node) => Row(
 ),
 ```
 
-Rows built from Material widgets need a `dragProxyBuilder` that re-provides
-a `Material` ancestor (the proxy floats in the root `Overlay`, outside your
-row's ancestry), the same contract as `Draggable.feedback`. Screen readers
-get move up / down / out / into actions automatically, reported through the
-same `onReorder`.
+The proxy floats in the root `Overlay`, outside your row's ancestry, wrapped
+in the `InheritedTheme`s (a page's `Theme` and `InputDecorationTheme` among
+them) found between the tree and that overlay when the drag starts, which
+`Draggable.feedback` does not carry. No other ancestor comes with it, so rows
+built from Material widgets need a `dragProxyBuilder` that re-provides a
+`Material` ancestor. Screen readers get move up / down / out / into actions
+automatically, reported through the same `onReorder`.
 
 ## Expansion
 

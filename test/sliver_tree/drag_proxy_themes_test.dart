@@ -126,7 +126,6 @@ void main() {
       );
       _expectPageReads(sinceLift, ["a"]);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -151,7 +150,6 @@ void main() {
       );
       _expectPageReads(sinceLift, ["a"]);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -171,6 +169,5 @@ void main() {
       );
       _expectPageReads(sinceLift, ["p", "c1", "c2"]);
     },
-    skip: true,
   );
 }

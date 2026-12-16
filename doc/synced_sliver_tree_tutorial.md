@@ -565,8 +565,11 @@ lag. Record first, then reconcile or roll back on the response.
 
 A floating preview of the dragged row follows the pointer, anchored at the
 grab point. It renders in the **root `Overlay`**, outside the row's original
-ancestry, exactly like `Draggable.feedback`. Rows built from Material widgets
-therefore need their `Material` ancestor put back:
+ancestry, wrapped in the `InheritedTheme`s found between the tree and that
+overlay when the drag starts, so a page's `Theme` and `InputDecorationTheme`
+reach it, where `Draggable.feedback` carries none. No other ancestor comes
+with it, so rows built from Material widgets need their `Material` ancestor
+put back:
 
 ```dart
 Widget _buildDragProxy(BuildContext context, String key, Widget? rowChild) {
