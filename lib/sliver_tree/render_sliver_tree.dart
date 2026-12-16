@@ -1933,8 +1933,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// a FLIP entry and a box (an edge ghost at its live edge base), each
   /// exit record [_exitGhostIsLive] keeps, and the last visible row with
   /// no FLIP entry whose structural top lies above the paint region's end.
-  /// A part is the slot `_paintRow` clips the row to, or the box Pass A.5
-  /// or Pass A.6 paints, cut by its phantom clip and by the paint region;
+  /// A part is the slot `_paintRow` clips the row to, from its live edge
+  /// base for an edge ghost, or the box Pass A.5 paints for an exit
+  /// record, cut by its phantom clip and by the paint region;
   /// an empty part adds nothing. Sticky rows paint from their own pass,
   /// whose inflation the geometry adds, and add nothing here.
   ///
@@ -2060,9 +2061,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
 
   /// [lowest] raised, for [_lowestPaintedBottom], to the bottom of the
   /// painted part of the visible row [nid] with key [key]: nothing for a
-  /// sticky row or a row with no box; for an edge ghost whose FLIP or X
-  /// delta runs, its full box at its live edge base on [viewport];
-  /// otherwise the slot Pass A paints the row in, cut by its entry clip.
+  /// sticky row or a row with no box; otherwise the slot `_paintRow`
+  /// paints the row in, from its live edge base on [viewport] for an edge
+  /// ghost whose FLIP or X delta runs, cut by its entry clip.
   double _raisedByVisibleRow(
     double lowest, {
     required int nid,
@@ -2077,26 +2078,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       return lowest;
     }
     final parentData = child.parentData! as SliverTreeParentData;
-    // Pass A.6 paints an edge ghost while its FLIP or X delta runs;
-    // otherwise Pass A paints the row in its slot.
-    final isEdgeGhost =
-        _composer.ghosts.entryFor(key) != null &&
-        (controller.getFlipSlideDeltaNid(nid) != 0.0 ||
-            controller.getSlideDeltaXNid(nid) != 0.0);
     final top = _paintedTopOf(
       nid: nid,
       key: key,
       structuralTop: parentData.layoutOffset,
-      ghostViewport: isEdgeGhost ? viewport : null,
+      ghostViewport: _paintsAsEdgeGhost(key, nid) ? viewport : null,
     );
-    if (isEdgeGhost) {
-      return _raisedByPart(
-        lowest,
-        top: top,
-        bottom: top + child.size.height,
-        clip: null,
-      );
-    }
     final extent = parentData.visibleExtent;
     final height = controller.isAnimatingNid(nid) && extent < child.size.height
         ? extent
@@ -2197,14 +2184,30 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// has begun, OR a layout has previously completed and `geometry`
   /// is non-null). External entry points (`beginSlideBaseline`) check
   /// `geometry != null` before calling.
+  ///
+  /// The snapshot is immutable, so the last one is returned again while
+  /// its three inputs are unchanged: per-row readers (the entry clip's
+  /// anchor base, hit testing, the paint transform) allocate nothing.
   ViewportSnapshot _currentViewportSnapshot() {
+    final scrollOffset = constraints.scrollOffset;
     final paintExtent = constraints.viewportMainAxisExtent;
-    return ViewportSnapshot(
-      scrollOffset: constraints.scrollOffset,
+    final overhangPx = paintExtent * controller.slideClampOverhangViewports;
+    final last = _lastViewportSnapshot;
+    if (last != null &&
+        last.scrollOffset == scrollOffset &&
+        last.paintExtent == paintExtent &&
+        last.overhangPx == overhangPx) {
+      return last;
+    }
+    return _lastViewportSnapshot = ViewportSnapshot(
+      scrollOffset: scrollOffset,
       paintExtent: paintExtent,
-      overhangPx: paintExtent * controller.slideClampOverhangViewports,
+      overhangPx: overhangPx,
     );
   }
+
+  /// The snapshot [_currentViewportSnapshot] last built.
+  ViewportSnapshot? _lastViewportSnapshot;
 
   // Edge-ghost prune, install, re-evaluate, re-promote, direction-flip,
   // batch removal, viewport normalization, and live-base resolution all
@@ -2501,13 +2504,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     return (offsets: result, structuralExtent: structural, extents: extents);
   }
 
-  /// A visible row's painted top in sliver scroll space: an edge ghost's
-  /// live edge base plus the row's composed slide delta, or [structuralTop]
-  /// plus that delta as [_droppedAnchorDelta] keeps it, measured against
-  /// the row's current extent. The one per-row rule of the painted-truth
-  /// snapshot, of the starts [_finishConsumedBaseline] gives the rows a
-  /// baseline lacks, and of the painted parts [_lowestPaintedBottom]
-  /// bounds the extent by.
+  /// A visible row's painted top in sliver scroll space: its base, an edge
+  /// ghost's live edge base or else [structuralTop], plus the row's
+  /// composed slide delta as [_droppedAnchorDelta] keeps it, measured
+  /// against the row's current extent. The one per-row rule of the
+  /// painted-truth snapshot, of the starts [_finishConsumedBaseline] gives
+  /// the rows a baseline lacks, and of the painted parts
+  /// [_lowestPaintedBottom] bounds the extent by.
   ///
   /// [ghostViewport] is null when no edge ghost exists, which spares the
   /// registry lookup. [flipDelta], when given, stands in for the row's
@@ -2523,22 +2526,51 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final delta = flipDelta == null
         ? controller.getSlideDeltaNid(nid)
         : flipDelta + controller.getHeldPreviewDeltaNid(nid);
+    var base = structuralTop;
     if (ghostViewport != null) {
       final entry = _composer.ghosts.entryFor(key);
       if (entry != null) {
-        return ghostViewport.baseForEdge(entry.edge) + delta;
+        base = ghostViewport.baseForEdge(entry.edge);
       }
     }
     if (_droppedAnchors == null) {
-      return structuralTop + delta;
+      return base + delta;
     }
-    return structuralTop +
+    return base +
         _droppedAnchorDelta(
           nid: nid,
-          structuralTop: structuralTop,
+          structuralTop: base,
           slideDelta: delta,
           visibleExtent: controller.getCurrentExtentNid(nid),
         );
+  }
+
+  /// Whether Pass A.6 paints the visible row [nid] with key [key] as an
+  /// edge ghost: the row holds a [GhostRegistry] entry and its FLIP Y delta
+  /// or its X delta runs. Pass A skips exactly these rows, and
+  /// [applyPaintTransform], the extent bound and the entry clip place them
+  /// at their live edge base, so all of them ask here. FLIP-only, as
+  /// `GhostRegistry.pruneSettled` reaps: a held make-room offset on a
+  /// FLIP-settled ghost leaves it to Pass A at its structural top.
+  bool _paintsAsEdgeGhost(TKey key, int nid) {
+    return _composer.ghosts.entryFor(key) != null &&
+        (controller.getFlipSlideDeltaNid(nid) != 0.0 ||
+            controller.getSlideDeltaXNid(nid) != 0.0);
+  }
+
+  /// The base, in sliver scroll space, that the visible row [nid] with key
+  /// [key] paints from: the live viewport edge while it paints as an edge
+  /// ghost ([_paintsAsEdgeGhost]), else [layoutOffset], its structural
+  /// top.
+  double _paintBaseOf({
+    required TKey key,
+    required int nid,
+    required double layoutOffset,
+  }) {
+    if (!_composer.hasGhosts || !_paintsAsEdgeGhost(key, nid)) {
+      return layoutOffset;
+    }
+    return _composer.baseFor(key, _currentViewportSnapshot())!;
   }
 
   /// [slideDelta], the composed delta a row with structural top
@@ -2624,7 +2656,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         final delta = controller.getSlideDeltaNid(nid);
         final painted = _deltaInsideDroppedBox(
           record,
-          structuralTop: parentData.layoutOffset,
+          structuralTop: _paintBaseOf(
+            key: key,
+            nid: nid,
+            layoutOffset: parentData.layoutOffset,
+          ),
           slideDelta: delta,
           visibleExtent: parentData.visibleExtent,
         );
@@ -5048,10 +5084,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       // pruned the entry (unbounded while another FLIP kept ticking). A
       // settled ghost falls through to the composed test below and
       // paints at structural + FLIP + preview like any other row.
-      if (hasEdgeGhosts &&
-          _composer.ghosts.entryFor(nodeId) != null &&
-          (controller.getFlipSlideDeltaNid(nid) != 0.0 ||
-              slideDeltaX != 0.0)) {
+      if (hasEdgeGhosts && _paintsAsEdgeGhost(nodeId, nid)) {
         continue;
       }
 
@@ -5289,22 +5322,27 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         //
         // The painted offset below stays COMPOSED: painted position is
         // structural + FLIP + preview everywhere, without exception.
-        if (controller.getFlipSlideDeltaNid(ghostNid) == 0.0 &&
-            ghostSlideX == 0.0) {
+        if (!_paintsAsEdgeGhost(ghostKey, ghostNid)) {
           continue;
         }
         final ghostChild = getChildForNode(ghostKey);
         if (ghostChild == null) continue;
-        final indent = controller.getIndent(ghostKey);
-        // Ghost paints at `liveBaseY + slideDelta` in scroll-space,
-        // converted to local paint coords by subtracting scrollOffset.
-        final paintedY =
-            viewport.baseForEdge(entry.edge) - scrollOffset + ghostSlide;
-        final paintedX = indent + ghostSlideX;
-        // Skip if entirely outside the paint region.
-        if (paintedY >= remainingPaintExtent) continue;
-        if (paintedY + ghostChild.size.height <= 0) continue;
-        context.paintChild(ghostChild, offset + Offset(paintedX, paintedY));
+        // The ghost paints from the live edge base instead of its
+        // structural offset, and otherwise as Pass A paints a row: a
+        // dropped parent kept in its box, an entry clip against the
+        // anchor it is revealed from, and an animating row cut to its
+        // visible extent.
+        _paintRow(
+          context: context,
+          offset: offset,
+          nid: ghostNid,
+          child: ghostChild,
+          slideDelta: ghostSlide,
+          slideDeltaX: ghostSlideX,
+          scrollOffset: scrollOffset,
+          remainingPaintExtent: remainingPaintExtent,
+          base: viewport.baseForEdge(entry.edge),
+        );
       }
     }
 
@@ -5425,6 +5463,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
   }
 
+  /// Paints the visible row [nid] at its base plus [slideDelta]: [base]
+  /// when given, the live viewport edge an edge ghost paints from (Pass
+  /// A.6), else its structural `layoutOffset`. Whatever the base, a
+  /// dropped parent stays in its box ([_droppedAnchorDelta]), a row
+  /// revealed from behind an anchor is clipped to the side of it the row
+  /// has emerged on ([_resolvePhantomAnchorBounds]), and an animating row
+  /// is clipped to its visible extent.
   void _paintRow({
     required PaintingContext context,
     required Offset offset,
@@ -5434,9 +5479,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     required double slideDeltaX,
     required double scrollOffset,
     required double remainingPaintExtent,
+    double? base,
   }) {
     final parentData = child.parentData! as SliverTreeParentData;
-    final nodeOffset = parentData.layoutOffset;
+    final nodeOffset = base ?? parentData.layoutOffset;
     final nodeExtent = parentData.visibleExtent;
     final delta = _droppedAnchors == null
         ? slideDelta
@@ -5825,6 +5871,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     if (anchorNid < 0) return null;
     final scrollOffset = constraints.scrollOffset;
     final anchorSlideDelta = _controller.getSlideDeltaNid(anchorNid);
+    // An anchor that slides out as an edge ghost paints from the live
+    // viewport edge, not from its structural offset.
+    final anchorBase = _paintBaseOf(
+      key: anchorKey,
+      nid: anchorNid,
+      layoutOffset: anchorParentData.layoutOffset,
+    );
     // A dropped parent occludes with its painted part, the slot it shrinks
     // in, and hides every row it reveals until it begins to shrink. A row
     // above that part keeps what lies above it, a row below keeps what
@@ -5837,11 +5890,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         return Rect.zero;
       }
       final partTop =
-          anchorParentData.layoutOffset -
+          anchorBase -
           scrollOffset +
           _droppedAnchorDelta(
             nid: anchorNid,
-            structuralTop: anchorParentData.layoutOffset,
+            structuralTop: anchorBase,
             slideDelta: anchorSlideDelta,
             visibleExtent: extent,
           );
@@ -5860,8 +5913,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
 
     // Anchor's current painted Y in sliver PAINT space (relative to the
     // start of this sliver's paint region, i.e. scrollOffset subtracted).
-    final anchorPaintedY =
-        anchorParentData.layoutOffset - scrollOffset + anchorSlideDelta;
+    final anchorPaintedY = anchorBase - scrollOffset + anchorSlideDelta;
     final anchorHeight = anchorChild.size.height;
 
     // Clip direction = "side of the anchor where painted lies."
@@ -6255,23 +6307,21 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // Pass A at structural plus composed, and the transform must fall
     // through to `layoutOffset` there too, or `localToGlobal` reports
     // the edge base while paint draws `baseForEdge - layoutOffset` away.
-    final edgeEntry = typedNodeId == null
-        ? null
-        : _composer.ghosts.entryFor(typedNodeId);
-    final useGhost =
-        edgeEntry != null &&
-        nid >= 0 &&
-        (controller.getFlipSlideDeltaNid(nid) != 0.0 || slideDeltaX != 0.0);
-    final base = useGhost
-        ? _currentViewportSnapshot().baseForEdge(edgeEntry.edge)
-        : parentData.layoutOffset;
+    final base = (typedNodeId == null || nid < 0)
+        ? parentData.layoutOffset
+        : _paintBaseOf(
+            key: typedNodeId,
+            nid: nid,
+            layoutOffset: parentData.layoutOffset,
+          );
     // `_paintRow` paints a dropped parent's row inside the box it stood
-    // in; the transform reports it there too.
-    final rowDelta = (useGhost || _droppedAnchors == null || nid < 0)
+    // in, from whichever base, edge or structural, it paints from; the
+    // transform reports it there too.
+    final rowDelta = (_droppedAnchors == null || nid < 0)
         ? slideDelta
         : _droppedAnchorDelta(
             nid: nid,
-            structuralTop: parentData.layoutOffset,
+            structuralTop: base,
             slideDelta: slideDelta,
             visibleExtent: parentData.visibleExtent,
           );

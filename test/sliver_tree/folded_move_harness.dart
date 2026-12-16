@@ -39,6 +39,7 @@ Widget foldedTree({
   TreeAnimationStyle? style,
   int leadingSpacers = 0,
   int trailingSpacers = 0,
+  int maxStickyDepth = 0,
   ScrollController? scrollController,
   TreeReorderConfig<String>? reorder,
   Widget Function(BuildContext context, Node node)? rowBuilder,
@@ -63,6 +64,7 @@ Widget foldedTree({
         },
         animationStyle: style ?? foldedTreeStyle,
         indentWidth: 0,
+        maxStickyDepth: maxStickyDepth,
         initialNodeExpansion: (key, node) {
           return folded.contains(key) ? false : null;
         },

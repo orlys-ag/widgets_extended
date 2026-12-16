@@ -135,11 +135,24 @@ class SlideAnimationEngine<TKey> {
   /// Whether any extent-debt term runs, whichever host installed it.
   bool get hasActiveExtentDebt => _debtTerms.isNotEmpty;
 
+  /// Whether a term [host] installed runs, including on the tick that
+  /// eases it to 0, before its cleanup drops it.
+  bool hasExtentDebtFor(Object host) {
+    for (var i = 0; i < _debtTerms.length; i++) {
+      if (identical(_debtTerms[i].host, host)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The sum of the current values of the terms [host] installed, a
   /// main-axis length in sliver scroll space; 0.0 when none runs.
   double extentDebtOf(Object host) {
     var debt = 0.0;
-    for (final term in _debtTerms) {
+    // Indexed: every layout of every host calls this.
+    for (var i = 0; i < _debtTerms.length; i++) {
+      final term = _debtTerms[i];
       if (identical(term.host, host)) {
         debt += term.current;
       }

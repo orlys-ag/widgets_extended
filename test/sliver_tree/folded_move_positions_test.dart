@@ -22,8 +22,10 @@ Future<List<FoldedSample>> _sync(
   double rowHeight = 40,
   Map<String, double> rowHeights = const <String, double>{},
   TreeAnimationStyle? style,
+  int leadingSpacers = 0,
   Map<int, Future<void> Function()> actionsAfterEighth =
       const <int, Future<void> Function()>{},
+  void Function()? onSample,
 }) async {
   await tester.pumpWidget(
     foldedTree(
@@ -32,18 +34,21 @@ Future<List<FoldedSample>> _sync(
       rowHeight: rowHeight,
       rowHeights: rowHeights,
       style: style,
+      leadingSpacers: leadingSpacers,
     ),
   );
   return applyAndSample(
     tester,
     keys,
     actionsAfterEighth: actionsAfterEighth,
+    onSample: onSample,
     next: foldedTree(
       roots: to,
       folded: folded,
       rowHeight: rowHeight,
       rowHeights: rowHeights,
       style: style,
+      leadingSpacers: leadingSpacers,
     ),
   );
 }
@@ -349,6 +354,115 @@ void main() {
           reason: "a's painted height at e$k",
         );
       }
+    },
+  );
+
+  testWidgets(
+    "FP16 a folded parent dropped after its destination at the viewport's "
+    "bottom edge shrinks inside its space and hides the rows it reveals",
+    (tester) async {
+      // Twelve 40 px spacers put b, z and a at 480, 520 and 560, so a's
+      // row ends at the 600 px viewport's bottom edge and y's place after
+      // the sync, 600, lies past it.
+      final transformGaps = <String>[];
+      final samples = await _sync(
+        tester,
+        from: _caseBFrom,
+        to: _casesTo,
+        folded: const <String>{"a"},
+        keys: ["a", "b", "z", "x", "y"],
+        leadingSpacers: 12,
+        onSample: () {
+          // localToGlobal reports a where paint draws it.
+          final a = sampleFolded(tester, ["a"], "transform").rows["a"]!;
+          final finder = find.text("a", skipOffstage: false);
+          if (a.top != null && finder.evaluate().isNotEmpty) {
+            final gap = (tester.getTopLeft(finder).dy - a.top!).abs();
+            if (gap > 0.01) {
+              transformGaps.add("${a.top} reported ${gap.toStringAsFixed(1)} off");
+            }
+          }
+        },
+      );
+      expect(transformGaps, isEmpty, reason: "a's transform agrees with paint");
+      expectStandsAt(sampleAt(samples, "apply"), "a", 560);
+      for (final sample in samples) {
+        _expectWithin(
+          sample.rows["a"]!.painted,
+          560,
+          600,
+          "a's painted part at ${sample.label}",
+        );
+      }
+      _expectNeverGrows(samples, "a");
+      for (final label in ["apply", "pump"]) {
+        final sample = sampleAt(samples, label);
+        for (final key in ["x", "y"]) {
+          final row = sample.rows[key]!;
+          expect(row.top, isNotNull, reason: "$key's box at $label");
+          _expectWithin(
+            Rect.fromLTWH(0, row.top!, 1, 40),
+            560,
+            600,
+            "$key's box at $label",
+          );
+          expect(row.painted, isNull, reason: "$key is hidden at $label");
+        }
+      }
+      _expectNoOverlap(samples, "a", ["x", "y"]);
+      final end = sampleAt(samples, "end");
+      expectStandsAt(end, "b", 480);
+      expectStandsAt(end, "z", 520);
+      expectStandsAt(end, "x", 560);
+    },
+  );
+
+  testWidgets(
+    "FP17 a row revealed toward a place below the viewport stays behind the "
+    "folded parent it leaves until it slides out",
+    (tester) async {
+      // x leaves folded b at the top for d's children, 920 px down, so it
+      // slides out to the viewport's bottom edge.
+      final samples = await _sync(
+        tester,
+        from: [
+          const Node("b", [Node("x")]),
+          for (var i = 0; i < 20; i++) Node("c$i"),
+          const Node("d", [Node("w")]),
+        ],
+        to: [
+          const Node("b"),
+          for (var i = 0; i < 20; i++) Node("c$i"),
+          const Node("d", [Node("w"), Node("x")]),
+        ],
+        keys: ["b", "x"],
+      );
+      for (final label in ["apply", "pump"]) {
+        final x = sampleAt(samples, label).rows["x"]!;
+        expect(x.top, closeTo(0, 0.01), reason: "x's box at $label");
+        expect(x.painted, isNull, reason: "x is hidden at $label");
+      }
+      var paintedSamples = 0;
+      for (final sample in samples) {
+        expect(
+          sample.rows["b"]!.painted,
+          const Rect.fromLTRB(0, 0, 800, 40),
+          reason: "b paints whole at ${sample.label}",
+        );
+        expect(
+          _overlap(sample.rows["x"]!.painted, sample.rows["b"]!.painted),
+          lessThanOrEqualTo(0.01),
+          reason: "x paints clear of b at ${sample.label}",
+        );
+        if (sample.rows["x"]!.painted != null) {
+          paintedSamples++;
+        }
+      }
+      expect(
+        paintedSamples,
+        greaterThan(1),
+        reason: "setup sanity: x is painted as it slides out",
+      );
     },
   );
 

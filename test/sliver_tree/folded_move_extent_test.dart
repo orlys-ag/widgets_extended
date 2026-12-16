@@ -287,6 +287,14 @@ TreeController<String, Node> _plainController() {
   return controller;
 }
 
+/// The root s over fifteen 40 px rows followed by [rest]: enough rows
+/// that s pins once the tree is scrolled to its end.
+List<Node> _stickyRoot(List<Node> rest) {
+  return [
+    Node("s", [for (var i = 0; i < 15; i++) Node("p$i"), ...rest]),
+  ];
+}
+
 /// A 40 px row holding its key.
 Widget _plainRow(BuildContext context, String key, int depth) {
   return SizedBox(height: 40, child: Text(key));
@@ -1654,6 +1662,164 @@ void main() {
       expectExtents(120, 0.01, "end");
     },
   );
+
+  testWidgets(
+    "FX40 a tree with no extent-debt term of its own stays paint-only while "
+    "another tree's term runs",
+    (tester) async {
+      final controller = _plainController();
+      addTearDown(controller.dispose);
+      final showSecond = ValueNotifier<bool>(false);
+      addTearDown(showSecond.dispose);
+      Widget scrollView() {
+        return Expanded(
+          child: CustomScrollView(
+            slivers: [
+              SliverTree<String, Node>(
+                controller: controller,
+                nodeBuilder: _plainRow,
+              ),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: showSecond,
+              builder: (context, second, _) {
+                return Column(
+                  children: [scrollView(), if (second) scrollView()],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      controller.moveNode("x", "b", animate: true);
+      await tester.pump();
+      await tester.pump();
+      // The second tree mounts after the move's layout, so it consumed no
+      // baseline and holds no term.
+      showSecond.value = true;
+      await tester.pump();
+      final renders = tester
+          .renderObjectList<RenderSliverTree<String, Node>>(
+            find.byType(SliverTree<String, Node>),
+          )
+          .toList();
+      expect(renders, hasLength(2), reason: "setup sanity: two hosts");
+      expect(
+        controller.hasActiveExtentDebt,
+        isTrue,
+        reason: "setup sanity: the first tree's term runs",
+      );
+      final second = renders.last;
+      final before = second.debugPerformLayoutCount;
+      for (var k = 1; k <= 7; k++) {
+        await tester.pump(const Duration(milliseconds: 250) ~/ 8);
+      }
+      expect(
+        controller.hasActiveExtentDebt,
+        isTrue,
+        reason: "setup sanity: the first tree's term still runs at e7",
+      );
+      expect(
+        second.debugPerformLayoutCount - before,
+        0,
+        reason: "the second tree's layouts from e1 to e7",
+      );
+    },
+  );
+
+  for (final fixture in <({
+    String name,
+    List<Node> from,
+    List<Node> to,
+    Set<String> folded,
+    double held,
+    double change,
+  })>[
+    (
+      name: "a hide into a folded parent",
+      from: _stickyRoot(const [
+        Node("a", [Node("x"), Node("y")]),
+        Node("b", [Node("z")]),
+      ]),
+      to: _stickyRoot(const [
+        Node("a", [Node("y")]),
+        Node("b", [Node("z"), Node("x")]),
+      ]),
+      folded: const {"b"},
+      held: 800,
+      change: -40,
+    ),
+    (
+      name: "a reveal from a folded parent",
+      from: _stickyRoot(const [
+        Node("a", [Node("y")]),
+        Node("b", [Node("z"), Node("x")]),
+      ]),
+      to: _stickyRoot(const [
+        Node("a", [Node("x"), Node("y")]),
+        Node("b", [Node("z")]),
+      ]),
+      folded: const {"b"},
+      held: 760,
+      change: 40,
+    ),
+    (
+      name: "a folded parent dropped after its destination",
+      from: _stickyRoot(const [
+        Node("b", [Node("z")]),
+        Node("a", [Node("x"), Node("y")]),
+      ]),
+      to: _stickyRoot(const [
+        Node("b", [Node("z"), Node("x"), Node("y")]),
+      ]),
+      folded: const {"a"},
+      held: 760,
+      change: 40,
+    ),
+  ]) {
+    testWidgets(
+      "FX41 under a pinned sticky root, ${fixture.name} eases the extent "
+      "and paints nothing past it",
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        Widget tree(List<Node> roots) {
+          return foldedTree(
+            roots: roots,
+            folded: fixture.folded,
+            maxStickyDepth: 1,
+            scrollController: scrollController,
+          );
+        }
+
+        await tester.pumpWidget(tree(fixture.from));
+        // Scrolled to the end, so the root s is pinned over its children.
+        scrollController.jumpTo(scrollController.position.maxScrollExtent);
+        await tester.pump();
+        final samples = await applyAndSample(
+          tester,
+          ["s"],
+          next: tree(fixture.to),
+        );
+        for (final sample in samples) {
+          expect(
+            sample.rows["s"]!.painted?.top,
+            closeTo(0, 0.01),
+            reason: "s is pinned at ${sample.label}",
+          );
+        }
+        _expectEased(samples, held: fixture.held, change: fixture.change);
+        expectContained(samples);
+      },
+    );
+  }
 
   testWidgets(
     "FX35 an animated-ancestor scroll issued with a revealing move lands on "
