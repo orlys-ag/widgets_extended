@@ -1412,6 +1412,17 @@ the app's values while dragged. The preview is now wrapped in the
 `InheritedTheme`s found between the tree and that overlay when the drag
 starts. `Material` is still not carried: a row built from Material widgets
 needs a `dragProxyBuilder` that puts it back.
+- Fix: a row that slid out of the viewport during a move, which the tree
+paints from the viewport's edge, was painted without the rules every other
+row follows. A row revealed from a collapsed parent toward a place past the
+viewport's edge was drawn whole over that parent in the frame that applied
+the move, and a dropped collapsed parent at the viewport's edge slid out of
+the space it stood in at full height, drawn over by the rows it had hidden.
+Such a row now stays hidden behind the parent it leaves until it slides out
+from behind it, a dropped parent shrinks inside its space wherever it
+stands, and a row whose extent animates is drawn at that extent.
+- A tree that shares its `TreeController` with another no longer lays out on
+every frame while only the other tree's extent eases after a move.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

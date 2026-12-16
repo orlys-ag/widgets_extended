@@ -275,10 +275,11 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
   ///
   /// Routes to [RenderObject.markNeedsLayout] for extent animations
   /// (enter/exit/bulk/op-group), because those change structural layout,
-  /// and while an extent-debt term runs
-  /// ([TreeControllerInternals.hasActiveExtentDebt]), the one value a
-  /// slide carries that changes layout: the sliver reports its rows' total
-  /// plus its terms, and a sliver sets its geometry only in layout.
+  /// and while an extent-debt term of this element's render object runs
+  /// ([TreeControllerInternals.hasExtentDebtFor]), the one value a slide
+  /// carries that changes layout: the sliver reports its rows' total plus
+  /// its own terms, and a sliver sets its geometry only in layout. Another
+  /// host's terms leave this one's geometry unchanged.
   ///
   /// Routes to [RenderObject.markNeedsPaint] for slide-only ticks that
   /// carry no term: a slide's delta moves a row only in paint, so marking
@@ -315,7 +316,7 @@ class SliverTreeElement<TKey, TData> extends RenderObjectElement
     final active = c.hasActiveAnimations;
     final hasSlides = c.hasActiveSlides;
     final hasFlipSlides = c.hasActiveFlipSlides;
-    final hasExtentDebt = c.hasActiveExtentDebt;
+    final hasExtentDebt = c.hasExtentDebtFor(renderObject);
     if (active ||
         _priorTickHadAnimations ||
         hasExtentDebt ||

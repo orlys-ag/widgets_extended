@@ -33,6 +33,12 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
     return _slide.extentDebtOf(host);
   }
 
+  /// Whether an extent-debt term [host] installed runs, including on the
+  /// tick that eases it to 0.
+  bool hasExtentDebtFor(Object host) {
+    return _slide.hasExtentDebtFor(host);
+  }
+
   /// Whether an extent-debt term of any host runs.
   bool get hasActiveExtentDebt {
     return _slide.hasActiveExtentDebt;
