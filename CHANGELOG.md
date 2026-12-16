@@ -1367,6 +1367,17 @@ jumped to, and the day list could leave blank rows at its bottom.
 - Fix: in debug builds the check that reports a row painted on screen with
 no render box ran only while a slide animation ran; it now runs on every
 frame, sparing only rows whose extents animate.
+- Fix: a move that revealed a row the tree had not measured, such as a sync
+or an animated `TreeController.moveNode` taking a row out of a collapsed
+parent, slid the rows below it from places off by the difference between the
+row's height and the height the tree assumes for a row it has not measured
+(`TreeController.defaultExtent`, 48 px): in the frame that applied the move,
+those rows jumped by that difference. A row taller than a collapsed parent a
+sync added above it and moved it into jumped the same way, and a row a sync
+added after the move stood at its new place while the rows above it slid. The
+layout that applies such a move now re-bases each slide on the heights it
+measures, so every row starts where it stood, and a row added after the move
+starts below the row it follows and slides with it.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

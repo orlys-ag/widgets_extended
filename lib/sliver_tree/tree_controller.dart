@@ -22,6 +22,7 @@ export '_animation_coordinator.dart' show AnimationReader;
 
 part '_tree_controller_animation.dart';
 part '_tree_controller_helpers.dart';
+part '_tree_controller_internals.dart';
 
 /// Callback registered by every [RenderSliverTree] attached to a
 /// [TreeController].
@@ -1774,15 +1775,32 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     Curve? curve,
     double maxSlideDistance = double.infinity,
   }) {
-    // Null timing resolves to the style's reorderSlide spec.
+    final resolved = _resolveReorderSlide(duration: duration, curve: curve);
     _slide.animateFromOffsets(
       priorOffsets,
       currentOffsets,
-      duration: duration ?? _animationStyle.reorderSlide.duration,
-      curve: curve ?? _animationStyle.reorderSlide.curve,
+      duration: resolved.duration,
+      curve: resolved.curve,
       maxSlideDistance: maxSlideDistance,
-      structuralAnimationsDisabled:
-          _animationStyle.reorderSlide.duration == Duration.zero,
+      structuralAnimationsDisabled: resolved.disabled,
+    );
+  }
+
+  /// The reorderSlide family's spec and kill switch, resolved once for
+  /// every install the slide engine takes from the render layer:
+  /// [animateSlideFromOffsets] and [TreeControllerInternals]'
+  /// `rebaseSlidesNid`. A null [duration] or [curve] resolves to the
+  /// family's; `disabled` is the family's zero rule, which dominates an
+  /// explicit [duration].
+  ({Duration duration, Curve curve, bool disabled}) _resolveReorderSlide({
+    Duration? duration,
+    Curve? curve,
+  }) {
+    final spec = _animationStyle.reorderSlide;
+    return (
+      duration: duration ?? spec.duration,
+      curve: curve ?? spec.curve,
+      disabled: spec.duration == Duration.zero,
     );
   }
 

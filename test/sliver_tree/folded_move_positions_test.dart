@@ -79,6 +79,15 @@ void _expectNeverGrows(List<FoldedSample> samples, String key) {
   }
 }
 
+/// The bottom of [key]'s 40 px box in [sample]. A row whose extent
+/// animates is painted with its box shifted up by its full height less
+/// its extent, so the box's bottom is its slot's top plus its extent.
+double _boxBottom(FoldedSample sample, String key) {
+  final top = sample.rows[key]!.top;
+  expect(top, isNotNull, reason: "$key is painted at ${sample.label}");
+  return top! + 40;
+}
+
 /// Asserts that the painted parts of [moving] never overlap [dropped]'s.
 void _expectNoOverlap(
   List<FoldedSample> samples,
@@ -216,7 +225,6 @@ void main() {
       expectStandsAt(end, "y", 80);
       expectStandsAt(end, "b", 120);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -224,7 +232,6 @@ void main() {
     (tester) async {
       await _expectRevealPastI(tester, 40);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -232,7 +239,6 @@ void main() {
     (tester) async {
       await _expectRevealPastI(tester, 56);
     },
-    skip: true,
   );
 
   testWidgets(
@@ -399,6 +405,119 @@ void main() {
       expectStandsAt(end, "y", 120);
     },
     skip: true,
+  );
+
+  testWidgets(
+    "FP11 a tall row hidden under a folded parent the sync adds above it "
+    "stands where it stood",
+    (tester) async {
+      final samples = await _sync(
+        tester,
+        from: const [Node("a"), Node("x")],
+        to: const [
+          Node("n", [Node("x")]),
+          Node("a"),
+        ],
+        folded: const <String>{"n"},
+        rowHeights: const {"x": 72},
+        keys: ["n", "a", "x"],
+      );
+      for (final label in ["apply", "pump"]) {
+        expect(
+          sampleAt(samples, label).rows["x"]!.top,
+          closeTo(40, 0.01),
+          reason: "x's top at $label",
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    "FP13 a row inserted after the stage starts below the row it follows",
+    (tester) async {
+      final samples = await _sync(
+        tester,
+        from: const [
+          Node("p", [Node("x")]),
+        ],
+        to: const [Node("p"), Node("x"), Node("n")],
+        folded: const <String>{"p"},
+        keys: ["p", "x", "n"],
+      );
+      for (final label in ["apply", "pump"]) {
+        final sample = sampleAt(samples, label);
+        expect(
+          sample.rows["x"]!.painted,
+          isNull,
+          reason: "x is hidden at $label",
+        );
+        expect(
+          _boxBottom(sample, "n"),
+          closeTo(40, 0.01),
+          reason: "n's slot top at $label, where it has no extent yet",
+        );
+      }
+      for (var k = 1; k <= 8; k++) {
+        expect(
+          _boxBottom(sampleAt(samples, "e$k"), "n"),
+          closeTo(40 + 80 * eased(k), 0.5),
+          reason: "n's slot top 40 + 40c plus its extent 40c at e$k",
+        );
+      }
+      final end = sampleAt(samples, "end");
+      expectStandsAt(end, "p", 0);
+      expectStandsAt(end, "x", 40);
+      expectStandsAt(end, "n", 80);
+    },
+  );
+
+  testWidgets(
+    "FP14 a row inserted after the stage below a row that does not move "
+    "installs no slide",
+    (tester) async {
+      TreeController<String, Node>? controller;
+      await tester.pumpWidget(
+        foldedTree(
+          roots: const [
+            Node("a", [Node("x"), Node("y")]),
+            Node("b", [Node("z")]),
+          ],
+          folded: const <String>{"b"},
+          leadingSpacers: 20,
+          onControllerCreated: (created) {
+            controller = created;
+          },
+        ),
+      );
+      controller!.moveNode("x", "b", animate: true);
+      controller!.insertRoot(
+        const TreeNode(key: "n", data: Node("n")),
+        index: 1,
+      );
+      expect(
+        controller!.isVisible("x"),
+        isFalse,
+        reason: "setup sanity: the move hid x",
+      );
+      await tester.pump();
+      final render = foldedRender(tester);
+      expect(
+        render.getChildForNode("n"),
+        isNotNull,
+        reason: "setup sanity: n is built below p0",
+      );
+      expect(
+        controller!.hasActiveFlipSlides,
+        isFalse,
+        reason: "no slide at apply",
+      );
+      await tester.pump();
+      expect(
+        controller!.hasActiveFlipSlides,
+        isFalse,
+        reason: "no slide at pump",
+      );
+    },
   );
 
   testWidgets("FP7 a removed folded row keeps its shrink numbers", (

@@ -415,6 +415,94 @@ class SlideAnimationEngine<TKey> {
     if (!ticker.isActive) ticker.start();
   }
 
+  /// Sets the start delta of each nid in [startDeltaByNid] to the given Y
+  /// delta, for a layout that learns, after the install, where the rows
+  /// it slid really stand. X deltas are left as they are.
+  ///
+  /// - An entry whose delta is within 0.01 of the given one is left
+  ///   alone, clock included.
+  /// - Otherwise an entry's `startDelta` and `currentDelta` become the
+  ///   given delta. An entry whose clock did not start on this frame
+  ///   (`progress != 0` or `slideStartElapsed != _lastTickElapsed`) keeps
+  ///   its duration and curve but restarts its clock and bumps its
+  ///   [SlideAnimation.installStamp], as composition does; one installed
+  ///   this frame keeps its clock.
+  /// - An entry left with a Y delta of 0.01 or less and no X delta is
+  ///   cleared, as composition clears a zero.
+  /// - A nid with no entry gets one, on [duration] and [curve], only when
+  ///   its delta exceeds 0.01 in magnitude and neither
+  ///   [structuralAnimationsDisabled] is set nor [duration] is zero, the
+  ///   install rules of [animateFromOffsets].
+  ///
+  /// Entries not named in [startDeltaByNid] keep their clocks.
+  void rebaseStartDeltas(
+    Map<int, double> startDeltaByNid, {
+    required Duration duration,
+    required Curve curve,
+    required bool structuralAnimationsDisabled,
+  }) {
+    if (startDeltaByNid.isEmpty) {
+      return;
+    }
+    if (_ticker == null || !_ticker!.isActive) {
+      _lastTickElapsed = Duration.zero;
+    }
+    final mayInstall =
+        !structuralAnimationsDisabled && duration != Duration.zero;
+    var installed = false;
+    for (final MapEntry(key: nid, value: delta) in startDeltaByNid.entries) {
+      if (nid < 0 || nid >= _slideByNid.length) {
+        continue;
+      }
+      final existing = _slideByNid[nid];
+      if (existing == null) {
+        if (!mayInstall || delta.abs() <= _kRebaseEpsilon) {
+          continue;
+        }
+        final slide = SlideAnimation<TKey>(
+          startDelta: delta,
+          startDeltaX: 0.0,
+          curve: curve,
+        );
+        slide.slideStartElapsed = _lastTickElapsed;
+        slide.slideDuration = duration;
+        _slideByNid[nid] = slide;
+        _activeSlideNids.add(nid);
+        installed = true;
+        continue;
+      }
+      if ((existing.currentDelta - delta).abs() <= _kRebaseEpsilon) {
+        continue;
+      }
+      if (delta.abs() <= _kRebaseEpsilon && existing.startDeltaX == 0.0) {
+        _slideByNid[nid] = null;
+        _activeSlideNids.remove(nid);
+        continue;
+      }
+      existing.startDelta = delta;
+      existing.currentDelta = delta;
+      if (existing.progress != 0.0 ||
+          existing.slideStartElapsed != _lastTickElapsed) {
+        existing.slideStartElapsed = _lastTickElapsed;
+        existing.progress = 0.0;
+        existing.installStamp++;
+      }
+      installed = true;
+    }
+    if (!hasActive) {
+      _ticker?.stop();
+      return;
+    }
+    if (!installed) {
+      return;
+    }
+    final ticker = _ticker ??= _vsync.createTicker(_onSlideTick);
+    if (!ticker.isActive) ticker.start();
+  }
+
+  /// The largest Y delta [rebaseStartDeltas] treats as no delta at all.
+  static const double _kRebaseEpsilon = 0.01;
+
   /// Tick handler. Per-slide progress: each entry's progress is derived
   /// from `(elapsed - entry.slideStartElapsed) / entry.slideDuration`, so
   /// slides installed in different batches with different durations

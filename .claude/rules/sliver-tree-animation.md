@@ -7,6 +7,7 @@ paths:
   - "lib/sliver_tree/_slide_animation_engine.dart"
   - "lib/sliver_tree/_reorder_preview_engine.dart"
   - "lib/sliver_tree/tree_controller.dart"
+  - "lib/sliver_tree/_tree_controller_internals.dart"
   - "lib/sliver_tree/render_sliver_tree.dart"
   - "lib/sliver_tree/sliver_tree_element.dart"
   - "lib/sliver_tree/_ghost_registry.dart"
