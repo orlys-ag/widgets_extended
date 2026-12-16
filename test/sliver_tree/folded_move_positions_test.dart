@@ -21,6 +21,7 @@ Future<List<FoldedSample>> _sync(
   Set<String> folded = const <String>{"b"},
   double rowHeight = 40,
   Map<String, double> rowHeights = const <String, double>{},
+  TreeAnimationStyle? style,
   Map<int, Future<void> Function()> actionsAfterEighth =
       const <int, Future<void> Function()>{},
 }) async {
@@ -30,6 +31,7 @@ Future<List<FoldedSample>> _sync(
       folded: folded,
       rowHeight: rowHeight,
       rowHeights: rowHeights,
+      style: style,
     ),
   );
   return applyAndSample(
@@ -41,6 +43,7 @@ Future<List<FoldedSample>> _sync(
       folded: folded,
       rowHeight: rowHeight,
       rowHeights: rowHeights,
+      style: style,
     ),
   );
 }
@@ -402,8 +405,124 @@ void main() {
       expectStandsAt(end, "x", 80);
       expectStandsAt(end, "y", 120);
     },
-    skip: true,
   );
+
+  testWidgets(
+    "FP9 a sync re-adding the dropped parent mid-slide keeps its painted top",
+    (tester) async {
+      final samples = await _sync(
+        tester,
+        from: _caseBFrom,
+        to: _casesTo,
+        folded: const <String>{"a"},
+        keys: ["a", "b", "z", "x", "y"],
+        actionsAfterEighth: {
+          3: () async {
+            await tester.pumpWidget(
+              foldedTree(
+                roots: const [..._casesTo, Node("a")],
+                folded: const <String>{"a"},
+              ),
+            );
+          },
+        },
+      );
+      final e3 = sampleAt(samples, "e3");
+      final a3 = sampleAt(samples, "a3");
+      expect(
+        e3.rows["a"]!.painted?.height ?? 0.0,
+        lessThan(39.99),
+        reason: "setup sanity: a is shrinking at e3",
+      );
+      expect(
+        e3.rows["y"]!.painted?.height ?? 0.0,
+        greaterThan(0.01),
+        reason: "setup sanity: y has begun to slide out from behind a at e3",
+      );
+      expectStandsAt(
+        sampleAt(samples, "end"),
+        "a",
+        160,
+      );
+      expect(
+        a3.rows["a"]!.top,
+        isA<double>().having((value) {
+          return value;
+        }, "top", closeTo(e3.rows["a"]!.top!, 0.01)),
+        reason: "a's top at a3",
+      );
+      for (final key in ["x", "y"]) {
+        expect(
+          a3.rows[key]!.painted?.height ?? 0.0,
+          greaterThanOrEqualTo((e3.rows[key]!.painted?.height ?? 0.0) - 0.01),
+          reason: "$key's painted height at a3",
+        );
+      }
+    },
+  );
+
+  // The dropped parent hides the rows it reveals only behind the part it
+  // still paints, which shrinks on the enterExit family while the rows
+  // slide on the sync's: under a faster enterExit the rows show as the
+  // parent shrinks away, and under a zero one the parent is gone in the
+  // applying frame, so the rows paint from that frame. Under either, the
+  // parent stays inside its space and nothing paints past the extent.
+  for (final (:name, :enterExit) in const [
+    (name: "a faster", enterExit: Duration(milliseconds: 100)),
+    (name: "a zero", enterExit: Duration.zero),
+  ]) {
+    testWidgets(
+      "FP15 case B under $name enterExit: a stays inside its space and "
+      "nothing paints past the extent",
+      (tester) async {
+        const spec = TreeAnimationSpec(
+          duration: Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+        );
+        final samples = await _sync(
+          tester,
+          from: _caseBFrom,
+          to: _casesTo,
+          folded: const <String>{"a"},
+          keys: ["a", "b", "z", "x", "y"],
+          style: TreeAnimationStyle(
+            expandCollapse: spec,
+            reorderSlide: spec,
+            enterExit: TreeAnimationSpec(
+              duration: enterExit,
+              curve: Curves.easeInOut,
+            ),
+          ),
+        );
+        final e4 = sampleAt(samples, "e4");
+        expect(
+          e4.rows["a"]!.painted,
+          isNull,
+          reason: "setup sanity: a's exit has ended by e4",
+        );
+        expect(
+          e4.rows["y"]!.top,
+          lessThan(119.99),
+          reason: "setup sanity: y still slides at e4",
+        );
+        for (final sample in samples) {
+          _expectWithin(
+            sample.rows["a"]!.painted,
+            80,
+            120,
+            "a's painted part at ${sample.label}",
+          );
+        }
+        _expectNoOverlap(samples, "a", ["x", "y"]);
+        final end = sampleAt(samples, "end");
+        expectStandsAt(end, "b", 0);
+        expectStandsAt(end, "z", 40);
+        expectStandsAt(end, "x", 80);
+        expectStandsAt(end, "y", 120);
+        expectContained(samples);
+      },
+    );
+  }
 
   testWidgets(
     "FP11 a tall row hidden under a folded parent the sync adds above it "

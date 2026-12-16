@@ -183,6 +183,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // otherwise feed garbage entries to the new controller's layout.
     _phantomExitGhosts = null;
     _phantomClipAnchors = null;
+    _droppedAnchors = null;
     _clipAnchorsMigratedThisLayout = null;
     _composer.rebindController(value);
     _sticky.controller = value;
@@ -814,6 +815,24 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// every layout.
   Set<TKey>? _clipAnchorsMigratedThisLayout;
 
+  /// The entry anchors that a consume found pending deletion: a folded
+  /// parent the batch dropped while the rows it hid became visible. Each
+  /// holds the anchor's painted top at staging (sliver scroll space) and
+  /// its extent at the consume, the box it stood in.
+  ///
+  /// While a record exists, [_droppedAnchorDelta] keeps the anchor's slot
+  /// from leaving that box, and [_resolvePhantomAnchorBounds] hides the
+  /// revealed rows behind the anchor's painted part. Written once per
+  /// anchor at the consume, released by [_pruneDroppedAnchors], and
+  /// cleared with [_phantomClipAnchors].
+  ///
+  /// The part shrinks on the enterExit family and the rows slide on the
+  /// batch's spec, so the rows hide only behind what the parent still
+  /// paints: under a faster enterExit they show as it shrinks away, and a
+  /// zero enterExit frees the parent at once, leaving no record, so they
+  /// paint from the applying frame.
+  Map<TKey, ({double top, double extent})>? _droppedAnchors;
+
   /// Consolidated exit-ghost state: one [_ExitGhost] record per hidden
   /// ghost row, so the anchor, direction flag, edge and clip flag can
   /// never fall out of lockstep, and the `edge != null` XOR `clipped`
@@ -1119,15 +1138,21 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // Exit ghosts carry their clip inside their consolidated [_ExitGhost]
     // record, whose lifecycle Step 0a owns under the dual settle
     // criterion ([_exitGhostIsLive]), so the own-slide criterion below
-    // never sees a ghost still being absorbed. The one exception is a
-    // ghost Step 0a re-promoted in this layout: its clip moved here, and
-    // an ADJACENT ghost has no slide of its own until this consume
-    // composes one, so this layout's migrated keys are kept.
+    // never sees a ghost still being absorbed. A ghost Step 0a
+    // re-promoted in this layout is kept: its clip moved here, and an
+    // ADJACENT ghost has no slide of its own until this consume composes
+    // one. So is a row whose anchor holds a [_droppedAnchors] record: it
+    // hides behind the dropped parent's painted part, which shrinks
+    // whether or not the row itself slides.
     final migrated = _clipAnchorsMigratedThisLayout;
-    _phantomClipAnchors?.removeWhere((key, _) {
+    final dropped = _droppedAnchors;
+    _phantomClipAnchors?.removeWhere((key, anchor) {
       final nid = _controller.nidOf(key);
       if (nid < 0) return true; // key gone entirely
       if (migrated != null && migrated.contains(key)) {
+        return false;
+      }
+      if (dropped != null && dropped.containsKey(anchor)) {
         return false;
       }
       return _controller.getSlideDeltaNid(nid) == 0.0 &&
@@ -1198,9 +1223,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         if (!current.containsKey(key)) continue;
         final anchorPos = baseline[anchorKey];
         if (anchorPos == null) continue;
+        final anchorExtent = _currentExtentOfKey(anchorKey);
         final anchorOnScreen = captureViewport.intersects(
           y: anchorPos.y,
-          extent: _currentExtentOfKey(anchorKey),
+          extent: anchorExtent,
         );
         // Add the ghost row's own in-flight slideDelta to the injected
         // baseline so engine composition gives the right painted-at-t=0
@@ -1225,6 +1251,14 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             x: anchorPos.x + ghostSlideX,
           );
           (_phantomClipAnchors ??= <TKey, TKey>{})[key] = anchorKey;
+          // A dropped parent keeps to the box it stood in, the one its
+          // revealed rows hide behind (_droppedAnchorDelta).
+          if (controller.isPendingDeletion(anchorKey)) {
+            (_droppedAnchors ??= <TKey, ({double top, double extent})>{})
+                .putIfAbsent(anchorKey, () {
+                  return (top: anchorPos.y, extent: anchorExtent);
+                });
+          }
           if (ghostNid >= 0) {
             joined.add((
               nid: ghostNid,
@@ -2289,7 +2323,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   RenderBox? getChildForNode(TKey id) => _children[id];
 
   /// A per-node snapshot of the painted position (in scroll-space) for every
-  /// visible node. Painted y = structural y + that node's own slide delta.
+  /// visible node. Painted y = structural y + that node's own slide delta,
+  /// except for a folded parent a move dropped while revealing the rows it
+  /// hid: its painted y is clamped to the space it stood in, as paint
+  /// draws it shrinking there.
   ///
   /// Used as the "before" baseline for FLIP slide animation. Calling this
   /// again post-mutation produces the "after" baseline; the per-node
@@ -2420,10 +2457,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   }
 
   /// A visible row's painted top in sliver scroll space: an edge ghost's
-  /// live edge base, or [structuralTop], plus the row's composed slide
-  /// delta. The one per-row rule of the painted-truth snapshot, of the
-  /// starts [_finishConsumedBaseline] gives the rows a baseline lacks, and
-  /// of the painted parts [_lowestPaintedBottom] bounds the extent by.
+  /// live edge base plus the row's composed slide delta, or [structuralTop]
+  /// plus that delta as [_droppedAnchorDelta] keeps it, measured against
+  /// the row's current extent. The one per-row rule of the painted-truth
+  /// snapshot, of the starts [_finishConsumedBaseline] gives the rows a
+  /// baseline lacks, and of the painted parts [_lowestPaintedBottom]
+  /// bounds the extent by.
   ///
   /// [ghostViewport] is null when no edge ghost exists, which spares the
   /// registry lookup. [flipDelta], when given, stands in for the row's
@@ -2445,7 +2484,132 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         return ghostViewport.baseForEdge(entry.edge) + delta;
       }
     }
-    return structuralTop + delta;
+    if (_droppedAnchors == null) {
+      return structuralTop + delta;
+    }
+    return structuralTop +
+        _droppedAnchorDelta(
+          nid: nid,
+          structuralTop: structuralTop,
+          slideDelta: delta,
+          visibleExtent: controller.getCurrentExtentNid(nid),
+        );
+  }
+
+  /// [slideDelta], the composed delta a row with structural top
+  /// [structuralTop] and current extent [visibleExtent] paints with, kept
+  /// so the row's slot never reaches below the box it stood in when the
+  /// row is a dropped parent: one [_droppedAnchors] records and still
+  /// exiting. The slot's top is free to rise, so the parent shrinks inside
+  /// that box rather than sliding out of it. Unchanged for any other row,
+  /// and for a row sticky this frame, which paints from the sticky pass.
+  ///
+  /// Read by [_paintRow], [applyPaintTransform]'s row branch, the entry
+  /// clip in [_resolvePhantomAnchorBounds] and [_paintedTopOf], so the
+  /// row, its transform, the rows it hides, the next baseline and the
+  /// extent bound all see one painted top.
+  double _droppedAnchorDelta({
+    required int nid,
+    required double structuralTop,
+    required double slideDelta,
+    required double visibleExtent,
+  }) {
+    final records = _droppedAnchors;
+    if (records == null || !controller.isExitingNid(nid)) {
+      return slideDelta;
+    }
+    final key = controller.keyOfNid(nid);
+    if (key == null) {
+      return slideDelta;
+    }
+    final record = records[key];
+    if (record == null || _sticky.isSticky(nid)) {
+      return slideDelta;
+    }
+    return _deltaInsideDroppedBox(
+      record,
+      structuralTop: structuralTop,
+      slideDelta: slideDelta,
+      visibleExtent: visibleExtent,
+    );
+  }
+
+  /// The largest delta not above [slideDelta] that keeps a slot of
+  /// [visibleExtent] at [structuralTop] from reaching below [record]'s box.
+  static double _deltaInsideDroppedBox(
+    ({double top, double extent}) record, {
+    required double structuralTop,
+    required double slideDelta,
+    required double visibleExtent,
+  }) {
+    return math.min(
+      slideDelta,
+      record.top + record.extent - visibleExtent - structuralTop,
+    );
+  }
+
+  /// Releases the [_droppedAnchors] records whose parent is no longer
+  /// dropped. A freed parent's record goes. A parent re-added before its
+  /// exit ended first takes, as its FLIP start delta, the delta it was
+  /// painted with against the last layout's parentData, so it keeps the
+  /// top it was painted at; its record then goes with every
+  /// [_phantomClipAnchors] entry that names it, since a parent no longer
+  /// dropped hides nothing, and its revealed rows paint whole from this
+  /// layout on.
+  ///
+  /// Runs after Step 0a, before anything reads a record in this layout.
+  void _pruneDroppedAnchors() {
+    final records = _droppedAnchors;
+    if (records == null) {
+      return;
+    }
+    Map<int, double>? startDeltas;
+    Set<TKey>? restored;
+    records.removeWhere((key, record) {
+      final nid = controller.nidOf(key);
+      if (nid < 0) {
+        return true;
+      }
+      if (controller.isPendingDeletion(key)) {
+        return false;
+      }
+      final child = _children[key];
+      if (child != null) {
+        final parentData = child.parentData! as SliverTreeParentData;
+        final delta = controller.getSlideDeltaNid(nid);
+        final painted = _deltaInsideDroppedBox(
+          record,
+          structuralTop: parentData.layoutOffset,
+          slideDelta: delta,
+          visibleExtent: parentData.visibleExtent,
+        );
+        if (painted != delta) {
+          (startDeltas ??= <int, double>{})[nid] =
+              painted - controller.getHeldPreviewDeltaNid(nid);
+        }
+      }
+      (restored ??= <TKey>{}).add(key);
+      return true;
+    });
+    if (records.isEmpty) {
+      _droppedAnchors = null;
+    }
+    final released = restored;
+    if (released != null) {
+      final clips = _phantomClipAnchors;
+      if (clips != null) {
+        clips.removeWhere((_, anchor) {
+          return released.contains(anchor);
+        });
+        if (clips.isEmpty) {
+          _phantomClipAnchors = null;
+        }
+      }
+    }
+    final deltas = startDeltas;
+    if (deltas != null) {
+      controller.rebaseSlidesNid(deltas);
+    }
   }
 
   /// Scroll-space base position (y BEFORE adding the ghost's own slide
@@ -3116,6 +3280,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // alongside it.
     _phantomExitGhosts = null;
     _phantomClipAnchors = null;
+    _droppedAnchors = null;
     _clipAnchorsMigratedThisLayout = null;
     _consumeStructuralScratch = Float64List(0);
     // Out-of-layout scratch can hold extents against the now-stale
@@ -3482,6 +3647,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       _composer.reset();
       _phantomExitGhosts = null;
       _phantomClipAnchors = null;
+      _droppedAnchors = null;
       _clipAnchorsMigratedThisLayout = null;
       // The rows that repopulate the tree joined no batch of a term.
       controller.clearExtentDebt(this);
@@ -3503,6 +3669,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // so dead entries don't accumulate during active slide cycles. Paint
     // passes below can iterate these maps read-only because of this prune.
     _pruneSettledPhantomExitGhosts();
+    _pruneDroppedAnchors();
 
     // Step 0b: Same for the composer ghost registry. `pruneSettled`
     // handles both freed-key (nid < 0) and settled (both deltas == 0)
@@ -5226,11 +5393,19 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final parentData = child.parentData! as SliverTreeParentData;
     final nodeOffset = parentData.layoutOffset;
     final nodeExtent = parentData.visibleExtent;
+    final delta = _droppedAnchors == null
+        ? slideDelta
+        : _droppedAnchorDelta(
+            nid: nid,
+            structuralTop: nodeOffset,
+            slideDelta: slideDelta,
+            visibleExtent: nodeExtent,
+          );
 
     // A node whose painted position lies past the paint region can't be
     // visible; skip. The caller can't `break` on this, a later node might
     // have a negative slideDelta that puts it back in view.
-    if (nodeOffset + slideDelta >= scrollOffset + remainingPaintExtent) {
+    if (nodeOffset + delta >= scrollOffset + remainingPaintExtent) {
       return;
     }
     // Symmetric top-edge cull (L25.2): Pass A's start index is widened by
@@ -5238,7 +5413,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // reaches rows that sit entirely above the viewport with a zero
     // delta. Same sliver-scroll-space comparison as the guard above, and
     // the rule the ghost passes already apply.
-    if (nodeOffset + slideDelta + nodeExtent <= scrollOffset) {
+    if (nodeOffset + delta + nodeExtent <= scrollOffset) {
       return;
     }
 
@@ -5246,7 +5421,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         offset +
         Offset(
           parentData.indent + slideDeltaX,
-          nodeOffset - scrollOffset + slideDelta,
+          nodeOffset - scrollOffset + delta,
         );
 
     // Phantom-clip: if this row was installed with a phantom anchor (i.e.
@@ -5257,7 +5432,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // progresses, the row emerges past the anchor's edge.
     final phantomAnchor = _resolvePhantomAnchorBounds(
       nid: nid,
-      paintedY: nodeOffset - scrollOffset + slideDelta,
+      paintedY: nodeOffset - scrollOffset + delta,
       offset: offset,
       remainingPaintExtent: remainingPaintExtent,
       // In-flow entry phantom (collapsed-to-visible row emerging past its
@@ -5596,11 +5771,48 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final anchorParentData = anchorChild.parentData;
     if (anchorParentData is! SliverTreeParentData) return null;
 
-    final scrollOffset = constraints.scrollOffset;
+    // A freed anchor is painted by no pass, so it hides nothing. Its box
+    // stays mounted through the layout that frees it, until
+    // `_evictUnretainedChildren` drops it, so without this answer a
+    // layout-time read, the extent bound `_lowestPaintedBottom`, would cut
+    // a row by a clip paint never applies.
     final anchorNid = _controller.nidOf(anchorKey);
-    final anchorSlideDelta = anchorNid >= 0
-        ? _controller.getSlideDeltaNid(anchorNid)
-        : 0.0;
+    if (anchorNid < 0) return null;
+    final scrollOffset = constraints.scrollOffset;
+    final anchorSlideDelta = _controller.getSlideDeltaNid(anchorNid);
+    // A dropped parent occludes with its painted part, the slot it shrinks
+    // in, and hides every row it reveals until it begins to shrink. A row
+    // above that part keeps what lies above it, a row below keeps what
+    // lies below; a row level with its top belongs below once the row has
+    // left the parent's staged top, as one sliding out from behind it has.
+    final dropped = _droppedAnchors?[anchorKey];
+    if (dropped != null && !_sticky.isSticky(anchorNid)) {
+      final extent = anchorParentData.visibleExtent;
+      if (extent >= dropped.extent - 0.01) {
+        return Rect.zero;
+      }
+      final partTop =
+          anchorParentData.layoutOffset -
+          scrollOffset +
+          _droppedAnchorDelta(
+            nid: anchorNid,
+            structuralTop: anchorParentData.layoutOffset,
+            slideDelta: anchorSlideDelta,
+            visibleExtent: extent,
+          );
+      final partBottom = partTop + extent;
+      final keepsBelow =
+          paintedY > partTop + 0.01 ||
+          (paintedY >= partTop - 0.01 &&
+              paintedY > dropped.top - scrollOffset + 0.01);
+      if (keepsBelow) {
+        if (remainingPaintExtent <= partBottom) return Rect.zero;
+        return Rect.fromLTRB(0, partBottom, width, remainingPaintExtent);
+      }
+      if (partTop <= 0) return Rect.zero;
+      return Rect.fromLTRB(0, 0, width, partTop);
+    }
+
     // Anchor's current painted Y in sliver PAINT space (relative to the
     // start of this sliver's paint region, i.e. scrollOffset subtracted).
     final anchorPaintedY =
@@ -6008,9 +6220,19 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final base = useGhost
         ? _currentViewportSnapshot().baseForEdge(edgeEntry.edge)
         : parentData.layoutOffset;
+    // `_paintRow` paints a dropped parent's row inside the box it stood
+    // in; the transform reports it there too.
+    final rowDelta = (useGhost || _droppedAnchors == null || nid < 0)
+        ? slideDelta
+        : _droppedAnchorDelta(
+            nid: nid,
+            structuralTop: parentData.layoutOffset,
+            slideDelta: slideDelta,
+            visibleExtent: parentData.visibleExtent,
+          );
     transform.translateByDouble(
       parentData.indent + slideDeltaX,
-      base - scrollOffset - yAdjust + slideDelta,
+      base - scrollOffset - yAdjust + rowDelta,
       0.0,
       1.0,
     );

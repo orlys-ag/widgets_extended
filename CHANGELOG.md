@@ -1396,6 +1396,14 @@ less than the lowest row the tree paints. A batch that joins or leaves no
 row lays out as before. `TreeController.animateScrollToKey` issued while
 such a move eases the extent, or right after one, lands on the settled
 geometry.
+- Fix: when a sync dropped a collapsed parent and moved the rows it hid
+below a row above it, the dropped parent slid out of the space it stood in
+while it shrank, and the rows it had hidden showed in strips of uneven
+height, clipped against its moving box. The parent now shrinks inside the
+space it stood in, and the rows it hid stay hidden until it begins to
+shrink, then slide out from behind it. A sync that re-adds the parent
+before its exit ends keeps it where it was painted, and its rows paint
+whole from then on.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a
