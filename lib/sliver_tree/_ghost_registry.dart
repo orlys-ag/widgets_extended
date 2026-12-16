@@ -379,6 +379,11 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
   /// Each row it classifies, by [classifyClamp], is appended to
   /// [candidatesOut] when given, with its prior and target from before
   /// the clamp rewrites them.
+  ///
+  /// A row for which [hasExitRecord] answers true gets no entry: its exit
+  /// record already aimed it at its anchor or at the viewport edge, and
+  /// the exit ghost pass paints it from that same base, so an entry would
+  /// paint the row a second time, from another base.
   void applyClampAndInstallNewGhosts({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
@@ -386,6 +391,7 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     required Duration duration,
     required Curve curve,
     required Set<TKey> ghostKeysTouchedThisCycle,
+    required bool Function(TKey key) hasExitRecord,
     List<ClampCandidate<TKey>>? candidatesOut,
   }) {
     final keysToProcess = <TKey>[];
@@ -459,6 +465,9 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           baseline[key] = (y: clamp.startY, x: prior.x);
           continue;
         case ClampClass.ghost:
+          if (hasExitRecord(key)) {
+            continue;
+          }
           break;
       }
       final edge = clamp.edge!;

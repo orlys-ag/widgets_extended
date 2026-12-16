@@ -1423,6 +1423,19 @@ from behind it, a dropped parent shrinks inside its space wherever it
 stands, and a row whose extent animates is drawn at that extent.
 - A tree that shares its `TreeController` with another no longer lays out on
 every frame while only the other tree's extent eases after a move.
+- Fix: a row that a move hid under a collapsed parent below the viewport was
+painted twice while it slid out to the viewport's edge. When the parent was
+built just below that edge, one copy started a tenth of the viewport above
+the row's place; when the parent was itself sliding out of the viewport, the
+row jumped in the frame that applied the move; and a parent that slid out
+past the edge was painted twice. When the parent kept less than a pixel on
+screen, the row slid toward the parent's place in the list instead of to
+where the parent was drawn. Such a row is now painted once, starts where it
+stood, and slides out to the edge, covered by its parent where the two meet.
+- Fix: during a drag, a row whose slide out of the viewport had just ended,
+and which the drag's make-room offset moved back onto the screen, was missed
+by a tap there and placed lower than it was drawn by the drop-target lookup,
+until the tree next laid out.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a
