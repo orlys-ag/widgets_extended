@@ -1367,6 +1367,51 @@ jumped to, and the day list could leave blank rows at its bottom.
 - Fix: in debug builds the check that reports a row painted on screen with
 no render box ran only while a slide animation ran; it now runs on every
 frame, sparing only rows whose extents animate.
+- Fix: a move that revealed a row the tree had not measured, such as a sync
+or an animated `TreeController.moveNode` taking a row out of a collapsed
+parent, slid the rows below it from places off by the difference between the
+row's height and the height the tree assumes for a row it has not measured
+(`TreeController.defaultExtent`, 48 px): in the frame that applied the move,
+those rows jumped by that difference. A row taller than a collapsed parent a
+sync added above it and moved it into jumped the same way, and a row a sync
+added after the move stood at its new place while the rows above it slid. The
+layout that applies such a move now re-bases each slide on the heights it
+measures, so every row starts where it stood, and a row added after the move
+starts below the row it follows and slides with it.
+- Fix: under `TreeAnimationStyle.disabled`, or any style that gives the move
+no slide, a row that a sync or an animated
+`TreeController.moveNode` (or a drag dropped into a collapsed parent) hid
+under a collapsed parent kept its element mounted, and every later move
+carried it on. It now loses its element in the frame that hides it, as an
+instant collapse's rows do.
+- Fix: a move that hid rows under a collapsed parent or revealed rows from
+one, such as a sync, an animated `TreeController.moveNode` or a
+`SectionedListController.moveItem` across a collapsed section, changed the
+sliver's scroll extent in the frame that applied it, while its rows slid:
+a hide cut the list short under the rows still sliding up into it, so the
+slivers after it and the scroll position jumped, and a reveal grew it at
+once. The extent now moves from its old value to its new one over the
+slide's duration and curve, laying out on each frame meanwhile, and never
+less than the lowest row the tree paints. A batch that joins or leaves no
+row lays out as before. `TreeController.animateScrollToKey` issued while
+such a move eases the extent, or right after one, lands on the settled
+geometry.
+- Fix: when a sync dropped a collapsed parent and moved the rows it hid
+below a row above it, the dropped parent slid out of the space it stood in
+while it shrank, and the rows it had hidden showed in strips of uneven
+height, clipped against its moving box. The parent now shrinks inside the
+space it stood in, and the rows it hid stay hidden until it begins to
+shrink, then slide out from behind it. A sync that re-adds the parent
+before its exit ends keeps it where it was painted, and its rows paint
+whole from then on.
+- Fix: a `SliverReorderableTree` drag preview, the default one, a
+`dragProxyBuilder`'s and the clones of a dragged parent's descendants alike,
+was built in the root `Overlay` without the themes of the page that holds
+the tree, so a row reading `Theme.of` or `InputDecorationTheme.of` drew with
+the app's values while dragged. The preview is now wrapped in the
+`InheritedTheme`s found between the tree and that overlay when the drag
+starts. `Material` is still not carried: a row built from Material widgets
+needs a `dragProxyBuilder` that puts it back.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

@@ -47,6 +47,39 @@ abstract class GhostBaseResolver<TKey> {
 /// signature.
 typedef GhostEntry = ({ViewportEdge edge, Duration duration, Curve curve});
 
+/// How the slide clamp treats a row a baseline consume slides, by whether
+/// it is meaningfully visible where it was painted (its prior) and where
+/// it lands (its target). See [GhostRegistry.classifyClamp].
+enum ClampClass {
+  /// Slides from its prior: on screen at both ends, or off screen at both
+  /// with a slide in flight to compose against.
+  animate,
+
+  /// Slides in from a viewport edge: off screen at its prior, on screen
+  /// at its target.
+  slideIn,
+
+  /// Slides out to a viewport edge as an edge ghost: on screen at its
+  /// prior, off screen at its target.
+  ghost,
+
+  /// Gets no slide: off screen at both ends with none in flight.
+  drop,
+}
+
+/// A row [GhostRegistry.applyClampAndInstallNewGhosts] classified: its
+/// key and nid, its [prior] (the painted top the baseline held for it
+/// before the clamp rewrote it), its [target] (the structural top the
+/// consume's snapshot gave it, the composed slide delta taken out), and
+/// whether it had a FLIP slide in flight. Lengths in sliver scroll space.
+typedef ClampCandidate<TKey> = ({
+  TKey key,
+  int nid,
+  double prior,
+  double target,
+  bool inFlight,
+});
+
 /// Owns the active edge-ghost set and its lifecycle.
 ///
 /// The lifecycle methods run from `RenderSliverTree.performLayout`'s
@@ -268,8 +301,84 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     if (exits.isEmpty) _entries = null;
   }
 
+  /// The slide clamp's rule for one row: its class, and `startY`, the
+  /// painted top its slide starts from in sliver scroll space, with the
+  /// viewport [edge] it slides out to for a [ClampClass.ghost].
+  ///
+  /// A row is on screen at [prior] or [target] when it is meaningfully
+  /// visible there at [extent] in [viewport]. A slide-in starts at the
+  /// edge nearest its prior: past the overhang for an initial install, or
+  /// just inside the edge when [inFlight], so the composed slide is
+  /// painted on screen at t = 0. Every other class starts at [prior].
+  static ({ClampClass cls, double startY, ViewportEdge? edge}) classifyClamp({
+    required double prior,
+    required double target,
+    required double extent,
+    required bool inFlight,
+    required ViewportSnapshot viewport,
+  }) {
+    final priorOn = viewport.meaningfullyVisible(y: prior, extent: extent);
+    final targetOn = viewport.meaningfullyVisible(y: target, extent: extent);
+    if (priorOn && targetOn) {
+      return (cls: ClampClass.animate, startY: prior, edge: null);
+    }
+    if (!priorOn && !targetOn) {
+      return (
+        cls: inFlight ? ClampClass.animate : ClampClass.drop,
+        startY: prior,
+        edge: null,
+      );
+    }
+    if (!priorOn) {
+      final double startY;
+      if (!inFlight) {
+        startY = prior < viewport.top
+            ? viewport.top - viewport.overhangPx
+            : viewport.bottom + viewport.overhangPx;
+      } else {
+        const epsilon = 0.5;
+        startY = prior < viewport.top
+            ? viewport.top + epsilon
+            : viewport.bottom - epsilon;
+      }
+      return (cls: ClampClass.slideIn, startY: startY, edge: null);
+    }
+    return (
+      cls: ClampClass.ghost,
+      startY: prior,
+      edge: viewport.edgeFor(target),
+    );
+  }
+
+  /// Installs an edge-ghost entry for [key] on [edge], as Step 5 installs
+  /// one for a row that slides out of the viewport.
+  void installEdgeGhost(
+    TKey key, {
+    required ViewportEdge edge,
+    required Duration duration,
+    required Curve curve,
+  }) {
+    (_entries ??= <TKey, GhostEntry>{})[key] = (
+      edge: edge,
+      duration: duration,
+      curve: curve,
+    );
+  }
+
+  /// Removes [key]'s edge-ghost entry, if any.
+  void removeEntry(TKey key) {
+    final exits = _entries;
+    if (exits == null) return;
+    exits.remove(key);
+    if (exits.isEmpty) _entries = null;
+  }
+
   /// Step 5: clamp slide-IN starts and install new edge ghosts for
   /// slide-OUT cases. Skips keys already handled by Step 4.
+  ///
+  /// Each row it classifies, by [classifyClamp], is appended to
+  /// [candidatesOut] when given, with its prior and target from before
+  /// the clamp rewrites them.
   void applyClampAndInstallNewGhosts({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
@@ -277,10 +386,8 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     required Duration duration,
     required Curve curve,
     required Set<TKey> ghostKeysTouchedThisCycle,
+    List<ClampCandidate<TKey>>? candidatesOut,
   }) {
-    final viewportTop = viewport.top;
-    final viewportBottom = viewport.bottom;
-    final overhangPx = viewport.overhangPx;
     final keysToProcess = <TKey>[];
     for (final key in baseline.keys) {
       if (current.containsKey(key)) keysToProcess.add(key);
@@ -324,48 +431,37 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
       // compose from the currently painted position. Viewport admission
       // decisions need the destination paint base instead.
       final targetY = curr.y - slideY;
-      final priorOn = viewport.meaningfullyVisible(
-        y: prior.y,
+      candidatesOut?.add((
+        key: key,
+        nid: nid,
+        prior: prior.y,
+        target: targetY,
+        inFlight: hasInFlightSlide,
+      ));
+      final clamp = classifyClamp(
+        prior: prior.y,
+        target: targetY,
         extent: rowExtent,
+        inFlight: hasInFlightSlide,
+        viewport: viewport,
       );
-      final targetOn = viewport.meaningfullyVisible(
-        y: targetY,
-        extent: rowExtent,
-      );
-      if (priorOn && targetOn) continue; // animate real delta
-      if (!priorOn && !targetOn) {
-        if (!hasInFlightSlide) {
+      switch (clamp.cls) {
+        case ClampClass.animate:
+          // On screen at both ends, or off screen at both with a slide in
+          // flight: leave (baseline, current) as-is, so the engine
+          // composes the existing slide toward its new destination.
+          continue;
+        case ClampClass.drop:
           baseline.remove(key);
           current.remove(key);
-        }
-        // else: leave (baseline, current) as-is, so the engine composes
-        // the existing slide toward the new off-screen destination.
-        continue;
+          continue;
+        case ClampClass.slideIn:
+          baseline[key] = (y: clamp.startY, x: prior.x);
+          continue;
+        case ClampClass.ghost:
+          break;
       }
-      if (!priorOn && targetOn) {
-        // SLIDE-IN. Two distinct cases:
-        //
-        // (a) Initial install (no existing engine slide): clamp baseline
-        //     to the viewport edge plus or minus the overhang.
-        // (b) Composition (existing slide active): clamp baseline to
-        //     JUST INSIDE the viewport edge so painted at t=0 of the new
-        //     slide is visible.
-        if (!hasInFlightSlide) {
-          final edgeY = prior.y < viewportTop
-              ? viewportTop - overhangPx
-              : viewportBottom + overhangPx;
-          baseline[key] = (y: edgeY, x: prior.x);
-        } else {
-          const epsilon = 0.5;
-          final clampedY = prior.y < viewportTop
-              ? viewportTop + epsilon
-              : viewportBottom - epsilon;
-          baseline[key] = (y: clampedY, x: prior.x);
-        }
-        continue;
-      }
-      // priorOn && !targetOn: install new edge ghost.
-      final edge = viewport.edgeFor(targetY);
+      final edge = clamp.edge!;
       final edgeY = viewport.baseForEdge(edge);
       if (baseline[key]!.y == edgeY) continue;
       final indent = _controller.getIndent(key);

@@ -211,12 +211,15 @@ class SliverReorderableTree<TKey, TData> extends StatefulWidget {
   /// row is supported.
   ///
   /// The preview renders in the root [Overlay], OUTSIDE the row's original
-  /// ancestry, the same contract as `Draggable.feedback`. Rows using
-  /// inherited-ancestor-dependent widgets (e.g. Material ink widgets,
-  /// which assert on a `Material` ancestor) need a [dragProxyBuilder] that
-  /// re-provides those ancestors (e.g. wrap in
-  /// `Material(type: MaterialType.transparency)`); this package is
-  /// widgets-layer-only and cannot supply Material itself.
+  /// ancestry, wrapped in the [InheritedTheme]s found between the tree and
+  /// that overlay when the drag starts (a page's `Theme` and
+  /// `InputDecorationTheme` among them, which `Draggable.feedback` does
+  /// not carry). The themes are captured once per drag and kept for it.
+  /// No other ancestor is carried: rows using inherited-ancestor-dependent
+  /// widgets (e.g. Material ink widgets, which assert on a `Material`
+  /// ancestor) need a [dragProxyBuilder] that re-provides those ancestors
+  /// (e.g. wrap in `Material(type: MaterialType.transparency)`); this
+  /// package is widgets-layer-only and cannot supply Material itself.
   final bool showDragProxy;
 
   /// Builds the floating drag preview. Receives the dragged key and the
@@ -246,9 +249,11 @@ class SliverReorderableTree<TKey, TData> extends StatefulWidget {
   /// The builder receives and styles the DRAGGED ROW's portion only.
   /// When an expanded parent is dragged, its visible descendants'
   /// clones stack below the builder's output unchanged: builds of
-  /// [nodeBuilder] against the overlay's context, each with the
-  /// row's original depth and pinned to its extent at lift (see
-  /// [showDragProxy] for the subtree stack contract).
+  /// [nodeBuilder] in the overlay, each with the row's original depth
+  /// and pinned to its extent at lift (see [showDragProxy] for the
+  /// subtree stack contract). The builder's context and the clones are
+  /// below the [InheritedTheme]s captured when the drag starts (see
+  /// [showDragProxy]).
   ///
   /// The builder is invoked ONCE PER DRAG SESSION (plus on
   /// inherited-ancestry changes and hot reload), not per pointer move,
@@ -660,27 +665,33 @@ class _SliverReorderableTreeState<TKey, TData>
     if (overlay == null) {
       return;
     }
+    // The preview builds in the root overlay, outside every theme between
+    // the tree and it. The themes are captured with the entry, once per
+    // session, and stay with it until `_removeProxy`.
+    final themes = InheritedTheme.capture(from: context, to: overlay.context);
     _proxyEntry = OverlayEntry(
-      builder: (_) => _DragProxy<TKey>(
-        reorderController: widget.reorderController,
-        proxyBuilder: widget.dragProxyBuilder,
-        proxyIndent: _proxyIndent,
-        rowChildResolver: () {
-          return _draggedRowChild;
-        },
-        stackResolver: () {
-          return _dragStack;
-        },
-        nodeBuilder: (context, key, depth) {
-          return widget.nodeBuilder(context, key, depth);
-        },
-        renderPortFinder: () {
-          // Element.renderObject walks down to the first render object
-          // element, and this state builds _ReorderableScope > SliverTree,
-          // so this resolves the tree's own render object.
-          final Object? ro = this.context.findRenderObject();
-          return ro is ReorderRenderPort<TKey> ? ro : null;
-        },
+      builder: (_) => themes.wrap(
+        _DragProxy<TKey>(
+          reorderController: widget.reorderController,
+          proxyBuilder: widget.dragProxyBuilder,
+          proxyIndent: _proxyIndent,
+          rowChildResolver: () {
+            return _draggedRowChild;
+          },
+          stackResolver: () {
+            return _dragStack;
+          },
+          nodeBuilder: (context, key, depth) {
+            return widget.nodeBuilder(context, key, depth);
+          },
+          renderPortFinder: () {
+            // Element.renderObject walks down to the first render object
+            // element, and this state builds _ReorderableScope > SliverTree,
+            // so this resolves the tree's own render object.
+            final Object? ro = this.context.findRenderObject();
+            return ro is ReorderRenderPort<TKey> ? ro : null;
+          },
+        ),
       ),
     );
     overlay.insert(_proxyEntry!);
@@ -1589,12 +1600,13 @@ class _DragProxy<TKey> extends StatelessWidget {
   stackResolver;
 
   /// Builds a descendant clone with the row's captured ORIGINAL depth.
-  /// Built ONCE PER DRAG SESSION against the overlay's context (the
-  /// content is hoisted out of the pointer builder, so pointer moves
-  /// never re-invoke it), unlike the dragged row's captured widget
-  /// instance; the [SliverReorderableTree.showDragProxy]
-  /// overlay-ancestry contract covers both, and a handle inside a clone
-  /// finds no [TreeRowDragScope] and is inert.
+  /// Built ONCE PER DRAG SESSION against this proxy's context in the
+  /// overlay, below the themes captured at drag start (the content is
+  /// hoisted out of the pointer builder, so pointer moves never re-invoke
+  /// it), unlike the dragged row's captured widget instance; the
+  /// [SliverReorderableTree.showDragProxy] overlay-ancestry contract
+  /// covers both, and a handle inside a clone finds no [TreeRowDragScope]
+  /// and is inert.
   final Widget Function(BuildContext context, TKey key, int depth) nodeBuilder;
 
   /// Resolves the tree's render port per move: the band the proxy spans

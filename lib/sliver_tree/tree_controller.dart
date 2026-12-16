@@ -22,6 +22,7 @@ export '_animation_coordinator.dart' show AnimationReader;
 
 part '_tree_controller_animation.dart';
 part '_tree_controller_helpers.dart';
+part '_tree_controller_internals.dart';
 
 /// Callback registered by every [RenderSliverTree] attached to a
 /// [TreeController].
@@ -1507,18 +1508,23 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// Used by the element and render object to defer expensive operations
   /// (like stale-node eviction and sticky precomputation) during animation.
   ///
-  /// **Slide animations are deliberately excluded.** Slide is paint-only,
-  /// it does not change layout, sticky geometry, or eviction decisions.
-  /// Callers that care about slide state read [hasActiveSlides] instead.
+  /// **Slide animations are deliberately excluded.** A slide moves rows
+  /// only in paint: it does not change sticky geometry or eviction
+  /// decisions. While a slide moves rows into or out of a collapsed
+  /// parent, the sliver eases its reported extent and lays out on each
+  /// tick, outside this flag. Callers that care about slide state read
+  /// [hasActiveSlides] instead.
   bool get hasActiveAnimations => _anim.hasActiveAnimations;
 
   /// Whether any FLIP slide animations are currently active.
   ///
-  /// Deliberately separate from [hasActiveAnimations]: slide is paint-only
-  /// and must not be mixed into the eviction-deferral signal that
-  /// [hasActiveAnimations] drives. The sliver element routes
+  /// Deliberately separate from [hasActiveAnimations]: a slide moves rows
+  /// only in paint and must not be mixed into the eviction-deferral signal
+  /// that [hasActiveAnimations] drives. The sliver element routes
   /// slide-only ticks to [RenderObject.markNeedsPaint] rather than
-  /// [RenderObject.markNeedsLayout] based on this flag.
+  /// [RenderObject.markNeedsLayout] based on this flag, except while a
+  /// slide moves rows into or out of a collapsed parent, when the sliver
+  /// eases its reported extent and lays out on each tick.
   bool get hasActiveSlides => _slide.hasActive || _preview.hasActive;
 
   /// Internal-use-only: whether any FLIP slide is in flight, EXCLUDING a
@@ -1774,15 +1780,32 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     Curve? curve,
     double maxSlideDistance = double.infinity,
   }) {
-    // Null timing resolves to the style's reorderSlide spec.
+    final resolved = _resolveReorderSlide(duration: duration, curve: curve);
     _slide.animateFromOffsets(
       priorOffsets,
       currentOffsets,
-      duration: duration ?? _animationStyle.reorderSlide.duration,
-      curve: curve ?? _animationStyle.reorderSlide.curve,
+      duration: resolved.duration,
+      curve: resolved.curve,
       maxSlideDistance: maxSlideDistance,
-      structuralAnimationsDisabled:
-          _animationStyle.reorderSlide.duration == Duration.zero,
+      structuralAnimationsDisabled: resolved.disabled,
+    );
+  }
+
+  /// The reorderSlide family's spec and kill switch, resolved once for
+  /// every install the slide engine takes from the render layer:
+  /// [animateSlideFromOffsets] and [TreeControllerInternals]'
+  /// `rebaseSlidesNid`. A null [duration] or [curve] resolves to the
+  /// family's; `disabled` is the family's zero rule, which dominates an
+  /// explicit [duration].
+  ({Duration duration, Curve curve, bool disabled}) _resolveReorderSlide({
+    Duration? duration,
+    Curve? curve,
+  }) {
+    final spec = _animationStyle.reorderSlide;
+    return (
+      duration: duration ?? spec.duration,
+      curve: curve ?? spec.curve,
+      disabled: spec.duration == Duration.zero,
     );
   }
 
@@ -2217,6 +2240,17 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// quiescent, and the final snap has run. `duration: Duration.zero`
   /// issued during an in-flight animation lands on the current animated
   /// geometry (plus the post-frame settle snap), not the settled one.
+  /// A call of any duration made while a move eases the extent (see
+  /// [moveNode]) follows the moving target and lands on the settled
+  /// geometry, and so does a call made after such a move and before the
+  /// next frame. Every call that follows the moving target waits for the
+  /// extent to settle before its final snap, whenever such a move starts:
+  /// besides those, a non-zero-duration call made while tree animations
+  /// are in flight, and a call under [AncestorExpansionMode.animated] that
+  /// expands ancestors with a non-zero [duration] and a non-zero
+  /// `animationStyle.expandCollapse` duration. Any other call already
+  /// running when such a move starts keeps its target, and its settle snap
+  /// clamps to the extent shown when the snap runs.
   ///
   /// Scrolls are single-flight, in both directions: starting one while
   /// another is still in flight cancels the earlier scroll (its future
@@ -3674,8 +3708,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// pre-move painted position to its post-move structural position over
   /// [slideDuration] using [slideCurve]. Both default to the
   /// controller's [animationStyle] `reorderSlide` spec when omitted.
-  /// The slide is paint-only: layout settles immediately at the new
-  /// structural positions.
+  /// Rows settle at their new structural positions at once. When the move
+  /// hides rows under a collapsed parent or reveals rows from one, so that
+  /// the tree's extent changes, the sliver's reported scroll extent moves
+  /// from its old value to its new one over the slide's duration and
+  /// curve, and the sliver lays out on each frame meanwhile; nothing the
+  /// tree paints reaches past that extent.
   ///
   /// **Same-frame composition:** multiple animated `moveNode` calls in the
   /// same synchronous block (or inside the same [runBatch]) coalesce under

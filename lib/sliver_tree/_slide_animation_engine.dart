@@ -1,16 +1,22 @@
-/// Internal: paint-only FLIP slide engine for [TreeController].
+/// Internal: FLIP slide engine for [TreeController].
 ///
 /// Owns every piece of slide state: the per-nid slide map, the active-set
-/// working list, the shared [Ticker] driving progress, and the lifecycle.
-/// The controller holds a single instance and exposes thin delegators for
-/// the public surface ([TreeController.animateSlideFromOffsets],
+/// working list, the extent-debt terms, the shared [Ticker] driving
+/// progress, and the lifecycle. The controller holds a single instance and
+/// exposes thin delegators for the public surface
+/// ([TreeController.animateSlideFromOffsets],
 /// [TreeController.getSlideDelta], etc.).
 ///
-/// Slide is **paint-only**: it does not change layout, sticky geometry, or
-/// extent animations. The engine fires its [onTick] callback (typically
-/// `TreeController._notifyAnimationListeners`) on every tick so the render
-/// object's animation-listener takes the slide branch and schedules
-/// `markNeedsPaint`.
+/// A slide's delta moves a row only in paint: it does not change layout,
+/// sticky geometry, or extent animations. The one value the engine holds
+/// that drives layout is the extent debt: when a move joins rows to the
+/// visible order or takes rows out of it, the render host that consumed
+/// the move adds a term that eases that change of the rows' total on the
+/// move's own clock ([installExtentDebt]), and the host reports its rows'
+/// total plus its terms. The engine fires its [onTick] callback (typically
+/// `TreeController._notifyAnimationListeners`) on every tick, so the
+/// sliver element repaints for a slide tick and lays out while a term
+/// runs.
 ///
 /// Why a raw [Ticker] and not an [AnimationController]: a ticker's
 /// callbacks fire exclusively from the scheduler's transient-callbacks
@@ -46,7 +52,8 @@ import 'package:flutter/widgets.dart' show Curve;
 import '_node_id_registry.dart';
 import 'types.dart';
 
-/// Paint-only FLIP slide engine. See the library doc for the timing model.
+/// FLIP slide engine and extent-debt clock. See the library doc for the
+/// timing model.
 ///
 /// Two protocols here are load-bearing and easy to break. The SETTLE
 /// protocol in [_onSlideTick] notifies with deltas at exactly 0 BEFORE
@@ -108,6 +115,11 @@ class SlideAnimationEngine<TKey> {
   /// after a fully-settled period. See [animateFromOffsets].
   Duration _lastTickElapsed = Duration.zero;
 
+  /// The running extent-debt terms, each tagged with the render host
+  /// that installed it. A term ends after its duration; [_onSlideTick]
+  /// removes it after the notify of its completing tick.
+  final List<_ExtentDebtTerm> _debtTerms = <_ExtentDebtTerm>[];
+
   // ──────────────────────────────────────────────────────────────────────
   // PUBLIC READ API (consumed by render layer via controller delegators)
   // ──────────────────────────────────────────────────────────────────────
@@ -115,6 +127,25 @@ class SlideAnimationEngine<TKey> {
   /// Whether any slide is currently installed, animating or settled but
   /// not yet cleaned up. Composed into `TreeController.hasActiveSlides`.
   bool get hasActive => _activeSlideNids.isNotEmpty;
+
+  /// The nids that hold a slide entry: the active set itself, no copy.
+  /// A caller must not mutate the engine while iterating it.
+  Iterable<int> get activeNids => _activeSlideNids;
+
+  /// Whether any extent-debt term runs, whichever host installed it.
+  bool get hasActiveExtentDebt => _debtTerms.isNotEmpty;
+
+  /// The sum of the current values of the terms [host] installed, a
+  /// main-axis length in sliver scroll space; 0.0 when none runs.
+  double extentDebtOf(Object host) {
+    var debt = 0.0;
+    for (final term in _debtTerms) {
+      if (identical(term.host, host)) {
+        debt += term.current;
+      }
+    }
+    return debt;
+  }
 
   /// Whether any active slide entry is animating horizontally
   /// (startDeltaX != 0). Lets render-layer hot paths skip per-row
@@ -399,7 +430,9 @@ class SlideAnimationEngine<TKey> {
     _rebaselineUntouched(touched);
 
     if (!hasActive) {
-      _ticker?.stop();
+      if (_debtTerms.isEmpty) {
+        _ticker?.stop();
+      }
       return;
     }
     if (installed == 0) return;
@@ -415,6 +448,158 @@ class SlideAnimationEngine<TKey> {
     if (!ticker.isActive) ticker.start();
   }
 
+  /// Sets the start delta of each nid in [startDeltaByNid] to the given Y
+  /// delta, for a layout that learns, after the install, where the rows
+  /// it slid really stand. X deltas are left as they are.
+  ///
+  /// - An entry whose delta is within 0.01 of the given one is left
+  ///   alone, clock included.
+  /// - Otherwise an entry's `startDelta` and `currentDelta` become the
+  ///   given delta. An entry whose clock did not start on this frame
+  ///   (`progress != 0` or `slideStartElapsed != _lastTickElapsed`) keeps
+  ///   its duration and curve but restarts its clock and bumps its
+  ///   [SlideAnimation.installStamp], as composition does; one installed
+  ///   this frame keeps its clock.
+  /// - An entry left with a Y delta of 0.01 or less and no X delta is
+  ///   cleared, as composition clears a zero.
+  /// - A nid with no entry gets one, on [duration] and [curve], only when
+  ///   its delta exceeds 0.01 in magnitude and neither
+  ///   [structuralAnimationsDisabled] is set nor [duration] is zero, the
+  ///   install rules of [animateFromOffsets].
+  ///
+  /// Entries not named in [startDeltaByNid] keep their clocks.
+  void rebaseStartDeltas(
+    Map<int, double> startDeltaByNid, {
+    required Duration duration,
+    required Curve curve,
+    required bool structuralAnimationsDisabled,
+  }) {
+    if (startDeltaByNid.isEmpty) {
+      return;
+    }
+    if (_ticker == null || !_ticker!.isActive) {
+      _lastTickElapsed = Duration.zero;
+    }
+    final mayInstall =
+        !structuralAnimationsDisabled && duration != Duration.zero;
+    var installed = false;
+    for (final MapEntry(key: nid, value: delta) in startDeltaByNid.entries) {
+      if (nid < 0 || nid >= _slideByNid.length) {
+        continue;
+      }
+      final existing = _slideByNid[nid];
+      if (existing == null) {
+        if (!mayInstall || delta.abs() <= _kRebaseEpsilon) {
+          continue;
+        }
+        final slide = SlideAnimation<TKey>(
+          startDelta: delta,
+          startDeltaX: 0.0,
+          curve: curve,
+        );
+        slide.slideStartElapsed = _lastTickElapsed;
+        slide.slideDuration = duration;
+        _slideByNid[nid] = slide;
+        _activeSlideNids.add(nid);
+        installed = true;
+        continue;
+      }
+      if ((existing.currentDelta - delta).abs() <= _kRebaseEpsilon) {
+        continue;
+      }
+      if (delta.abs() <= _kRebaseEpsilon && existing.startDeltaX == 0.0) {
+        _slideByNid[nid] = null;
+        _activeSlideNids.remove(nid);
+        continue;
+      }
+      existing.startDelta = delta;
+      existing.currentDelta = delta;
+      if (existing.progress != 0.0 ||
+          existing.slideStartElapsed != _lastTickElapsed) {
+        existing.slideStartElapsed = _lastTickElapsed;
+        existing.progress = 0.0;
+        existing.installStamp++;
+      }
+      installed = true;
+    }
+    if (!hasActive) {
+      if (_debtTerms.isEmpty) {
+        _ticker?.stop();
+      }
+      return;
+    }
+    if (!installed) {
+      return;
+    }
+    final ticker = _ticker ??= _vsync.createTicker(_onSlideTick);
+    if (!ticker.isActive) ticker.start();
+  }
+
+  /// The largest Y delta [rebaseStartDeltas] treats as no delta at all,
+  /// and the largest debt [installExtentDebt] does.
+  static const double _kRebaseEpsilon = 0.01;
+
+  /// Adds a term of [debt] for [host]: a main-axis length in sliver scroll
+  /// space whose value is `debt * (1 - curve(p))` at progress `p` of
+  /// [duration] on this engine's ticker, the progress model every slide
+  /// uses. The term starts at the latest tick, so a term installed in the
+  /// layout that installs slides runs on their clock.
+  ///
+  /// Adds nothing when [structuralAnimationsDisabled] is set or
+  /// [duration] is zero, the disabled-mode split of
+  /// [animateFromOffsets], or when `|debt|` is 0.01 or less. Running terms
+  /// keep their clocks either way: each batch's change eases on its own.
+  void installExtentDebt(
+    Object host,
+    double debt, {
+    required Duration duration,
+    required Curve curve,
+    required bool structuralAnimationsDisabled,
+  }) {
+    if (structuralAnimationsDisabled || duration == Duration.zero) {
+      return;
+    }
+    if (debt.abs() <= _kRebaseEpsilon) {
+      return;
+    }
+    if (_ticker == null || !_ticker!.isActive) {
+      _lastTickElapsed = Duration.zero;
+    }
+    _debtTerms.add(
+      _ExtentDebtTerm(
+        host: host,
+        start: debt,
+        startElapsed: _lastTickElapsed,
+        duration: duration,
+        curve: curve,
+      ),
+    );
+    final ticker = _ticker ??= _vsync.createTicker(_onSlideTick);
+    if (!ticker.isActive) ticker.start();
+  }
+
+  /// Drops the terms [host] installed and stops the ticker when no slide
+  /// or term is left. Returns at once when [host] holds no term, so a
+  /// call after [dispose] touches nothing.
+  void clearExtentDebt(Object host) {
+    var holds = false;
+    for (final term in _debtTerms) {
+      if (identical(term.host, host)) {
+        holds = true;
+        break;
+      }
+    }
+    if (!holds) {
+      return;
+    }
+    _debtTerms.removeWhere((term) {
+      return identical(term.host, host);
+    });
+    if (!hasActive && _debtTerms.isEmpty) {
+      _ticker?.stop();
+    }
+  }
+
   /// Tick handler. Per-slide progress: each entry's progress is derived
   /// from `(elapsed - entry.slideStartElapsed) / entry.slideDuration`, so
   /// slides installed in different batches with different durations
@@ -426,15 +611,20 @@ class SlideAnimationEngine<TKey> {
   ///    post-tick paint matches structural layout pixel-exactly.
   /// 2. `_onTick` (the animation listener channel) fires BEFORE any
   ///    completed entries are removed from `_slideByNid`. The sliver
-  ///    element's `_onAnimationTick` schedules `markNeedsPaint`, and
-  ///    that paint reads `deltaForNid(nid) == 0.0`.
+  ///    element's `_onAnimationTick` schedules the repaint, or the layout
+  ///    while an extent-debt term runs, and that pass reads
+  ///    `deltaForNid(nid) == 0.0`.
   /// 3. Per-slide cleanup runs AFTER `_onTick`, and is reference-safe: it
   ///    clears the slot if it still holds the same entry that completed
   ///    (an `_onTick` listener may have re-installed a new slide on the
   ///    same nid via composition).
+  ///
+  /// Extent-debt terms follow the same protocol: a completing term is 0
+  /// at the notify and removed after it, and the ticker stops, with the
+  /// post-cleanup notify, only once slides and terms are all idle.
   void _onSlideTick(Duration elapsed) {
     _lastTickElapsed = elapsed;
-    if (!hasActive) {
+    if (!hasActive && _debtTerms.isEmpty) {
       _ticker?.stop();
       return;
     }
@@ -464,8 +654,29 @@ class SlideAnimationEngine<TKey> {
         anyStillActive = true;
       }
     }
+    List<_ExtentDebtTerm>? completedTerms;
+    for (final term in _debtTerms) {
+      final perTermMicros =
+          elapsed.inMicroseconds - term.startElapsed.inMicroseconds;
+      final totalUs = term.duration.inMicroseconds;
+      final raw = totalUs <= 0 ? 1.0 : perTermMicros / totalUs;
+      if (raw >= 1.0 - 1e-9) {
+        term.current = 0.0;
+        (completedTerms ??= <_ExtentDebtTerm>[]).add(term);
+      } else {
+        term.current =
+            term.start * (1.0 - term.curve.transform(raw.clamp(0.0, 1.0)));
+        anyStillActive = true;
+      }
+    }
 
     _onTick();
+
+    if (completedTerms != null) {
+      for (final term in completedTerms) {
+        _debtTerms.remove(term);
+      }
+    }
 
     // Reference-safe cleanup AFTER paint scheduling. Only clear the slot
     // if it still holds the entry that completed: an `_onTick` listener
@@ -482,7 +693,7 @@ class SlideAnimationEngine<TKey> {
       _activeSlideNids.remove(nid);
     }
 
-    if (!anyStillActive && _activeSlideNids.isEmpty) {
+    if (!anyStillActive && _activeSlideNids.isEmpty && _debtTerms.isEmpty) {
       _ticker?.stop();
       // Post-cleanup settle notify: the notify above fired with
       // `hasActive` still true (the documented zero-delta-paint
@@ -545,8 +756,9 @@ class SlideAnimationEngine<TKey> {
     entry.preserveProgressOnRebatch = true;
   }
 
-  /// Capacity-preserving purge of every active slide: entries cleared and
-  /// the ticker STOPPED, not disposed, so the next install restarts it.
+  /// Capacity-preserving purge of every active slide and extent-debt
+  /// term: entries cleared and the ticker STOPPED, not disposed, so the
+  /// next install restarts it.
   ///
   /// The controller calls this on the style transition meaning "stop
   /// slide motion now", which is `reorderSlide` being zeroed. That is the
@@ -559,6 +771,7 @@ class SlideAnimationEngine<TKey> {
     if (hasActive) {
       _clearAllSlidesInternal();
     }
+    _debtTerms.clear();
     _ticker?.stop();
   }
 
@@ -574,6 +787,7 @@ class SlideAnimationEngine<TKey> {
     _slideByNid = <SlideAnimation<TKey>?>[];
     _activeSlideNids.clear();
     _xActiveCount = 0;
+    _debtTerms.clear();
   }
 
   /// Terminal teardown. Identical to [clearAll], which already disposes
@@ -718,4 +932,26 @@ class SlideAnimationEngine<TKey> {
       );
     }
   }
+}
+
+/// One running term of the extent debt: [start] eased to 0 over
+/// [duration] on [curve] from [startElapsed] of the engine's ticker, for
+/// the render host [host] that installed it.
+final class _ExtentDebtTerm {
+  _ExtentDebtTerm({
+    required this.host,
+    required this.start,
+    required this.startElapsed,
+    required this.duration,
+    required this.curve,
+  }) : current = start;
+
+  final Object host;
+  final double start;
+  final Duration startElapsed;
+  final Duration duration;
+  final Curve curve;
+
+  /// The term's value at the latest tick.
+  double current;
 }

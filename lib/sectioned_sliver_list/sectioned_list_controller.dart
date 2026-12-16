@@ -443,9 +443,11 @@ class SectionedListController<K extends Object, Section, Item>
   ///   • both null → no-op.
   ///
   /// Both forms animate when [animate] is true (the default), and both
-  /// animate the same way: a paint-only FLIP slide from each affected
-  /// row's old painted position to its new one. Nothing enters or leaves
-  /// on either path, so neither produces per-row enter/exit animations.
+  /// animate the same way: a FLIP slide from each affected row's old
+  /// painted position to its new one. Nothing enters or leaves on either
+  /// path, so neither produces per-row enter/exit animations. A
+  /// cross-section move into or out of a collapsed section also eases the
+  /// list's extent over the slide, laying out on each frame.
   ///
   ///   - A cross-section reparent slides the moved row, timed by
   ///     [slideDuration] / [slideCurve].

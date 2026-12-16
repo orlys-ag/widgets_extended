@@ -3,8 +3,10 @@
 /// cross-source state that spans them.
 ///
 /// The first three drive layout and are unioned by [hasActiveAnimations];
-/// slide and preview are paint-only and are read through the slide-delta
-/// getters instead.
+/// slide and preview deltas move rows only in paint and are read through
+/// the slide-delta getters instead. The one value the slide engine holds
+/// that drives layout, the extent debt of a move that joins or leaves
+/// rows, is read by the render layer through `TreeControllerInternals`.
 ///
 /// Owns the cross-source per-nid state (full extents, pending deletion,
 /// the animating and exiting union mirrors), the broad animation
@@ -62,7 +64,8 @@ abstract class AnimationReader<TKey> {
   /// Union of the three layout-driving sources: standalone, operation
   /// groups, bulk. Read by paint scheduling, eviction deferral and the
   /// sticky band's entering-extent check. Deliberately EXCLUDES slide and
-  /// preview, which are paint-only.
+  /// preview, whose deltas move rows only in paint; a slide's extent debt
+  /// drives layout through its own read.
   bool get hasActiveAnimations;
 
   // Slide engine reads (paint hot path).

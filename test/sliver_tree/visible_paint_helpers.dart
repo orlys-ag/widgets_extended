@@ -76,6 +76,55 @@ Rect? visiblePaintedRect(RenderSliver sliver, RenderBox row) {
   return best;
 }
 
+/// One entry per time [sliver] paints [row], in paint order: `box` is the
+/// row's box in sliver paint space, and `painted` is that box intersected
+/// with every clip pushed around it, or null when nothing of it is left.
+/// Unlike [visiblePaintedRect] it leaves the viewport out.
+List<({Rect box, Rect? painted})> rowPaints(RenderSliver sliver, RenderBox row) {
+  final recorder = _ClipRecorder(
+    ContainerLayer(),
+    Offset.zero &
+        Size(
+          sliver.constraints.crossAxisExtent,
+          sliver.constraints.remainingPaintExtent,
+        ),
+  );
+  sliver.paint(recorder, Offset.zero);
+  return [
+    for (final paint in recorder.painted)
+      if (identical(paint.child, row)) (box: paint.rect, painted: _clipped(paint)),
+  ];
+}
+
+/// The painted part of every child [sliver] paints, in sliver paint space
+/// and paint order, with the viewport left out, null for a child whose
+/// clips leave nothing of it.
+List<({RenderObject child, Rect box, Rect? painted})> allRowPaints(
+  RenderSliver sliver,
+) {
+  final recorder = _ClipRecorder(
+    ContainerLayer(),
+    Offset.zero &
+        Size(
+          sliver.constraints.crossAxisExtent,
+          sliver.constraints.remainingPaintExtent,
+        ),
+  );
+  sliver.paint(recorder, Offset.zero);
+  return [
+    for (final paint in recorder.painted)
+      (child: paint.child, box: paint.rect, painted: _clipped(paint)),
+  ];
+}
+
+Rect? _clipped(({RenderObject child, Rect rect, Rect clip}) paint) {
+  final painted = paint.rect.intersect(paint.clip);
+  if (painted.width <= 0 || painted.height <= 0) {
+    return null;
+  }
+  return painted;
+}
+
 /// The vertical bands of [sliver]'s paint region, `[0, paintExtent)` in
 /// sliver paint space, that no painted child covers, as `(top, bottom)`
 /// pairs in ascending order. Empty when the painted children cover the

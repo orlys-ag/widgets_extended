@@ -1,0 +1,70 @@
+part of 'tree_controller.dart';
+
+/// The render layer's channel into the controller's slide engine.
+///
+/// Declared in a part of `tree_controller.dart`, whose barrel export shows
+/// only [TreeController], so app code cannot name it. Every install here
+/// resolves the reorderSlide family at the controller's one site,
+/// [TreeController._resolveReorderSlide].
+extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
+  /// Re-bases the FLIP slides of the nids in [startDeltaByNid] onto the
+  /// given Y start deltas, by [SlideAnimationEngine.rebaseStartDeltas]'
+  /// rules: an entry it creates runs on [duration] and [curve], each
+  /// resolving to the reorderSlide family's when null, and none is created
+  /// while that family is zero.
+  void rebaseSlidesNid(
+    Map<int, double> startDeltaByNid, {
+    Duration? duration,
+    Curve? curve,
+  }) {
+    final resolved = _resolveReorderSlide(duration: duration, curve: curve);
+    _slide.rebaseStartDeltas(
+      startDeltaByNid,
+      duration: resolved.duration,
+      curve: resolved.curve,
+      structuralAnimationsDisabled: resolved.disabled,
+    );
+  }
+
+  /// The sum of the current values of the extent-debt terms [host]
+  /// installed, a main-axis length in sliver scroll space; 0.0 when none
+  /// runs.
+  double extentDebtOf(Object host) {
+    return _slide.extentDebtOf(host);
+  }
+
+  /// Whether an extent-debt term of any host runs.
+  bool get hasActiveExtentDebt {
+    return _slide.hasActiveExtentDebt;
+  }
+
+  /// Adds a term of [debt] for [host], easing to 0 over [duration] on
+  /// [curve], by [SlideAnimationEngine.installExtentDebt]'s rules. Nothing
+  /// is added while the reorderSlide family is zero.
+  void installExtentDebt(
+    Object host,
+    double debt, {
+    required Duration duration,
+    required Curve curve,
+  }) {
+    final resolved = _resolveReorderSlide(duration: duration, curve: curve);
+    _slide.installExtentDebt(
+      host,
+      debt,
+      duration: resolved.duration,
+      curve: resolved.curve,
+      structuralAnimationsDisabled: resolved.disabled,
+    );
+  }
+
+  /// Drops the extent-debt terms [host] installed.
+  void clearExtentDebt(Object host) {
+    _slide.clearExtentDebt(host);
+  }
+
+  /// The nids the slide engine holds a FLIP entry for, with no copy. The
+  /// caller must not mutate the slides while iterating it.
+  Iterable<int> get activeFlipSlideNids {
+    return _slide.activeNids;
+  }
+}
