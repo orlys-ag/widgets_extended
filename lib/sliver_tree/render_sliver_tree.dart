@@ -1948,8 +1948,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// extent, in the layout that hides it, by what its collapse had left.
   ///
   /// Reads this layout's parentData and sticky set, so it runs after the
-  /// parentData refresh and the sticky recompute.
-  double _lowestPaintedBottom() {
+  /// parentData refresh and the sticky recompute. [viewport] is the
+  /// snapshot [performLayout] builds for this layout, and the per-row
+  /// rules are methods ([_raisedByVisibleRow], [_raisedByPart]) rather
+  /// than local functions, so the pass, which runs on every layout of a
+  /// slide, allocates no snapshot and no closure.
+  double _lowestPaintedBottom(ViewportSnapshot viewport) {
     final records = _phantomExitGhosts;
     final hasRecords = records != null && records.isNotEmpty;
     final hasFlip = controller.hasActiveFlipSlides;
@@ -1959,65 +1963,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final scrollOffset = constraints.scrollOffset;
     final remainingPaintExtent = constraints.remainingPaintExtent;
     final regionEnd = scrollOffset + remainingPaintExtent;
-    final viewport = _currentViewportSnapshot();
     var lowest = 0.0;
-
-    // [clip] is in sliver paint space, as `_resolvePhantomAnchorBounds`
-    // returns it.
-    void addPart(double top, double bottom, Rect? clip) {
-      var partTop = math.max(top, scrollOffset);
-      var partBottom = math.min(bottom, regionEnd);
-      if (clip != null) {
-        partTop = math.max(partTop, clip.top + scrollOffset);
-        partBottom = math.min(partBottom, clip.bottom + scrollOffset);
-      }
-      if (partBottom > partTop && partBottom > lowest) {
-        lowest = partBottom;
-      }
-    }
-
-    void addVisibleRow(int nid, TKey key) {
-      if (_sticky.isSticky(nid)) {
-        return;
-      }
-      final child = _children[key];
-      if (child == null) {
-        return;
-      }
-      final parentData = child.parentData! as SliverTreeParentData;
-      // Pass A.6 paints an edge ghost while its FLIP or X delta runs;
-      // otherwise Pass A paints the row in its slot.
-      final isEdgeGhost =
-          _composer.ghosts.entryFor(key) != null &&
-          (controller.getFlipSlideDeltaNid(nid) != 0.0 ||
-              controller.getSlideDeltaXNid(nid) != 0.0);
-      final top = _paintedTopOf(
-        nid: nid,
-        key: key,
-        structuralTop: parentData.layoutOffset,
-        ghostViewport: isEdgeGhost ? viewport : null,
-      );
-      if (isEdgeGhost) {
-        addPart(top, top + child.size.height, null);
-        return;
-      }
-      final extent = parentData.visibleExtent;
-      final height =
-          controller.isAnimatingNid(nid) && extent < child.size.height
-          ? extent
-          : child.size.height;
-      addPart(
-        top,
-        top + height,
-        _resolvePhantomAnchorBounds(
-          nid: nid,
-          paintedY: top - scrollOffset,
-          offset: Offset.zero,
-          remainingPaintExtent: remainingPaintExtent,
-          role: PhantomClipRole.entry,
-        ),
-      );
-    }
 
     if (hasFlip) {
       for (final nid in controller.activeFlipSlideNids) {
@@ -2029,7 +1975,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         }
         final key = controller.keyOfNid(nid);
         if (key != null) {
-          addVisibleRow(nid, key);
+          lowest = _raisedByVisibleRow(
+            lowest,
+            nid: nid,
+            key: key,
+            viewport: viewport,
+          );
         }
       }
     }
@@ -2073,7 +2024,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
                 remainingPaintExtent: remainingPaintExtent,
                 role: PhantomClipRole.exit,
               );
-        addPart(top, top + child.size.height, clip);
+        lowest = _raisedByPart(
+          lowest,
+          top: top,
+          bottom: top + child.size.height,
+          clip: clip,
+        );
       }
     }
 
@@ -2088,11 +2044,100 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         if (_structuralOffsetAt(index, nid) < regionEnd &&
             controller.getFlipSlideDeltaNid(nid) == 0.0 &&
             controller.getSlideDeltaXNid(nid) == 0.0) {
-          addVisibleRow(nid, visible[index]);
+          lowest = _raisedByVisibleRow(
+            lowest,
+            nid: nid,
+            key: visible[index],
+            viewport: viewport,
+          );
           break;
         }
         index--;
       }
+    }
+    return lowest;
+  }
+
+  /// [lowest] raised, for [_lowestPaintedBottom], to the bottom of the
+  /// painted part of the visible row [nid] with key [key]: nothing for a
+  /// sticky row or a row with no box; for an edge ghost whose FLIP or X
+  /// delta runs, its full box at its live edge base on [viewport];
+  /// otherwise the slot Pass A paints the row in, cut by its entry clip.
+  double _raisedByVisibleRow(
+    double lowest, {
+    required int nid,
+    required TKey key,
+    required ViewportSnapshot viewport,
+  }) {
+    if (_sticky.isSticky(nid)) {
+      return lowest;
+    }
+    final child = _children[key];
+    if (child == null) {
+      return lowest;
+    }
+    final parentData = child.parentData! as SliverTreeParentData;
+    // Pass A.6 paints an edge ghost while its FLIP or X delta runs;
+    // otherwise Pass A paints the row in its slot.
+    final isEdgeGhost =
+        _composer.ghosts.entryFor(key) != null &&
+        (controller.getFlipSlideDeltaNid(nid) != 0.0 ||
+            controller.getSlideDeltaXNid(nid) != 0.0);
+    final top = _paintedTopOf(
+      nid: nid,
+      key: key,
+      structuralTop: parentData.layoutOffset,
+      ghostViewport: isEdgeGhost ? viewport : null,
+    );
+    if (isEdgeGhost) {
+      return _raisedByPart(
+        lowest,
+        top: top,
+        bottom: top + child.size.height,
+        clip: null,
+      );
+    }
+    final extent = parentData.visibleExtent;
+    final height = controller.isAnimatingNid(nid) && extent < child.size.height
+        ? extent
+        : child.size.height;
+    return _raisedByPart(
+      lowest,
+      top: top,
+      bottom: top + height,
+      clip: _resolvePhantomAnchorBounds(
+        nid: nid,
+        paintedY: top - constraints.scrollOffset,
+        offset: Offset.zero,
+        remainingPaintExtent: constraints.remainingPaintExtent,
+        role: PhantomClipRole.entry,
+      ),
+    );
+  }
+
+  /// [lowest] raised, for [_lowestPaintedBottom], to the bottom of the part
+  /// of the box from [top] to [bottom], in sliver scroll space, that lies
+  /// in the paint region and, when [clip] is given, in [clip]; [lowest]
+  /// when that part is empty or ends above it. [clip] is in sliver paint
+  /// space, as [_resolvePhantomAnchorBounds] returns it.
+  double _raisedByPart(
+    double lowest, {
+    required double top,
+    required double bottom,
+    required Rect? clip,
+  }) {
+    final scrollOffset = constraints.scrollOffset;
+    var partTop = math.max(top, scrollOffset);
+    var partBottom = math.min(
+      bottom,
+      scrollOffset + constraints.remainingPaintExtent,
+    );
+    if (clip != null) {
+      partTop = math.max(partTop, clip.top + scrollOffset);
+      partBottom = math.min(partBottom, clip.bottom + scrollOffset);
+    }
+    if (partBottom > partTop && partBottom > lowest) {
+      return partBottom;
     }
     return lowest;
   }
@@ -4618,7 +4663,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       0.0,
       math.max(
         totalScrollExtent + controller.extentDebtOf(this),
-        _lowestPaintedBottom(),
+        _lowestPaintedBottom(currentViewport),
       ),
     );
 
