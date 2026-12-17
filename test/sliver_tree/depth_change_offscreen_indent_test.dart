@@ -3,7 +3,7 @@
 ///
 /// Symptom: when a row's depth changes (cross-parent reparent under
 /// `moveNode(animate: true)`), the engine installs an X-axis slide whose
-/// composed `currentDeltaX` is a relative offset against the row's
+/// composed sideways delta is a relative offset against the row's
 /// **post-mutation** indent. Paint computes painted-X as
 /// `parentData.indent + slideDeltaX`. For rows that ended up off the
 /// cache region post-mutation, `_layoutNodeChild` is never called for

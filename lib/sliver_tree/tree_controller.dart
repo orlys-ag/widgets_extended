@@ -53,6 +53,11 @@ abstract interface class TreeRenderHost<TKey> {
   /// controller cannot read it from slide deltas, because an ADJACENT
   /// ghost has none of its own while its anchor slides up to absorb it.
   bool paintsExitGhost(TKey key);
+
+  /// Whether the host paints [key] as an edge ghost: a visible row whose
+  /// slide carries it out to a viewport edge, drawn from that edge, so
+  /// that it is past the edge once its vertical slide is done.
+  bool paintsEdgeGhost(TKey key);
 }
 
 /// Controller for a [SliverTree] widget.
@@ -438,6 +443,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     onOperationGroupStatus: _onOperationGroupStatusChange,
     onBulkAnimationStatus: _onBulkAnimationComplete,
     onStandaloneTickComplete: _onStandaloneTickComplete,
+    slideEndsWithVertical: _everyHostPaintsEdgeGhostNid,
     // Single source of the unmeasured-row fallback: the animator layers
     // can't import this class, so the constant is injected rather than
     // mirrored.
@@ -799,6 +805,27 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// anchor slides up to absorb it, so the host is asked as well.
   bool _hasLiveSlideOrExitGhost(TKey key) {
     return getSlideDelta(key) != 0.0 || _anyHostPaintsExitGhost(key);
+  }
+
+  /// Whether every attached render host paints the row [nid] as an edge
+  /// ghost ([TreeRenderHost.paintsEdgeGhost]), false when none is
+  /// attached: the slide engine then ends the row's slide with its
+  /// vertical clock, since no host draws the sideways remainder. O(hosts),
+  /// one in practice.
+  bool _everyHostPaintsEdgeGhostNid(int nid) {
+    if (_renderHosts.isEmpty) {
+      return false;
+    }
+    final key = _nids.keyOf(nid);
+    if (key == null) {
+      return false;
+    }
+    for (final host in _renderHosts) {
+      if (!host.paintsEdgeGhost(key)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Whether an attached render host paints [key] as an exit ghost
@@ -1562,7 +1589,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// case, since most reorders are same-depth.
   bool get hasActiveXSlides => _slide.hasActiveX;
 
-  /// Test-only: the LARGER of the two engines' maxima (|currentDelta|
+  /// Test-only: the LARGER of the two engines' maxima (|slide delta|
   /// ceilings), or 0.0 when both are idle.
   ///
   /// NOT a bound on the composed per-row delta and deliberately not part
@@ -1757,16 +1784,17 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// has run.
   ///
   /// A node present in both maps with `priorOffsets[key] !=
-  /// currentOffsets[key]`
-  /// receives a new [SlideAnimation] with `startDelta = prior - current`.
+  /// currentOffsets[key]` slides from `prior - current` toward 0, in each
+  /// direction on its own clock.
   /// A node only in one map is ignored (it was either added or removed and
   /// has its own enter/exit animation for that). A zero delta installs no
   /// entry.
   ///
   /// Composes with an in-flight slide: if a key already has an entry,
-  /// its `startDelta` is replaced with `currentDelta_old + (prior - current)`
-  /// and `progress` is reset to 0.0. This preserves the currently rendered
-  /// position as the new animation's starting point (no visual jump).
+  /// each direction whose `prior - current` is non-zero restarts from its
+  /// current delta plus that difference, which preserves the currently
+  /// rendered position as the new animation's starting point (no visual
+  /// jump), and a direction whose difference is zero runs on its clock.
   ///
   /// Slide is paint-only: it does **not** fire the structural-change channel,
   /// does **not** touch layout, and is **not** counted in
@@ -1778,8 +1806,8 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// `SchedulerPhase.transientCallbacks`). No listeners fire synchronously
   /// from this call, so there is no path that reaches
   /// `markNeedsLayout`/`markNeedsPaint` on a sliver currently being laid
-  /// out. The per-entry `currentDelta` is seeded to `startDelta`, so the
-  /// paint pass of the same frame reads the pre-mutation position.
+  /// out. Each slide's delta starts at its full start value, so the paint
+  /// pass of the same frame reads the pre-mutation position.
   void animateSlideFromOffsets(
     Map<TKey, ({double y, double x})> priorOffsets,
     Map<TKey, ({double y, double x})> currentOffsets, {
@@ -3919,12 +3947,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     //
     // For the animate=true path we keep any in-flight FLIP slide entries
     // alive: the staged baseline above captured each row's mid-flight
-    // painted position (structural + currentDelta), and the next consume's
+    // painted position (structural + slide delta), and the next consume's
     // composition path requires reading the still-live slideY in the
     // post-mutation snapshot to recognize the row as having an active
     // slide and avoid the both-off-screen suppression guard inside
     // `GhostRegistry.applyClampAndInstallNewGhosts`. Composition absorbs the
-    // structural shift into the new currentDelta, no double-counting.
+    // structural shift into the new slide delta, no double-counting.
     _cancelAnimationStateForSubtree(key, cancelSlides: !animate);
 
     // Remove from old parent's child list (or roots).

@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
 import '_ghost_registry.dart';
 import '_layout_admission_policy.dart';
+import '_slide_baseline_slot.dart' show StagedBase;
 import '_slide_composer.dart';
 import '_sticky_header_computer.dart';
 import '_viewport_snapshot.dart';
@@ -802,7 +803,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///
   /// Cleared at the start of each baseline consumption, no entries
   /// persist across slide cycles. An entry whose slide has settled
-  /// (currentDelta == 0) is effectively a no-op (clip excludes nothing
+  /// (its slide delta at 0) is effectively a no-op (clip excludes nothing
   /// because the row no longer overlaps the anchor) so lazy cleanup
   /// is safe.
   ///
@@ -992,10 +993,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     final snapshot = _snapshotVisibleOffsetsWithExtent(
       recordExtents: true,
-      recordEdges: true,
+      recordBases: true,
     );
     final offsets = snapshot.offsets;
-    final edgeAnchored = snapshot.edges;
+    final bases = snapshot.bases;
     // Per-key overrides (proxy drop-settle): the consume path installs
     // the FLIP from these positions instead of the painted ones. Only
     // keys already in the snapshot participate: an absent key has no
@@ -1014,21 +1015,19 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             y: entry.value.y,
             x: entry.value.x ?? existing.x,
           );
-          edgeAnchored?.remove(entry.key);
+          bases?.remove(entry.key);
         }
       }
     }
     // First-wins is enforced by SlideBaselineSlot.stage's bool return.
     final staged = _composer.baselineSlot.stage(
       offsets: offsets,
-      viewport: _currentViewportSnapshot(),
       duration: duration,
       curve: curve,
       stagedExtents: snapshot.extents!,
       stagedMeasured: snapshot.measured!,
-      edgeAnchored: edgeAnchored == null || edgeAnchored.isEmpty
-          ? null
-          : edgeAnchored,
+      bases: bases == null || bases.isEmpty ? null : bases,
+      slides: controller.captureFlipSlides(),
     );
     if (staged) {
       _scheduleBaselineExpiry(_composer.baselineSlot.pendingStamp);
@@ -1105,7 +1104,6 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final pending = _composer.baselineSlot.consume();
     if (pending == null) return null;
     final baseline = pending.offsets;
-    final captureViewport = pending.viewport;
     final duration = pending.duration;
     final curve = pending.curve;
     final consumeSnapshot = _snapshotVisibleOffsetsWithExtent(
@@ -1156,7 +1154,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // pop on re-move).
     //
     // Instead, lazy-prune entries whose slides have settled
-    // (currentDelta == 0 AND currentDeltaX == 0). New phantom processing
+    // (both slide deltas at 0). New phantom processing
     // below will overwrite any entry whose key is touched this cycle.
     //
     // Exit ghosts carry their clip inside their consolidated [_ExitGhost]
@@ -1188,25 +1186,41 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // has settled or whose key has been freed.
     _composer.ghosts.pruneSettled();
 
-    // A row the stage placed at a live viewport edge is fixed on screen,
-    // not to the content, so it moves with that edge when the scroll
-    // offset or the viewport's extent changes between the stage and this
-    // consume. Every other staged position is in sliver scroll space and
-    // holds as it is. After this, the baseline is in this layout's frame,
-    // and every viewport question below asks currentViewport.
-    final edgeAnchored = pending.edgeAnchored;
-    if (edgeAnchored != null) {
-      for (final MapEntry(key: key, value: edge) in edgeAnchored.entries) {
-        final staged = baseline[key];
-        if (staged == null) {
+    // The stage placed each row of `bases` from a base plus its slide;
+    // each is rebuilt here from those parts on this layout's terms. A base
+    // on a live viewport edge is fixed on screen, not to the content, so
+    // it is that edge of currentViewport. A slide the ticker alone has
+    // moved since the stage counts at its value now, so a frame that
+    // ticked between the stage and this consume moves no row the batch
+    // leaves where it is; any other slide, one the mutation cancelled
+    // included, counts as the stage saw it. After this, the baseline is in
+    // this layout's frame, and every viewport question below asks
+    // currentViewport.
+    final bases = pending.bases;
+    if (bases != null) {
+      Set<int>? advanced;
+      final slides = pending.slides;
+      if (slides != null) {
+        controller.forEachFlipSlideAdvancedSince(slides, (nid) {
+          (advanced ??= <int>{}).add(nid);
+        });
+      }
+      for (final MapEntry(key: key, value: base) in bases.entries) {
+        if (!baseline.containsKey(key)) {
           continue;
         }
-        final shift =
-            currentViewport.baseForEdge(edge) -
-            captureViewport.baseForEdge(edge);
-        if (shift != 0.0) {
-          baseline[key] = (y: staged.y + shift, x: staged.x);
+        final edge = base.edge;
+        final baseY = edge == null ? base.y : currentViewport.baseForEdge(edge);
+        var slideY = base.slideY;
+        var slideX = base.slideX;
+        final nid = controller.nidOf(key);
+        if (nid >= 0 && (advanced?.contains(nid) ?? false)) {
+          slideY = base.exitRecord
+              ? controller.getSlideDeltaNid(nid)
+              : _paintedSlideOf(nid: nid, base: baseY);
+          slideX = controller.getSlideDeltaXNid(nid);
         }
+        baseline[key] = (y: baseY + slideY, x: base.x + slideX);
       }
     }
 
@@ -1598,7 +1612,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       },
       candidatesOut: candidates,
     );
-    _composer.ghosts.removeStaysFromBatch(
+    _composer.ghosts.limitStaysToSideways(
       baseline: baseline,
       current: current,
       ghostKeysTouchedThisCycle: ghostKeysTouchedThisCycle,
@@ -2502,9 +2516,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       return true;
     }
     // Mid-flight FLIP slide: the engine has a live slide entry for this
-    // nid (currentDelta != 0 in either axis is the externally-observable
-    // proxy, the engine clears entries whose composedY/X both reach 0
-    // and the lerp only crosses zero at completion). Retain so paint can
+    // nid (a non-zero slide delta in either axis is the externally-
+    // observable proxy: the engine clears entries whose deltas both reach
+    // 0, and a delta reaches 0 only when its clock completes). Retain so
+    // paint can
     // continue to render the row at `structural + slideDelta` even when
     // the post-mutation structural Y has moved outside the cache region
     // (e.g. a re-moveTo mid-slide pushed the row far off-screen). Without
@@ -2543,7 +2558,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///
   /// Used as the "before" baseline for FLIP slide animation. Calling this
   /// again post-mutation produces the "after" baseline; the per-node
-  /// difference is the new slide's startDelta.
+  /// difference is the new slide's start delta.
   ///
   /// Coordinate space: scroll-space, matching
   /// [SliverTreeParentData.layoutOffset].
@@ -2568,20 +2583,21 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// extent with no extent animation running on it and 0 for every other
   /// row; otherwise both are null. The visible rows are the map's first
   /// keys, in visible order.
-  /// With [recordEdges] it returns, as `edges`, each key whose position it
-  /// took from a live viewport edge, an edge ghost or an edge exit record,
-  /// with that edge; otherwise `edges` is null.
+  /// With [recordBases] it returns, as `bases`, each key whose position is
+  /// not its structural top with no slide, with the parts it made that
+  /// position of (a [StagedBase]), or null when there is none; otherwise
+  /// `bases` is null.
   ({
     Map<TKey, ({double y, double x})> offsets,
     double structuralExtent,
     Float64List? extents,
     Uint8List? measured,
-    Map<TKey, ViewportEdge>? edges,
+    Map<TKey, StagedBase>? bases,
   })
   _snapshotVisibleOffsetsWithExtent({
     bool fillStructuralScratch = false,
     bool recordExtents = false,
-    bool recordEdges = false,
+    bool recordBases = false,
   }) {
     assert(
       geometry != null,
@@ -2615,28 +2631,37 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     final extents = recordExtents ? Float64List(visible.length) : null;
     final measured = recordExtents ? Uint8List(visible.length) : null;
-    Map<TKey, ViewportEdge>? edges;
+    Map<TKey, StagedBase>? bases;
     for (int i = 0; i < visible.length; i++) {
       final nid = orderNids[i];
       final key = visible[i];
       final slideX = hasXSlides ? controller.getSlideDeltaXNid(nid) : 0.0;
       final indent = controller.getIndent(key);
       scratch?[i] = structural;
-      final y = readsPaintedTop
-          ? _paintedTopOf(
-              nid: nid,
-              key: key,
-              structuralTop: structural,
-              ghostViewport: viewportForGhosts,
-            )
-          : structural;
-      result[key] = (y: y, x: indent + slideX);
-      if (recordEdges && viewportForGhosts != null) {
-        final ghost = _composer.ghosts.entryFor(key);
-        if (ghost != null) {
-          (edges ??= <TKey, ViewportEdge>{})[key] = ghost.edge;
+      var y = structural;
+      if (readsPaintedTop) {
+        // _paintedTopOf's rule, with its parts kept for the base record.
+        var base = structural;
+        final edge = viewportForGhosts == null
+            ? null
+            : _composer.ghosts.entryFor(key)?.edge;
+        if (edge != null) {
+          base = viewportForGhosts!.baseForEdge(edge);
+        }
+        final slideY = _paintedSlideOf(nid: nid, base: base);
+        y = base + slideY;
+        if (recordBases && (edge != null || slideY != 0.0 || slideX != 0.0)) {
+          (bases ??= <TKey, StagedBase>{})[key] = (
+            y: base,
+            x: indent,
+            slideY: slideY,
+            slideX: slideX,
+            edge: edge,
+            exitRecord: false,
+          );
         }
       }
+      result[key] = (y: y, x: indent + slideX);
       final extent = controller.getCurrentExtentNid(nid);
       extents?[i] = extent;
       if (measured != null &&
@@ -2686,9 +2711,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             ? controller.getSlideDeltaXNid(ghostNid)
             : 0.0;
         result[ghostKey] = (y: base.y + ghostSlideY, x: base.x + ghostSlideX);
-        final edge = entry.value.edge;
-        if (recordEdges && edge != null) {
-          (edges ??= <TKey, ViewportEdge>{})[ghostKey] = edge;
+        if (recordBases) {
+          (bases ??= <TKey, StagedBase>{})[ghostKey] = (
+            y: base.y,
+            x: base.x,
+            slideY: ghostSlideY,
+            slideX: ghostSlideX,
+            edge: entry.value.edge,
+            exitRecord: true,
+          );
         }
       }
     }
@@ -2697,7 +2728,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       structuralExtent: structural,
       extents: extents,
       measured: measured,
-      edges: edges,
+      bases: bases,
     );
   }
 
@@ -2720,9 +2751,6 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     ViewportSnapshot? ghostViewport,
     double? flipDelta,
   }) {
-    final delta = flipDelta == null
-        ? controller.getSlideDeltaNid(nid)
-        : flipDelta + controller.getHeldPreviewDeltaNid(nid);
     var base = structuralTop;
     if (ghostViewport != null) {
       final entry = _composer.ghosts.entryFor(key);
@@ -2730,16 +2758,31 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         base = ghostViewport.baseForEdge(entry.edge);
       }
     }
+    return base + _paintedSlideOf(nid: nid, base: base, flipDelta: flipDelta);
+  }
+
+  /// What the visible row [nid]'s slide adds to its painted top when it
+  /// paints from [base]: its composed slide delta, or [flipDelta] plus its
+  /// held make-room offset when [flipDelta] is given, as
+  /// [_droppedAnchorDelta] keeps it, measured against the row's current
+  /// extent.
+  double _paintedSlideOf({
+    required int nid,
+    required double base,
+    double? flipDelta,
+  }) {
+    final delta = flipDelta == null
+        ? controller.getSlideDeltaNid(nid)
+        : flipDelta + controller.getHeldPreviewDeltaNid(nid);
     if (_droppedAnchors == null) {
-      return base + delta;
+      return delta;
     }
-    return base +
-        _droppedAnchorDelta(
-          nid: nid,
-          structuralTop: base,
-          slideDelta: delta,
-          visibleExtent: controller.getCurrentExtentNid(nid),
-        );
+    return _droppedAnchorDelta(
+      nid: nid,
+      structuralTop: base,
+      slideDelta: delta,
+      visibleExtent: controller.getCurrentExtentNid(nid),
+    );
   }
 
   /// Whether Pass A.6 paints the visible row [nid] with key [key] as an
@@ -4061,7 +4104,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     //
     // Future optimization (Option B): replace this blanket clamp with a
     // per-entry precise union. For each active slide, compute the
-    // structural index range whose painted y (structural + currentDelta)
+    // structural index range whose painted y (structural + slide delta)
     // intersects the cache region, then union those ranges with the
     // normal cache-region index range. This eliminates the transient
     // overbuild for the common case of a few small slides, at the cost
@@ -5892,6 +5935,14 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final anchorNid = controller.nidOf(anchorKey);
     return anchorNid >= 0 &&
         controller.getFlipSlideDeltaNid(anchorNid) != 0.0;
+  }
+
+  /// [TreeRenderHost] query: whether this sliver paints [key] as an edge
+  /// ghost, by the predicate its paint passes apply ([_paintsAsEdgeGhost]).
+  @override
+  bool paintsEdgeGhost(TKey key) {
+    final nid = controller.nidOf(key);
+    return nid >= 0 && _paintsAsEdgeGhost(key, nid);
   }
 
   /// [TreeRenderHost] query: whether this sliver paints [key] as an exit

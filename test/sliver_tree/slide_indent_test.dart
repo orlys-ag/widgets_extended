@@ -1,5 +1,4 @@
-/// Tests for Phase 1 X-axis (indent) interpolation in `SlideAnimation`
-/// and the slide engine.
+/// Tests for X-axis (indent) interpolation in the slide engine.
 library;
 
 import 'package:widgets_extended/sliver_tree/animation_style.dart';
@@ -20,35 +19,6 @@ Future<void> _primeScheduler(WidgetTester tester) async {
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
-  });
-
-  group("SlideAnimation X-axis fields", () {
-    test(
-      "startDeltaX defaults to 0; currentDeltaX initializes to startDeltaX",
-      () {
-        final s = SlideAnimation<String>(
-          startDelta: 100.0,
-          curve: Curves.linear,
-        );
-        expect(s.startDeltaX, 0.0);
-        expect(s.currentDeltaX, 0.0);
-        expect(s.startDelta, 100.0);
-        expect(s.currentDelta, 100.0);
-      },
-    );
-
-    test(
-      "explicit startDeltaX initializes both startDeltaX and currentDeltaX",
-      () {
-        final s = SlideAnimation<String>(
-          startDelta: 100.0,
-          startDeltaX: -24.0,
-          curve: Curves.linear,
-        );
-        expect(s.startDeltaX, -24.0);
-        expect(s.currentDeltaX, -24.0);
-      },
-    );
   });
 
   group("animateFromOffsets with X axis", () {

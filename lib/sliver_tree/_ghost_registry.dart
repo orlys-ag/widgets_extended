@@ -479,6 +479,12 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           current.remove(key);
           continue;
         case ClampClass.slideIn:
+          if (prior.y == curr.y && prior.x == curr.x) {
+            // The batch leaves the row where its slide draws it, so the
+            // engine composes nothing for it and its slide runs on.
+            // Starting it inside the edge would restart it from there.
+            continue;
+          }
           baseline[key] = (y: clamp.startY, x: prior.x);
           continue;
         case ClampClass.ghost:
@@ -501,9 +507,13 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     }
   }
 
-  /// Step 6: remove ghost-stays-same-edge entries from the engine
-  /// batch so the engine doesn't re-baseline them.
-  void removeStaysFromBatch({
+  /// Step 6: keeps every ghost-stays-same-edge entry's slide out to its
+  /// edge out of the engine batch, so the engine does not re-aim it at
+  /// the row's place. An entry whose sideways position the batch changes
+  /// stays in it with that change alone, its current Y set to its
+  /// baseline Y, so the engine restarts only its sideways clock; every
+  /// other is removed from the batch.
+  void limitStaysToSideways({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
     required Set<TKey> ghostKeysTouchedThisCycle,
@@ -512,6 +522,12 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     if (exits == null) return;
     for (final key in exits.keys) {
       if (ghostKeysTouchedThisCycle.contains(key)) continue;
+      final prior = baseline[key];
+      final now = current[key];
+      if (prior != null && now != null && prior.x != now.x) {
+        current[key] = (y: prior.y, x: now.x);
+        continue;
+      }
       baseline.remove(key);
       current.remove(key);
     }

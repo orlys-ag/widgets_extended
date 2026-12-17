@@ -7,38 +7,57 @@
 /// captured the truly-painted positions, while a later one would read
 /// already-mutated state.
 ///
-/// This class owns the slot and its (offsets, viewport, duration, curve,
-/// stagedExtents, stagedMeasured, edgeAnchored) tuple. It is one of the two collaborators
-/// `SlideComposer` holds, the other being `GhostRegistry`.
+/// This class owns the slot and its (offsets, duration, curve,
+/// stagedExtents, stagedMeasured, bases, slides) tuple. It is one of the two
+/// collaborators `SlideComposer` holds, the other being `GhostRegistry`.
 library;
 
 import 'dart:typed_data';
 
 import 'package:flutter/animation.dart' show Curve;
 
+import '_slide_animation_engine.dart' show SlideCapture;
 import '_viewport_snapshot.dart';
 
+/// How a stage placed a row it did not place at its structural top with
+/// no slide: from a base, [y] and [x] in sliver scroll space, plus the
+/// row's slide as it painted, [slideY] and [slideX].
+///
+/// With an [edge], the base is that live edge of the stage's viewport, so
+/// the row moves with the edge. With [exitRecord], the base is the exit
+/// record's painted base and the slide the hidden row's own; otherwise
+/// the base is the visible row's and [slideY] its slide as it paints from
+/// that base.
+typedef StagedBase = ({
+  double y,
+  double x,
+  double slideY,
+  double slideX,
+  ViewportEdge? edge,
+  bool exitRecord,
+});
+
 /// Internal record bound to a single staged baseline. Held privately so
-/// the slot can guarantee duration/curve and viewport are present
-/// together when staging succeeds.
+/// the slot can guarantee duration and curve are present together when
+/// staging succeeds.
 final class _SlideBaseline<TKey> {
   const _SlideBaseline({
     required this.offsets,
-    required this.viewport,
     required this.duration,
     required this.curve,
     required this.stagedExtents,
     required this.stagedMeasured,
-    required this.edgeAnchored,
+    required this.bases,
+    required this.slides,
   });
 
   final Map<TKey, ({double y, double x})> offsets;
-  final ViewportSnapshot viewport;
   final Duration duration;
   final Curve curve;
   final Float64List stagedExtents;
   final Uint8List stagedMeasured;
-  final Map<TKey, ViewportEdge>? edgeAnchored;
+  final Map<TKey, StagedBase>? bases;
+  final SlideCapture? slides;
 }
 
 /// Holds at most one staged baseline, plus a stamp letting a late expiry
@@ -80,28 +99,30 @@ class SlideBaselineSlot<TKey> {
   /// extent at the stage was its measured extent, with no extent
   /// animation running on it, and 0 for every other row.
   ///
-  /// [edgeAnchored] names the keys of [offsets] whose position was taken
-  /// from a live edge of [viewport], each with that edge, null when there
-  /// are none. Such a row is fixed on screen rather than to the content,
-  /// so its staged position holds only in [viewport].
+  /// [bases] holds, for each key of [offsets] whose position is not its
+  /// structural top with no slide, the parts its position was made of,
+  /// null when there are none.
+  ///
+  /// [slides] holds the FLIP slides running at the stage, null when none
+  /// runs.
   bool stage({
     required Map<TKey, ({double y, double x})> offsets,
-    required ViewportSnapshot viewport,
     required Duration duration,
     required Curve curve,
     required Float64List stagedExtents,
     required Uint8List stagedMeasured,
-    required Map<TKey, ViewportEdge>? edgeAnchored,
+    required Map<TKey, StagedBase>? bases,
+    required SlideCapture? slides,
   }) {
     if (_pending != null) return false;
     _pending = _SlideBaseline<TKey>(
       offsets: offsets,
-      viewport: viewport,
       duration: duration,
       curve: curve,
       stagedExtents: stagedExtents,
       stagedMeasured: stagedMeasured,
-      edgeAnchored: edgeAnchored,
+      bases: bases,
+      slides: slides,
     );
     _pendingStamp = ++_stamp;
     return true;
@@ -126,12 +147,12 @@ class SlideBaselineSlot<TKey> {
   /// frame's first [stage] can win it.
   ({
     Map<TKey, ({double y, double x})> offsets,
-    ViewportSnapshot viewport,
     Duration duration,
     Curve curve,
     Float64List stagedExtents,
     Uint8List stagedMeasured,
-    Map<TKey, ViewportEdge>? edgeAnchored,
+    Map<TKey, StagedBase>? bases,
+    SlideCapture? slides,
   })?
   consume() {
     final pending = _pending;
@@ -139,12 +160,12 @@ class SlideBaselineSlot<TKey> {
     _pending = null;
     return (
       offsets: pending.offsets,
-      viewport: pending.viewport,
       duration: pending.duration,
       curve: pending.curve,
       stagedExtents: pending.stagedExtents,
       stagedMeasured: pending.stagedMeasured,
-      edgeAnchored: pending.edgeAnchored,
+      bases: pending.bases,
+      slides: pending.slides,
     );
   }
 

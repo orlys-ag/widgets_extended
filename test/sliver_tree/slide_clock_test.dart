@@ -1,0 +1,690 @@
+/// How a row's slide keeps its course when a move is made between frames,
+/// outside any build, so that the slides tick once more before the layout
+/// that applies the move: a row the move leaves where it is slides on as
+/// if no move were made, and a row the move takes elsewhere starts from
+/// where its slide has brought it in that frame. A move that changes both
+/// directions of a sliding row restarts them on one clock, so the row
+/// slides in a straight line, an instant move included.
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:widgets_extended/sliver_tree/sliver_tree.dart';
+
+import 'folded_move_harness.dart';
+import 'visible_paint_helpers.dart';
+
+final Duration _eighth = const Duration(milliseconds: 250) ~/ 8;
+
+/// The roots named by [keys], leaves.
+List<Node> _leaves(List<String> keys) {
+  return [for (final key in keys) Node(key)];
+}
+
+/// Where [key]'s row paints in a frame: the top and left of its box in the
+/// sliver's paint space, or null when nothing paints it.
+typedef _Spot = ({double top, double left});
+
+_Spot? _spotOf(WidgetTester tester, String key) {
+  final render = foldedRender(tester);
+  final box = render.getChildForNode(key);
+  if (box == null) {
+    return null;
+  }
+  for (final paint in allRowPaints(render)) {
+    if (identical(paint.child, box)) {
+      return (top: paint.box.top, left: paint.box.left);
+    }
+  }
+  return null;
+}
+
+/// Syncs a fresh tree from [from] to [to], pumps [eighths] eighths of the
+/// slide that follows, calls [betweenFrames], when given, outside any
+/// frame, and pumps twelve more eighths. Returns where [key] paints after
+/// eighth [eighths], `atMove`, and after each later one, `later`, the first
+/// of which is the frame that applies a move [betweenFrames] makes.
+Future<
+  ({_Spot? atMove, List<_Spot?> later, TreeController<String, Node> controller})
+>
+_slideWithMoveBetweenFrames(
+  WidgetTester tester, {
+  required List<Node> from,
+  required List<Node> to,
+  required String key,
+  double indentWidth = 0,
+  int eighths = 3,
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  Widget tree(List<Node> roots) {
+    return foldedTree(
+      roots: roots,
+      indentWidth: indentWidth,
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    );
+  }
+
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(from));
+  await tester.pumpWidget(tree(to));
+  await tester.pump();
+  for (var k = 0; k < eighths; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, key);
+  betweenFrames?.call(controller);
+  final later = <_Spot?>[];
+  for (var k = 0; k < 12; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, key));
+  }
+  return (atMove: atMove, later: later, controller: controller);
+}
+
+/// Syncs a fresh tree from [from] to [to], pumps three eighths of the slide
+/// that follows, syncs it to [next] in a frame of its own, and pumps twelve
+/// more eighths. Returns where [key] paints after the third eighth,
+/// `atMove`, and after each later one, `later`.
+Future<({_Spot? atMove, List<_Spot?> later})> _slideWithSyncMidSlide(
+  WidgetTester tester, {
+  required List<Node> from,
+  required List<Node> to,
+  required List<Node> next,
+  required String key,
+  double indentWidth = 0,
+}) async {
+  Widget tree(List<Node> roots) {
+    return foldedTree(roots: roots, indentWidth: indentWidth);
+  }
+
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(from));
+  await tester.pumpWidget(tree(to));
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, key);
+  await tester.pumpWidget(tree(next));
+  final later = <_Spot?>[];
+  for (var k = 0; k < 12; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, key));
+  }
+  return (atMove: atMove, later: later);
+}
+
+/// The samples at which [actual] and [expected] differ by more than 0.01
+/// in top or left, or in whether the row paints at all, each named by its
+/// eighth, the first being eighth [first].
+List<String> _differences(
+  List<_Spot?> actual,
+  List<_Spot?> expected, {
+  int first = 4,
+}) {
+  final differences = <String>[];
+  for (var i = 0; i < expected.length; i++) {
+    final a = actual[i];
+    final e = expected[i];
+    final same =
+        (a == null && e == null) ||
+        (a != null &&
+            e != null &&
+            (a.top - e.top).abs() <= 0.01 &&
+            (a.left - e.left).abs() <= 0.01);
+    if (!same) {
+      differences.add("eighth ${i + first}: $a, expected $e");
+    }
+  }
+  return differences;
+}
+
+/// The roots of a tree whose row `b`, second, moves to the end, below
+/// `e` and its child.
+final List<Node> _bSecondOfFive = [
+  ..._leaves(["a", "b", "c", "d"]),
+  const Node("e", [Node("e1")]),
+];
+
+/// [_bSecondOfFive] after `b` moved to the end.
+final List<Node> _bAfterE = [
+  ..._leaves(["a", "c", "d"]),
+  const Node("e", [Node("e1")]),
+  const Node("b"),
+];
+
+/// Pumps a tree of [_bSecondOfFive], syncs it to [_bAfterE] and pumps
+/// three eighths of `b`'s slide, then runs [move] and returns `b`'s
+/// vertical and sideways slide deltas in the frame after it and after each
+/// of ten more eighths.
+Future<List<({double y, double x})>> _deltasAfter(
+  WidgetTester tester, {
+  required Future<void> Function(
+    TreeController<String, Node> controller,
+    Widget Function(List<Node> roots) tree,
+  )
+  move,
+}) async {
+  late TreeController<String, Node> controller;
+  Widget tree(List<Node> roots) {
+    return foldedTree(
+      roots: roots,
+      indentWidth: 24,
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    );
+  }
+
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(_bSecondOfFive));
+  await tester.pumpWidget(tree(_bAfterE));
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  await move(controller, tree);
+  final deltas = <({double y, double x})>[];
+  ({double y, double x}) deltaOfB() {
+    return (
+      y: controller.getSlideDelta("b"),
+      x: controller.getSlideDeltaX("b"),
+    );
+  }
+
+  deltas.add(deltaOfB());
+  for (var k = 0; k < 10; k++) {
+    await tester.pump(_eighth);
+    deltas.add(deltaOfB());
+  }
+  return deltas;
+}
+
+/// Asserts that [deltas] start with both directions sliding and keep the
+/// ratio of their sideways to their vertical delta, so the row slides in a
+/// straight line, both reaching 0 in the same sample.
+void _expectStraightLine(List<({double y, double x})> deltas) {
+  final first = deltas.first;
+  expect(
+    first.y.abs() > 0.5 && first.x.abs() > 0.5,
+    isTrue,
+    reason: "setup: b slides in both directions after the move, $first",
+  );
+  final ratio = first.x / first.y;
+  final bends = <String>[];
+  for (var k = 1; k < deltas.length; k++) {
+    final delta = deltas[k];
+    if (delta.y == 0.0 && delta.x == 0.0) {
+      continue;
+    }
+    if (delta.y == 0.0 || delta.x == 0.0) {
+      bends.add("sample $k: one direction ended first, $delta");
+      continue;
+    }
+    if ((delta.x / delta.y - ratio).abs() > 1e-6 * ratio.abs()) {
+      bends.add("sample $k: ratio ${delta.x / delta.y}, expected $ratio");
+    }
+  }
+  expect(bends, isEmpty, reason: "b slides in a straight line");
+  expect(deltas.last, (
+    y: 0.0,
+    x: 0.0,
+  ), reason: "setup: b's slide ends within ten eighths");
+}
+
+void main() {
+  group("a move made between frames", () {
+    testWidgets("leaves a sliding row it does not move on its course", (
+      tester,
+    ) async {
+      final from = _leaves(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
+      final to = _leaves(["a", "c", "d", "e", "f", "g", "b", "h", "i", "j"]);
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+      );
+      final moved = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        betweenFrames: (controller) {
+          controller.moveNode("j", null, index: 8, animate: true);
+        },
+      );
+
+      expect(moved.controller.liveRootKeys, [
+        "a",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "b",
+        "h",
+        "j",
+        "i",
+      ], reason: "setup: the move between frames swaps the last two rows");
+      expect(
+        moved.atMove!.top,
+        allOf(greaterThan(40.5), lessThan(239.5)),
+        reason: "setup: b is mid-slide when the move is made",
+      );
+      expect(
+        _differences(moved.later, undisturbed.later),
+        isEmpty,
+        reason: "b slides on as if no move were made",
+      );
+    });
+
+    testWidgets(
+      "leaves a row sliding sideways that it does not move on its course",
+      (tester) async {
+        final from = [
+          const Node("a", [Node("a1")]),
+          ..._leaves(["b", "c", "d", "e", "f", "g", "h"]),
+        ];
+        final to = [
+          const Node("a", [Node("a1"), Node("b")]),
+          ..._leaves(["c", "d", "e", "f", "g", "h"]),
+        ];
+        final undisturbed = await _slideWithMoveBetweenFrames(
+          tester,
+          from: from,
+          to: to,
+          key: "b",
+          indentWidth: 24,
+        );
+        final moved = await _slideWithMoveBetweenFrames(
+          tester,
+          from: from,
+          to: to,
+          key: "b",
+          indentWidth: 24,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 5, animate: true);
+          },
+        );
+
+        expect(moved.controller.liveRootKeys, [
+          "a",
+          "c",
+          "d",
+          "e",
+          "f",
+          "h",
+          "g",
+        ], reason: "setup: the move between frames swaps the last two rows");
+        expect(
+          moved.atMove!.left,
+          allOf(greaterThan(0.5), lessThan(23.5)),
+          reason:
+              "setup: b is mid-way into its new indent when the move is "
+              "made",
+        );
+        expect(
+          moved.atMove!.top,
+          closeTo(80, 0.01),
+          reason: "setup: b slides only sideways",
+        );
+        expect(
+          _differences(moved.later, undisturbed.later),
+          isEmpty,
+          reason: "b slides on as if no move were made",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a sliding row it moves from where the slide has brought it",
+      (tester) async {
+        final from = _leaves([
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+        ]);
+        final to = _leaves(["a", "c", "d", "e", "f", "g", "b", "h", "i", "j"]);
+        final undisturbed = await _slideWithMoveBetweenFrames(
+          tester,
+          from: from,
+          to: to,
+          key: "b",
+        );
+        final moved = await _slideWithMoveBetweenFrames(
+          tester,
+          from: from,
+          to: to,
+          key: "b",
+          betweenFrames: (controller) {
+            controller.moveNode("b", null, index: 1, animate: true);
+          },
+        );
+
+        expect(moved.controller.liveRootKeys, [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+        ], reason: "setup: the move between frames takes b back to second");
+        expect(
+          moved.atMove!.top,
+          allOf(greaterThan(40.5), lessThan(239.5)),
+          reason: "setup: b is mid-slide when the move is made",
+        );
+        expect(
+          moved.later.first!.top,
+          closeTo(undisturbed.later.first!.top, 0.01),
+          reason:
+              "in the frame that applies the move, b stands where its "
+              "slide has brought it",
+        );
+        expect(
+          moved.later.last!.top,
+          closeTo(40, 0.01),
+          reason: "b ends at its new place",
+        );
+      },
+    );
+
+    testWidgets("lets a slide that ends in the frame that applies it end", (
+      tester,
+    ) async {
+      final from = _leaves(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
+      final to = _leaves(["a", "c", "d", "e", "f", "g", "b", "h", "i", "j"]);
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        eighths: 7,
+      );
+      final moved = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        eighths: 7,
+        betweenFrames: (controller) {
+          controller.moveNode("j", null, index: 8, animate: true);
+        },
+      );
+
+      expect(moved.controller.liveRootKeys, [
+        "a",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "b",
+        "h",
+        "j",
+        "i",
+      ], reason: "setup: the move between frames swaps the last two rows");
+      expect(
+        moved.atMove!.top,
+        allOf(greaterThan(40.5), lessThan(239.5)),
+        reason: "setup: b is mid-slide when the move is made",
+      );
+      expect(
+        undisturbed.later.first!.top,
+        closeTo(240, 0.01),
+        reason: "setup: the frame that applies the move ends b's slide",
+      );
+      expect(
+        _differences(moved.later, undisturbed.later, first: 8),
+        isEmpty,
+        reason: "b stands at its place from the frame its slide ends in",
+      );
+    });
+
+    testWidgets(
+      "starts a row whose slide the move cancels from where it was drawn",
+      (tester) async {
+        final from = _leaves([
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+        ]);
+        final to = _leaves(["a", "c", "d", "e", "f", "g", "b", "h", "i", "j"]);
+        final moved = await _slideWithMoveBetweenFrames(
+          tester,
+          from: from,
+          to: to,
+          key: "b",
+          betweenFrames: (controller) {
+            controller.moveNode("j", null, index: 8, animate: true);
+            controller.moveNode("b", null, index: 1, animate: false);
+          },
+        );
+
+        expect(
+          moved.controller.liveRootKeys,
+          ["a", "b", "c", "d", "e", "f", "g", "h", "j", "i"],
+          reason:
+              "setup: the moves between frames swap the last two rows "
+              "and take b back to second",
+        );
+        expect(
+          moved.atMove!.top,
+          allOf(greaterThan(40.5), lessThan(239.5)),
+          reason: "setup: b is mid-slide when the moves are made",
+        );
+        expect(
+          moved.later.first!.top,
+          closeTo(moved.atMove!.top, 0.01),
+          reason:
+              "in the frame that applies the moves, b stands where it was "
+              "last drawn",
+        );
+        expect(
+          moved.later.last!.top,
+          closeTo(40, 0.01),
+          reason: "b ends at its new place",
+        );
+      },
+    );
+  });
+
+  group("a move that changes one direction of a sliding row", () {
+    testWidgets("leaves the row's sideways slide on its clock", (tester) async {
+      final from = [
+        const Node("a", [Node("a1")]),
+        ..._leaves(["b", "c", "d", "e", "f", "g", "h"]),
+      ];
+      final to = [
+        const Node("a", [Node("a1"), Node("b")]),
+        ..._leaves(["c", "d", "e", "f", "g", "h"]),
+      ];
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        indentWidth: 24,
+      );
+      final moved = await _slideWithSyncMidSlide(
+        tester,
+        from: from,
+        to: to,
+        next: [
+          const Node("a", [Node("b"), Node("a1")]),
+          ..._leaves(["c", "d", "e", "f", "g", "h"]),
+        ],
+        key: "b",
+        indentWidth: 24,
+      );
+
+      expect(
+        moved.atMove!.left,
+        allOf(greaterThan(0.5), lessThan(23.5)),
+        reason: "setup: b is mid-way into its new indent when the sync lands",
+      );
+      expect(
+        moved.later.first!.top,
+        allOf(greaterThan(40.5), lessThan(79.5)),
+        reason: "setup: the sync sends b up, and b slides there",
+      );
+      expect(
+        moved.later.last!.top,
+        closeTo(40, 0.01),
+        reason: "setup: b ends at the place the sync gives it",
+      );
+      final lefts = <String>[];
+      for (var i = 0; i < undisturbed.later.length; i++) {
+        final left = moved.later[i]!.left;
+        final expected = undisturbed.later[i]!.left;
+        if ((left - expected).abs() > 0.01) {
+          lefts.add("eighth ${i + 4}: left $left, expected $expected");
+        }
+      }
+      expect(
+        lefts,
+        isEmpty,
+        reason: "b's sideways slide goes on as if the sync had not landed",
+      );
+    });
+
+    testWidgets("leaves the row's vertical slide on its clock", (tester) async {
+      final from = [
+        ..._leaves(["a", "b", "c", "d"]),
+        const Node("e", [Node("e1")]),
+      ];
+      final to = [
+        ..._leaves(["a", "c", "d"]),
+        const Node("e", [Node("e1")]),
+        const Node("b"),
+      ];
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        indentWidth: 24,
+      );
+      final moved = await _slideWithSyncMidSlide(
+        tester,
+        from: from,
+        to: to,
+        next: [
+          ..._leaves(["a", "c", "d"]),
+          const Node("e", [Node("e1"), Node("b")]),
+        ],
+        key: "b",
+        indentWidth: 24,
+      );
+
+      expect(
+        moved.atMove!.top,
+        allOf(greaterThan(40.5), lessThan(199.5)),
+        reason: "setup: b is mid-slide when the sync lands",
+      );
+      expect(
+        moved.later.last!.left,
+        closeTo(24, 0.01),
+        reason: "setup: the sync puts b a level deeper",
+      );
+      expect(
+        moved.later.first!.left,
+        lessThan(23.5),
+        reason: "b slides into its new indent",
+      );
+      final tops = <String>[];
+      for (var i = 0; i < undisturbed.later.length; i++) {
+        final top = moved.later[i]!.top;
+        final expected = undisturbed.later[i]!.top;
+        if ((top - expected).abs() > 0.01) {
+          tops.add("eighth ${i + 4}: top $top, expected $expected");
+        }
+      }
+      expect(
+        tops,
+        isEmpty,
+        reason: "b's vertical slide goes on as if the sync had not landed",
+      );
+    });
+  });
+
+  group("a move that changes both directions of a sliding row", () {
+    testWidgets(
+      "restarts them on one clock, so the row slides in a straight line",
+      (tester) async {
+        // b's vertical delta when the sync lands is large enough to keep
+        // the full duration, while its 24 px sideways delta alone would
+        // settle in less.
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            await tester.pumpWidget(
+              tree([
+                ..._leaves(["a", "c", "d"]),
+                const Node("e", [Node("b"), Node("e1")]),
+              ]),
+            );
+          },
+        );
+        _expectStraightLine(deltas);
+      },
+    );
+
+    testWidgets(
+      "with a zero duration re-bases them on one clock, so the row slides "
+      "in a straight line",
+      (tester) async {
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            // A sync that puts b a level deeper restarts only its
+            // sideways clock, on a duration of its own, while the
+            // vertical clock runs on.
+            await tester.pumpWidget(
+              tree([
+                ..._leaves(["a", "c", "d"]),
+                const Node("e", [Node("e1"), Node("b")]),
+              ]),
+            );
+            await tester.pump(_eighth);
+            expect(
+              controller.getSlideDeltaX("b"),
+              lessThan(-0.5),
+              reason: "setup: b slides sideways before the instant move",
+            );
+            controller.moveNode(
+              "b",
+              null,
+              index: 1,
+              slideDuration: Duration.zero,
+            );
+            await tester.pump();
+          },
+        );
+        _expectStraightLine(deltas);
+      },
+    );
+  });
+}

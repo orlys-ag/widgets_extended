@@ -5,7 +5,7 @@
 /// Bugs caught here:
 /// 1. **Stuck slides under cascaded batches:** subsequent
 ///    `animateSlideFromOffsets` calls re-baseline un-touched non-preserve
-///    slides — restarting their `slideStartElapsed` to "now" each batch.
+///    slides — restarting their clocks at "now" each batch.
 ///    With rapid mutations, the slide never makes net forward progress.
 ///    Fix: mark every slide installed by consume with the preserve flag
 ///    so subsequent batches skip re-baseline.

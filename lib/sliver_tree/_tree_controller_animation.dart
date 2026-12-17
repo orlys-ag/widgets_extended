@@ -111,7 +111,7 @@ extension _TreeControllerAnimationOps<TKey, TData>
       }
       // Slide cancellation is conditional. When the caller is
       // `moveNode(animate: true)`, the staged baseline already captured
-      // the row's mid-flight painted position (structural + currentDelta),
+      // the row's mid-flight painted position (structural + slide delta),
       // and the next consume will COMPOSE the existing slide toward the
       // new destination. Cancelling here would force the consume's
       // post-mutation snapshot to read `slideY = 0`, hiding the in-flight

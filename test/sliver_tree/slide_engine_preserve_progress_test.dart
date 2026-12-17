@@ -1,9 +1,9 @@
 /// Engine tests for the v2.3.2 slide-engine refactor:
 ///
-/// - `SlideAnimation.preserveProgressOnRebatch` flag (un-touched slides
-///   skip re-baseline so concurrent batches don't restart progress).
-/// - Per-slide `slideStartElapsed` and `slideDuration` (multi-batch
-///   installs with different durations animate at their own rates).
+/// - A slide's preserve-progress flag (un-touched slides skip re-baseline
+///   so concurrent batches don't restart progress).
+/// - Per-slide clocks (multi-batch installs with different durations
+///   animate at their own rates).
 /// - Composition resets the preserve flag.
 library;
 
@@ -64,8 +64,8 @@ void main() {
         expect(aMid, greaterThan(700.0));
 
         // Touch b in a separate batch. Without preserve, a would be
-        // re-baselined (startDelta = aMid, progress = 0, slideStartElapsed
-        // = now). With preserve, a continues uninterrupted.
+        // re-baselined (its clock restarted from aMid at now). With
+        // preserve, a continues uninterrupted.
         controller.animateSlideFromOffsets(
           const {"b": (y: 100.0, x: 0.0)},
           const {"b": (y: 0.0, x: 0.0)},
