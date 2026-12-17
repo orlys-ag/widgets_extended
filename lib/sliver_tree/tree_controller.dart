@@ -78,6 +78,13 @@ abstract interface class TreeRenderHost<TKey> {
 ///
 /// This separation allows the render object to only do full relayout when
 /// structure changes, and just update geometry/repaint during animations.
+///
+/// Several [SliverTree]s may show one controller, but the slides that carry
+/// a moved row from its old place to its new one are the controller's, one
+/// per row, while each tree measures a move from what it drew. When an
+/// animated move shows in more than one tree, where a tree draws a moving
+/// row can depend on the order in which the trees lay out. Give each tree a
+/// controller of its own where that matters.
 class TreeController<TKey, TData> extends ChangeNotifier {
   /// Creates a tree controller.
   ///

@@ -89,4 +89,27 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
   ) {
     _slide.forEachAdvancedSince(capture, onAdvanced);
   }
+
+  /// The extent animations running on the rows at [indices] of the visible
+  /// order now, or null when none of them animates, by
+  /// [AnimationCoordinator.captureExtentSources].
+  ExtentCapture? captureExtentAnimations(List<int> indices) {
+    return _anim.captureExtentSources(indices, orderNidsView);
+  }
+
+  /// Calls [onTicked], in the order of [capture], with the stage index and
+  /// the extent now of each row whose extent animation only the ticker has
+  /// moved since the capture, to its end included: 0 for a row its end
+  /// took out of the visible order. A row whose animation a mutation has
+  /// cancelled or replaced since is skipped, by
+  /// [AnimationCoordinator.forEachExtentSourceTickedSince].
+  void forEachExtentAnimationTickedSince(
+    ExtentCapture capture,
+    void Function(int index, double extent) onTicked,
+  ) {
+    _anim.forEachExtentSourceTickedSince(capture, (index, nid) {
+      final shown = nid != null && visibleIndexOfNid(nid) >= 0;
+      onTicked(index, shown ? getCurrentExtentNid(nid) : 0.0);
+    });
+  }
 }

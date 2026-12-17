@@ -40,6 +40,28 @@ import '_slide_animation_engine.dart';
 import '_standalone_animator.dart';
 import 'types.dart';
 
+/// The extent animations a slide baseline's stage found running, one per
+/// row, each with the stage's visible index of its row and what governed
+/// the row's extent then, for
+/// [AnimationCoordinator.forEachExtentSourceTickedSince].
+final class ExtentCapture {
+  ExtentCapture._(this._rows);
+
+  final List<_CapturedExtent> _rows;
+}
+
+/// One row of an [ExtentCapture]: its visible [index] at the stage, its
+/// [nid] and [key], and the [source] that governed its extent, with the
+/// operation group's [member] record when the source is an
+/// [OperationGroup].
+typedef _CapturedExtent = ({
+  int index,
+  int nid,
+  Object? key,
+  Object source,
+  NodeGroupExtent? member,
+});
+
 /// [AnimationState.targetExtent] value meaning "target not known yet",
 /// set when a row starts animating before it has ever been measured.
 /// Extent computations then scale the full extent by curved progress
@@ -972,6 +994,103 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     return nid >= 0 &&
         nid < _isExitingByNid.length &&
         _isExitingByNid[nid] != 0;
+  }
+
+  /// What governs the extent of the row [nid] now, by the precedence of
+  /// [getCurrentExtentNid]: the bulk group it belongs to, its operation
+  /// group with its member record, or its standalone animation; null when
+  /// nothing animates it.
+  ({Object source, NodeGroupExtent? member})? _extentSourceOf(int nid) {
+    final bulkGroup = bulk.group;
+    if (bulkGroup != null && bulk.isMemberNid(nid)) {
+      return (source: bulkGroup, member: null);
+    }
+    if (opGroups.isNotEmpty) {
+      final opKey = opGroups.groupKeyOfNid(nid);
+      if (opKey != null) {
+        final group = opGroups.groupAt(opKey);
+        if (group != null) {
+          final member = group.members[_nids.keyOfUnchecked(nid)];
+          if (member != null) {
+            return (source: group, member: member);
+          }
+        }
+      }
+    }
+    final animation = standalone.slotAtNid(nid);
+    if (animation != null) {
+      return (source: animation, member: null);
+    }
+    return null;
+  }
+
+  /// The extent animations governing the rows at [indices] of the visible
+  /// order [orderNids] now, or null when none of them animates.
+  ExtentCapture? captureExtentSources(List<int> indices, List<int> orderNids) {
+    List<_CapturedExtent>? rows;
+    for (final index in indices) {
+      final nid = orderNids[index];
+      final now = _extentSourceOf(nid);
+      if (now == null) {
+        continue;
+      }
+      (rows ??= <_CapturedExtent>[]).add((
+        index: index,
+        nid: nid,
+        key: _nids.keyOf(nid),
+        source: now.source,
+        member: now.member,
+      ));
+    }
+    return rows == null ? null : ExtentCapture._(rows);
+  }
+
+  /// Calls [onTicked], in the order of [capture], with the stage index of
+  /// each row whose extent animation only the ticker has moved since the
+  /// capture, to its end included, and the row's nid, or null for a row
+  /// whose key has since been freed. A row whose animation a mutation has
+  /// cancelled or replaced since is skipped: a cancellation takes the
+  /// row's record out of its source, while an animation's end leaves it.
+  void forEachExtentSourceTickedSince(
+    ExtentCapture capture,
+    void Function(int index, int? nid) onTicked,
+  ) {
+    for (final row in capture._rows) {
+      final freed = _nids.keyOf(row.nid) != row.key;
+      if (!freed) {
+        final now = _extentSourceOf(row.nid);
+        if (now != null &&
+            identical(now.source, row.source) &&
+            identical(now.member, row.member)) {
+          onTicked(row.index, row.nid);
+          continue;
+        }
+      }
+      if (_endedWithRow(row)) {
+        onTicked(row.index, freed ? null : row.nid);
+      }
+    }
+  }
+
+  /// Whether the source of [row] has run to its end with the row still in
+  /// it.
+  static bool _endedWithRow(_CapturedExtent row) {
+    final source = row.source;
+    if (source is AnimationState) {
+      return source.progress >= 1.0;
+    }
+    if (source is OperationGroup) {
+      final controller = source.controller;
+      return (controller.isCompleted || controller.isDismissed) &&
+          identical(source.members[row.key], row.member);
+    }
+    if (source is AnimationGroup) {
+      final controller = source.controller;
+      return (controller.isCompleted || controller.isDismissed) &&
+          (source.members.contains(row.key) ||
+              source.pendingRemoval.contains(row.key));
+    }
+    return false;
   }
 
   @override

@@ -46,6 +46,50 @@ import 'types.dart';
 ///   sticky anchor for its own reasons, not for this clip.
 enum PhantomClipRole { entry, exit }
 
+/// What the rows a slide baseline's stage placed above each visible index
+/// grew from the extent animations the ticker alone moved between that
+/// stage and its consume.
+final class _GrowthAbove {
+  _GrowthAbove._(this._indices, this._prefix);
+
+  /// The growth by stage index of [grown], which lists each row's stage
+  /// index, in ascending order, with what it grew; null when nothing grew.
+  static _GrowthAbove? of(List<(int, double)> grown) {
+    final indices = <int>[];
+    final prefix = <double>[0.0];
+    for (final (index, growth) in grown) {
+      if (growth == 0.0) {
+        continue;
+      }
+      indices.add(index);
+      prefix.add(prefix.last + growth);
+    }
+    return indices.isEmpty ? null : _GrowthAbove._(indices, prefix);
+  }
+
+  /// Ascending stage indices of the rows that grew.
+  final List<int> _indices;
+
+  /// `_prefix[k]` is what the first `k` rows of [_indices] grew together.
+  final List<double> _prefix;
+
+  /// What the rows the stage placed above visible index [index] grew; 0
+  /// for a negative [index].
+  double above(int index) {
+    var low = 0;
+    var high = _indices.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (_indices[mid] < index) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return _prefix[low];
+  }
+}
+
 /// What a baseline consume hands the end of the same layout, which
 /// re-bases the slides it installed once the layout has measured the rows
 /// it placed by estimate ([RenderSliverTree._finishConsumedBaseline]).
@@ -997,6 +1041,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     );
     final offsets = snapshot.offsets;
     final bases = snapshot.bases;
+    Set<TKey>? fixed;
     // Per-key overrides (proxy drop-settle): the consume path installs
     // the FLIP from these positions instead of the painted ones. Only
     // keys already in the snapshot participate: an absent key has no
@@ -1016,6 +1061,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             x: entry.value.x ?? existing.x,
           );
           bases?.remove(entry.key);
+          (fixed ??= <TKey>{}).add(entry.key);
         }
       }
     }
@@ -1028,6 +1074,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       stagedMeasured: snapshot.measured!,
       bases: bases == null || bases.isEmpty ? null : bases,
       slides: controller.captureFlipSlides(),
+      extentAnimations: snapshot.animating == null
+          ? null
+          : controller.captureExtentAnimations(snapshot.animating!),
+      fixed: fixed,
     );
     if (staged) {
       _scheduleBaselineExpiry(_composer.baselineSlot.pendingStamp);
@@ -1193,10 +1243,40 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // moved since the stage counts at its value now, so a frame that
     // ticked between the stage and this consume moves no row the batch
     // leaves where it is; any other slide, one the mutation cancelled
-    // included, counts as the stage saw it. After this, the baseline is in
-    // this layout's frame, and every viewport question below asks
-    // currentViewport.
+    // included, counts as the stage saw it. An extent animation is
+    // counted the same way: what one the ticker alone has moved since the
+    // stage grew moves every structural top the stage summed below it, a
+    // position the caller fixed excepted. An exit record's base is not
+    // moved: both snapshots read it from its anchor's last layout. After
+    // this, the baseline is in this layout's frame, and every viewport
+    // question below asks currentViewport.
     final bases = pending.bases;
+    final grown = <(int, double)>[];
+    final extentAnimations = pending.extentAnimations;
+    if (extentAnimations != null) {
+      controller.forEachExtentAnimationTickedSince(extentAnimations, (
+        index,
+        extent,
+      ) {
+        grown.add((index, extent - pending.stagedExtents[index]));
+      });
+    }
+    final growth = _GrowthAbove.of(grown);
+    if (growth != null) {
+      final visibleCount = pending.stagedExtents.length;
+      final fixed = pending.fixed;
+      var order = 0;
+      baseline.updateAll((key, value) {
+        final index = order++;
+        if (index >= visibleCount ||
+            (bases?.containsKey(key) ?? false) ||
+            (fixed?.contains(key) ?? false)) {
+          return value;
+        }
+        final shift = growth.above(index);
+        return shift == 0.0 ? value : (y: value.y + shift, x: value.x);
+      });
+    }
     if (bases != null) {
       Set<int>? advanced;
       final slides = pending.slides;
@@ -1210,7 +1290,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
           continue;
         }
         final edge = base.edge;
-        final baseY = edge == null ? base.y : currentViewport.baseForEdge(edge);
+        final baseY = edge == null
+            ? base.y + (growth?.above(base.order) ?? 0.0)
+            : currentViewport.baseForEdge(edge);
         var slideY = base.slideY;
         var slideX = base.slideX;
         final nid = controller.nidOf(key);
@@ -2581,8 +2663,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// visible row's current extent by visible index, and as `measured`, by
   /// the same index, 1 for each row whose current extent is its measured
   /// extent with no extent animation running on it and 0 for every other
-  /// row; otherwise both are null. The visible rows are the map's first
-  /// keys, in visible order.
+  /// row, and as `animating`, in ascending order, the visible index of each
+  /// row an extent animation runs on, null when there is none; otherwise
+  /// all three are null. The visible rows are the map's first keys, in
+  /// visible order.
   /// With [recordBases] it returns, as `bases`, each key whose position is
   /// not its structural top with no slide, with the parts it made that
   /// position of (a [StagedBase]), or null when there is none; otherwise
@@ -2592,6 +2676,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     double structuralExtent,
     Float64List? extents,
     Uint8List? measured,
+    List<int>? animating,
     Map<TKey, StagedBase>? bases,
   })
   _snapshotVisibleOffsetsWithExtent({
@@ -2631,6 +2716,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     final extents = recordExtents ? Float64List(visible.length) : null;
     final measured = recordExtents ? Uint8List(visible.length) : null;
+    List<int>? animating;
     Map<TKey, StagedBase>? bases;
     for (int i = 0; i < visible.length; i++) {
       final nid = orderNids[i];
@@ -2658,16 +2744,19 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             slideX: slideX,
             edge: edge,
             exitRecord: false,
+            order: i,
           );
         }
       }
       result[key] = (y: y, x: indent + slideX);
       final extent = controller.getCurrentExtentNid(nid);
       extents?[i] = extent;
-      if (measured != null &&
-          !controller.isAnimatingNid(nid) &&
-          controller.getMeasuredExtentNid(nid) != null) {
-        measured[i] = 1;
+      if (measured != null) {
+        if (controller.isAnimatingNid(nid)) {
+          (animating ??= <int>[]).add(i);
+        } else if (controller.getMeasuredExtentNid(nid) != null) {
+          measured[i] = 1;
+        }
       }
       structural += extent;
     }
@@ -2719,6 +2808,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             slideX: ghostSlideX,
             edge: entry.value.edge,
             exitRecord: true,
+            order: -1,
           );
         }
       }
@@ -2728,6 +2818,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       structuralExtent: structural,
       extents: extents,
       measured: measured,
+      animating: animating,
       bases: bases,
     );
   }

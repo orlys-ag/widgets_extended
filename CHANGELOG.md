@@ -1497,6 +1497,11 @@ it leaves the screen, as it would without the move.
 it, restarted its slide from just inside the edge when a sync or a move
 changed only other rows, so it trailed its path and arrived late. A row the
 sync or move leaves where it is now slides on as it was.
+- Fix: a move made between frames, such as from a tap handler, while rows
+above other rows animated their height (an expand or collapse, an
+expandAll, an insert or a removal), held the rows below them for a frame,
+so they trailed the animation and arrived late. A row the move leaves where
+it is now keeps to the animation's course.
 - **BREAKING** Removed `SlideAnimation` from the exports. No API of the
 package handed one out; the slide engine keeps each slide's state to itself.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
