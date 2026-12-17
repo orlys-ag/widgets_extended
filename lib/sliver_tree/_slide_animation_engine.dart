@@ -70,13 +70,22 @@ class SlideAnimationEngine<TKey> {
     required TickerProvider vsync,
     required NodeIdRegistry<TKey> nids,
     required VoidCallback onTick,
+    required bool Function(int nid) endsWithVertical,
   }) : _vsync = vsync,
        _nids = nids,
-       _onTick = onTick;
+       _onTick = onTick,
+       _endsWithVertical = endsWithVertical;
 
   final TickerProvider _vsync;
   final NodeIdRegistry<TKey> _nids;
   final VoidCallback _onTick;
+
+  /// Whether the slide of the row [nid] ends on the tick its vertical clock
+  /// completes while its sideways clock still runs, the sideways delta
+  /// snapped to 0. Asked only on such a tick; true when every tree draws
+  /// the row past a viewport edge by then, where the sideways remainder
+  /// would move nothing drawn.
+  final bool Function(int nid) _endsWithVertical;
 
   // Active slide map: a list indexed by nid, null when
   // the node is not currently sliding. Size grows in lockstep with
@@ -487,9 +496,8 @@ class SlideAnimationEngine<TKey> {
           );
         }
         // Composition creates a fresh slide semantically; reset the
-        // preserve flag. Render layer re-marks via
-        // `GhostRegistry.syncSlideFlags` for slides that are still ghosts
-        // after the batch.
+        // preserve flag. Render layer re-marks via syncPreserveProgressFlags
+        // for slides that are still ghosts after the batch.
         existing.preserveProgressOnRebatch = false;
         // Mark the in-place retarget so a completion cleanup collected
         // BEFORE this composition (same tick) cannot mistake the fresh
@@ -708,7 +716,7 @@ class SlideAnimationEngine<TKey> {
       final entry = _slideByNid[nid]!;
       final yDone = entry.y.advance(elapsed);
       var xDone = entry.x.advance(elapsed);
-      if (yDone && !xDone && entry.endsWithVertical) {
+      if (yDone && !xDone && _endsWithVertical(nid)) {
         entry.x.finish();
         xDone = true;
       }
@@ -808,22 +816,6 @@ class SlideAnimationEngine<TKey> {
     final entry = _slideByNid[nid];
     if (entry == null) return;
     entry.preserveProgressOnRebatch = true;
-  }
-
-  /// Makes the slides of exactly [keys] end on the tick their vertical
-  /// clock completes, their sideways delta snapped to 0 then, and every
-  /// other slide end when both its clocks do. Keys with no slide are
-  /// ignored.
-  void setEndingWithVertical(Iterable<TKey> keys) {
-    for (final nid in _activeSlideNids) {
-      _slideByNid[nid]!.endsWithVertical = false;
-    }
-    for (final key in keys) {
-      final slide = _slideAt(key);
-      if (slide != null) {
-        slide.endsWithVertical = true;
-      }
-    }
   }
 
   /// Capacity-preserving purge of every active slide and extent-debt
@@ -1126,11 +1118,6 @@ final class _Slide {
   /// active edge-ghost and exit-phantom slides through
   /// `TreeController.markSlidePreserveProgress`; cleared by composition.
   bool preserveProgressOnRebatch = false;
-
-  /// When true, the slide ends on the tick its vertical clock completes,
-  /// its sideways delta snapped to 0. Set for the slides of edge ghosts by
-  /// [SlideAnimationEngine.setEndingWithVertical].
-  bool endsWithVertical = false;
 
   /// Bumped by every in-place restart of a clock that composition or a
   /// re-base makes. The completion cleanup compares stamps as well as

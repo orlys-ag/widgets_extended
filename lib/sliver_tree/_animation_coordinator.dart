@@ -95,6 +95,7 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     required void Function(AnimationStatus status) onBulkAnimationStatus,
     required void Function(Iterable<TKey> completedKeys)
     onStandaloneTickComplete,
+    required bool Function(int nid) slideEndsWithVertical,
     required double defaultExtent,
   }) : _vsync = vsync,
        _nids = nids,
@@ -103,6 +104,7 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
        _onOperationGroupStatus = onOperationGroupStatus,
        _onBulkAnimationStatus = onBulkAnimationStatus,
        _onStandaloneTickComplete = onStandaloneTickComplete,
+       _slideEndsWithVertical = slideEndsWithVertical,
        _defaultExtent = defaultExtent;
 
   final TickerProvider _vsync;
@@ -120,6 +122,11 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
   _onOperationGroupStatus;
   final void Function(AnimationStatus status) _onBulkAnimationStatus;
   final void Function(Iterable<TKey> completedKeys) _onStandaloneTickComplete;
+
+  /// Whether a slide whose vertical clock completed ends then, sideways
+  /// delta included: the slide engine's `endsWithVertical`, which the
+  /// controller answers from its render hosts.
+  final bool Function(int nid) _slideEndsWithVertical;
 
   /// Fallback extent for unmeasured rows, injected from
   /// `TreeController.defaultExtent`: layering forbids importing the
@@ -187,6 +194,7 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     // and lose the frame. One ticker drives every slide, so this costs at
     // most one sweep per frame.
     onTick: notifyListenersNow,
+    endsWithVertical: _slideEndsWithVertical,
   );
 
   /// Make-room preview offsets: paint-only Y offsets that are HELD until

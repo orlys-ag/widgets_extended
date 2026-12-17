@@ -4,7 +4,9 @@
 /// screen or leaves it sliding out, and a row revealed from a folded parent
 /// below the viewport enters from below its edge. A scroll that brings the
 /// row's place on screen aims it at that place as the tree measures it,
-/// through rows it had only estimated.
+/// through rows it had only estimated. Of two trees on one controller, the
+/// one that draws such a row on screen slides it into a new indent the same
+/// whichever tree lays out last.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:widgets_extended/sliver_tree/sliver_tree.dart';
 
 import 'folded_move_harness.dart';
+import 'visible_paint_helpers.dart';
 
 final Duration _eighth = const Duration(milliseconds: 250) ~/ 8;
 
@@ -121,6 +124,122 @@ void _expectSameTops(
     }
   }
   expect(mismatches, isEmpty, reason: "$key's tops");
+}
+
+/// What the tree of two on one controller that draws `b` on screen shows
+/// when a move puts `b` a level deeper while it slides there and, in the
+/// other tree, out to the viewport's bottom edge: the left of `b`'s row in
+/// the frame the move applies and after each of nine more eighths, null
+/// when nothing paints it, with whether the other tree then holds an edge
+/// ghost. [edgeTreeLast] puts the tree that draws `b` at its edge second in
+/// the column, so that it lays out last.
+Future<({List<double?> lefts, bool edgeGhost})> _besideAnEdgeTree(
+  WidgetTester tester, {
+  required bool edgeTreeLast,
+}) async {
+  final controller = TreeController<String, String>(
+    vsync: const TestVSync(),
+    indentWidth: 24,
+    animationStyle: TreeAnimationStyle.uniform(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.linear,
+    ),
+  );
+  addTearDown(controller.dispose);
+  final edgeScroll = ScrollController();
+  addTearDown(edgeScroll.dispose);
+  final onScreenScroll = ScrollController(initialScrollOffset: 1600);
+  addTearDown(onScreenScroll.dispose);
+  final step = ValueNotifier<int>(0);
+  addTearDown(step.dispose);
+  TreeNode<String, String> node(String key) {
+    return TreeNode(key: key, data: key);
+  }
+
+  controller.setRoots([
+    node("a"),
+    node("b"),
+    for (var i = 0; i < 40; i++) node("c$i"),
+    node("d"),
+    for (var i = 0; i < 40; i++) node("f$i"),
+  ]);
+  controller.setChildren("d", [node("e")]);
+  controller.expand(key: "d", animate: false);
+  Widget scrollView(ScrollController scroll) {
+    return Expanded(
+      child: CustomScrollView(
+        controller: scroll,
+        slivers: [
+          SliverTree<String, String>(
+            controller: controller,
+            nodeBuilder: (context, key, depth) {
+              return SizedBox(height: 40, child: Text(key));
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  var moves = 0;
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: ValueListenableBuilder<int>(
+          valueListenable: step,
+          builder: (context, value, child) {
+            if (value == 1 && moves == 0) {
+              moves = 1;
+              controller.moveNode("b", null, index: 42);
+            }
+            if (value == 2 && moves == 1) {
+              moves = 2;
+              controller.moveNode("b", "d", index: 1);
+            }
+            return Column(
+              children: edgeTreeLast
+                  ? [scrollView(onScreenScroll), scrollView(edgeScroll)]
+                  : [scrollView(edgeScroll), scrollView(onScreenScroll)],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  final renders = tester
+      .renderObjectList<RenderSliverTree<String, String>>(
+        find.byType(SliverTree<String, String>),
+      )
+      .toList();
+  final onScreen = renders[edgeTreeLast ? 0 : 1];
+  final edge = renders[edgeTreeLast ? 1 : 0];
+  double? leftOfB() {
+    final box = onScreen.getChildForNode("b");
+    if (box == null) {
+      return null;
+    }
+    for (final paint in allRowPaints(onScreen)) {
+      if (identical(paint.child, box) && paint.painted != null) {
+        return paint.box.left;
+      }
+    }
+    return null;
+  }
+
+  step.value = 1;
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  step.value = 2;
+  await tester.pump();
+  final edgeGhost = edge.debugComposerGhostCount > 0;
+  final lefts = <double?>[leftOfB()];
+  for (var k = 0; k < 9; k++) {
+    await tester.pump(_eighth);
+    lefts.add(leftOfB());
+  }
+  return (lefts: lefts, edgeGhost: edgeGhost);
 }
 
 void main() {
@@ -546,6 +665,67 @@ void main() {
         moved.indexWhere((at) => !at.sliding),
         undisturbed.indexWhere((at) => !at.sliding),
         reason: "b's slide ends where an undisturbed one does",
+      );
+    },
+  );
+
+  testWidgets(
+    "of two trees on one controller, the one that draws a row on screen "
+    "slides it into a new indent the same whichever tree lays out last, "
+    "while the other draws it sliding out to its edge",
+    (tester) async {
+      final edgeTreeFirst = await _besideAnEdgeTree(
+        tester,
+        edgeTreeLast: false,
+      );
+      await tester.pumpWidget(const SizedBox());
+      final edgeTreeLast = await _besideAnEdgeTree(tester, edgeTreeLast: true);
+      for (final run in [edgeTreeFirst, edgeTreeLast]) {
+        expect(
+          run.edgeGhost,
+          isTrue,
+          reason: "setup: the other tree draws b sliding out to its edge",
+        );
+        expect(
+          run.lefts.every((left) => left != null),
+          isTrue,
+          reason: "setup: the tree draws b on screen throughout, ${run.lefts}",
+        );
+      }
+      expect(
+        edgeTreeFirst.lefts.last,
+        closeTo(24, 0.01),
+        reason: "setup: b reaches its new indent",
+      );
+      final differences = <String>[];
+      for (var k = 0; k < edgeTreeLast.lefts.length; k++) {
+        final left = edgeTreeLast.lefts[k]!;
+        final expected = edgeTreeFirst.lefts[k]!;
+        if ((left - expected).abs() > 0.01) {
+          differences.add("e$k: $left, expected $expected");
+        }
+      }
+      expect(
+        differences,
+        isEmpty,
+        reason:
+            "b's sideways slide does not depend on which tree lays out last",
+      );
+      final lefts = [for (final left in edgeTreeLast.lefts) left!];
+      final firstStep = lefts[1] - lefts[0];
+      final jumps = <String>[];
+      for (var k = 1; k < lefts.length; k++) {
+        final step = lefts[k] - lefts[k - 1];
+        if (step < -0.01 || step > firstStep + 0.01) {
+          jumps.add("e$k: ${lefts[k - 1]} to ${lefts[k]}");
+        }
+      }
+      expect(
+        jumps,
+        isEmpty,
+        reason:
+            "b eases into its indent with no jump, at most $firstStep "
+            "an eighth",
       );
     },
   );

@@ -1678,7 +1678,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     for (final key in batchedKeys) {
       controller.markSlidePreserveProgress(key);
     }
-    _syncSlideFlags();
+    _syncPreserveProgressFlags();
 
     // Step 9: clean up if engine has no slides remaining (Duration.zero
     // short-circuit, all installs were no-ops, etc.).
@@ -1899,7 +1899,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       _pruneGhostsAfterRebase();
     }
     if (registryChanged) {
-      _syncSlideFlags();
+      _syncPreserveProgressFlags();
     }
 
     var measuredChange = 0.0;
@@ -2088,7 +2088,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     _pruneGhostsAfterRebase();
     if (registryChanged) {
-      _syncSlideFlags();
+      _syncPreserveProgressFlags();
     }
   }
 
@@ -2394,13 +2394,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   // calls go through `_composer.ghosts.*` and `_composer.baseFor`.
 
   /// Step 8: ensure preserve-progress flag set for all active edge
-  /// ghosts AND existing exit-phantom anchor ghosts, and that the slides
-  /// of exactly the active edge ghosts end with their vertical clock
-  /// ([GhostRegistry.syncSlideFlags]). The preserve flag is set-only-true:
-  /// the engine clears it implicitly when the slide entry is destroyed
-  /// (settles, cancelled, replaced via composition).
-  void _syncSlideFlags() {
-    _composer.ghosts.syncSlideFlags();
+  /// ghosts AND existing exit-phantom anchor ghosts. Set-only-true,
+  /// the engine clears the flag implicitly when the slide entry is
+  /// destroyed (settles, cancelled, replaced via composition).
+  void _syncPreserveProgressFlags() {
+    _composer.ghosts.syncPreserveProgressFlags();
     final anchors = _phantomExitGhosts;
     if (anchors != null) {
       for (final key in anchors.keys) {
@@ -5936,6 +5934,14 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final anchorNid = controller.nidOf(anchorKey);
     return anchorNid >= 0 &&
         controller.getFlipSlideDeltaNid(anchorNid) != 0.0;
+  }
+
+  /// [TreeRenderHost] query: whether this sliver paints [key] as an edge
+  /// ghost, by the predicate its paint passes apply ([_paintsAsEdgeGhost]).
+  @override
+  bool paintsEdgeGhost(TKey key) {
+    final nid = controller.nidOf(key);
+    return nid >= 0 && _paintsAsEdgeGhost(key, nid);
   }
 
   /// [TreeRenderHost] query: whether this sliver paints [key] as an exit

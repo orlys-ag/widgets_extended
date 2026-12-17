@@ -53,6 +53,11 @@ abstract interface class TreeRenderHost<TKey> {
   /// controller cannot read it from slide deltas, because an ADJACENT
   /// ghost has none of its own while its anchor slides up to absorb it.
   bool paintsExitGhost(TKey key);
+
+  /// Whether the host paints [key] as an edge ghost: a visible row whose
+  /// slide carries it out to a viewport edge, drawn from that edge, so
+  /// that it is past the edge once its vertical slide is done.
+  bool paintsEdgeGhost(TKey key);
 }
 
 /// Controller for a [SliverTree] widget.
@@ -438,6 +443,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     onOperationGroupStatus: _onOperationGroupStatusChange,
     onBulkAnimationStatus: _onBulkAnimationComplete,
     onStandaloneTickComplete: _onStandaloneTickComplete,
+    slideEndsWithVertical: _everyHostPaintsEdgeGhostNid,
     // Single source of the unmeasured-row fallback: the animator layers
     // can't import this class, so the constant is injected rather than
     // mirrored.
@@ -799,6 +805,27 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// anchor slides up to absorb it, so the host is asked as well.
   bool _hasLiveSlideOrExitGhost(TKey key) {
     return getSlideDelta(key) != 0.0 || _anyHostPaintsExitGhost(key);
+  }
+
+  /// Whether every attached render host paints the row [nid] as an edge
+  /// ghost ([TreeRenderHost.paintsEdgeGhost]), false when none is
+  /// attached: the slide engine then ends the row's slide with its
+  /// vertical clock, since no host draws the sideways remainder. O(hosts),
+  /// one in practice.
+  bool _everyHostPaintsEdgeGhostNid(int nid) {
+    if (_renderHosts.isEmpty) {
+      return false;
+    }
+    final key = _nids.keyOf(nid);
+    if (key == null) {
+      return false;
+    }
+    for (final host in _renderHosts) {
+      if (!host.paintsEdgeGhost(key)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Whether an attached render host paints [key] as an exit ghost

@@ -631,23 +631,19 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
       );
       // Re-set preserve-progress for re-promoted / direction-flipped
       // slides: composition resets the flag and re-promoted keys are
-      // no longer in `_entries`, so [syncSlideFlags] doesn't catch them.
+      // no longer in `_entries`, so `_syncPreserveProgressFlags`
+      // doesn't catch them.
       for (final key in entry.value.current.keys) {
         _controller.markSlidePreserveProgress(key);
       }
     }
-    _controller.setSlidesEndingWithVertical(_entries?.keys ?? <TKey>[]);
   }
 
-  /// Sets the preserve-progress flag for every active edge ghost, and
-  /// makes the slides of exactly the active edge ghosts end with their
-  /// vertical clock: a ghost's row is beyond its edge once that clock is
-  /// done, so a sideways delta still easing then moves nothing drawn.
-  /// Only ever sets the preserve-progress flag: the engine clears it
-  /// implicitly when the slide entry is destroyed.
-  void syncSlideFlags() {
+  /// Sets the preserve-progress flag for every active edge ghost. Only
+  /// ever sets it: the engine clears the flag implicitly when the slide
+  /// entry is destroyed.
+  void syncPreserveProgressFlags() {
     final exits = _entries;
-    _controller.setSlidesEndingWithVertical(exits?.keys ?? <TKey>[]);
     if (exits == null) return;
     for (final key in exits.keys) {
       _controller.markSlidePreserveProgress(key);
