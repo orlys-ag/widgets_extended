@@ -57,7 +57,7 @@ final class _SlideBaseline<TKey> {
   final Float64List stagedExtents;
   final Uint8List stagedMeasured;
   final Map<TKey, StagedBase>? bases;
-  final SlideCapture<TKey>? slides;
+  final SlideCapture? slides;
 }
 
 /// Holds at most one staged baseline, plus a stamp letting a late expiry
@@ -112,7 +112,7 @@ class SlideBaselineSlot<TKey> {
     required Float64List stagedExtents,
     required Uint8List stagedMeasured,
     required Map<TKey, StagedBase>? bases,
-    required SlideCapture<TKey>? slides,
+    required SlideCapture? slides,
   }) {
     if (_pending != null) return false;
     _pending = _SlideBaseline<TKey>(
@@ -152,7 +152,7 @@ class SlideBaselineSlot<TKey> {
     Float64List stagedExtents,
     Uint8List stagedMeasured,
     Map<TKey, StagedBase>? bases,
-    SlideCapture<TKey>? slides,
+    SlideCapture? slides,
   })?
   consume() {
     final pending = _pending;

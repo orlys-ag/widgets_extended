@@ -1,9 +1,9 @@
 /// Engine tests for the v2.3.2 slide-engine refactor:
 ///
-/// - `SlideAnimation.preserveProgressOnRebatch` flag (un-touched slides
-///   skip re-baseline so concurrent batches don't restart progress).
-/// - Per-slide `slideStartElapsed` and `slideDuration` (multi-batch
-///   installs with different durations animate at their own rates).
+/// - A slide's preserve-progress flag (un-touched slides skip re-baseline
+///   so concurrent batches don't restart progress).
+/// - Per-slide clocks (multi-batch installs with different durations
+///   animate at their own rates).
 /// - Composition resets the preserve flag.
 library;
 

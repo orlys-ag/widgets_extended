@@ -82,6 +82,39 @@ _slideWithMoveBetweenFrames(
   return (atMove: atMove, later: later, controller: controller);
 }
 
+/// Syncs a fresh tree from [from] to [to], pumps three eighths of the slide
+/// that follows, syncs it to [next] in a frame of its own, and pumps twelve
+/// more eighths. Returns where [key] paints after the third eighth,
+/// `atMove`, and after each later one, `later`.
+Future<({_Spot? atMove, List<_Spot?> later})> _slideWithSyncMidSlide(
+  WidgetTester tester, {
+  required List<Node> from,
+  required List<Node> to,
+  required List<Node> next,
+  required String key,
+  double indentWidth = 0,
+}) async {
+  Widget tree(List<Node> roots) {
+    return foldedTree(roots: roots, indentWidth: indentWidth);
+  }
+
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(from));
+  await tester.pumpWidget(tree(to));
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, key);
+  await tester.pumpWidget(tree(next));
+  final later = <_Spot?>[];
+  for (var k = 0; k < 12; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, key));
+  }
+  return (atMove: atMove, later: later);
+}
+
 /// The samples at which [actual] and [expected] differ by more than 0.01
 /// in top or left, or in whether the row paints at all, each named by its
 /// eighth, the first being eighth [first].
@@ -381,5 +414,124 @@ void main() {
         );
       },
     );
+  });
+
+  group("a move that changes one direction of a sliding row", () {
+    testWidgets("leaves the row's sideways slide on its clock", (tester) async {
+      final from = [
+        const Node("a", [Node("a1")]),
+        ..._leaves(["b", "c", "d", "e", "f", "g", "h"]),
+      ];
+      final to = [
+        const Node("a", [Node("a1"), Node("b")]),
+        ..._leaves(["c", "d", "e", "f", "g", "h"]),
+      ];
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        indentWidth: 24,
+      );
+      final moved = await _slideWithSyncMidSlide(
+        tester,
+        from: from,
+        to: to,
+        next: [
+          const Node("a", [Node("b"), Node("a1")]),
+          ..._leaves(["c", "d", "e", "f", "g", "h"]),
+        ],
+        key: "b",
+        indentWidth: 24,
+      );
+
+      expect(
+        moved.atMove!.left,
+        allOf(greaterThan(0.5), lessThan(23.5)),
+        reason: "setup: b is mid-way into its new indent when the sync lands",
+      );
+      expect(
+        moved.later.first!.top,
+        allOf(greaterThan(40.5), lessThan(79.5)),
+        reason: "setup: the sync sends b up, and b slides there",
+      );
+      expect(
+        moved.later.last!.top,
+        closeTo(40, 0.01),
+        reason: "setup: b ends at the place the sync gives it",
+      );
+      final lefts = <String>[];
+      for (var i = 0; i < undisturbed.later.length; i++) {
+        final left = moved.later[i]!.left;
+        final expected = undisturbed.later[i]!.left;
+        if ((left - expected).abs() > 0.01) {
+          lefts.add("eighth ${i + 4}: left $left, expected $expected");
+        }
+      }
+      expect(
+        lefts,
+        isEmpty,
+        reason: "b's sideways slide goes on as if the sync had not landed",
+      );
+    });
+
+    testWidgets("leaves the row's vertical slide on its clock", (tester) async {
+      final from = [
+        ..._leaves(["a", "b", "c", "d"]),
+        const Node("e", [Node("e1")]),
+      ];
+      final to = [
+        ..._leaves(["a", "c", "d"]),
+        const Node("e", [Node("e1")]),
+        const Node("b"),
+      ];
+      final undisturbed = await _slideWithMoveBetweenFrames(
+        tester,
+        from: from,
+        to: to,
+        key: "b",
+        indentWidth: 24,
+      );
+      final moved = await _slideWithSyncMidSlide(
+        tester,
+        from: from,
+        to: to,
+        next: [
+          ..._leaves(["a", "c", "d"]),
+          const Node("e", [Node("e1"), Node("b")]),
+        ],
+        key: "b",
+        indentWidth: 24,
+      );
+
+      expect(
+        moved.atMove!.top,
+        allOf(greaterThan(40.5), lessThan(199.5)),
+        reason: "setup: b is mid-slide when the sync lands",
+      );
+      expect(
+        moved.later.last!.left,
+        closeTo(24, 0.01),
+        reason: "setup: the sync puts b a level deeper",
+      );
+      expect(
+        moved.later.first!.left,
+        lessThan(23.5),
+        reason: "b slides into its new indent",
+      );
+      final tops = <String>[];
+      for (var i = 0; i < undisturbed.later.length; i++) {
+        final top = moved.later[i]!.top;
+        final expected = undisturbed.later[i]!.top;
+        if ((top - expected).abs() > 0.01) {
+          tops.add("eighth ${i + 4}: top $top, expected $expected");
+        }
+      }
+      expect(
+        tops,
+        isEmpty,
+        reason: "b's vertical slide goes on as if the sync had not landed",
+      );
+    });
   });
 }

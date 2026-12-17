@@ -1757,8 +1757,8 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// has run.
   ///
   /// A node present in both maps with `priorOffsets[key] !=
-  /// currentOffsets[key]`
-  /// receives a new [SlideAnimation] with `startDelta = prior - current`.
+  /// currentOffsets[key]` slides from `prior - current` toward 0, in each
+  /// direction on its own clock.
   /// A node only in one map is ignored (it was either added or removed and
   /// has its own enter/exit animation for that). A zero delta installs no
   /// entry.

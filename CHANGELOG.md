@@ -1484,6 +1484,13 @@ and arrived late. A row whose slide ended in the frame that applied the move
 crept back over its last few pixels for a whole slide. A row the move leaves
 where it is now slides on undisturbed, and a row it moves starts from where
 its slide has brought it.
+- Fix: a move that changed one direction of a sliding row, such as a sync that
+put a row sliding down one level deeper at the same height, restarted its
+slide in both directions, so the direction the move left alone stopped,
+started again from rest and arrived late. Each direction of a slide now runs
+on its own clock, and a move restarts only the direction it changes.
+- **BREAKING** Removed `SlideAnimation` from the exports. No API of the
+package handed one out; the slide engine keeps each slide's state to itself.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
 for the package's own render layer.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:

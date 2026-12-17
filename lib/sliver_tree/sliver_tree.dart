@@ -36,5 +36,4 @@ export 'types.dart'
         AnimationType,
         BulkAnimationData,
         SliverTreeParentData,
-        SlideAnimation,
         TreeNode;

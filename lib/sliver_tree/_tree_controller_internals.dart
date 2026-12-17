@@ -76,7 +76,7 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
 
   /// The FLIP slides running now, or null when none runs, by
   /// [SlideAnimationEngine.capture].
-  SlideCapture<TKey>? captureFlipSlides() {
+  SlideCapture? captureFlipSlides() {
     return _slide.capture();
   }
 
@@ -84,7 +84,7 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
   /// the ticker has moved since, by
   /// [SlideAnimationEngine.forEachAdvancedSince].
   void forEachFlipSlideAdvancedSince(
-    SlideCapture<TKey> capture,
+    SlideCapture capture,
     void Function(int nid) onAdvanced,
   ) {
     _slide.forEachAdvancedSince(capture, onAdvanced);
