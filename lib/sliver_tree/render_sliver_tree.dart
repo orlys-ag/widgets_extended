@@ -803,7 +803,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///
   /// Cleared at the start of each baseline consumption, no entries
   /// persist across slide cycles. An entry whose slide has settled
-  /// (currentDelta == 0) is effectively a no-op (clip excludes nothing
+  /// (its slide delta at 0) is effectively a no-op (clip excludes nothing
   /// because the row no longer overlaps the anchor) so lazy cleanup
   /// is safe.
   ///
@@ -1154,7 +1154,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // pop on re-move).
     //
     // Instead, lazy-prune entries whose slides have settled
-    // (currentDelta == 0 AND currentDeltaX == 0). New phantom processing
+    // (both slide deltas at 0). New phantom processing
     // below will overwrite any entry whose key is touched this cycle.
     //
     // Exit ghosts carry their clip inside their consolidated [_ExitGhost]
@@ -2516,9 +2516,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       return true;
     }
     // Mid-flight FLIP slide: the engine has a live slide entry for this
-    // nid (currentDelta != 0 in either axis is the externally-observable
-    // proxy, the engine clears entries whose composedY/X both reach 0
-    // and the lerp only crosses zero at completion). Retain so paint can
+    // nid (a non-zero slide delta in either axis is the externally-
+    // observable proxy: the engine clears entries whose deltas both reach
+    // 0, and a delta reaches 0 only when its clock completes). Retain so
+    // paint can
     // continue to render the row at `structural + slideDelta` even when
     // the post-mutation structural Y has moved outside the cache region
     // (e.g. a re-moveTo mid-slide pushed the row far off-screen). Without
@@ -2557,7 +2558,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   ///
   /// Used as the "before" baseline for FLIP slide animation. Calling this
   /// again post-mutation produces the "after" baseline; the per-node
-  /// difference is the new slide's startDelta.
+  /// difference is the new slide's start delta.
   ///
   /// Coordinate space: scroll-space, matching
   /// [SliverTreeParentData.layoutOffset].
@@ -4103,7 +4104,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     //
     // Future optimization (Option B): replace this blanket clamp with a
     // per-entry precise union. For each active slide, compute the
-    // structural index range whose painted y (structural + currentDelta)
+    // structural index range whose painted y (structural + slide delta)
     // intersects the cache region, then union those ranges with the
     // normal cache-region index range. This eliminates the transient
     // overbuild for the common case of a few small slides, at the cost

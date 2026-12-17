@@ -1589,7 +1589,7 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// case, since most reorders are same-depth.
   bool get hasActiveXSlides => _slide.hasActiveX;
 
-  /// Test-only: the LARGER of the two engines' maxima (|currentDelta|
+  /// Test-only: the LARGER of the two engines' maxima (|slide delta|
   /// ceilings), or 0.0 when both are idle.
   ///
   /// NOT a bound on the composed per-row delta and deliberately not part
@@ -1791,9 +1791,10 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// entry.
   ///
   /// Composes with an in-flight slide: if a key already has an entry,
-  /// its `startDelta` is replaced with `currentDelta_old + (prior - current)`
-  /// and `progress` is reset to 0.0. This preserves the currently rendered
-  /// position as the new animation's starting point (no visual jump).
+  /// each direction whose `prior - current` is non-zero restarts from its
+  /// current delta plus that difference, which preserves the currently
+  /// rendered position as the new animation's starting point (no visual
+  /// jump), and a direction whose difference is zero runs on its clock.
   ///
   /// Slide is paint-only: it does **not** fire the structural-change channel,
   /// does **not** touch layout, and is **not** counted in
@@ -1805,8 +1806,8 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// `SchedulerPhase.transientCallbacks`). No listeners fire synchronously
   /// from this call, so there is no path that reaches
   /// `markNeedsLayout`/`markNeedsPaint` on a sliver currently being laid
-  /// out. The per-entry `currentDelta` is seeded to `startDelta`, so the
-  /// paint pass of the same frame reads the pre-mutation position.
+  /// out. Each slide's delta starts at its full start value, so the paint
+  /// pass of the same frame reads the pre-mutation position.
   void animateSlideFromOffsets(
     Map<TKey, ({double y, double x})> priorOffsets,
     Map<TKey, ({double y, double x})> currentOffsets, {
@@ -3946,12 +3947,12 @@ class TreeController<TKey, TData> extends ChangeNotifier {
     //
     // For the animate=true path we keep any in-flight FLIP slide entries
     // alive: the staged baseline above captured each row's mid-flight
-    // painted position (structural + currentDelta), and the next consume's
+    // painted position (structural + slide delta), and the next consume's
     // composition path requires reading the still-live slideY in the
     // post-mutation snapshot to recognize the row as having an active
     // slide and avoid the both-off-screen suppression guard inside
     // `GhostRegistry.applyClampAndInstallNewGhosts`. Composition absorbs the
-    // structural shift into the new currentDelta, no double-counting.
+    // structural shift into the new slide delta, no double-counting.
     _cancelAnimationStateForSubtree(key, cancelSlides: !animate);
 
     // Remove from old parent's child list (or roots).

@@ -2,7 +2,9 @@
 /// outside any build, so that the slides tick once more before the layout
 /// that applies the move: a row the move leaves where it is slides on as
 /// if no move were made, and a row the move takes elsewhere starts from
-/// where its slide has brought it in that frame.
+/// where its slide has brought it in that frame. A move that changes both
+/// directions of a sliding row restarts them on one clock, so the row
+/// slides in a straight line, an instant move included.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +140,99 @@ List<String> _differences(
     }
   }
   return differences;
+}
+
+/// The roots of a tree whose row `b`, second, moves to the end, below
+/// `e` and its child.
+final List<Node> _bSecondOfFive = [
+  ..._leaves(["a", "b", "c", "d"]),
+  const Node("e", [Node("e1")]),
+];
+
+/// [_bSecondOfFive] after `b` moved to the end.
+final List<Node> _bAfterE = [
+  ..._leaves(["a", "c", "d"]),
+  const Node("e", [Node("e1")]),
+  const Node("b"),
+];
+
+/// Pumps a tree of [_bSecondOfFive], syncs it to [_bAfterE] and pumps
+/// three eighths of `b`'s slide, then runs [move] and returns `b`'s
+/// vertical and sideways slide deltas in the frame after it and after each
+/// of ten more eighths.
+Future<List<({double y, double x})>> _deltasAfter(
+  WidgetTester tester, {
+  required Future<void> Function(
+    TreeController<String, Node> controller,
+    Widget Function(List<Node> roots) tree,
+  )
+  move,
+}) async {
+  late TreeController<String, Node> controller;
+  Widget tree(List<Node> roots) {
+    return foldedTree(
+      roots: roots,
+      indentWidth: 24,
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    );
+  }
+
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(_bSecondOfFive));
+  await tester.pumpWidget(tree(_bAfterE));
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  await move(controller, tree);
+  final deltas = <({double y, double x})>[];
+  ({double y, double x}) deltaOfB() {
+    return (
+      y: controller.getSlideDelta("b"),
+      x: controller.getSlideDeltaX("b"),
+    );
+  }
+
+  deltas.add(deltaOfB());
+  for (var k = 0; k < 10; k++) {
+    await tester.pump(_eighth);
+    deltas.add(deltaOfB());
+  }
+  return deltas;
+}
+
+/// Asserts that [deltas] start with both directions sliding and keep the
+/// ratio of their sideways to their vertical delta, so the row slides in a
+/// straight line, both reaching 0 in the same sample.
+void _expectStraightLine(List<({double y, double x})> deltas) {
+  final first = deltas.first;
+  expect(
+    first.y.abs() > 0.5 && first.x.abs() > 0.5,
+    isTrue,
+    reason: "setup: b slides in both directions after the move, $first",
+  );
+  final ratio = first.x / first.y;
+  final bends = <String>[];
+  for (var k = 1; k < deltas.length; k++) {
+    final delta = deltas[k];
+    if (delta.y == 0.0 && delta.x == 0.0) {
+      continue;
+    }
+    if (delta.y == 0.0 || delta.x == 0.0) {
+      bends.add("sample $k: one direction ended first, $delta");
+      continue;
+    }
+    if ((delta.x / delta.y - ratio).abs() > 1e-6 * ratio.abs()) {
+      bends.add("sample $k: ratio ${delta.x / delta.y}, expected $ratio");
+    }
+  }
+  expect(bends, isEmpty, reason: "b slides in a straight line");
+  expect(deltas.last, (
+    y: 0.0,
+    x: 0.0,
+  ), reason: "setup: b's slide ends within ten eighths");
 }
 
 void main() {
@@ -533,5 +628,63 @@ void main() {
         reason: "b's vertical slide goes on as if the sync had not landed",
       );
     });
+  });
+
+  group("a move that changes both directions of a sliding row", () {
+    testWidgets(
+      "restarts them on one clock, so the row slides in a straight line",
+      (tester) async {
+        // b's vertical delta when the sync lands is large enough to keep
+        // the full duration, while its 24 px sideways delta alone would
+        // settle in less.
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            await tester.pumpWidget(
+              tree([
+                ..._leaves(["a", "c", "d"]),
+                const Node("e", [Node("b"), Node("e1")]),
+              ]),
+            );
+          },
+        );
+        _expectStraightLine(deltas);
+      },
+    );
+
+    testWidgets(
+      "with a zero duration re-bases them on one clock, so the row slides "
+      "in a straight line",
+      (tester) async {
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            // A sync that puts b a level deeper restarts only its
+            // sideways clock, on a duration of its own, while the
+            // vertical clock runs on.
+            await tester.pumpWidget(
+              tree([
+                ..._leaves(["a", "c", "d"]),
+                const Node("e", [Node("e1"), Node("b")]),
+              ]),
+            );
+            await tester.pump(_eighth);
+            expect(
+              controller.getSlideDeltaX("b"),
+              lessThan(-0.5),
+              reason: "setup: b slides sideways before the instant move",
+            );
+            controller.moveNode(
+              "b",
+              null,
+              index: 1,
+              slideDuration: Duration.zero,
+            );
+            await tester.pump();
+          },
+        );
+        _expectStraightLine(deltas);
+      },
+    );
   });
 }

@@ -341,14 +341,23 @@ class SlideAnimationEngine<TKey> {
           continue;
         }
         // As in the enabled path, only a direction this batch moves
-        // restarts. Each restarted clock KEEPS its duration and curve:
+        // restarts. A restarted clock KEEPS its duration and curve, since
         // the staged timing belongs to the fresh installs this branch
-        // refuses.
+        // refuses; directions restarted together share the vertical
+        // clock's, so the row slides in a straight line, as directions
+        // restarted together on the enabled path do.
         if (rawDeltaY != 0.0) {
           entry.y.restart(composedY, _lastTickElapsed);
         }
         if (rawDeltaX != 0.0) {
-          _restartSideways(entry, composedX, _lastTickElapsed);
+          final both = rawDeltaY != 0.0;
+          _restartSideways(
+            entry,
+            composedX,
+            _lastTickElapsed,
+            duration: both ? entry.y.duration : null,
+            curve: both ? entry.y.curve : null,
+          );
         }
         entry.preserveProgressOnRebatch = false;
         entry.installStamp++;

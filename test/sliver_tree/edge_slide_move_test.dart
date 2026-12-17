@@ -729,4 +729,77 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    "a row sliding out to the viewport's edge and into a new indent, whose "
+    "measured place a scroll brings on screen, slides into its indent on "
+    "the clock it had",
+    (tester) async {
+      // Scrolled to 1150, b's measured place, 1720, stands at 570 on
+      // screen, while the place estimated from rows never measured lies
+      // below the viewport.
+      final from = [
+        const Node("a"),
+        const Node("b"),
+        ..._rows(0, 40),
+        const Node("d", [Node("e")]),
+      ];
+      final to = [
+        const Node("a"),
+        ..._rows(0, 40),
+        const Node("d", [Node("e"), Node("b")]),
+      ];
+      final undisturbedTree = await _midSlide(
+        tester,
+        from: from,
+        to: to,
+        indentWidth: 24,
+      );
+      final undisturbed = <double>[];
+      for (var k = 0; k < 6; k++) {
+        await tester.pump(_eighth);
+        undisturbed.add(undisturbedTree.controller.getSlideDeltaX("b"));
+      }
+
+      final tree = await _midSlide(tester, from: from, to: to, indentWidth: 24);
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup: b slides out as an edge ghost",
+      );
+      expect(
+        tree.controller.getSlideDeltaX("b"),
+        lessThan(-0.5),
+        reason: "setup: b slides sideways when the scroll lands",
+      );
+      final before = sampleFolded(tester, ["b"], "before").rows["b"]!.painted;
+      final deltaY = tree.controller.getSlideDelta("b");
+      tree.scroll.jumpTo(1150);
+      await tester.pump();
+      expect(
+        (tree.controller.getSlideDelta("b") - deltaY).abs(),
+        greaterThan(0.5),
+        reason: "setup: the scroll re-aims b's vertical slide",
+      );
+      final applied = sampleFolded(tester, ["b"], "apply").rows["b"]!.painted;
+      expect(
+        applied?.left,
+        closeTo(before!.left, 0.01),
+        reason: "b's left holds in the frame the scroll applies",
+      );
+      final differences = <String>[];
+      for (var k = 0; k < undisturbed.length; k++) {
+        await tester.pump(_eighth);
+        final deltaX = tree.controller.getSlideDeltaX("b");
+        if ((deltaX - undisturbed[k]).abs() > 0.01) {
+          differences.add("e${k + 1}: $deltaX, expected ${undisturbed[k]}");
+        }
+      }
+      expect(
+        differences,
+        isEmpty,
+        reason: "b's sideways slide runs on as if no scroll were made",
+      );
+    },
+  );
 }
