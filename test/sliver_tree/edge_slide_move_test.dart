@@ -72,6 +72,29 @@ Future<_Tree> _midSlide(
   return tree;
 }
 
+/// Where [key] is drawn after each of ten more eighths, the top and left
+/// of its painted part or null when nothing paints it, and whether its
+/// slide still moves it then.
+Future<List<({double? top, double? left, bool sliding})>> _trail(
+  WidgetTester tester,
+  _Tree tree,
+  String key,
+) async {
+  final trail = <({double? top, double? left, bool sliding})>[];
+  for (var k = 1; k <= 10; k++) {
+    await tester.pump(_eighth);
+    final painted = sampleFolded(tester, [key], "e$k").rows[key]!.painted;
+    trail.add((
+      top: painted?.top,
+      left: painted?.left,
+      sliding:
+          tree.controller.getSlideDelta(key) != 0.0 ||
+          tree.controller.getSlideDeltaX(key) != 0.0,
+    ));
+  }
+  return trail;
+}
+
 /// The roots of a tree whose row `b`, second, moves to the end of 40 more.
 final List<Node> _bSecond = [const Node("a"), const Node("b"), ..._rows(0, 40)];
 
@@ -435,4 +458,95 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    "a row sliding out to the viewport's edge that a move puts a level "
+    "deeper, its place still off screen, slides into its new indent on its "
+    "way out",
+    (tester) async {
+      final from = [
+        const Node("a"),
+        const Node("b"),
+        ..._rows(0, 39),
+        const Node("d", [Node("e")]),
+      ];
+      final to = [
+        const Node("a"),
+        ..._rows(0, 39),
+        const Node("d", [Node("e")]),
+        const Node("b"),
+      ];
+      final undisturbedTree = await _midSlide(
+        tester,
+        from: from,
+        to: to,
+        indentWidth: 24,
+      );
+      final undisturbed = await _trail(tester, undisturbedTree, "b");
+
+      final tree = await _midSlide(tester, from: from, to: to, indentWidth: 24);
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup: b slides out as an edge ghost",
+      );
+      final before = sampleFolded(tester, ["b"], "before").rows["b"]!.painted;
+      expect(
+        before,
+        isNotNull,
+        reason: "setup: b is drawn when the move lands",
+      );
+      expect(
+        before!.top,
+        allOf(greaterThan(40.5), lessThan(599.5)),
+        reason: "setup: b is mid-slide when the move lands",
+      );
+      await tester.pumpWidget(
+        tree.build([
+          const Node("a"),
+          ..._rows(0, 39),
+          const Node("d", [Node("e"), Node("b")]),
+        ]),
+      );
+      expect(
+        tree.controller.getDepth("b"),
+        1,
+        reason: "setup: the move puts b a level deeper",
+      );
+      final applied = sampleFolded(tester, ["b"], "apply").rows["b"]!.painted;
+      expect(
+        applied?.top,
+        closeTo(before.top, 0.01),
+        reason: "b stands where it was drawn in the frame the move applies",
+      );
+      expect(
+        applied?.left,
+        closeTo(0, 0.01),
+        reason: "b's left holds in the frame the move applies",
+      );
+      final moved = await _trail(tester, tree, "b");
+      final tops = <String>[];
+      for (var k = 0; k < moved.length; k++) {
+        final top = moved[k].top;
+        final expected = undisturbed[k].top;
+        final same =
+            (top == null && expected == null) ||
+            (top != null && expected != null && (top - expected).abs() <= 0.01);
+        if (!same) {
+          tops.add("e${k + 1}: $top, expected $expected");
+        }
+      }
+      expect(tops, isEmpty, reason: "b slides out as if no move were made");
+      expect(
+        moved.first.left,
+        allOf(greaterThan(0.5), lessThan(23.5)),
+        reason: "b slides into its new indent",
+      );
+      expect(
+        moved.indexWhere((at) => !at.sliding),
+        undisturbed.indexWhere((at) => !at.sliding),
+        reason: "b's slide ends where an undisturbed one does",
+      );
+    },
+  );
 }

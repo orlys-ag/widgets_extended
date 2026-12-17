@@ -1489,6 +1489,10 @@ put a row sliding down one level deeper at the same height, restarted its
 slide in both directions, so the direction the move left alone stopped,
 started again from rest and arrived late. Each direction of a slide now runs
 on its own clock, and a move restarts only the direction it changes.
+- Fix: a row sliding out to the viewport's edge that a move put a level
+deeper, its new place still off screen, jumped to its new indent in one
+frame. It now slides into its indent on its way out, and its slide ends when
+it leaves the screen, as it would without the move.
 - **BREAKING** Removed `SlideAnimation` from the exports. No API of the
 package handed one out; the slide engine keeps each slide's state to itself.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,

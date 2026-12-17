@@ -501,9 +501,13 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     }
   }
 
-  /// Step 6: remove ghost-stays-same-edge entries from the engine
-  /// batch so the engine doesn't re-baseline them.
-  void removeStaysFromBatch({
+  /// Step 6: keeps every ghost-stays-same-edge entry's slide out to its
+  /// edge out of the engine batch, so the engine does not re-aim it at
+  /// the row's place. An entry whose sideways position the batch changes
+  /// stays in it with that change alone, its current Y set to its
+  /// baseline Y, so the engine restarts only its sideways clock; every
+  /// other is removed from the batch.
+  void limitStaysToSideways({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
     required Set<TKey> ghostKeysTouchedThisCycle,
@@ -512,6 +516,12 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     if (exits == null) return;
     for (final key in exits.keys) {
       if (ghostKeysTouchedThisCycle.contains(key)) continue;
+      final prior = baseline[key];
+      final now = current[key];
+      if (prior != null && now != null && prior.x != now.x) {
+        current[key] = (y: prior.y, x: now.x);
+        continue;
+      }
       baseline.remove(key);
       current.remove(key);
     }
@@ -621,19 +631,23 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
       );
       // Re-set preserve-progress for re-promoted / direction-flipped
       // slides: composition resets the flag and re-promoted keys are
-      // no longer in `_entries`, so `_syncPreserveProgressFlags`
-      // doesn't catch them.
+      // no longer in `_entries`, so [syncSlideFlags] doesn't catch them.
       for (final key in entry.value.current.keys) {
         _controller.markSlidePreserveProgress(key);
       }
     }
+    _controller.setSlidesEndingWithVertical(_entries?.keys ?? <TKey>[]);
   }
 
-  /// Sets the preserve-progress flag for every active edge ghost. Only
-  /// ever sets it: the engine clears the flag implicitly when the slide
-  /// entry is destroyed.
-  void syncPreserveProgressFlags() {
+  /// Sets the preserve-progress flag for every active edge ghost, and
+  /// makes the slides of exactly the active edge ghosts end with their
+  /// vertical clock: a ghost's row is beyond its edge once that clock is
+  /// done, so a sideways delta still easing then moves nothing drawn.
+  /// Only ever sets the preserve-progress flag: the engine clears it
+  /// implicitly when the slide entry is destroyed.
+  void syncSlideFlags() {
     final exits = _entries;
+    _controller.setSlidesEndingWithVertical(exits?.keys ?? <TKey>[]);
     if (exits == null) return;
     for (final key in exits.keys) {
       _controller.markSlidePreserveProgress(key);

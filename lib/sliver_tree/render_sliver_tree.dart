@@ -1612,7 +1612,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       },
       candidatesOut: candidates,
     );
-    _composer.ghosts.removeStaysFromBatch(
+    _composer.ghosts.limitStaysToSideways(
       baseline: baseline,
       current: current,
       ghostKeysTouchedThisCycle: ghostKeysTouchedThisCycle,
@@ -1678,7 +1678,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     for (final key in batchedKeys) {
       controller.markSlidePreserveProgress(key);
     }
-    _syncPreserveProgressFlags();
+    _syncSlideFlags();
 
     // Step 9: clean up if engine has no slides remaining (Duration.zero
     // short-circuit, all installs were no-ops, etc.).
@@ -1899,7 +1899,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       _pruneGhostsAfterRebase();
     }
     if (registryChanged) {
-      _syncPreserveProgressFlags();
+      _syncSlideFlags();
     }
 
     var measuredChange = 0.0;
@@ -2088,7 +2088,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
     _pruneGhostsAfterRebase();
     if (registryChanged) {
-      _syncPreserveProgressFlags();
+      _syncSlideFlags();
     }
   }
 
@@ -2394,11 +2394,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   // calls go through `_composer.ghosts.*` and `_composer.baseFor`.
 
   /// Step 8: ensure preserve-progress flag set for all active edge
-  /// ghosts AND existing exit-phantom anchor ghosts. Set-only-true,
-  /// the engine clears the flag implicitly when the slide entry is
-  /// destroyed (settles, cancelled, replaced via composition).
-  void _syncPreserveProgressFlags() {
-    _composer.ghosts.syncPreserveProgressFlags();
+  /// ghosts AND existing exit-phantom anchor ghosts, and that the slides
+  /// of exactly the active edge ghosts end with their vertical clock
+  /// ([GhostRegistry.syncSlideFlags]). The preserve flag is set-only-true:
+  /// the engine clears it implicitly when the slide entry is destroyed
+  /// (settles, cancelled, replaced via composition).
+  void _syncSlideFlags() {
+    _composer.ghosts.syncSlideFlags();
     final anchors = _phantomExitGhosts;
     if (anchors != null) {
       for (final key in anchors.keys) {

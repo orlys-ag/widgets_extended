@@ -292,7 +292,7 @@ void main() {
       });
 
       // r0's ghost should NOT have been re-baselined — preserve flag
-      // is set in syncPreserveProgressFlags. Continue pumping; r0
+      // is set in syncSlideFlags. Continue pumping; r0
       // should settle within its original install duration plus
       // typical jitter.
       await tester.pump(const Duration(milliseconds: 350));

@@ -487,8 +487,9 @@ class SlideAnimationEngine<TKey> {
           );
         }
         // Composition creates a fresh slide semantically; reset the
-        // preserve flag. Render layer re-marks via syncPreserveProgressFlags
-        // for slides that are still ghosts after the batch.
+        // preserve flag. Render layer re-marks via
+        // `GhostRegistry.syncSlideFlags` for slides that are still ghosts
+        // after the batch.
         existing.preserveProgressOnRebatch = false;
         // Mark the in-place retarget so a completion cleanup collected
         // BEFORE this composition (same tick) cannot mistake the fresh
@@ -706,7 +707,11 @@ class SlideAnimationEngine<TKey> {
     for (final nid in _activeSlideNids) {
       final entry = _slideByNid[nid]!;
       final yDone = entry.y.advance(elapsed);
-      final xDone = entry.x.advance(elapsed);
+      var xDone = entry.x.advance(elapsed);
+      if (yDone && !xDone && entry.endsWithVertical) {
+        entry.x.finish();
+        xDone = true;
+      }
       if (yDone && xDone) {
         completedEntries.add((nid, entry, entry.installStamp));
       } else {
@@ -803,6 +808,22 @@ class SlideAnimationEngine<TKey> {
     final entry = _slideByNid[nid];
     if (entry == null) return;
     entry.preserveProgressOnRebatch = true;
+  }
+
+  /// Makes the slides of exactly [keys] end on the tick their vertical
+  /// clock completes, their sideways delta snapped to 0 then, and every
+  /// other slide end when both its clocks do. Keys with no slide are
+  /// ignored.
+  void setEndingWithVertical(Iterable<TKey> keys) {
+    for (final nid in _activeSlideNids) {
+      _slideByNid[nid]!.endsWithVertical = false;
+    }
+    for (final key in keys) {
+      final slide = _slideAt(key);
+      if (slide != null) {
+        slide.endsWithVertical = true;
+      }
+    }
   }
 
   /// Capacity-preserving purge of every active slide and extent-debt
@@ -1044,6 +1065,12 @@ final class _DeltaClock {
     }
   }
 
+  /// Ends the clock where it stands: its delta 0 and its progress 1.
+  void finish() {
+    progress = 1.0;
+    current = 0.0;
+  }
+
   /// Advances to [elapsed] of the ticker and returns whether the clock is
   /// done.
   bool advance(Duration elapsed) {
@@ -1099,6 +1126,11 @@ final class _Slide {
   /// active edge-ghost and exit-phantom slides through
   /// `TreeController.markSlidePreserveProgress`; cleared by composition.
   bool preserveProgressOnRebatch = false;
+
+  /// When true, the slide ends on the tick its vertical clock completes,
+  /// its sideways delta snapped to 0. Set for the slides of edge ghosts by
+  /// [SlideAnimationEngine.setEndingWithVertical].
+  bool endsWithVertical = false;
 
   /// Bumped by every in-place restart of a clock that composition or a
   /// re-base makes. The completion cleanup compares stamps as well as

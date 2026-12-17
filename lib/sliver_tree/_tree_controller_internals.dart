@@ -74,6 +74,13 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
     return _slide.activeNids;
   }
 
+  /// Makes the FLIP slides of exactly [keys] end, sideways delta
+  /// included, on the tick their vertical clock completes, by
+  /// [SlideAnimationEngine.setEndingWithVertical].
+  void setSlidesEndingWithVertical(Iterable<TKey> keys) {
+    _slide.setEndingWithVertical(keys);
+  }
+
   /// The FLIP slides running now, or null when none runs, by
   /// [SlideAnimationEngine.capture].
   SlideCapture? captureFlipSlides() {
