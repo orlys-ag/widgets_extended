@@ -8,7 +8,7 @@
 /// already-mutated state.
 ///
 /// This class owns the slot and its (offsets, viewport, duration, curve,
-/// stagedExtents, edgeAnchored) tuple. It is one of the two collaborators
+/// stagedExtents, stagedMeasured, edgeAnchored) tuple. It is one of the two collaborators
 /// `SlideComposer` holds, the other being `GhostRegistry`.
 library;
 
@@ -28,6 +28,7 @@ final class _SlideBaseline<TKey> {
     required this.duration,
     required this.curve,
     required this.stagedExtents,
+    required this.stagedMeasured,
     required this.edgeAnchored,
   });
 
@@ -36,6 +37,7 @@ final class _SlideBaseline<TKey> {
   final Duration duration;
   final Curve curve;
   final Float64List stagedExtents;
+  final Uint8List stagedMeasured;
   final Map<TKey, ViewportEdge>? edgeAnchored;
 }
 
@@ -74,6 +76,10 @@ class SlideBaselineSlot<TKey> {
   /// count, and the first that many keys of [offsets] are those rows in
   /// visible order.
   ///
+  /// [stagedMeasured] holds, by the same index, 1 for each row whose
+  /// extent at the stage was its measured extent, with no extent
+  /// animation running on it, and 0 for every other row.
+  ///
   /// [edgeAnchored] names the keys of [offsets] whose position was taken
   /// from a live edge of [viewport], each with that edge, null when there
   /// are none. Such a row is fixed on screen rather than to the content,
@@ -84,6 +90,7 @@ class SlideBaselineSlot<TKey> {
     required Duration duration,
     required Curve curve,
     required Float64List stagedExtents,
+    required Uint8List stagedMeasured,
     required Map<TKey, ViewportEdge>? edgeAnchored,
   }) {
     if (_pending != null) return false;
@@ -93,6 +100,7 @@ class SlideBaselineSlot<TKey> {
       duration: duration,
       curve: curve,
       stagedExtents: stagedExtents,
+      stagedMeasured: stagedMeasured,
       edgeAnchored: edgeAnchored,
     );
     _pendingStamp = ++_stamp;
@@ -122,6 +130,7 @@ class SlideBaselineSlot<TKey> {
     Duration duration,
     Curve curve,
     Float64List stagedExtents,
+    Uint8List stagedMeasured,
     Map<TKey, ViewportEdge>? edgeAnchored,
   })?
   consume() {
@@ -134,6 +143,7 @@ class SlideBaselineSlot<TKey> {
       duration: pending.duration,
       curve: pending.curve,
       stagedExtents: pending.stagedExtents,
+      stagedMeasured: pending.stagedMeasured,
       edgeAnchored: pending.edgeAnchored,
     );
   }

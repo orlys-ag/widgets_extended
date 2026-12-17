@@ -10,9 +10,10 @@
 /// A slide's delta moves a row only in paint: it does not change layout,
 /// sticky geometry, or extent animations. The one value the engine holds
 /// that drives layout is the extent debt: when a move joins rows to the
-/// visible order or takes rows out of it, the render host that consumed
-/// the move adds a term that eases that change of the rows' total on the
-/// move's own clock ([installExtentDebt]), and the host reports its rows'
+/// visible order or takes rows out of it, or gives a row it keeps visible
+/// a new measured height, the render host that consumed the move adds a
+/// term that eases that change of the rows' total on the move's own clock
+/// ([installExtentDebt]), and the host reports its rows'
 /// total plus its terms. The engine fires its [onTick] callback (typically
 /// `TreeController._notifyAnimationListeners`) on every tick, so the
 /// sliver element repaints for a slide tick and lays out while a term

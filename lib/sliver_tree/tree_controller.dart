@@ -1148,6 +1148,13 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// [defaultExtent] for unmeasured nodes.
   double? getMeasuredExtent(TKey key) => _fullExtentOf(key);
 
+  /// Nid-keyed [getMeasuredExtent]: the measured full extent of the live
+  /// [nid], or null if its row has never been laid out. No key hash.
+  /// Caller must guarantee [nid] is live and within range.
+  double? getMeasuredExtentNid(int nid) {
+    return _anim.fullExtentOfNid(nid);
+  }
+
   /// Captures an opaque token identifying the current operation group at
   /// [operationKey], or null if no group is installed there.
   Object? captureOperationGroupToken(TKey operationKey) =>
