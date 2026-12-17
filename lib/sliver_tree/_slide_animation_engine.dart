@@ -210,6 +210,61 @@ class SlideAnimationEngine<TKey> {
     return slide == null ? 0.0 : slide.currentDeltaX;
   }
 
+  /// The slides running now, each with its deltas, or null when none runs.
+  SlideCapture<TKey>? capture() {
+    if (!hasActive) {
+      return null;
+    }
+    final slides = <_CapturedSlide<TKey>>[];
+    for (final nid in _activeSlideNids) {
+      final slide = _slideByNid[nid]!;
+      slides.add((
+        nid: nid,
+        slide: slide,
+        stamp: slide.installStamp,
+        delta: slide.currentDelta,
+        deltaX: slide.currentDeltaX,
+      ));
+    }
+    return SlideCapture<TKey>._(slides);
+  }
+
+  /// Calls [onAdvanced] with each nid of [capture] whose slide only the
+  /// ticker has moved since, its deltas differing from those [capture]
+  /// holds: the nid holds the slide it held then, which no composition or
+  /// re-base has restarted, or holds none because that slide completed and
+  /// the tick's cleanup removed it. A slide cancelled or replaced since is
+  /// left out.
+  void forEachAdvancedSince(
+    SlideCapture<TKey> capture,
+    void Function(int nid) onAdvanced,
+  ) {
+    for (final captured in capture._slides) {
+      final nid = captured.nid;
+      final then = captured.slide;
+      if (nid >= _slideByNid.length || then.installStamp != captured.stamp) {
+        continue;
+      }
+      final now = _slideByNid[nid];
+      if (now == null) {
+        // Cleanup leaves a completed slide at progress 1; a cancellation
+        // leaves it where it stood.
+        if (then.isComplete) {
+          onAdvanced(nid);
+        }
+        continue;
+      }
+      if (!identical(now, then)) {
+        continue;
+      }
+      if (now.currentDelta == captured.delta &&
+          now.currentDeltaX == captured.deltaX) {
+        continue;
+      }
+      onAdvanced(nid);
+    }
+  }
+
   // ──────────────────────────────────────────────────────────────────────
   // ANIMATE
   // ──────────────────────────────────────────────────────────────────────
@@ -968,4 +1023,21 @@ final class _ExtentDebtTerm {
 
   /// The term's value at the latest tick.
   double current;
+}
+
+typedef _CapturedSlide<TKey> = ({
+  int nid,
+  SlideAnimation<TKey> slide,
+  int stamp,
+  double delta,
+  double deltaX,
+});
+
+/// The slides a [SlideAnimationEngine] ran at one moment, from
+/// [SlideAnimationEngine.capture], for
+/// [SlideAnimationEngine.forEachAdvancedSince].
+final class SlideCapture<TKey> {
+  SlideCapture._(this._slides);
+
+  final List<_CapturedSlide<TKey>> _slides;
 }

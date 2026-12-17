@@ -12,8 +12,6 @@
 /// `TreeRenderHost` registration stay on the render object.
 library;
 
-import 'dart:typed_data';
-
 import 'package:flutter/animation.dart' show Curve;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -50,41 +48,6 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
   // ──────────────────────────────────────────────────────────────────────
   // Convenience forwarders for the most common call sites.
   // ──────────────────────────────────────────────────────────────────────
-
-  /// Forwards to [SlideBaselineSlot.stage]. Returns false when a baseline
-  /// is already staged for this frame, per that slot's first-wins rule.
-  bool stageBaseline({
-    required Map<TKey, ({double y, double x})> offsets,
-    required ViewportSnapshot viewport,
-    required Duration duration,
-    required Curve curve,
-    required Float64List stagedExtents,
-    required Uint8List stagedMeasured,
-    required Map<TKey, ViewportEdge>? edgeAnchored,
-  }) {
-    return baselineSlot.stage(
-      offsets: offsets,
-      viewport: viewport,
-      duration: duration,
-      curve: curve,
-      stagedExtents: stagedExtents,
-      stagedMeasured: stagedMeasured,
-      edgeAnchored: edgeAnchored,
-    );
-  }
-
-  /// Forwards to [SlideBaselineSlot.consume], taking the staged baseline
-  /// and emptying the slot. Null when nothing was staged.
-  ({
-    Map<TKey, ({double y, double x})> offsets,
-    ViewportSnapshot viewport,
-    Duration duration,
-    Curve curve,
-    Float64List stagedExtents,
-    Uint8List stagedMeasured,
-    Map<TKey, ViewportEdge>? edgeAnchored,
-  })?
-  consumeBaseline() => baselineSlot.consume();
 
   /// Whether a baseline is staged and not yet consumed.
   bool get isBaselineStaged => baselineSlot.isStaged;

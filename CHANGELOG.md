@@ -1477,6 +1477,13 @@ ended and then jumped, jumped at once by part or all of the change, dipped
 below both its old and its new value, or bounced. It now moves from its old
 value to its new one on the slide's curve, in each tree that shares the
 controller, and never cuts off a row where it is drawn.
+- Fix: a move made between frames, such as a `moveNode` call from a tap
+handler, restarted the slide of each row that was mid-slide, rows it did not
+move included: each held its place for a frame, then started again from rest
+and arrived late. A row whose slide ended in the frame that applied the move
+crept back over its last few pixels for a whole slide. A row the move leaves
+where it is now slides on undisturbed, and a row it moves starts from where
+its slide has brought it.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
 for the package's own render layer.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
