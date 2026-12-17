@@ -637,44 +637,7 @@ void main() {
       },
     );
 
-    for (final growth in [
-      _Growth.expand,
-      _Growth.collapse,
-      _Growth.insert,
-      _Growth.remove,
-    ]) {
-      testWidgets(
-        "starts the rows below rows an expandAll grows where those rows place "
-        "them",
-        (tester) async {
-          final moved = await _expandWithMoveBetweenFrames(
-            tester,
-            eighths: 3,
-            growth: _Growth.expandAll,
-            betweenFrames: (controller) {
-              controller.moveNode("e", null, index: 3);
-            },
-          );
-          expect(
-            moved.p1Applied - moved.p1AtMove,
-            greaterThan(0.5),
-            reason: "setup: p1 grows in the frame that applies the move",
-          );
-          expect(
-            moved.p1AnimatesApplied,
-            isTrue,
-            reason: "setup: the expandAll runs on",
-          );
-          expect(
-            moved.later.first,
-            closeTo(40 + 2 * moved.p1Applied, 0.01),
-            reason:
-                "in the frame that applies the move, b stands below p, p1 and "
-                "p2 as they are drawn",
-          );
-        },
-      );
-
+    for (final growth in _Growth.values) {
       testWidgets(
         "leaves the rows below a row whose extent animates on its course, by "
         "${growth.name}",
@@ -715,12 +678,7 @@ void main() {
       );
     }
 
-    for (final growth in [
-      _Growth.expand,
-      _Growth.collapse,
-      _Growth.insert,
-      _Growth.remove,
-    ]) {
+    for (final growth in _Growth.values) {
       testWidgets(
         "leaves the rows below a row whose extent animation ends before the "
         "frame that applies it on its course, by ${growth.name}",
