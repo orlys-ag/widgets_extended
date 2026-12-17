@@ -1502,6 +1502,12 @@ above other rows animated their height (an expand or collapse, an
 expandAll, an insert or a removal), held the rows below them for a frame,
 so they trailed the animation and arrived late. A row the move leaves where
 it is now keeps to the animation's course.
+- Fix: during an animated `expandAll`, the rows below the rows it shows
+were placed as if those rows were `TreeController.defaultExtent` tall
+whenever they measured another height, so they overshot and jumped back
+when the animation ended, and the sliver's extent did the same. They now
+follow the measured heights on every frame, in every tree on the
+controller.
 - **BREAKING** Removed `SlideAnimation` from the exports. No API of the
 package handed one out; the slide engine keeps each slide's state to itself.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
