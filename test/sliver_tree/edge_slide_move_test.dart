@@ -6,7 +6,9 @@
 /// row's place on screen aims it at that place as the tree measures it,
 /// through rows it had only estimated. Of two trees on one controller, the
 /// one that draws such a row on screen slides it into a new indent the same
-/// whichever tree lays out last.
+/// whichever tree lays out last. A row sliding in from below the viewport's
+/// edge that a sync or a move leaves where it is slides on as if neither
+/// were made.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -802,4 +804,63 @@ void main() {
       );
     },
   );
+
+  for (final betweenFrames in [false, true]) {
+    testWidgets("a row sliding in from below the viewport's edge that a "
+        "${betweenFrames ? "move made between frames" : "sync"} of two rows "
+        "below it leaves where it is slides on as if no "
+        "${betweenFrames ? "move" : "sync"} were made", (tester) async {
+      // b moving to the end takes every row after it up by 40: c13
+      // slides in from below the bottom edge to 560.
+      final undisturbedTree = await _midSlide(
+        tester,
+        from: _bSecond,
+        to: _bLast,
+      );
+      final undisturbed = await _trail(tester, undisturbedTree, "c13");
+
+      final tree = await _midSlide(tester, from: _bSecond, to: _bLast);
+      expect(
+        sampleFolded(tester, ["c13"], "before").rows["c13"]!.painted,
+        isNull,
+        reason: "setup: c13 is drawn below the viewport when the move lands",
+      );
+      expect(
+        tree.controller.getSlideDelta("c13"),
+        greaterThan(40.5),
+        reason: "setup: c13 slides in from below the bottom edge",
+      );
+      if (betweenFrames) {
+        tree.controller.moveNode("c38", null, index: 40);
+      } else {
+        await tester.pumpWidget(
+          tree.build([
+            const Node("a"),
+            ..._rows(0, 38),
+            const Node("c39"),
+            const Node("c38"),
+            const Node("b"),
+          ]),
+        );
+      }
+      final moved = await _trail(tester, tree, "c13");
+      expect(
+        tree.controller.getIndexInParent("c38"),
+        40,
+        reason: "setup: c38 moved",
+      );
+      final tops = <String>[];
+      for (var k = 0; k < moved.length; k++) {
+        final top = moved[k].top;
+        final expected = undisturbed[k].top;
+        final same =
+            (top == null && expected == null) ||
+            (top != null && expected != null && (top - expected).abs() <= 0.01);
+        if (!same) {
+          tops.add("e${k + 1}: $top, expected $expected");
+        }
+      }
+      expect(tops, isEmpty, reason: "c13 slides in as if nothing moved");
+    });
+  }
 }

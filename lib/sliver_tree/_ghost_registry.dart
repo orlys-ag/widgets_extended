@@ -479,6 +479,12 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           current.remove(key);
           continue;
         case ClampClass.slideIn:
+          if (prior.y == curr.y && prior.x == curr.x) {
+            // The batch leaves the row where its slide draws it, so the
+            // engine composes nothing for it and its slide runs on.
+            // Starting it inside the edge would restart it from there.
+            continue;
+          }
           baseline[key] = (y: clamp.startY, x: prior.x);
           continue;
         case ClampClass.ghost:

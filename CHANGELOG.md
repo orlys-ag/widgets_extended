@@ -1493,6 +1493,10 @@ on its own clock, and a move restarts only the direction it changes.
 deeper, its new place still off screen, jumped to its new indent in one
 frame. It now slides into its indent on its way out, and its slide ends when
 it leaves the screen, as it would without the move.
+- Fix: a row sliding in from below the viewport's edge, still drawn below
+it, restarted its slide from just inside the edge when a sync or a move
+changed only other rows, so it trailed its path and arrived late. A row the
+sync or move leaves where it is now slides on as it was.
 - **BREAKING** Removed `SlideAnimation` from the exports. No API of the
 package handed one out; the slide engine keeps each slide's state to itself.
 - Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
