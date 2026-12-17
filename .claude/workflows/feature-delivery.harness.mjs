@@ -249,7 +249,7 @@ function buildResult(ctx, over = {}) {
 
 function review(prompt, status = 'met', findings = []) {
   const criteria = numbers(between(prompt, 'Acceptance criteria, verbatim:', 'Base commit:'))
-  return { criteria: criteria.map(number => ({ number, status, evidence: 'tests/core/widget_test.ts passed' })), findings }
+  return { document_recorded: true, criteria: criteria.map(number => ({ number, status, evidence: 'tests/core/widget_test.ts passed' })), findings }
 }
 
 function defaultFor(label, prompt, ctx) {
@@ -265,7 +265,7 @@ function defaultFor(label, prompt, ctx) {
     return critic(label.split(':')[1])
   }
   if (label.startsWith('probe:')) {
-    return { stopped: false, precondition: '', branch: `${SLUG}-probe`, premises: idsIn(between(prompt, 'Premises to settle', '1. Run')).map(id => ({ id, outcome: 'held', observed: 'It held.' })) }
+    return { stopped: false, precondition: '', branch: `${SLUG}-probe`, probe_recorded: true, premises: idsIn(between(prompt, 'Premises to settle', '1. Run')).map(id => ({ id, outcome: 'held', observed: 'It held.' })) }
   }
   if (/^steps(-\d+)?$/.test(label)) {
     return extraction(prompt, ctx)
@@ -541,7 +541,7 @@ const T1 = [
     expect(/Premises: p1 held\./.test(held.prompt('build')), 'the Approval record does not record the premise')
 
     const notHeld = await run({
-      respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, premises: [{ id: 'p1', outcome: 'not-held', observed: 'They ran out of order.' }] } }),
+      respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, probe_recorded: true, premises: [{ id: 'p1', outcome: 'not-held', observed: 'They ran out of order.' }] } }),
     })
     expect(notHeld.prompt('plan:revise-1').includes('premise-p1') && notHeld.prompt('plan:revise-1').includes('They ran out of order.'), 'the failed premise did not reach the revision')
     expect(round(notHeld.labels, 2) === 'consistency', `the round after it ran ${round(notHeld.labels, 2)}`)
@@ -553,7 +553,7 @@ const T1 = [
       'the worktree isolation is not exactly the probe, the builder and the reviewer')
     expect(worktree.prompt('build').includes('You run in a git worktree of your own'), 'the builder is not told where the run files are')
 
-    const dirty = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: true, precondition: 'src/core/a.ts is modified', branch: '', premises: [] } }) })
+    const dirty = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: true, precondition: 'src/core/a.ts is modified', branch: '', probe_recorded: false, premises: [] } }) })
     expect(dirty.result?.status === 'failed' && dirty.result?.phase === 'critique' && !dirty.labels.some(l => l.startsWith('critic:')), `a dirty probe: ${dirty.result?.status}, ${dirty.labels.join(' ')}`)
     const noted = await run({ respond: respondWith({ ...drafted, 'probe:r1': { ...defaultFor('probe:r1', held.prompt('probe:r1')), precondition: 'The clean-tree check printed nothing.' } }) })
     expect(noted.result?.status === 'accepted', `a probe that described its check without stopping: ${noted.result?.status}, ${noted.result?.reason}`)
@@ -1100,7 +1100,7 @@ const T2 = [
     const r = await run({
       respond: respondWith({
         'plan:draft': { aborted: '', decisions: ['d1', 'd2'], premises: [premise], scope_questions: [] },
-        'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, premises: [{ id: 'p1', outcome: 'not-held', observed: 'Out of order.' }] },
+        'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, probe_recorded: true, premises: [{ id: 'p1', outcome: 'not-held', observed: 'Out of order.' }] },
         'critic:runtime:r1': null,
       }),
     })
@@ -1109,11 +1109,16 @@ const T2 = [
     expect(!/without a kind \(from the probe/.test(revised.prompt('plan:revise-1')), 'the revision prompt calls a probe finding kindless')
   }],
 
-  ['T2i', 'a worktree agent is told how to reach the main checkout', async ({ expect }) => {
-    const r = await run({ args: withProfile({ isolation: 'worktree' }) })
-    for (const label of ['build', 'accept']) {
+  ['T2i', 'a worktree agent is told how to reach the main checkout and to write the run files there through the shell', async ({ expect }) => {
+    const premise = { id: 'p1', decision: 'd1', claim: 'Jobs run in order.', experiment: 'Log two jobs.' }
+    const drafted = respondWith({ 'plan:draft': { aborted: '', decisions: ['d1', 'd2'], premises: [premise], scope_questions: [] } })
+    const r = await run({ args: withProfile({ isolation: 'worktree' }), respond: drafted })
+    for (const label of ['probe:r1', 'build', 'accept']) {
       expect(r.prompt(label).includes('git rev-parse --path-format=absolute --git-common-dir'), `${label} is pointed at the method instead of told the command`)
+      expect(r.prompt(label).includes(`write and append the files under ${DIR}/ in the main checkout through the shell`), `${label} is not told to write the run files in the main checkout through the shell`)
     }
+    const checkout = await run({ respond: drafted })
+    expect(!['probe:r1', 'build', 'accept'].some(l => /through the shell/.test(checkout.prompt(l))), 'an agent in the checkout is told to write through the shell')
   }],
 
   ['T2j', 'a carried finding the extractor calls obsolete is confirmed by the builder', async ({ expect }) => {
@@ -1237,7 +1242,7 @@ const T2 = [
     expect(r.result?.status === 'accepted' && !r.labels.includes('fix'), `numbered judgements: ${r.result?.status}, ${JSON.stringify(r.schemaErrors)}`)
     expect(['steps', 'accept'].every(l => r.prompt(l).includes(`1. ${two[0]}\n2. ${two[1]}`)), 'a prompt does not number the criteria')
     expect(two.every((c, i) => r.result?.acceptance?.criteria?.[i]?.criterion === c), 'the result does not quote each criterion from the requirements')
-    const judge = numbers => ({ criteria: numbers.map(number => ({ number, status: 'met', evidence: 'e' })), findings: [] })
+    const judge = numbers => ({ document_recorded: true, criteria: numbers.map(number => ({ number, status: 'met', evidence: 'e' })), findings: [] })
     const fromZero = await run({ args, respond: (label, n) => label === 'accept' && n === 1 ? judge([0, 1]) : undefined })
     const retry = fromZero.calls.filter(c => c.label === 'accept')[1]?.prompt ?? ''
     expect(fromZero.result?.status === 'accepted' && !fromZero.labels.includes('fix') && /criteria 0 do not exist[^\n]*criterion 2 is judged 0 times/.test(retry), 'a review numbered from 0 was not refused and retried with its problems')
@@ -1275,7 +1280,7 @@ const T2 = [
     const p1 = { id: 'p1', decision: 'd1', claim: 'Jobs run in order.', experiment: 'Log two jobs.' }
     const p2 = { id: 'p2', decision: 'd2', claim: 'The cache survives a reload.', experiment: 'Reload and read the cache.' }
     const drafted = { 'plan:draft': { aborted: '', decisions: ['d1', 'd2'], premises: [p1, p2], scope_questions: [] } }
-    const blocked = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, premises: [{ id: 'p1', outcome: 'not-held', observed: 'Out of order.' }, { id: 'p2', outcome: 'not-run', observed: 'The gate reported it could not run.' }] } }) })
+    const blocked = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, probe_recorded: true, premises: [{ id: 'p1', outcome: 'not-held', observed: 'Out of order.' }, { id: 'p2', outcome: 'not-run', observed: 'The gate reported it could not run.' }] } }) })
     const st = blocked.result?.state
     expect(blocked.schemaErrors.length === 0, `the probe's honest outcomes were refused: ${JSON.stringify(blocked.schemaErrors)}`)
     expect(blocked.result?.status === 'failed' && blocked.result?.phase === 'critique' && /p2 \(The gate reported it could not run\.\)/.test(blocked.result?.reason ?? '') && !blocked.labels.some(l => l.startsWith('critic:')),
@@ -1286,7 +1291,7 @@ const T2 = [
     expect(/"id": "p2"/.test(resumed.prompt('probe:r1')) && !/"id": "p1"/.test(resumed.prompt('probe:r1')) && resumed.prompt('plan:revise-1').includes('premise-p1'),
       'the resumed round did not probe only the open premise, or lost the settled one\'s finding')
 
-    const undecided = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, premises: [{ id: 'p1', outcome: 'held', observed: 'In order.' }, { id: 'p2', outcome: 'undecided', observed: 'Within noise.' }] } }) })
+    const undecided = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: false, precondition: '', branch: `${SLUG}-probe`, probe_recorded: true, premises: [{ id: 'p1', outcome: 'held', observed: 'In order.' }, { id: 'p2', outcome: 'undecided', observed: 'Within noise.' }] } }) })
     const sent = receivedIn(undecided.prompt('plan:revise-1')).find(f => f.id === 'premise-p2')
     expect(sent?.kind === 'consistency' && sent?.severity === 'major' && sent?.why === 'Within noise.', `the undecided premise reached the revision as ${JSON.stringify(sent)}`)
     expect(JSON.stringify(undecided.result?.state?.rankFailRounds) === '{}' && undecided.result?.state?.premises?.find(p => p.id === 'p2')?.status === 'undecided', 'an undecided premise was recorded as a rank failure, or left open')
@@ -1412,6 +1417,35 @@ const T2 = [
     expect(!/Steps verified in earlier dispatches/.test(resumed.prompt('build')), 'a step verified under a short commit ID is offered to be kept')
     const full = await run({ args: baseArgs({ resume: st }), respond: respondWith({ build: kept }) })
     expect(full.prompt('build').includes(`- Core (${commitOf(1)}), carrying d1`) && full.result?.status === 'accepted', `a step verified under its full commit ID: ${full.result?.status}, ${full.result?.reason}`)
+  }],
+
+  ['T2zj', 'the probe, the builder and the reviewer read their run file back from the main checkout; a probe or a review that does not is dispatched once more, told why, and a second ends the run failed naming the file', async ({ expect }) => {
+    const premise = { id: 'p1', decision: 'd1', claim: 'Jobs run in order.', experiment: 'Log two jobs.' }
+    const drafted = { 'plan:draft': { aborted: '', decisions: ['d1', 'd2'], premises: [premise], scope_questions: [] } }
+    const probes = r => r.calls.filter(c => c.label === 'probe:r1')
+    const once = await run({ respond: respondWith({ ...drafted, 'probe:r1': (n, p) => ({ ...defaultFor('probe:r1', p), probe_recorded: n > 1 }) }) })
+    expect(once.result?.status === 'accepted' && probes(once).length === 2 && probes(once)[1].prompt.includes(`A previous probe's result was refused: its Probe record is not in ${AUDIT} in the main checkout`),
+      `a probe that did not confirm its record was not dispatched again, told why: ${once.result?.status}, ${probes(once).length}`)
+    for (const [label, text] of [
+      ['probe:r1', 'probe_recorded (true once you read the Probe record back from the main checkout)'],
+      ['build', 'read it back from that file in the main checkout, and report approval_recorded true'],
+      ['accept', 'document_recorded (true once you read the document back from the main checkout)'],
+    ]) {
+      expect(once.prompt(label).includes(text), `${label} is not told to read its run file back from the main checkout`)
+    }
+    const never = await run({ respond: respondWith({ ...drafted, 'probe:r1': (n, p) => ({ ...defaultFor('probe:r1', p), probe_recorded: false }) }) })
+    expect(never.result?.status === 'failed' && never.result?.phase === 'critique' && (never.result?.reason ?? '').includes(AUDIT) && probes(never).length === 2,
+      `a probe that never confirmed its record: ${never.result?.status}, ${never.result?.reason}`)
+    const stopped = await run({ respond: respondWith({ ...drafted, 'probe:r1': { stopped: true, precondition: 'src/core/a.ts is modified', branch: '', probe_recorded: false, premises: [] } }) })
+    expect(probes(stopped).length === 1 && stopped.result?.status === 'failed', 'a probe its clean-tree check stopped, which wrote nothing, was refused for its record')
+
+    const reviews = r => r.calls.filter(c => c.label === 'accept')
+    const late = await run({ respond: (label, n, p) => label === 'accept' ? { ...review(p), document_recorded: n > 1 } : undefined })
+    expect(late.result?.status === 'accepted' && !late.labels.includes('fix') && (reviews(late)[1]?.prompt ?? '').includes(`its acceptance document is not in ${ACCEPTANCE} in the main checkout`),
+      `a review that did not confirm its document was not dispatched again, told why: ${late.result?.status}`)
+    const missing = await run({ respond: (label, n, p) => label === 'accept' ? { ...review(p), document_recorded: false } : undefined })
+    expect(missing.result?.status === 'failed' && (missing.result?.reason ?? '').includes(ACCEPTANCE) && reviews(missing).length === 2,
+      `a review that never confirmed its document: ${missing.result?.status}, ${missing.result?.reason}`)
   }],
 ]
 

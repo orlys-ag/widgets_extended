@@ -43,7 +43,10 @@ checkout the run was launched from:
 With `isolation` set to `worktree`, the probe, the builder and the reviewer each
 work in a git worktree of their own, and the run files stay in the main
 checkout: from a worktree, the main checkout is the parent directory of
-`git rev-parse --path-format=absolute --git-common-dir`.
+`git rev-parse --path-format=absolute --git-common-dir`. Their Write and Edit
+tools refuse paths outside their worktree, and a copy left in a worktree is lost
+with it, so they write and append the run files in the main checkout through
+the shell.
 
 In either isolation, the start skill launches only when every check of the
 profile's `preflight` passes (section 12).
@@ -445,7 +448,11 @@ The builder, in probe mode, settles the open premises:
 3. For each premise it writes the smallest code that settles it, never the
    feature, and runs only the commands the experiment needs.
 4. It commits the scratch code, switches back, and appends a `Probe` record to
-   the audit file: each premise's outcome, with what it observed.
+   the audit file: each premise's outcome, with what it observed. It reads the
+   record back from the main checkout before it reports.
+
+A probe that reports no record read back, unless its clean-tree check stopped
+it, is dispatched once more, told why; a second ends the run `failed`.
 
 The outcomes:
 
@@ -502,7 +509,7 @@ same commit, and passed its signal again; every carried finding was addressed or
 obsolete; every plan check was reported; every repro failed on the base
 commit; every pin was mutated and restored, its test failing or the rule
 recorded unpinned with a reason; the final gates passed; and the
-Approval record was appended. A report that breaks this is sent back once with
+Approval record was appended and read back from the main checkout. A report that breaks this is sent back once with
 its problems, and a second breach ends the run `failed`. A builder whose
 context is compacted hands over: a report that stops before the final gates
 with no blocking finding, having verified a step or mutated a pin that no
@@ -558,11 +565,12 @@ builder changed, the builder's test corrections and the rules it recorded
 unpinned, and the hot paths and runtime rules the builder received;
 reads every changed file in full; runs the tests the criteria name; and writes
 the acceptance document: each criterion quoted and marked met, partial or unmet
-with its evidence, then its findings about the code. A cost the performance
+with its evidence, then its findings about the code. It reads the document back
+from the main checkout before it reports. A cost the performance
 rules name, added on a hot path, that no constraint or criterion allows is a
 major finding. A review that does not judge each criterion once, by its
-number, is dispatched once more, told why; a second such review ends the run
-`failed`.
+number, or reports no document read back, is dispatched once more, told why; a
+second such review ends the run `failed`.
 
 The run is accepted when every criterion is met and the reviewer raised no
 blocking or major finding. Otherwise a fix loop runs while the profile's
