@@ -138,9 +138,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // O(1) structural-offset resolver for the ghost registry's
     // `normalizeForViewport`, which runs early in a layout that consumes
     // no baseline and so reads the offsets the last layout stored
-    // (bulk-aware via _structuralOffsetAt): a row whose extent animates is
-    // judged one tick behind, which moves its re-promotion by at most a
-    // frame. The exact O(index) fallback remains for unwired registries.
+    // (bulk-aware via _structuralOffsetAt); `_reaimEdgeSlidesOnMeasurement`
+    // re-aims what it decides on the tops the layout then measures. The
+    // exact O(index) fallback remains for unwired registries.
     // Controller-agnostic closure: survives controller swaps.
     _composer.ghosts.structuralYOf = _structuralOffsetAt;
   }
@@ -1727,40 +1727,23 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
           : _structuralOffsetAt(index, nid);
     }
 
-    // The FLIP start delta that paints a row of [cls] at [startY] (sliver
-    // scroll space) over its structural [target], and keeps the row's
-    // edge-ghost entry in step with its class.
     double startDeltaFor({
       required TKey key,
       required int nid,
       required ({ClampClass cls, double startY, ViewportEdge? edge}) clamp,
       required double target,
     }) {
-      final held = controller.getHeldPreviewDeltaNid(nid);
-      final edge = clamp.edge;
-      if (clamp.cls == ClampClass.ghost && edge != null) {
-        final edgeBase = viewport.baseForEdge(edge);
-        if ((clamp.startY - edgeBase).abs() > 0.01) {
-          if (_composer.ghosts.entryFor(key) == null) {
-            _composer.ghosts.installEdgeGhost(
-              key,
-              edge: edge,
-              duration: finish.duration,
-              curve: finish.curve,
-            );
-            registryChanged = true;
-          }
-          return clamp.startY - edgeBase - held;
-        }
-      }
-      if (_composer.ghosts.entryFor(key) != null) {
-        _composer.ghosts.removeEntry(key);
-        registryChanged = true;
-      }
-      if (clamp.cls == ClampClass.drop) {
-        return 0.0;
-      }
-      return clamp.startY - target - held;
+      final result = _startDeltaForClamp(
+        key: key,
+        nid: nid,
+        clamp: clamp,
+        target: target,
+        viewport: viewport,
+        duration: finish.duration,
+        curve: finish.curve,
+      );
+      registryChanged = registryChanged || result.registryChanged;
+      return result.delta;
     }
 
     if (firstMovedIndex < visibleCount) {
@@ -1874,15 +1857,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       for (final key in startKeys) {
         controller.markSlidePreserveProgress(key);
       }
-      // The rebase can clear an entry that a registry ghost composes
-      // against, as the consume's install can (its Step 7b and Step 9).
-      if (_composer.hasGhosts) {
-        if (!controller.hasActiveFlipSlides) {
-          _composer.ghosts.clearAll();
-        } else {
-          _composer.ghosts.pruneSettled();
-        }
-      }
+      _pruneGhostsAfterRebase();
     }
     if (registryChanged) {
       _syncPreserveProgressFlags();
@@ -1921,6 +1896,166 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       if (ghostRecords.isEmpty) {
         _phantomExitGhosts = null;
       }
+    }
+  }
+
+  /// The FLIP start delta that paints the row [nid] with key [key], of the
+  /// class [clamp] gives it, at `clamp.startY` (sliver scroll space) over
+  /// its structural [target] in [viewport], keeping its edge-ghost entry
+  /// in step with its class; an entry it installs runs on [duration] and
+  /// [curve]. Also reports whether the registry changed.
+  ({double delta, bool registryChanged}) _startDeltaForClamp({
+    required TKey key,
+    required int nid,
+    required ({ClampClass cls, double startY, ViewportEdge? edge}) clamp,
+    required double target,
+    required ViewportSnapshot viewport,
+    required Duration duration,
+    required Curve curve,
+  }) {
+    var registryChanged = false;
+    final held = controller.getHeldPreviewDeltaNid(nid);
+    final edge = clamp.edge;
+    if (clamp.cls == ClampClass.ghost && edge != null) {
+      final edgeBase = viewport.baseForEdge(edge);
+      if ((clamp.startY - edgeBase).abs() > 0.01) {
+        if (_composer.ghosts.entryFor(key) == null) {
+          _composer.ghosts.installEdgeGhost(
+            key,
+            edge: edge,
+            duration: duration,
+            curve: curve,
+          );
+          registryChanged = true;
+        }
+        return (
+          delta: clamp.startY - edgeBase - held,
+          registryChanged: registryChanged,
+        );
+      }
+    }
+    if (_composer.ghosts.entryFor(key) != null) {
+      _composer.ghosts.removeEntry(key);
+      registryChanged = true;
+    }
+    if (clamp.cls == ClampClass.drop) {
+      return (delta: 0.0, registryChanged: registryChanged);
+    }
+    return (
+      delta: clamp.startY - target - held,
+      registryChanged: registryChanged,
+    );
+  }
+
+  /// Re-aims, on the structural tops this layout measured, the slides of
+  /// rows sliding to or from a viewport edge whose aim was decided on tops
+  /// read before the measurement, which for a row never measured are
+  /// estimates: each slide in [promoted], which this layout's scroll
+  /// brought back on screen, whose measured top differs from its aim, and
+  /// each edge ghost whose measured top is on screen in [viewport]. Each
+  /// is classified by [GhostRegistry.classifyClamp] from the top it is
+  /// painted at, and starts there, an edge-ghost entry following its
+  /// class. Runs after every measurement of the layout; no scroll
+  /// correction follows it, as none is allowed while an edge ghost or a
+  /// FLIP slide runs.
+  void _reaimEdgeSlidesOnMeasurement({
+    required List<EdgeSlideAim<TKey>>? promoted,
+    required ViewportSnapshot viewport,
+  }) {
+    List<({EdgeSlideAim<TKey> aim, double measured})>? rows;
+    if (promoted != null) {
+      for (final aim in promoted) {
+        final index = controller.visibleIndexOfNid(aim.nid);
+        if (index < 0) continue;
+        final measured = _structuralOffsetAt(index, aim.nid);
+        if ((measured - aim.target).abs() <= 0.01) continue;
+        (rows ??= []).add((aim: aim, measured: measured));
+      }
+    }
+    // Every entry left here paints as an edge ghost: the prunes before
+    // this step reaped those whose slide has settled.
+    for (final key in _composer.ghosts.activeKeys) {
+      final nid = controller.nidOf(key);
+      if (nid < 0) continue;
+      final index = controller.visibleIndexOfNid(nid);
+      if (index < 0) continue;
+      final measured = _structuralOffsetAt(index, nid);
+      if (!viewport.meaningfullyVisible(
+        y: measured,
+        extent: controller.getCurrentExtentNid(nid),
+      )) {
+        continue;
+      }
+      final entry = _composer.ghosts.entryFor(key)!;
+      (rows ??= []).add((
+        aim: (
+          key: key,
+          nid: nid,
+          prior: _paintedTopOf(
+            nid: nid,
+            key: key,
+            structuralTop: measured,
+            ghostViewport: viewport,
+          ),
+          target: measured,
+          duration: entry.duration,
+          curve: entry.curve,
+        ),
+        measured: measured,
+      ));
+    }
+    if (rows == null) {
+      return;
+    }
+    var registryChanged = false;
+    final groups = <(Duration, Curve), Map<int, double>>{};
+    for (final row in rows) {
+      final aim = row.aim;
+      final clamp = GhostRegistry.classifyClamp(
+        prior: aim.prior,
+        target: row.measured,
+        extent: controller.getCurrentExtentNid(aim.nid),
+        inFlight: true,
+        viewport: viewport,
+      );
+      final result = _startDeltaForClamp(
+        key: aim.key,
+        nid: aim.nid,
+        clamp: clamp,
+        target: row.measured,
+        viewport: viewport,
+        duration: aim.duration,
+        curve: aim.curve,
+      );
+      registryChanged = registryChanged || result.registryChanged;
+      groups.putIfAbsent((aim.duration, aim.curve), () {
+        return <int, double>{};
+      })[aim.nid] = result.delta;
+    }
+    for (final MapEntry(key: spec, value: deltas) in groups.entries) {
+      controller.rebaseSlidesNid(deltas, duration: spec.$1, curve: spec.$2);
+    }
+    for (final row in rows) {
+      controller.markSlidePreserveProgress(row.aim.key);
+    }
+    _pruneGhostsAfterRebase();
+    if (registryChanged) {
+      _syncPreserveProgressFlags();
+    }
+  }
+
+  /// Drops the edge-ghost entries a re-base of start deltas left without a
+  /// slide: a re-base can clear an entry a registry ghost composes against,
+  /// as the consume's install can (its Step 7b and Step 9). FLIP-only, as
+  /// `GhostRegistry.pruneSettled` is.
+  void _pruneGhostsAfterRebase() {
+    if (!_composer.hasGhosts) {
+      return;
+    }
+    if (!controller.hasActiveFlipSlides) {
+      _composer.ghosts.clearAll();
+    } else {
+      _composer.ghosts.pruneSettled();
     }
   }
 
@@ -3825,7 +3960,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     //   2. If scroll changed since last layout, edge ghosts exist and no
     //      mutation baseline is pending, normalize the ghost map for the
     //      current viewport: re-promotions and direction flips install
-    //      their slides at once. With a pending baseline the consume's
+    //      their slides at once. A re-promotion aims at the last layout's
+    //      offsets, and `_reaimEdgeSlidesOnMeasurement` re-aims it on this
+    //      layout's measurements. With a pending baseline the consume's
     //      `reEvaluateGhostStatus` makes the same decisions inside its
     //      batch, against the baseline it has moved into this frame, so
     //      the ghost map must still hold the edges that baseline was
@@ -3841,8 +3978,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final scrollChanged =
         !_lastObservedScrollOffset.isNaN &&
         currentScroll != _lastObservedScrollOffset;
+    List<EdgeSlideAim<TKey>>? scrollPromoted;
     if (scrollChanged && _composer.hasGhosts && !_composer.isBaselineStaged) {
-      _composer.ghosts.normalizeForViewport(viewport: currentViewport);
+      _composer.ghosts.normalizeForViewport(
+        viewport: currentViewport,
+        promotedOut: scrollPromoted = <EdgeSlideAim<TKey>>[],
+      );
     }
     final consumeFinish = _consumeSlideBaselineIfAny(
       currentViewport: currentViewport,
@@ -4505,6 +4646,14 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             aboveAnchorDelta.abs() > _kScrollCorrectionEpsilon
             ? aboveAnchorDelta
             : 0.0,
+      );
+    }
+    // The scroll's normalization and the consume's ghost re-evaluation
+    // above aimed edge slides on tops read before these measurements.
+    if (scrollPromoted != null || _composer.hasGhosts) {
+      _reaimEdgeSlidesOnMeasurement(
+        promoted: scrollPromoted,
+        viewport: currentViewport,
       );
     }
 

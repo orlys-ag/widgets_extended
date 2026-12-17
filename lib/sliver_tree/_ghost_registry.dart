@@ -80,6 +80,18 @@ typedef ClampCandidate<TKey> = ({
   bool inFlight,
 });
 
+/// A slide a layout aimed from a row's painted top `prior` to the
+/// structural top `target` it read before measuring its rows, on
+/// `duration` and `curve`. Lengths in sliver scroll space.
+typedef EdgeSlideAim<TKey> = ({
+  TKey key,
+  int nid,
+  double prior,
+  double target,
+  Duration duration,
+  Curve curve,
+});
+
 /// Owns the active edge-ghost set and its lifecycle.
 ///
 /// The lifecycle methods run from `RenderSliverTree.performLayout`'s
@@ -517,7 +529,15 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
   ///      update the stored side and install a fresh slide from old-edge
   ///      live base to new-edge live base.
   ///   3. Else (stays-same edge), do nothing.
-  void normalizeForViewport({required ViewportSnapshot viewport}) {
+  ///
+  /// Each re-promotion is added to [promotedOut] with the painted top it
+  /// slides from and the structural top it aims at, which [structuralYOf]
+  /// reads from the last layout, so that the layout can re-aim it on the
+  /// tops it measures.
+  void normalizeForViewport({
+    required ViewportSnapshot viewport,
+    List<EdgeSlideAim<TKey>>? promotedOut,
+  }) {
     final exits = _entries;
     if (exits == null) return;
     final keys = exits.keys.toList();
@@ -556,6 +576,14 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           x: indent + slideX,
         );
         group.current[key] = (y: trueStructuralY + slideY, x: indent + slideX);
+        promotedOut?.add((
+          key: key,
+          nid: nid,
+          prior: viewport.baseForEdge(entry.edge) + slideY,
+          target: trueStructuralY,
+          duration: entry.duration,
+          curve: entry.curve,
+        ));
         exits.remove(key);
         continue;
       }

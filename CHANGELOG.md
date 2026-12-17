@@ -1449,6 +1449,13 @@ edge, and slides on from there.
 screen kept sliding out, was not drawn until that slide ended, and then
 appeared at its new place. It now slides from where it is drawn to its new
 place, and to its new indent when the move changes its depth.
+- Fix: a row sliding out to the viewport's edge whose place a scroll brought on
+screen aimed its slide back at a place estimated from rows the tree had not
+yet measured. With no move in that frame, it jumped by the estimate's error;
+and when its measured place was on screen while its estimated one was not,
+with or without a move, it kept sliding out, disappeared, and appeared at its
+place only when that slide ended. It now slides from where it is drawn to its
+measured place.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a
