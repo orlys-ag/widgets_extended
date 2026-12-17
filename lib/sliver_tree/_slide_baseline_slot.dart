@@ -8,8 +8,8 @@
 /// already-mutated state.
 ///
 /// This class owns the slot and its (offsets, viewport, duration, curve,
-/// stagedExtents) tuple. It is one of the two collaborators `SlideComposer` holds, the
-/// other being `GhostRegistry`.
+/// stagedExtents, edgeAnchored) tuple. It is one of the two collaborators
+/// `SlideComposer` holds, the other being `GhostRegistry`.
 library;
 
 import 'dart:typed_data';
@@ -28,6 +28,7 @@ final class _SlideBaseline<TKey> {
     required this.duration,
     required this.curve,
     required this.stagedExtents,
+    required this.edgeAnchored,
   });
 
   final Map<TKey, ({double y, double x})> offsets;
@@ -35,6 +36,7 @@ final class _SlideBaseline<TKey> {
   final Duration duration;
   final Curve curve;
   final Float64List stagedExtents;
+  final Map<TKey, ViewportEdge>? edgeAnchored;
 }
 
 /// Holds at most one staged baseline, plus a stamp letting a late expiry
@@ -71,12 +73,18 @@ class SlideBaselineSlot<TKey> {
   /// row of the visible order at the stage; its length is the visible
   /// count, and the first that many keys of [offsets] are those rows in
   /// visible order.
+  ///
+  /// [edgeAnchored] names the keys of [offsets] whose position was taken
+  /// from a live edge of [viewport], each with that edge, null when there
+  /// are none. Such a row is fixed on screen rather than to the content,
+  /// so its staged position holds only in [viewport].
   bool stage({
     required Map<TKey, ({double y, double x})> offsets,
     required ViewportSnapshot viewport,
     required Duration duration,
     required Curve curve,
     required Float64List stagedExtents,
+    required Map<TKey, ViewportEdge>? edgeAnchored,
   }) {
     if (_pending != null) return false;
     _pending = _SlideBaseline<TKey>(
@@ -85,6 +93,7 @@ class SlideBaselineSlot<TKey> {
       duration: duration,
       curve: curve,
       stagedExtents: stagedExtents,
+      edgeAnchored: edgeAnchored,
     );
     _pendingStamp = ++_stamp;
     return true;
@@ -113,6 +122,7 @@ class SlideBaselineSlot<TKey> {
     Duration duration,
     Curve curve,
     Float64List stagedExtents,
+    Map<TKey, ViewportEdge>? edgeAnchored,
   })?
   consume() {
     final pending = _pending;
@@ -124,6 +134,7 @@ class SlideBaselineSlot<TKey> {
       duration: pending.duration,
       curve: pending.curve,
       stagedExtents: pending.stagedExtents,
+      edgeAnchored: pending.edgeAnchored,
     );
   }
 

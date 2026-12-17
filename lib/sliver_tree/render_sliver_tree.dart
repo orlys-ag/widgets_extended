@@ -135,17 +135,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
        ),
        _admission = LayoutAdmissionPolicy<TKey, TData>(controller: controller),
        _composer = SlideComposer<TKey, TData>(controller: controller) {
-    // O(1) structural-offset resolver for the ghost registry: its call
-    // sites run inside layout, where the per-frame offsets for
-    // the relevant rows are fresh (bulk-aware via _structuralOffsetAt).
+    // O(1) structural-offset resolver for the ghost registry's
+    // `normalizeForViewport`, which runs early in a layout that consumes
+    // no baseline and so reads the offsets the last layout stored
+    // (bulk-aware via _structuralOffsetAt): a row whose extent animates is
+    // judged one tick behind, which moves its re-promotion by at most a
+    // frame. The exact O(index) fallback remains for unwired registries.
     // Controller-agnostic closure: survives controller swaps.
-    //
-    // Accepted staleness (2026-07-15 review): `normalizeForViewport` runs
-    // early in performLayout, so the offsets it reads can be one
-    // animation-tick stale versus the old prefix-summed live extents.
-    // Only shifts the edge-ghost re-promotion threshold by at most 1 frame,
-    // cosmetic, inherent to the O(1) design; the exact O(index) fallback
-    // remains for unwired registries.
     _composer.ghosts.structuralYOf = _structuralOffsetAt;
   }
 
@@ -984,8 +980,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     if (_composer.isBaselineStaged) {
       return;
     }
-    final snapshot = _snapshotVisibleOffsetsWithExtent(recordExtents: true);
+    final snapshot = _snapshotVisibleOffsetsWithExtent(
+      recordExtents: true,
+      recordEdges: true,
+    );
     final offsets = snapshot.offsets;
+    final edgeAnchored = snapshot.edges;
     // Per-key overrides (proxy drop-settle): the consume path installs
     // the FLIP from these positions instead of the painted ones. Only
     // keys already in the snapshot participate: an absent key has no
@@ -994,6 +994,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // recomputing it from the structural indent here would be wrong):
     // the y-only semantics of sessions with no proxy cross-offset
     // source.
+    // An override is a position in sliver scroll space, whatever base
+    // the snapshot took for the key.
     if (baselineOverrides != null) {
       for (final entry in baselineOverrides.entries) {
         final existing = offsets[entry.key];
@@ -1002,6 +1004,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             y: entry.value.y,
             x: entry.value.x ?? existing.x,
           );
+          edgeAnchored?.remove(entry.key);
         }
       }
     }
@@ -1012,6 +1015,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       duration: duration,
       curve: curve,
       stagedExtents: snapshot.extents!,
+      edgeAnchored: edgeAnchored == null || edgeAnchored.isEmpty
+          ? null
+          : edgeAnchored,
     );
     if (staged) {
       _scheduleBaselineExpiry(_composer.baselineSlot.pendingStamp);
@@ -1164,52 +1170,34 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // has settled or whose key has been freed.
     _composer.ghosts.pruneSettled();
 
-    // Rewrite ghost entries in baseline to use the CURRENT viewport's
-    // edge base, the prerequisite that makes the "snapshot uses live
-    // base" rule compose correctly under scroll change. Without this
-    // rewrite, a stays-same edge ghost whose viewport scrolled by delta
-    // between staging and consume would feed `rawDeltaY = -delta` into the
-    // engine, visibly drifting the slide instead of leaving it alone.
-    //
-    // Direction-flip and re-promotion still produce non-zero deltas
-    // because they explicitly write DIFFERENT edge bases for prior vs
-    // current.
-    if (_composer.hasGhosts) {
-      for (final ghostKey in _composer.ghosts.activeKeys.toList()) {
-        if (!baseline.containsKey(ghostKey)) continue;
-        final ghostBase = _composer.baseFor(ghostKey, currentViewport);
-        if (ghostBase == null) continue;
-        final ghostNid = controller.nidOf(ghostKey);
-        if (ghostNid < 0) continue;
-        final ghostSlideY = controller.getSlideDeltaNid(ghostNid);
-        final ghostSlideX = controller.getSlideDeltaXNid(ghostNid);
-        final ghostIndent = controller.getIndent(ghostKey);
-        baseline[ghostKey] = (
-          y: ghostBase + ghostSlideY,
-          x: ghostIndent + ghostSlideX,
-        );
+    // A row the stage placed at a live viewport edge is fixed on screen,
+    // not to the content, so it moves with that edge when the scroll
+    // offset or the viewport's extent changes between the stage and this
+    // consume. Every other staged position is in sliver scroll space and
+    // holds as it is. After this, the baseline is in this layout's frame,
+    // and every viewport question below asks currentViewport.
+    final edgeAnchored = pending.edgeAnchored;
+    if (edgeAnchored != null) {
+      for (final MapEntry(key: key, value: edge) in edgeAnchored.entries) {
+        final staged = baseline[key];
+        if (staged == null) {
+          continue;
+        }
+        final shift =
+            currentViewport.baseForEdge(edge) -
+            captureViewport.baseForEdge(edge);
+        if (shift != 0.0) {
+          baseline[key] = (y: staged.y + shift, x: staged.x);
+        }
       }
     }
-
-    // Viewport discipline for the rest of this method: capture-time
-    // visibility checks use captureViewport, current-time checks use
-    // currentViewport, and new edge anchors created in this consume use
-    // currentViewport. All viewport math routes through the snapshot's
-    // helper methods rather than ad-hoc top/bottom/overhang scalars.
 
     // Augment baseline with phantom priors for keys that were hidden at
     // moveNode time but became visible after mutation. The controller
     // staged a key-to-anchor relationship for each such key during
-    // moveNode(animate: true); resolve them to scroll-space positions
-    // here using the just-staged baseline (anchor's painted position
-    // at STAGING time) or the staging-time viewport edge (anchor was
-    // off-screen at staging).
-    //
-    // This is a CAPTURE-TIME question: "where was the anchor at
-    // staging?", so the visibility check and the edge fallback both use
-    // `captureViewport`, not `currentViewport`.
-    // anchorPos.y comes from `pending.offsets`, which was captured
-    // against captureViewport at staging.
+    // moveNode(animate: true); resolve each to the anchor's staged
+    // position when that position is on screen, or else to the viewport
+    // edge nearest it, where nothing paints.
     final relationships = controller.takePendingPhantomAnchors();
     if (relationships != null && relationships.isNotEmpty) {
       for (final entry in relationships.entries) {
@@ -1224,7 +1212,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         final anchorPos = baseline[anchorKey];
         if (anchorPos == null) continue;
         final anchorExtent = _currentExtentOfKey(anchorKey);
-        final anchorOnScreen = captureViewport.intersects(
+        final anchorOnScreen = currentViewport.intersects(
           y: anchorPos.y,
           extent: anchorExtent,
         );
@@ -1266,12 +1254,10 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             ));
           }
         } else {
-          // Anchor was off-screen at staging: fall back to the
-          // staging-time viewport edge nearest the anchor's structural
-          // location. No clip, the row enters from a region nobody
-          // could paint into at staging.
-          final edge = captureViewport.edgeFor(anchorPos.y);
-          final edgeY = captureViewport.baseForEdge(edge);
+          // Anchor off screen: start at the viewport edge nearest it. No
+          // clip, the row enters from a region nothing paints into.
+          final edge = currentViewport.edgeFor(anchorPos.y);
+          final edgeY = currentViewport.baseForEdge(edge);
           baseline[key] = (
             y: edgeY + ghostSlideY,
             x: anchorPos.x + ghostSlideX,
@@ -1578,6 +1564,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       duration: duration,
       curve: curve,
       ghostKeysTouchedThisCycle: ghostKeysTouchedThisCycle,
+      structuralTopAt: (index) {
+        return _consumeStructuralScratch[index];
+      },
     );
     _composer.ghosts.applyClampAndInstallNewGhosts(
       baseline: baseline,
@@ -2407,14 +2396,19 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// With [recordExtents] it returns, as `extents`, a new list of each
   /// visible row's current extent by visible index; otherwise `extents` is
   /// null. The visible rows are the map's first keys, in visible order.
+  /// With [recordEdges] it returns, as `edges`, each key whose position it
+  /// took from a live viewport edge, an edge ghost or an edge exit record,
+  /// with that edge; otherwise `edges` is null.
   ({
     Map<TKey, ({double y, double x})> offsets,
     double structuralExtent,
     Float64List? extents,
+    Map<TKey, ViewportEdge>? edges,
   })
   _snapshotVisibleOffsetsWithExtent({
     bool fillStructuralScratch = false,
     bool recordExtents = false,
+    bool recordEdges = false,
   }) {
     assert(
       geometry != null,
@@ -2447,6 +2441,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       scratch = _consumeStructuralScratch;
     }
     final extents = recordExtents ? Float64List(visible.length) : null;
+    Map<TKey, ViewportEdge>? edges;
     for (int i = 0; i < visible.length; i++) {
       final nid = orderNids[i];
       final key = visible[i];
@@ -2462,6 +2457,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             )
           : structural;
       result[key] = (y: y, x: indent + slideX);
+      if (recordEdges && viewportForGhosts != null) {
+        final ghost = _composer.ghosts.entryFor(key);
+        if (ghost != null) {
+          (edges ??= <TKey, ViewportEdge>{})[key] = ghost.edge;
+        }
+      }
       final extent = controller.getCurrentExtentNid(nid);
       extents?[i] = extent;
       structural += extent;
@@ -2506,9 +2507,18 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             ? controller.getSlideDeltaXNid(ghostNid)
             : 0.0;
         result[ghostKey] = (y: base.y + ghostSlideY, x: base.x + ghostSlideX);
+        final edge = entry.value.edge;
+        if (recordEdges && edge != null) {
+          (edges ??= <TKey, ViewportEdge>{})[ghostKey] = edge;
+        }
       }
     }
-    return (offsets: result, structuralExtent: structural, extents: extents);
+    return (
+      offsets: result,
+      structuralExtent: structural,
+      extents: extents,
+      edges: edges,
+    );
   }
 
   /// A visible row's painted top in sliver scroll space: its base, an edge
@@ -3812,19 +3822,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // Slide-pipeline ordering:
     //
     //   1. Build the current viewport snapshot.
-    //   2. If scroll changed since last layout and edge ghosts exist,
-    //      normalize the ghost map for the current viewport, handle
-    //      re-promotions, direction flips, and stays-same. When a
-    //      pending mutation baseline exists, normalization runs WITHOUT
-    //      installing standalone slides so the upcoming consume owns
-    //      the single animation batch for this layout (avoids two
-    //      independent `animateSlideFromOffsets` calls in the same
-    //      frame). When no pending baseline exists, normalization
-    //      installs slides directly.
-    //   3. Consume the pending mutation baseline. After step 2 the
-    //      ghost map already reflects the current viewport, so consume
-    //      composes against fresh state instead of the stale frozen
-    //      `edgeY` the previous implementation carried.
+    //   2. If scroll changed since last layout, edge ghosts exist and no
+    //      mutation baseline is pending, normalize the ghost map for the
+    //      current viewport: re-promotions and direction flips install
+    //      their slides at once. With a pending baseline the consume's
+    //      `reEvaluateGhostStatus` makes the same decisions inside its
+    //      batch, against the baseline it has moved into this frame, so
+    //      the ghost map must still hold the edges that baseline was
+    //      staged against.
+    //   3. Consume the pending mutation baseline.
     //   4. Update `_lastObservedScrollOffset` to the new scroll.
     //
     // `snapshotVisibleOffsets()` walks `visibleNodes` with
@@ -3835,11 +3841,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final scrollChanged =
         !_lastObservedScrollOffset.isNaN &&
         currentScroll != _lastObservedScrollOffset;
-    if (scrollChanged && _composer.hasGhosts) {
-      _composer.ghosts.normalizeForViewport(
-        viewport: currentViewport,
-        installStandaloneSlides: !_composer.isBaselineStaged,
-      );
+    if (scrollChanged && _composer.hasGhosts && !_composer.isBaselineStaged) {
+      _composer.ghosts.normalizeForViewport(viewport: currentViewport);
     }
     final consumeFinish = _consumeSlideBaselineIfAny(
       currentViewport: currentViewport,
