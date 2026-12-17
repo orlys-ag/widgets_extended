@@ -1,6 +1,7 @@
-/// The module's default builders: what a view draws for an entry, an add
-/// button, a loading and a failure state when it is given no builder, from
-/// what it is given and [CalendarTheme] alone, with no Material ancestor.
+/// The module's default builders: what a view draws for an entry, an
+/// Agenda day header, an add button, a loading and a failure state when it
+/// is given no builder, from what it is given and [CalendarTheme] alone,
+/// with no Material ancestor.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -435,6 +436,69 @@ Widget _strip(String label, CalendarThemeData theme) {
           softWrap: false,
           style: theme.noticeStyle.copyWith(color: theme.onNotice),
         ),
+      ),
+    ),
+  );
+}
+
+/// The default header of a day of Agenda's day list: on the theme's
+/// [CalendarThemeData.background] across the row, so the rows scrolling
+/// under it while it sticks stay hidden, the day's title as
+/// [CalendarLocalizations.dayTitle] writes it and, once the day is read,
+/// the count of its items as [CalendarLocalizations.entryCount] writes it,
+/// inset [dayListGutter] from either side. A day read to hold no items has
+/// both in their own muted styles, the title on a line as tall as a busy
+/// day's takes, so its header is as tall.
+Widget defaultCalendarAgendaHeaderBuilder(
+  BuildContext context,
+  CalendarAgendaHeaderDetails details,
+) {
+  final theme = CalendarTheme.of(context);
+  final strings = CalendarLocalizations.of(context);
+  final count = details.count;
+  final empty = count == 0;
+  final title = theme.agendaHeaderTitleStyle.copyWith(color: theme.text);
+  return ColoredBox(
+    color: theme.background,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        dayListGutter,
+        16.0,
+        dayListGutter,
+        12.0,
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              strings.dayTitle(details.day, details.today),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              strutStyle: empty
+                  ? StrutStyle.fromTextStyle(
+                      DefaultTextStyle.of(context).style.merge(title),
+                      forceStrutHeight: true,
+                    )
+                  : null,
+              style: empty
+                  ? theme.agendaHeaderEmptyTitleStyle.copyWith(
+                      color: theme.textMuted,
+                    )
+                  : title,
+            ),
+          ),
+          if (count != null)
+            Text(
+              strings.entryCount(count),
+              style: empty
+                  ? theme.agendaHeaderEmptyCountStyle.copyWith(
+                      color: theme.textMuted,
+                    )
+                  : theme.agendaHeaderCountStyle.copyWith(
+                      color: theme.textSecondary,
+                    ),
+            ),
+        ],
       ),
     ),
   );

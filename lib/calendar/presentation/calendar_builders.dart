@@ -15,6 +15,10 @@ import 'calendar_localizations.dart';
 /// and predicts the height of a row it has not built by it.
 const double calendarCardStripExtent = 25.0;
 
+/// The room between the sides of Agenda's day list and its rows' content,
+/// in logical pixels, which the built-in day header keeps too.
+const double dayListGutter = 16.0;
+
 /// Builds the content of a block of Week's or Day's timed grid: everything
 /// inside the box the grid gives [entry], its pending state included.
 ///
@@ -66,6 +70,18 @@ typedef CalendarCardBuilder<T> =
       CalendarShownEntry<T> entry,
       CalendarCardDetails details,
     );
+
+/// Builds the header of a day of Agenda's day list: everything in the row
+/// the list gives it, which spans the list's width. The header sticks at
+/// the list's top while its day's rows scroll under it, so it paints an
+/// opaque background across its whole row.
+///
+/// The list calls it only in a widget's build, which the sliver tree may
+/// run inside its layout, so the builder marks no ancestor dirty. It calls
+/// it when the header's row is built, and again when the count of its
+/// day's items changes ([CalendarAgendaHeaderDetails.count]).
+typedef CalendarAgendaHeaderBuilder =
+    Widget Function(BuildContext context, CalendarAgendaHeaderDetails details);
 
 /// Builds the button of a gap of Agenda's day list that adds an entry
 /// there, filling the square the list gives it, and calling
@@ -266,6 +282,29 @@ final class CalendarCardDetails {
 
   /// Requests the entry's delete; null where the list offers none.
   final VoidCallback? onDelete;
+}
+
+/// A day of Agenda's day list, which a [CalendarAgendaHeaderBuilder] draws
+/// the header of, and by which a reveal predicts that header's height.
+@immutable
+final class CalendarAgendaHeaderDetails {
+  /// The header of [day], on a list that takes [today] as today, whose day
+  /// shows [count] items.
+  const CalendarAgendaHeaderDetails({
+    required this.day,
+    required this.today,
+    this.count,
+  });
+
+  /// The day the header names: the start of its date on the store's clock.
+  final DateTime day;
+
+  /// The day the list takes as today, on the same clock.
+  final DateTime today;
+
+  /// How many items [day] shows as the store holds it, or null while the
+  /// day is not read or its read failed.
+  final int? count;
 }
 
 /// Where a gap's add button of Agenda's day list adds an entry, which a

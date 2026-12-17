@@ -1882,7 +1882,16 @@ void main() {
     );
     expect(title.style!.letterSpacing, tagOf(18, 40));
     expect(title.style!.color, sentinelB.text);
-    expect(tester.widget<ColoredBox>(header).color, sentinelB.background);
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find
+                .descendant(of: header, matching: find.byType(ColoredBox))
+                .first,
+          )
+          .color,
+      sentinelB.background,
+    );
     expectOnly(
       drawnUnder(tester, <Finder>[list]),
       sentinelB,
@@ -3091,7 +3100,16 @@ void main() {
     );
     expect((ring.border! as Border).top.width, theme.todayRingWidth);
     expectColour(
-      tester.widget<ColoredBox>(find.byKey(dayListHeaderKey(april(23)))).color,
+      tester
+          .widget<ColoredBox>(
+            find
+                .descendant(
+                  of: find.byKey(dayListHeaderKey(april(23))),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color,
       theme.background,
       "header band",
     );

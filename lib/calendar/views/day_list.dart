@@ -46,14 +46,6 @@ class _ListStyles {
     : treeStyle = dayListAnimationStyleOf(theme),
       time = theme.agendaTimeStyle.copyWith(color: theme.textSecondary),
       gapTime = theme.agendaTimeStyle.copyWith(color: theme.textMuted),
-      title = theme.agendaHeaderTitleStyle.copyWith(color: theme.text),
-      emptyTitle = theme.agendaHeaderEmptyTitleStyle.copyWith(
-        color: theme.textMuted,
-      ),
-      count = theme.agendaHeaderCountStyle.copyWith(color: theme.textSecondary),
-      emptyCount = theme.agendaHeaderEmptyCountStyle.copyWith(
-        color: theme.textMuted,
-      ),
       durationLabel = theme.badgeStyle.copyWith(color: theme.primary),
       durationChip = BoxDecoration(
         color: theme.primaryTint,
@@ -134,12 +126,6 @@ class _ListStyles {
   final TextStyle time;
   final TextStyle gapTime;
 
-  /// A header's title and count, and an empty day's.
-  final TextStyle title;
-  final TextStyle emptyTitle;
-  final TextStyle count;
-  final TextStyle emptyCount;
-
   /// The chip of an item's length.
   final TextStyle durationLabel;
   final BoxDecoration durationChip;
@@ -188,9 +174,6 @@ class _ListStyles {
   /// strip cell it marks.
   final BoxDecoration createMark;
 }
-
-/// The room between the list's sides and its rows' content.
-const double dayListGutter = 16.0;
 
 /// The least width of the column of times before the cards and the dashed
 /// lines, at a row's start in the ambient [Directionality], whose times end
@@ -846,13 +829,13 @@ List<DayListRow> dayListRowsOf<T>(
 /// Every state stays inside one always-scrollable scroll view, so a drag
 /// on it reports the scroll an ancestor's listener reads.
 ///
-/// A reveal predicts a row it scrolls past without building it: a card
-/// as [cardExtentOf] answers, and a loading or a failed row at the
-/// heights the list gives their builders.
+/// A reveal predicts a row it scrolls past without building it: a header
+/// as [headerExtentOf] answers, a card as [cardExtentOf] answers, and a
+/// loading or a failed row at the heights the list gives their builders.
 ///
-/// The list draws and animates in the [CalendarTheme] above it; a card,
-/// an add button, the loading and the failure state are what their
-/// builders draw, the module's defaults where they are null.
+/// The list draws and animates in the [CalendarTheme] above it; a header,
+/// a card, an add button, the loading and the failure state are what
+/// their builders draw, the module's defaults where they are null.
 class DayList<T> extends StatefulWidget {
   const DayList({
     super.key,
@@ -874,10 +857,13 @@ class DayList<T> extends StatefulWidget {
     required this.onDeleteRequest,
     this.cardBuilder,
     this.cardExtentOf,
+    this.headerBuilder,
+    this.headerExtentOf,
+    this.headerGap = 0.0,
     this.addButtonBuilder,
     this.loadingBuilder,
     this.failureBuilder,
-  });
+  }) : assert(headerGap >= 0.0 && headerGap < double.infinity);
 
   final CalendarEntryReader<T> store;
 
@@ -981,6 +967,19 @@ class DayList<T> extends StatefulWidget {
   /// which a reveal predicts a card it does not build by; null for the
   /// default card's, [defaultCalendarCardExtent].
   final double Function(CalendarShownEntry<T> entry)? cardExtentOf;
+
+  /// Draws each day's header in the row the list gives it, keyed
+  /// [dayListHeaderKey]; null for [defaultCalendarAgendaHeaderBuilder].
+  final CalendarAgendaHeaderBuilder? headerBuilder;
+
+  /// The height of [headerBuilder]'s header of a day, which a reveal
+  /// predicts a header it does not build by; null for the built-in
+  /// header's at a text scale of 1.
+  final double Function(CalendarAgendaHeaderDetails details)? headerExtentOf;
+
+  /// The room, in logical pixels, between a day's header and its first
+  /// row, which a day with no rows does not keep; 0 by default.
+  final double headerGap;
 
   /// Draws a gap row's add button inside the [dayListAddButtonSize] square
   /// the list gives it; null for [defaultCalendarAddButtonBuilder].
@@ -1704,11 +1703,22 @@ class _DayListState<T> extends State<DayList<T>> {
       return TreeController.defaultExtent;
     }
     switch (row) {
-      case DayListHeader():
-        return _headerExtent;
+      case DayListHeader(:final day):
+        final headerExtentOf = widget.headerExtentOf;
+        if (headerExtentOf == null) {
+          return _headerExtent;
+        }
+        return headerExtentOf(
+          CalendarAgendaHeaderDetails(
+            day: day,
+            today: _today,
+            count: _countOf(day),
+          ),
+        );
       case DayListBody(:final day):
-        var extent = 0.0;
-        for (final shown in _blockRowsOf(day)) {
+        final rows = _blockRowsOf(day);
+        var extent = rows.isEmpty ? 0.0 : widget.headerGap;
+        for (final shown in rows) {
           extent += _blockRowExtent(shown);
         }
         return extent;
@@ -1717,7 +1727,8 @@ class _DayListState<T> extends State<DayList<T>> {
     }
   }
 
-  /// The height of a header: its padding and one line of its title.
+  /// The height of the built-in header: its padding and one line of its
+  /// title.
   static const double _headerExtent = 16.0 + 19.0 + 12.0;
 
   /// The predicted height of [row] in a day's block, its padding included:
@@ -1983,6 +1994,8 @@ class _DayListState<T> extends State<DayList<T>> {
         identical(made.store, current.store) &&
         identical(made.now, current.now) &&
         identical(made.cardBuilder, current.cardBuilder) &&
+        identical(made.headerBuilder, current.headerBuilder) &&
+        made.headerGap == current.headerGap &&
         identical(made.addButtonBuilder, current.addButtonBuilder) &&
         identical(made.loadingBuilder, current.loadingBuilder) &&
         identical(made.failureBuilder, current.failureBuilder) &&
@@ -2053,7 +2066,19 @@ class _DayListState<T> extends State<DayList<T>> {
             return _countOf(day);
           },
           builder: (context, count, child) {
-            return _buildHeader(day, count);
+            final builder =
+                widget.headerBuilder ?? defaultCalendarAgendaHeaderBuilder;
+            return KeyedSubtree(
+              key: dayListHeaderKey(day),
+              child: builder(
+                context,
+                CalendarAgendaHeaderDetails(
+                  day: day,
+                  today: _today,
+                  count: count,
+                ),
+              ),
+            );
           },
         );
       case DayListBody(:final day):
@@ -2089,9 +2114,18 @@ class _DayListState<T> extends State<DayList<T>> {
     );
   }
 
+  /// [day]'s block, [DayList.headerGap] under its header where it has
+  /// [rows].
+  Widget _buildBody(DateTime day, List<DayListRow> rows) {
+    return Padding(
+      padding: EdgeInsets.only(top: rows.isEmpty ? 0.0 : widget.headerGap),
+      child: _buildRows(day, rows),
+    );
+  }
+
   /// The block of [day]'s [rows], over which, on the day [DayList.now]
   /// reads, lies the marker of the current time.
-  Widget _buildBody(DateTime day, List<DayListRow> rows) {
+  Widget _buildRows(DateTime day, List<DayListRow> rows) {
     if (day != _nowDay) {
       return _AnimatedRows(rows: rows, builder: _buildDayRow);
     }
@@ -2356,51 +2390,6 @@ class _DayListState<T> extends State<DayList<T>> {
         _rowGap,
       ),
       child: child,
-    );
-  }
-
-  /// [day]'s title and the [count] of items it shows, none while the day
-  /// is not read, on the background colour, so the rows scrolling under it
-  /// while it sticks stay hidden. A day read to hold no items has both in
-  /// their own styles, muted, on a line as tall as a busy day's title
-  /// takes, so its header is as tall.
-  Widget _buildHeader(DateTime day, int? count) {
-    final empty = count == 0;
-    final styles = _styles;
-    return ColoredBox(
-      key: dayListHeaderKey(day),
-      color: styles.theme.background,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          dayListGutter,
-          16.0,
-          dayListGutter,
-          12.0,
-        ),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                _strings.dayTitle(day, _today),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                strutStyle: empty
-                    ? StrutStyle.fromTextStyle(
-                        DefaultTextStyle.of(context).style.merge(styles.title),
-                        forceStrutHeight: true,
-                      )
-                    : null,
-                style: empty ? styles.emptyTitle : styles.title,
-              ),
-            ),
-            if (count != null)
-              Text(
-                _strings.entryCount(count),
-                style: empty ? styles.emptyCount : styles.count,
-              ),
-          ],
-        ),
-      ),
     );
   }
 

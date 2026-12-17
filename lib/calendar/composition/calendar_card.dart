@@ -29,10 +29,12 @@ const ValueKey<String> calendarDaysAreaKey = ValueKey<String>(
   "calendar-days-area",
 );
 
-/// [header] on a card of its own, above the grids of Week and Month, with
-/// the month picker, which [buildPicker] builds, coming in under it as
-/// [controller]'s [CalendarCardController.pickerShown] runs from 0 to 1,
-/// taking pointers while its [CalendarCardController.picksMonth] holds.
+/// Week's and Month's header card: [header], with the month picker, which
+/// [buildPicker] builds, coming in under it as [controller]'s
+/// [CalendarCardController.pickerShown] runs from 0 to 1, taking pointers
+/// while its [CalendarCardController.picksMonth] holds. It pads its sides,
+/// top and bottom by 8 logical pixels and paints no background: its host
+/// lays it out and paints its panel.
 class CalendarHeaderCard extends StatelessWidget {
   const CalendarHeaderCard({
     super.key,
@@ -51,34 +53,25 @@ class CalendarHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 8.0),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: CalendarTheme.of(context).surface,
-          borderRadius: BorderRadius.circular(16.0),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              header,
-              AnimatedBuilder(
-                animation: controller.pickerShown,
-                builder: (context, child) {
-                  return _PickerArea(
-                    shown: controller.pickerShown.value,
-                    picksMonth: controller.picksMonth,
-                    days: const SizedBox.shrink(),
-                    pickerPadding: const EdgeInsets.only(top: 4.0),
-                    buildPicker: buildPicker,
-                  );
-                },
-              ),
-            ],
+      padding: const EdgeInsets.all(8.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          header,
+          AnimatedBuilder(
+            animation: controller.pickerShown,
+            builder: (context, child) {
+              return _PickerArea(
+                shown: controller.pickerShown.value,
+                picksMonth: controller.picksMonth,
+                days: const SizedBox.shrink(),
+                pickerPadding: const EdgeInsets.only(top: 4.0),
+                buildPicker: buildPicker,
+              );
+            },
           ),
-        ),
+        ],
       ),
     );
   }
@@ -116,7 +109,8 @@ class CalendarHeaderCard extends StatelessWidget {
 /// pixels, and each day's circle is centred in its column; where
 /// [daysToEdges], the card pads no side, and its weekday names and days lie
 /// in columns spread so that the circles of the first and last columns
-/// reach its sides (`_EdgeDays`).
+/// reach its sides (`_EdgeDays`). Where [paintsPanel], it lies on a panel
+/// of the theme's [CalendarThemeData.surface] with corners of 16.
 class CalendarCard<T> extends StatefulWidget {
   const CalendarCard({
     super.key,
@@ -132,6 +126,7 @@ class CalendarCard<T> extends StatefulWidget {
     this.isDayEnabled,
     this.daysToEdges = false,
     this.browseFrom,
+    this.paintsPanel = true,
   });
 
   /// The card's fold, browse and month picker, and their motions.
@@ -170,6 +165,10 @@ class CalendarCard<T> extends StatefulWidget {
   /// strips browse nothing ([WeekStrip.browseFrom],
   /// [MonthStrip.browseFrom]); null for no limit.
   final DateTime? browseFrom;
+
+  /// Whether the card paints its own panel; false paints no background,
+  /// for a host that paints one around it.
+  final bool paintsPanel;
 
   @override
   State<CalendarCard<T>> createState() {
@@ -343,58 +342,59 @@ class _CalendarCardState<T> extends State<CalendarCard<T>> {
     if (widget.daysToEdges) {
       grid = _EdgeDays(columns: widget.weekdays.columns.length, child: grid);
     }
+    final Widget card = Padding(
+      padding: widget.daysToEdges
+          ? const EdgeInsets.only(top: 8.0)
+          : const EdgeInsets.fromLTRB(8.0, 8.0, 8.0, 0.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (header != null) ...<Widget>[header, const SizedBox(height: 4.0)],
+          AnimatedBuilder(
+            animation: controller.pickerShown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                grid,
+                _PullTab(
+                  folded: controller.folded,
+                  onDragStart: (details) {
+                    controller.collapse.stop();
+                  },
+                  onDragUpdate: _dragFold,
+                  onDragEnd: _endFoldDrag,
+                  onTap: () {
+                    controller.settle(!controller.folded);
+                  },
+                ),
+              ],
+            ),
+            builder: (context, days) {
+              // The picker does not fold, so it has no pull tab; under it
+              // the card pads its bottom as the header card does.
+              return _PickerArea(
+                shown: controller.pickerShown.value,
+                picksMonth: controller.picksMonth,
+                days: days!,
+                pickerPadding: const EdgeInsets.only(bottom: 8.0),
+                buildPicker: widget.buildPicker,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+    if (!widget.paintsPanel) {
+      return card;
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: CalendarTheme.of(context).surface,
         borderRadius: BorderRadius.circular(16.0),
       ),
-      child: Padding(
-        padding: widget.daysToEdges
-            ? const EdgeInsets.only(top: 8.0)
-            : const EdgeInsets.fromLTRB(8.0, 8.0, 8.0, 0.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            if (header != null) ...<Widget>[
-              header,
-              const SizedBox(height: 4.0),
-            ],
-            AnimatedBuilder(
-              animation: controller.pickerShown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  grid,
-                  _PullTab(
-                    folded: controller.folded,
-                    onDragStart: (details) {
-                      controller.collapse.stop();
-                    },
-                    onDragUpdate: _dragFold,
-                    onDragEnd: _endFoldDrag,
-                    onTap: () {
-                      controller.settle(!controller.folded);
-                    },
-                  ),
-                ],
-              ),
-              builder: (context, days) {
-                // The picker does not fold, so it has no pull tab; under it
-                // the card pads its bottom as the header card does.
-                return _PickerArea(
-                  shown: controller.pickerShown.value,
-                  picksMonth: controller.picksMonth,
-                  days: days!,
-                  pickerPadding: const EdgeInsets.only(bottom: 8.0),
-                  buildPicker: widget.buildPicker,
-                );
-              },
-            ),
-          ],
-        ),
-      ),
+      child: card,
     );
   }
 }

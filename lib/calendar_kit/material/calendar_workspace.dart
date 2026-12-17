@@ -406,6 +406,10 @@ class CalendarWorkspace<T> extends StatefulWidget {
     this.chipBuilder,
     this.cardBuilder,
     this.cardExtentOf,
+    this.agendaHeaderBuilder,
+    this.agendaHeaderExtentOf,
+    this.agendaHeaderGap = 0.0,
+    this.layoutBuilder,
     this.loadingBuilder,
     this.failureBuilder,
     this.entryKindOf,
@@ -470,6 +474,21 @@ class CalendarWorkspace<T> extends StatefulWidget {
 
   /// The calendar's [CalendarView.cardExtentOf]; null for the view's own.
   final double Function(CalendarShownEntry<T> entry)? cardExtentOf;
+
+  /// The calendar's [CalendarView.agendaHeaderBuilder]; null for the
+  /// view's own.
+  final CalendarAgendaHeaderBuilder? agendaHeaderBuilder;
+
+  /// The calendar's [CalendarView.agendaHeaderExtentOf]; null for the
+  /// view's own.
+  final double Function(CalendarAgendaHeaderDetails details)?
+  agendaHeaderExtentOf;
+
+  /// The calendar's [CalendarView.agendaHeaderGap], in logical pixels.
+  final double agendaHeaderGap;
+
+  /// The calendar's [CalendarView.layoutBuilder]; null for the view's own.
+  final CalendarLayoutBuilder? layoutBuilder;
 
   /// The calendar's [CalendarView.loadingBuilder]; null for the view's own.
   final CalendarLoadingBuilder? loadingBuilder;
@@ -1051,6 +1070,10 @@ class _CalendarWorkspaceState<T> extends State<CalendarWorkspace<T>> {
       chipBuilder: widget.chipBuilder,
       cardBuilder: widget.cardBuilder,
       cardExtentOf: widget.cardExtentOf,
+      agendaHeaderBuilder: widget.agendaHeaderBuilder,
+      agendaHeaderExtentOf: widget.agendaHeaderExtentOf,
+      agendaHeaderGap: widget.agendaHeaderGap,
+      layoutBuilder: widget.layoutBuilder,
       loadingBuilder: widget.loadingBuilder,
       failureBuilder: widget.failureBuilder,
       entryKindOf: widget.entryKindOf,

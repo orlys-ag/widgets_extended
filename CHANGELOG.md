@@ -34,6 +34,19 @@ whether two entries share time; `compareCalendarEntries` is the order a
 store answers entries in. A host extends `CalendarController`, the
 stores, `CalendarEditPolicy` and the localizations in classes it declares
 `final` or `base`.
+- Added layout hooks to `CalendarView`, which `CalendarWorkspace` passes on,
+each keeping the calendar's look where it is not given. `layoutBuilder` lays
+out each view from its card and its body (`CalendarLayoutDetails`), the card
+coming with no room around it and no background of its own, so a host can
+lay it from edge to edge; `defaultCalendarLayoutBuilder` insets it on the
+rounded panel the calendar drew it on. `agendaHeaderBuilder` draws Agenda's
+day headers from the day, today and the count of the day's items
+(`CalendarAgendaHeaderDetails`), `agendaHeaderExtentOf` gives their height,
+by which a reveal predicts a header it scrolls past, and
+`defaultCalendarAgendaHeaderBuilder` is the header built in.
+`agendaHeaderGap` keeps room between a day's header and its first row, and
+the build throws an `ArgumentError` for a gap that is negative or not
+finite.
 - The calendar's public values and `CalendarView`'s parameters throw an
 `ArgumentError` naming the value, in a release build as in a debug one,
 for a value they do not take: `CalendarWeekdaySet.of` and `startingOn` (a

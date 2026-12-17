@@ -1208,6 +1208,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets("WK18 the calendar takes the Agenda header builder, header "
+      "extent and header gap, and the layout builder, given, each null one "
+      "null and the gap 0 by default", (tester) async {
+    final store = storeOf(const <CalendarEntry<String>>[]);
+    addTearDown(store.dispose);
+    final controller = controllerOf(store);
+    Widget header(BuildContext context, CalendarAgendaHeaderDetails details) {
+      return const SizedBox(height: 30.0);
+    }
+
+    double headerExtent(CalendarAgendaHeaderDetails details) {
+      return 30.0;
+    }
+
+    Widget layout(BuildContext context, CalendarLayoutDetails details) {
+      return defaultCalendarLayoutBuilder(context, details);
+    }
+
+    await pumpWorkspace(
+      tester,
+      controller,
+      agendaHeaderBuilder: header,
+      agendaHeaderExtentOf: headerExtent,
+      agendaHeaderGap: 12.0,
+      layoutBuilder: layout,
+    );
+    var view = calendarOf(tester);
+    expect(view.agendaHeaderBuilder, same(header));
+    expect(view.agendaHeaderExtentOf, same(headerExtent));
+    expect(view.agendaHeaderGap, 12.0);
+    expect(view.layoutBuilder, same(layout));
+
+    await pumpWorkspace(tester, controller);
+    view = calendarOf(tester);
+    expect(view.agendaHeaderBuilder, isNull);
+    expect(view.agendaHeaderExtentOf, isNull);
+    expect(view.agendaHeaderGap, 0.0);
+    expect(view.layoutBuilder, isNull);
+  });
+
   testWidgets("WK12 the calendar takes the controller's store and "
       "calendar, is editable, and takes the builders, card extent, kind "
       "names, clock, today and bottom room given, each null one "
