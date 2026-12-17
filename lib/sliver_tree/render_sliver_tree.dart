@@ -61,10 +61,13 @@ enum PhantomClipRole { entry, exit }
 /// - `unbaselined`: the visible rows the baseline held no prior for, in
 ///   visible order, with their visible index.
 /// - `preTotal`: the total, in sliver scroll space, of the rows visible
-///   at the stage, each still visible at its extent at the consume, each
-///   hidden since at the extent it showed at the stage, and each freed at
-///   0. `preTotal - consumeTotal` is what the batch's joined and left rows
-///   change.
+///   at the stage: each still visible at the extent it showed at the
+///   stage when that was its measured extent and no extent animation runs
+///   on it at the consume, and otherwise at its extent at the consume;
+///   each hidden since at the extent it showed at the stage; and each
+///   freed at 0. `preTotal - consumeTotal` is what the batch's joined and
+///   left rows change, plus each change a measurement by another host on
+///   the same controller made to a still-visible row since the stage.
 /// - `joined`: the visible rows the stage held no prior for, those given
 ///   a phantom prior and the unbaselined ones, with their extent at the
 ///   consume.
@@ -80,6 +83,13 @@ typedef _ConsumeFinish<TKey> = ({
   List<({TKey key, int nid, int index})> unbaselined,
   List<({int nid, double extent})> joined,
 });
+
+/// A change a consume layout's measurement made to the extent of the
+/// visible row [nid], whose stored extent was already a measurement, in
+/// sliver scroll space. Each measurement site of
+/// [RenderSliverTree.performLayout] records one for a change the scroll
+/// correction does not absorb.
+typedef _Remeasured = ({int nid, double change});
 
 /// Consolidated per-ghost exit-phantom state.
 ///
@@ -1015,6 +1025,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       duration: duration,
       curve: curve,
       stagedExtents: snapshot.extents!,
+      stagedMeasured: snapshot.measured!,
       edgeAnchored: edgeAnchored == null || edgeAnchored.isEmpty
           ? null
           : edgeAnchored,
@@ -1108,6 +1119,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     var preTotal = 0.0;
     {
       final stagedExtents = pending.stagedExtents;
+      final stagedMeasured = pending.stagedMeasured;
       var i = 0;
       for (final key in baseline.keys) {
         if (i >= stagedExtents.length) {
@@ -1115,9 +1127,15 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         }
         final nid = controller.nidOf(key);
         if (nid >= 0) {
-          preTotal += controller.visibleIndexOfNid(nid) >= 0
-              ? controller.getCurrentExtentNid(nid)
-              : stagedExtents[i];
+          // A row shown at its measured extent counts at that extent: this
+          // host's rows stand where it put them, though another host on
+          // the same controller may have measured the row anew since.
+          final atStage =
+              controller.visibleIndexOfNid(nid) < 0 ||
+              (stagedMeasured[i] != 0 && !controller.isAnimatingNid(nid));
+          preTotal += atStage
+              ? stagedExtents[i]
+              : controller.getCurrentExtentNid(nid);
         }
         i++;
       }
@@ -1700,18 +1718,25 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// and each is marked to preserve its progress, as the consume marks its
   /// batch.
   ///
-  /// Then the batch's own change of the rows' total, the rows it joined
-  /// and left, becomes an extent-debt term of this host on the consume's
-  /// spec ([TreeControllerInternals.installExtentDebt]), so the reported
-  /// extent eases from the total shown before the batch. A joined row's
-  /// change of extent in this layout's measurement is left out of the
-  /// term, as a row both snapshots hold changes the extent at once, unless
-  /// the row lay above `scrollOffset`, where the scroll correction absorbs
-  /// it.
+  /// Then the change of the rows' total since the stage becomes an
+  /// extent-debt term of this host on the consume's spec
+  /// ([TreeControllerInternals.installExtentDebt]), so the reported extent
+  /// eases from the total shown before the batch, as the rows slide from
+  /// where they stood. The term holds the rows the batch joined and left,
+  /// each joined row's change of extent in this layout's measurement
+  /// included unless the row lay above `scrollOffset`, where the scroll
+  /// correction absorbs it, and each change in [remeasured], which this
+  /// layout's measurement made to a row both snapshots hold whose stored
+  /// extent was already a measurement, such as a moved row its batch
+  /// gives a new height, and, through `preTotal`, each such change another
+  /// host on the controller measured since the stage. A first measurement
+  /// of a row both snapshots hold corrects an estimate nothing painted, and
+  /// changes the extent at once.
   void _finishConsumedBaseline(
     _ConsumeFinish<TKey> finish, {
     required int firstMovedIndex,
     required double correctedAboveAnchor,
+    required List<_Remeasured> remeasured,
   }) {
     final visibleCount = controller.visibleNodeCount;
     final scratch = _consumeStructuralScratch;
@@ -1863,16 +1888,25 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       _syncPreserveProgressFlags();
     }
 
-    var measuredJoinedChange = 0.0;
+    var measuredChange = 0.0;
     for (final row in finish.joined) {
       final index = controller.visibleIndexOfNid(row.nid);
       if (index < 0) continue;
       if (scratch[index] + row.extent <= scrollOffset) continue;
-      measuredJoinedChange += controller.getCurrentExtentNid(row.nid) - row.extent;
+      measuredChange += controller.getCurrentExtentNid(row.nid) - row.extent;
+    }
+    if (remeasured.isNotEmpty) {
+      // A joined row's change is counted above, by the joined rows' rule.
+      final joinedNids = <int>{for (final row in finish.joined) row.nid};
+      for (final row in remeasured) {
+        if (!joinedNids.contains(row.nid)) {
+          measuredChange += row.change;
+        }
+      }
     }
     controller.installExtentDebt(
       this,
-      finish.preTotal - finish.consumeTotal - measuredJoinedChange,
+      finish.preTotal - finish.consumeTotal - measuredChange,
       duration: finish.duration,
       curve: finish.curve,
     );
@@ -2529,8 +2563,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// summed. With [fillStructuralScratch] it writes each visible row's
   /// structural top into [_consumeStructuralScratch] by visible index.
   /// With [recordExtents] it returns, as `extents`, a new list of each
-  /// visible row's current extent by visible index; otherwise `extents` is
-  /// null. The visible rows are the map's first keys, in visible order.
+  /// visible row's current extent by visible index, and as `measured`, by
+  /// the same index, 1 for each row whose current extent is its measured
+  /// extent with no extent animation running on it and 0 for every other
+  /// row; otherwise both are null. The visible rows are the map's first
+  /// keys, in visible order.
   /// With [recordEdges] it returns, as `edges`, each key whose position it
   /// took from a live viewport edge, an edge ghost or an edge exit record,
   /// with that edge; otherwise `edges` is null.
@@ -2538,6 +2575,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     Map<TKey, ({double y, double x})> offsets,
     double structuralExtent,
     Float64List? extents,
+    Uint8List? measured,
     Map<TKey, ViewportEdge>? edges,
   })
   _snapshotVisibleOffsetsWithExtent({
@@ -2576,6 +2614,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       scratch = _consumeStructuralScratch;
     }
     final extents = recordExtents ? Float64List(visible.length) : null;
+    final measured = recordExtents ? Uint8List(visible.length) : null;
     Map<TKey, ViewportEdge>? edges;
     for (int i = 0; i < visible.length; i++) {
       final nid = orderNids[i];
@@ -2600,6 +2639,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       }
       final extent = controller.getCurrentExtentNid(nid);
       extents?[i] = extent;
+      if (measured != null &&
+          !controller.isAnimatingNid(nid) &&
+          controller.getMeasuredExtentNid(nid) != null) {
+        measured[i] = 1;
+      }
       structural += extent;
     }
     // Augment with exit-ghost rows (visible-to-hidden reparents whose slide
@@ -2652,6 +2696,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       offsets: result,
       structuralExtent: structural,
       extents: extents,
+      measured: measured,
       edges: edges,
     );
   }
@@ -3787,13 +3832,17 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// these rows too. Visits every row from [fromIndex] that starts before
   /// [paintRegionEnd]; it runs only on a layout whose measurements changed
   /// an extent. Returns the total change in extent its measurements made,
-  /// for the caller's scroll extent.
+  /// for the caller's scroll extent, and adds to [remeasured], when given,
+  /// each change it made to a row whose stored extent was a measurement;
+  /// no scroll correction absorbs these, since every row it measures lies
+  /// below the admitted ones.
   double _admitRowsMeasurementBroughtOnScreen({
     required int fromIndex,
     required double measuredShift,
     required double paintRegionStart,
     required double paintRegionEnd,
     required double crossAxisExtent,
+    required List<_Remeasured>? remeasured,
   }) {
     double extentDelta = 0.0;
     _admission.admitPaintFloorFrom(
@@ -3818,11 +3867,16 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         invokeLayoutCallback<SliverConstraints>((SliverConstraints _) {
           childManager?.createChild(nodeId);
         });
+        final wasMeasured =
+            remeasured != null && controller.getMeasuredExtentNid(nid) != null;
         final measured = _layoutNodeChild(nodeId, nid, crossAxisExtent);
         final extent = measured?.extent ?? storedExtent;
         _nodeOffsetsByNid[nid] = top;
         _nodeExtentsByNid[nid] = extent;
         extentDelta += extent - storedExtent;
+        if (remeasured != null && wasMeasured && extent != storedExtent) {
+          remeasured.add((nid: nid, change: extent - storedExtent));
+        }
         return extent;
       },
     );
@@ -3988,6 +4042,9 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     final consumeFinish = _consumeSlideBaselineIfAny(
       currentViewport: currentViewport,
     );
+    final List<_Remeasured>? remeasured = consumeFinish == null
+        ? null
+        : <_Remeasured>[];
     _lastObservedScrollOffset = currentScroll;
 
     // FLIP-slide overreach (Option A): during a slide, a row's painted y
@@ -4311,6 +4368,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
           _nodeOffsetsByNid[nid] + estimatedExtent <= scrollOffset &&
           !controller.isAnimatingNid(nid);
       final bool mayHoldBack = aboveAnchor && !canCorrectScroll;
+      final bool wasMeasured =
+          remeasured != null && controller.getMeasuredExtentNid(nid) != null;
       final measured = _layoutNodeChild(
         nodeId,
         nid,
@@ -4340,6 +4399,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         totalScrollExtent += actualAnimatedExtent - estimatedExtent;
         if (aboveAnchor) {
           aboveAnchorDelta += actualAnimatedExtent - estimatedExtent;
+        } else if (remeasured != null && wasMeasured) {
+          remeasured.add((
+            nid: nid,
+            change: actualAnimatedExtent - estimatedExtent,
+          ));
         }
         if (!extentsChanged) {
           extentsChanged = true;
@@ -4367,6 +4431,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
         paintRegionStart: scrollOffset,
         paintRegionEnd: scrollOffset + remainingPaintExtent,
         crossAxisExtent: crossAxisExtent,
+        remeasured: remeasured,
       );
     }
 
@@ -4531,6 +4596,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             _structuralOffsetAt(visIdx, nid) + priorExtent <= scrollOffset &&
             !controller.isAnimatingNid(nid);
         final bool mayHoldBack = aboveAnchor && !canCorrectScroll;
+        final bool wasMeasured =
+            remeasured != null && controller.getMeasuredExtentNid(nid) != null;
         final measured = _layoutNodeChild(
           nodeId,
           nid,
@@ -4555,6 +4622,8 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             stickyExtentsChanged = true;
             if (aboveAnchor) {
               aboveAnchorDelta += extent - priorExtent;
+            } else if (remeasured != null && wasMeasured) {
+              remeasured.add((nid: nid, change: extent - priorExtent));
             }
           }
         }
@@ -4646,6 +4715,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             aboveAnchorDelta.abs() > _kScrollCorrectionEpsilon
             ? aboveAnchorDelta
             : 0.0,
+        remeasured: remeasured!,
       );
     }
     // The scroll's normalization and the consume's ghost re-evaluation
@@ -4858,11 +4928,12 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     }
 
     // The reported extent is the rows' total plus this host's running
-    // extent-debt terms, which ease a batch's joined and left rows from
-    // the total shown before it, and never less than the lowest painted
-    // bottom, so a row sliding against a debt on another clock never
-    // paints past the sliver's end. It reads this layout's parentData,
-    // which the refresh above has written for every mounted row.
+    // extent-debt terms, which ease a batch's joined and left rows and the
+    // new heights it measures from the total shown before it, and never
+    // less than the lowest painted bottom, so a row sliding against a debt
+    // on another clock never paints past the sliver's end. It reads this
+    // layout's parentData, which the refresh above has written for every
+    // mounted row.
     final double reportedExtent = math.max(
       0.0,
       math.max(

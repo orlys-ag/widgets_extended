@@ -1456,6 +1456,16 @@ and when its measured place was on screen while its estimated one was not,
 with or without a move, it kept sliding out, disappeared, and appeared at its
 place only when that slide ended. It now slides from where it is drawn to its
 measured place.
+- Fix: when a move gave a row it kept visible a new height, such as the moved
+row itself, the tree's scroll extent, and whatever follows the tree, did not
+move with the rows sliding below it. Depending on where the row went and
+whether it grew or shrank, the extent held its old value until the slide
+ended and then jumped, jumped at once by part or all of the change, dipped
+below both its old and its new value, or bounced. It now moves from its old
+value to its new one on the slide's curve, in each tree that shares the
+controller, and never cuts off a row where it is drawn.
+- Added `TreeController.getMeasuredExtentNid`, `getMeasuredExtent` by node id,
+for the package's own render layer.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a

@@ -59,6 +59,7 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
     required Duration duration,
     required Curve curve,
     required Float64List stagedExtents,
+    required Uint8List stagedMeasured,
     required Map<TKey, ViewportEdge>? edgeAnchored,
   }) {
     return baselineSlot.stage(
@@ -67,6 +68,7 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
       duration: duration,
       curve: curve,
       stagedExtents: stagedExtents,
+      stagedMeasured: stagedMeasured,
       edgeAnchored: edgeAnchored,
     );
   }
@@ -79,6 +81,7 @@ class SlideComposer<TKey, TData> implements GhostBaseResolver<TKey> {
     Duration duration,
     Curve curve,
     Float64List stagedExtents,
+    Uint8List stagedMeasured,
     Map<TKey, ViewportEdge>? edgeAnchored,
   })?
   consumeBaseline() => baselineSlot.consume();
