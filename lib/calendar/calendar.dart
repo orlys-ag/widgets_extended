@@ -154,6 +154,11 @@ export 'composition/calendar_header.dart'
         CalendarStepUnit,
         CalendarViewKind,
         defaultCalendarHeaderBuilder;
+export 'composition/calendar_layout.dart'
+    show
+        CalendarLayoutBuilder,
+        CalendarLayoutDetails,
+        defaultCalendarLayoutBuilder;
 export 'composition/calendar_theme_extension.dart' show CalendarThemeExtension;
 export 'composition/calendar_view.dart' show CalendarController, CalendarView;
 export 'composition/calendar_zone_panel.dart'
@@ -164,6 +169,8 @@ export 'presentation/calendar_builders.dart'
     show
         CalendarAddButtonBuilder,
         CalendarAddButtonDetails,
+        CalendarAgendaHeaderBuilder,
+        CalendarAgendaHeaderDetails,
         CalendarBlockBuilder,
         CalendarBlockDetails,
         CalendarCardBuilder,
@@ -179,6 +186,7 @@ export 'presentation/calendar_builders.dart'
 export 'presentation/calendar_defaults.dart'
     show
         defaultCalendarAddButtonBuilder,
+        defaultCalendarAgendaHeaderBuilder,
         defaultCalendarBlockBuilder,
         defaultCalendarCardBuilder,
         defaultCalendarChipBuilder,

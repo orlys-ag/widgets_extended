@@ -14,6 +14,8 @@ import 'package:workspace_calendar/src/mock_calendar_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:widgets_extended/calendar/presentation/calendar_builders.dart'
+    show dayListGutter;
 import 'package:widgets_extended/calendar/views/day_cell.dart';
 import 'package:widgets_extended/calendar/views/day_list.dart';
 

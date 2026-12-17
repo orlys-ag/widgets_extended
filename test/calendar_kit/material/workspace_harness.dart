@@ -270,7 +270,10 @@ CalendarWorkspaceController<String> controllerOf(
 /// forms' theme [formTheme], its drafts' payloads [payloadOf], its
 /// settings sheet's barrier [settingsBarrierColor], its creates' resources
 /// [createResources], its calendar's slot search [slotSearch], its moves'
-/// warnings' callback [onMoveWarnings] and its drafts' kinds [kindsOf].
+/// warnings' callback [onMoveWarnings] and its drafts' kinds [kindsOf],
+/// its Agenda headers drawn by [agendaHeaderBuilder] at the heights
+/// [agendaHeaderExtentOf] gives, [agendaHeaderGap] over each day's rows,
+/// and its views laid out by [layoutBuilder].
 /// Under [kitTheme], where given, it lies under that [CalendarKitTheme];
 /// [localizationsDelegates] go to the app, and [modalBarrierColor] to its
 /// theme's bottom sheet theme.
@@ -303,6 +306,10 @@ Future<void> pumpWorkspace(
   bool offersRepeat = false,
   int seriesHorizonDays = CalendarSeriesRules.defaultHorizonDays,
   CalendarThemeData? calendarTheme,
+  CalendarAgendaHeaderBuilder? agendaHeaderBuilder,
+  double Function(CalendarAgendaHeaderDetails details)? agendaHeaderExtentOf,
+  double agendaHeaderGap = 0.0,
+  CalendarLayoutBuilder? layoutBuilder,
 }) async {
   Widget body = shown
       ? CalendarWorkspace<String>(
@@ -317,6 +324,10 @@ Future<void> pumpWorkspace(
           chipBuilder: builders ? noteBuilders.chip : null,
           cardBuilder: builders ? noteBuilders.card : null,
           cardExtentOf: builders ? noteBuilders.cardExtent : null,
+          agendaHeaderBuilder: agendaHeaderBuilder,
+          agendaHeaderExtentOf: agendaHeaderExtentOf,
+          agendaHeaderGap: agendaHeaderGap,
+          layoutBuilder: layoutBuilder,
           loadingBuilder: loadingBuilder,
           failureBuilder: failureBuilder,
           entryKindOf: entryKindOf,

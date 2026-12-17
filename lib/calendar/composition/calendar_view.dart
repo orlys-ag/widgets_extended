@@ -23,6 +23,7 @@ import '../views/view_details.dart';
 import 'calendar_card.dart';
 import 'calendar_card_controller.dart';
 import 'calendar_header.dart';
+import 'calendar_layout.dart';
 import 'calendar_theme_extension.dart';
 
 part 'calendar_controller.dart';
@@ -252,8 +253,9 @@ CalendarViewKind calendarOpeningView(
 /// ([CalendarDayHours.isOnSlotsOf]), named `store.hours`, in the build
 /// after a set of them too; and then for an [editPolicy] whose
 /// [CalendarEditPolicy.dayLimit] is under 1, named `policy`; and then for
-/// a [bottomPadding] that is negative or not finite. The next build that
-/// throws none of them builds the views anew.
+/// a [bottomPadding], and after it an [agendaHeaderGap], that is negative
+/// or not finite. The next build that throws none of them builds the views
+/// anew.
 class CalendarView<T> extends StatefulWidget {
   /// A calendar of [store]'s entries in the views [views] lists.
   const CalendarView({
@@ -278,6 +280,9 @@ class CalendarView<T> extends StatefulWidget {
     this.chipBuilder,
     this.cardBuilder,
     this.cardExtentOf,
+    this.agendaHeaderBuilder,
+    this.agendaHeaderExtentOf,
+    this.agendaHeaderGap = 0.0,
     this.addButtonBuilder,
     this.loadingBuilder,
     this.failureBuilder,
@@ -291,6 +296,7 @@ class CalendarView<T> extends StatefulWidget {
     this.onCreateReadFailed,
     this.showsHeader = true,
     this.headerBuilder,
+    this.layoutBuilder,
     this.bottomPadding = 0.0,
   });
 
@@ -471,6 +477,20 @@ class CalendarView<T> extends StatefulWidget {
   /// card's.
   final double Function(CalendarShownEntry<T> entry)? cardExtentOf;
 
+  /// Draws the header of each day in Agenda, keyed by its day, across the
+  /// list's width; null for the module's default
+  /// ([defaultCalendarAgendaHeaderBuilder]).
+  final CalendarAgendaHeaderBuilder? agendaHeaderBuilder;
+
+  /// The height of [agendaHeaderBuilder]'s header of a day; null for the
+  /// default header's.
+  final double Function(CalendarAgendaHeaderDetails details)?
+  agendaHeaderExtentOf;
+
+  /// The room, in logical pixels, Agenda keeps between a day's header and
+  /// its first row; a day with no rows keeps none. 0 by default.
+  final double agendaHeaderGap;
+
   /// Draws Agenda's add buttons; null for the module's default.
   final CalendarAddButtonBuilder? addButtonBuilder;
 
@@ -558,6 +578,13 @@ class CalendarView<T> extends StatefulWidget {
   /// the actions it calls; null for [defaultCalendarHeaderBuilder]. A throw
   /// in it costs the header alone.
   final CalendarHeaderBuilder? headerBuilder;
+
+  /// Lays out each view from its card and its body
+  /// ([CalendarLayoutDetails]), the card coming with no room around it and
+  /// no background; null for [defaultCalendarLayoutBuilder], which insets
+  /// the card on a rounded panel. A throw in it costs the calendar's whole
+  /// content.
+  final CalendarLayoutBuilder? layoutBuilder;
 
   /// The room the calendar keeps at its bottom, in logical pixels, past
   /// the bottom inset of its [MediaQuery] ([MediaQuery.paddingOf]), which
@@ -649,6 +676,20 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     return ArgumentError.value(
       padding,
       "bottomPadding",
+      "is not non-negative and finite",
+    );
+  }
+
+  /// The error the build throws for a [CalendarView.agendaHeaderGap] that
+  /// is negative or not finite, or null.
+  ArgumentError? get _agendaHeaderGapError {
+    final gap = widget.agendaHeaderGap;
+    if (gap >= 0.0 && gap < double.infinity) {
+      return null;
+    }
+    return ArgumentError.value(
+      gap,
+      "agendaHeaderGap",
       "is not non-negative and finite",
     );
   }
@@ -1720,12 +1761,15 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       header: header,
       buildPicker: _buildMonthPicker,
       onSelectDay: _select,
+      paintsPanel: false,
     );
   }
 
-  Widget _buildHeaderCard(Widget? header) {
+  /// Week's and Month's card, or null where the calendar builds no
+  /// [header].
+  Widget? _buildHeaderCard(Widget? header) {
     if (header == null) {
-      return const SizedBox.shrink();
+      return null;
     }
     return CalendarHeaderCard(
       header: header,
@@ -1734,46 +1778,38 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     );
   }
 
-  /// The calendar card over the day list.
-  Widget _buildAgenda(Widget? header) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 0.0),
-          child: _buildCard(header),
-        ),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _handleListScroll,
-            child: DayList<T>(
-              key: const ValueKey<String>("day-list"),
-              store: widget.store,
-              weekdays: widget.weekdays,
-              hourLabelFormat: widget.hourLabelFormat,
-              hours: _hours,
-              // Agenda draws no slots: it schedules in steps.
-              slotMinutes: _snapMinutes,
-              editable: widget.editable,
-              showsGapRows: widget.showsAgendaGapRows,
-              editPolicy: _policy,
-              createResources: widget.createResources,
-              selectedDay: _day,
-              now: _now,
-              onTopDay: _select,
-              onCreateRange: _createRange,
-              onCreateRefused: widget.onCreateRefused,
-              onEditRequest: _requestEdit,
-              onDeleteRequest: _requestDelete,
-              cardBuilder: widget.cardBuilder,
-              cardExtentOf: widget.cardExtentOf,
-              addButtonBuilder: widget.addButtonBuilder,
-              loadingBuilder: widget.loadingBuilder,
-              failureBuilder: widget.failureBuilder,
-            ),
-          ),
-        ),
-      ],
+  /// Agenda's day list, whose drags fold the calendar card.
+  Widget _buildAgenda() {
+    return NotificationListener<ScrollNotification>(
+      onNotification: _handleListScroll,
+      child: DayList<T>(
+        key: const ValueKey<String>("day-list"),
+        store: widget.store,
+        weekdays: widget.weekdays,
+        hourLabelFormat: widget.hourLabelFormat,
+        hours: _hours,
+        // Agenda draws no slots: it schedules in steps.
+        slotMinutes: _snapMinutes,
+        editable: widget.editable,
+        showsGapRows: widget.showsAgendaGapRows,
+        editPolicy: _policy,
+        createResources: widget.createResources,
+        selectedDay: _day,
+        now: _now,
+        onTopDay: _select,
+        onCreateRange: _createRange,
+        onCreateRefused: widget.onCreateRefused,
+        onEditRequest: _requestEdit,
+        onDeleteRequest: _requestDelete,
+        cardBuilder: widget.cardBuilder,
+        cardExtentOf: widget.cardExtentOf,
+        headerBuilder: widget.agendaHeaderBuilder,
+        headerExtentOf: widget.agendaHeaderExtentOf,
+        headerGap: widget.agendaHeaderGap,
+        addButtonBuilder: widget.addButtonBuilder,
+        loadingBuilder: widget.loadingBuilder,
+        failureBuilder: widget.failureBuilder,
+      ),
     );
   }
 
@@ -1794,11 +1830,10 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     );
   }
 
-  /// The timed grid of the selected day's week in Week, under the header
-  /// card, and of the selected day in Day, under the calendar card. The
-  /// grid builds in a builder on the controller, which a pinch's zoom
-  /// rebuilds alone.
-  Widget _buildTimed(Widget? header) {
+  /// The timed grid of the selected day's week in Week, and of the
+  /// selected day in Day. The grid builds in a builder on the controller,
+  /// which a pinch's zoom rebuilds alone.
+  Widget _buildTimed() {
     final view = _view;
     final range = _rangeOf();
     final week = view == CalendarViewKind.week;
@@ -1810,130 +1845,107 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
       view,
       dayCount > 1 && widget.weekdays.columns.length > 1,
     ));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (week)
-          _buildHeaderCard(header)
-        else
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 8.0),
-            child: _buildCard(header),
-          ),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _handleGridScroll,
-            child: _withoutBottomInset(
-              ListenableBuilder(
-                listenable: controller,
-                builder: (context, child) {
-                  return TimedGrid<T>(
-                    // Each view builds its own grid, which opens scrolled to
-                    // its opening time, and so does a week of one shown
-                    // weekday, as a grid keeps one day column or more than
-                    // one.
-                    key: key,
-                    store: widget.store,
-                    firstDay: firstDay,
-                    dayCount: dayCount,
-                    selectedDay: _day,
-                    now: _now,
-                    onSelectDay: _select,
-                    onEntryTap: widget.onEntryTap,
-                    onCreateRange: _createRange,
-                    onCreateRefused: widget.onCreateRefused,
-                    onMoveRequest: widget.onMoveRequest ?? _writeMove,
-                    onZoom: (details) {
-                      controller.setZoom(
-                        minSlotHeight: details.minSlotHeight,
-                        minDayWidth: details.minDayWidth,
-                      );
-                    },
-                    editable: widget.editable,
-                    editPolicy: _policy,
-                    createResources: widget.createResources,
-                    weekdays: widget.weekdays,
-                    hours: _hours,
-                    slotMinutes: widget.slotMinutes,
-                    snapMinutes: widget.snapMinutes,
-                    hourLabelFormat: widget.hourLabelFormat,
-                    minDayWidth: controller.minDayWidth,
-                    minSlotHeight: controller.minSlotHeight,
-                    loadRange: range,
-                    // The week strip names Day's one day.
-                    showsDayHeader: week,
-                    blockBuilder: widget.blockBuilder,
-                    chipBuilder: widget.chipBuilder,
-                    loadingBuilder: widget.loadingBuilder,
-                    failureBuilder: widget.failureBuilder,
-                    bottomPadding: bottomRoom,
-                  );
-                },
-              ),
-            ),
-          ),
+    return NotificationListener<ScrollNotification>(
+      onNotification: _handleGridScroll,
+      child: _withoutBottomInset(
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, child) {
+            return TimedGrid<T>(
+              // Each view builds its own grid, which opens scrolled to
+              // its opening time, and so does a week of one shown
+              // weekday, as a grid keeps one day column or more than
+              // one.
+              key: key,
+              store: widget.store,
+              firstDay: firstDay,
+              dayCount: dayCount,
+              selectedDay: _day,
+              now: _now,
+              onSelectDay: _select,
+              onEntryTap: widget.onEntryTap,
+              onCreateRange: _createRange,
+              onCreateRefused: widget.onCreateRefused,
+              onMoveRequest: widget.onMoveRequest ?? _writeMove,
+              onZoom: (details) {
+                controller.setZoom(
+                  minSlotHeight: details.minSlotHeight,
+                  minDayWidth: details.minDayWidth,
+                );
+              },
+              editable: widget.editable,
+              editPolicy: _policy,
+              createResources: widget.createResources,
+              weekdays: widget.weekdays,
+              hours: _hours,
+              slotMinutes: widget.slotMinutes,
+              snapMinutes: widget.snapMinutes,
+              hourLabelFormat: widget.hourLabelFormat,
+              minDayWidth: controller.minDayWidth,
+              minSlotHeight: controller.minSlotHeight,
+              loadRange: range,
+              // The week strip names Day's one day.
+              showsDayHeader: week,
+              blockBuilder: widget.blockBuilder,
+              chipBuilder: widget.chipBuilder,
+              loadingBuilder: widget.loadingBuilder,
+              failureBuilder: widget.failureBuilder,
+              bottomPadding: bottomRoom,
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 
-  /// The header card, and under it, on the surface colour across the full
-  /// width and down to the bottom, the weekday letters and the month
-  /// board, which builds in a builder on the controller, which a pinch's
-  /// zoom rebuilds alone.
-  Widget _buildMonth(Widget? header) {
+  /// On the surface colour across the full width and down to the bottom,
+  /// the weekday letters and the month board, which builds in a builder on
+  /// the controller, which a pinch's zoom rebuilds alone.
+  Widget _buildMonth() {
     final controller = _controller;
     final bottomRoom = _bottomRoom;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _buildHeaderCard(header),
-        Expanded(
-          child: ColoredBox(
-            color: _theme.surface,
-            child: _withoutBottomInset(
-              ListenableBuilder(
-                listenable: controller,
-                builder: (context, child) {
-                  return MonthBoard<T>(
-                    key: const ValueKey<String>("month-board"),
-                    store: widget.store,
-                    grid: _grid,
-                    layout: widget.monthLayout,
-                    minDayWidth: controller.minDayWidth,
-                    weekScale: controller.monthWeekScale,
-                    hours: _hours,
-                    hourLabelFormat: widget.hourLabelFormat,
-                    selectedDay: _day,
-                    now: _now,
-                    onSelectDay: _select,
-                    onOpenDay: _openDay,
-                    editable: widget.editable,
-                    editPolicy: _policy,
-                    takeRules: widget.editable ? _takeRules : null,
-                    createResources: widget.createResources,
-                    createsAllDay: widget.dayCreatesAllDay,
-                    onCreateRange: _createRange,
-                    onCreateRefused: widget.onCreateRefused,
-                    onEntryTap: widget.onEntryTap,
-                    onZoom: (details) {
-                      controller.setZoom(
-                        monthWeekScale: details.weekScale,
-                        minDayWidth: details.minDayWidth,
-                      );
-                    },
-                    chipBuilder: widget.chipBuilder,
-                    loadingBuilder: widget.loadingBuilder,
-                    failureBuilder: widget.failureBuilder,
-                    entryKindOf: widget.entryKindOf,
-                    bottomPadding: bottomRoom,
-                  );
-                },
-              ),
-            ),
-          ),
+    return ColoredBox(
+      color: _theme.surface,
+      child: _withoutBottomInset(
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, child) {
+            return MonthBoard<T>(
+              key: const ValueKey<String>("month-board"),
+              store: widget.store,
+              grid: _grid,
+              layout: widget.monthLayout,
+              minDayWidth: controller.minDayWidth,
+              weekScale: controller.monthWeekScale,
+              hours: _hours,
+              hourLabelFormat: widget.hourLabelFormat,
+              selectedDay: _day,
+              now: _now,
+              onSelectDay: _select,
+              onOpenDay: _openDay,
+              editable: widget.editable,
+              editPolicy: _policy,
+              takeRules: widget.editable ? _takeRules : null,
+              createResources: widget.createResources,
+              createsAllDay: widget.dayCreatesAllDay,
+              onCreateRange: _createRange,
+              onCreateRefused: widget.onCreateRefused,
+              onEntryTap: widget.onEntryTap,
+              onZoom: (details) {
+                controller.setZoom(
+                  monthWeekScale: details.weekScale,
+                  minDayWidth: details.minDayWidth,
+                );
+              },
+              chipBuilder: widget.chipBuilder,
+              loadingBuilder: widget.loadingBuilder,
+              failureBuilder: widget.failureBuilder,
+              entryKindOf: widget.entryKindOf,
+              bottomPadding: bottomRoom,
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 
@@ -1960,18 +1972,49 @@ class _CalendarViewState<T> extends State<CalendarView<T>>
     if (paddingError != null) {
       throw paddingError;
     }
-    final header = _buildHeader();
-    final Widget view;
-    switch (_view) {
-      case CalendarViewKind.agenda:
-        view = _buildAgenda(header);
-      case CalendarViewKind.day:
-      case CalendarViewKind.week:
-        view = _buildTimed(header);
-      case CalendarViewKind.month:
-        view = _buildMonth(header);
+    final gapError = _agendaHeaderGapError;
+    if (gapError != null) {
+      throw gapError;
     }
-    Widget content = KeyedSubtree(key: _contentKey, child: view);
+    final header = _buildHeader();
+    final view = _view;
+    final CalendarLayoutDetails details;
+    switch (view) {
+      case CalendarViewKind.agenda:
+        details = CalendarLayoutDetails(
+          view: view,
+          card: _buildCard(header),
+          body: _buildAgenda(),
+        );
+      case CalendarViewKind.day:
+        details = CalendarLayoutDetails(
+          view: view,
+          card: _buildCard(header),
+          body: _buildTimed(),
+        );
+      case CalendarViewKind.week:
+        details = CalendarLayoutDetails(
+          view: view,
+          card: _buildHeaderCard(header),
+          body: _buildTimed(),
+        );
+      case CalendarViewKind.month:
+        details = CalendarLayoutDetails(
+          view: view,
+          card: _buildHeaderCard(header),
+          body: _buildMonth(),
+        );
+    }
+    final layout = widget.layoutBuilder ?? defaultCalendarLayoutBuilder;
+    Widget content = KeyedSubtree(
+      key: _contentKey,
+      // Built under the theme inserted below, which the layout reads.
+      child: Builder(
+        builder: (context) {
+          return layout(context, details);
+        },
+      ),
+    );
     final inserted = _themes.inserted;
     if (inserted != null) {
       content = CalendarTheme(data: inserted, child: content);
