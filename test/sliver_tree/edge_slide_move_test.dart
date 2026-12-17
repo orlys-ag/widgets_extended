@@ -1,9 +1,10 @@
 /// Where a tree draws a row that slides out to a viewport edge when a move
-/// reaches it mid-slide, alone or in the same frame as a scroll: the row
-/// starts where it is drawn and slides on from there, whether the move
-/// reveals it, brings it back on screen or leaves it sliding out, and a row
-/// revealed from a folded parent below the viewport enters from below its
-/// edge.
+/// or a scroll reaches it mid-slide: the row starts where it is drawn and
+/// slides on from there, whether a move reveals it, brings it back on
+/// screen or leaves it sliding out, and a row revealed from a folded parent
+/// below the viewport enters from below its edge. A scroll that brings the
+/// row's place on screen aims it at that place as the tree measures it,
+/// through rows it had only estimated.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -366,4 +367,72 @@ void main() {
       expect(end.rows["b"]!.painted!.left, 24, reason: "b's left at end");
     },
   );
+
+  testWidgets(
+    "a row sliding out to the viewport's edge whose place a scroll alone "
+    "brings on screen starts where it is drawn",
+    (tester) async {
+      // The rows between the top and b were never measured, so b's place
+      // is first read from estimated heights.
+      final tree = await _midSlide(tester, from: _bSecond, to: _bLast);
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup: b slides out as an edge ghost",
+      );
+      final before = sampleFolded(tester, ["b"], "before");
+      final samples = await applyAndSample(
+        tester,
+        ["b"],
+        apply: () {
+          tree.scroll.jumpTo(tree.scroll.position.maxScrollExtent);
+        },
+      );
+      for (final label in ["apply", "pump"]) {
+        expectStandsAt(sampleAt(samples, label), "b", before.rows["b"]!.top!);
+      }
+      expect(
+        sampleAt(samples, "end").rows["b"]!.painted?.height,
+        closeTo(40, 0.01),
+        reason: "setup: b's place is on screen after the scroll",
+      );
+    },
+  );
+
+  for (final move in [false, true]) {
+    testWidgets(
+      "a row sliding out to the viewport's edge whose measured place a "
+      "scroll brings on screen slides there without leaving the screen"
+      "${move ? ", with a move in the same frame" : ""}",
+      (tester) async {
+        // Scrolled to 1070, b's measured place, 1640, stands at 570 on
+        // screen, while the place estimated from rows never measured lies
+        // below the viewport.
+        final tree = await _midSlide(tester, from: _bSecond, to: _bLast);
+        final before = sampleFolded(tester, ["b"], "before");
+        final samples = await applyAndSample(
+          tester,
+          ["b"],
+          apply: () {
+            if (move) {
+              tree.controller.moveNode("c3", null, index: 5, animate: true);
+            }
+            tree.scroll.jumpTo(1070);
+          },
+        );
+        final end = sampleAt(samples, "end");
+        expectStandsAt(end, "b", 570);
+        expectStandsAt(sampleAt(samples, "apply"), "b", before.rows["b"]!.top!);
+        for (final sample in samples) {
+          final top = sample.rows["b"]!.top;
+          expect(top, isNotNull, reason: "b is drawn at ${sample.label}");
+          expect(
+            top,
+            lessThanOrEqualTo(570.01),
+            reason: "b stays above its place at ${sample.label}",
+          );
+        }
+      },
+    );
+  }
 }
