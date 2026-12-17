@@ -493,7 +493,7 @@ const probeBranch = `${slug}-probe`
 const WORKTREE = profile.isolation === 'worktree'
 const ISOLATE = WORKTREE ? { isolation: 'worktree' } : {}
 const worktreeLine = WORKTREE
-  ? `You run in a git worktree of your own. ${DIR}/ is in the main checkout, not in your worktree; the main checkout is the parent directory of \`git rev-parse --path-format=absolute --git-common-dir\`.`
+  ? `You run in a git worktree of your own. ${DIR}/ is in the main checkout, not in your worktree; the main checkout is the parent directory of \`git rev-parse --path-format=absolute --git-common-dir\`. Your Write and Edit tools refuse paths outside your worktree, and a copy under ${DIR}/ in your worktree is lost when the worktree is removed, so write and append the files under ${DIR}/ in the main checkout through the shell.`
   : ``
 
 // priorFindings enter the run at the revision, so each needs the base fields.
@@ -747,7 +747,7 @@ const REVISE_SCHEMA = obj({
   premises: arr(PREMISE_ITEM),
   scope_questions: arr(SCOPE_ITEM),
 })
-const PROBE_SCHEMA = obj({ stopped: bool, precondition: str, branch: str, premises: arr(obj({ id: str, outcome: { type: 'string', enum: Object.keys(PREMISE_OUTCOMES) }, observed: str })) })
+const PROBE_SCHEMA = obj({ stopped: bool, precondition: str, branch: str, probe_recorded: bool, premises: arr(obj({ id: str, outcome: { type: 'string', enum: Object.keys(PREMISE_OUTCOMES) }, observed: str })) })
 // A repro is known by its id, R1, R2 and so on, which the extraction gives it
 // and the builder reports it by; its text is for reading only.
 const REPRO_ID = { type: 'string', pattern: '^R[0-9]+$' }
@@ -804,6 +804,7 @@ const stopReason = (who, r) => r.stopped
   : null
 
 const ACCEPTANCE_SCHEMA = obj({
+  document_recorded: bool,
   criteria: arr(obj({ number: int, status: { type: 'string', enum: ['met', 'partial', 'unmet'] }, evidence: str })),
   findings: arr(BASE_FINDING),
 })
@@ -1160,8 +1161,8 @@ function probePrompt(open) {
     `2. Create ${probeBranch} from the base commit (git switch -c ${probeBranch} ${baseRef}), or ${probeBranch}-2, -3 when that name is taken (git rev-parse --verify --quiet). Report the name in branch.`,
     `3. For each premise, write the smallest code that settles it, not the feature, and run only the commands its experiment needs.`,
     `4. Commit the scratch code on that branch, staging by path, then switch back to the branch you started on.`,
-    `5. Append a "## Probe" record to ${auditPath}: one line per premise, giving its id, its outcome and what you observed.`,
-    `Report via StructuredOutput: stopped (true only if that check stopped you), precondition (what that check found), branch, and premises (one per premise: id, outcome, one of ${Object.keys(PREMISE_OUTCOMES).join(', ')} as method section 8.2 defines them, and observed: the output that decides it).`,
+    `5. Append a "## Probe" record to ${auditPath}: one line per premise, giving its id, its outcome and what you observed. Then read it back from that file in the main checkout.`,
+    `Report via StructuredOutput: stopped (true only if that check stopped you), precondition (what that check found), branch, probe_recorded (true once you read the Probe record back from the main checkout), and premises (one per premise: id, outcome, one of ${Object.keys(PREMISE_OUTCOMES).join(', ')} as method section 8.2 defines them, and observed: the output that decides it).`,
   ].filter(Boolean).join('\n')
 }
 
@@ -1172,9 +1173,17 @@ function probePrompt(open) {
 // it may run inside parallel(), which turns a throw into null.
 async function probe(at) {
   const open = premises.filter(p => p.status === 'open')
-  const r = await dispatch('builder', `probe:r${at}`, () => probePrompt(open), PROBE_SCHEMA, 'Probe', ISOLATE)
+  const unrecorded = `its Probe record is not in ${auditPath} in the main checkout`
+  let last = null
+  const r = await dispatch('builder', `probe:r${at}`, rejected => [
+    rejected ? `A previous probe's result was refused: ${unrecorded}. Probe again.` : ``,
+    probePrompt(open),
+  ].filter(Boolean).join('\n'), PROBE_SCHEMA, 'Probe', ISOLATE, r => {
+    last = r
+    return r.stopped || r.probe_recorded
+  })
   if (r === null) {
-    return { failure: 'The probe returned nothing: it was skipped or died.' }
+    return { failure: last ? `The probe's result broke its contract: ${unrecorded}.` : 'The probe returned nothing: it was skipped or died.' }
   }
   const stop = stopReason('The probe', r)
   if (stop) {
@@ -1666,7 +1675,7 @@ function buildPrompt(problems) {
     ``,
     `First run git status --porcelain -- ${codePathsList}. If anything there is modified, staged or untracked on any branch but ${buildBranch}, stop: report stopped true, describe it in precondition and change nothing. It is someone else's work.`,
     `Then git switch ${buildBranch} when it exists, since it holds this run's committed steps; otherwise git switch -c ${buildBranch} ${baseRef}.`,
-    approval && !approval.recorded ? `Append this Approval record to ${auditPath} verbatim, creating the file with a one-line title if it does not exist, and report approval_recorded true:\n${approval.text}` : `The Approval record is already in ${auditPath}; report approval_recorded true.`,
+    approval && !approval.recorded ? `Append this Approval record to ${auditPath} verbatim, creating the file with a one-line title if it does not exist, read it back from that file in the main checkout, and report approval_recorded true:\n${approval.text}` : `The Approval record is already in ${auditPath}; report approval_recorded true.`,
     ``,
     planChecksBlock('verify'),
     checks.length > 0 ? `Run the plan checks before the first step and report each in plan_checks. A failure on a line this branch's own commits changed is the plan being applied; re-read any other, and if its claim no longer holds, report a blocking finding.` : ``,
@@ -1931,10 +1940,10 @@ function reviewPrompt(loop, previous) {
       ? [`The builder found no test that shows these rules broken; judge whether each rule is needed, and report a needed one that no test pins as a finding:`, ...unpinnedRules().map(m => `- ${m.decision}, broken under ${m.test}: ${m.unpinned}`)].join('\n')
       : ``,
     previous.length > 0 ? `Review ${loop}. The previous review raised the findings below, and a fix followed. Judge every criterion again from scratch, and say in each finding's evidence whether a previous one is resolved:\n${JSON.stringify(previous, null, 2)}` : ``,
-    `Write your acceptance document to ${acceptancePath}, replacing any earlier one.`,
+    `Write your acceptance document to ${acceptancePath}, replacing any earlier one, then read it back from that file in the main checkout.`,
     `Read each changed file in full. For each one git tracks, run git diff ${baseRef} ${branch} -- <file>. Run the tests the criteria name with ${branch} checked out, then switch back to the branch you started on.`,
     `In the document, quote each criterion verbatim and mark it met, partial or unmet with the evidence you observed: the test you ran or the file:line you read. Then list your findings about the code.`,
-    `Report via StructuredOutput: criteria (one per criterion: its number above, status and evidence) and findings.`,
+    `Report via StructuredOutput: document_recorded (true once you read the document back from the main checkout), criteria (one per criterion: its number above, status and evidence) and findings.`,
   ].filter(Boolean).join('\n')
 }
 
@@ -1944,10 +1953,15 @@ function unpinnedRules() {
   return Object.values(build.mutations).filter(m => !m.test_failed && nonEmpty(m.unpinned))
 }
 
-// A review judges each criterion exactly once, by its number.
-function judgementProblems(r) {
+// A review judges each criterion exactly once, by its number, and confirms its
+// document in the main checkout.
+function reviewProblems(r) {
   const judged = byNumber(r.criteria)
-  return [...judged.problems, ...judged.entries.flatMap((m, i) => m.length === 1 ? [] : [`criterion ${i + 1} is judged ${m.length} times, not once`])]
+  return [
+    ...judged.problems,
+    ...judged.entries.flatMap((m, i) => m.length === 1 ? [] : [`criterion ${i + 1} is judged ${m.length} times, not once`]),
+    ...(r.document_recorded ? [] : [`its acceptance document is not in ${acceptancePath} in the main checkout`]),
+  ]
 }
 
 function fixPrompt(loop, gaps) {
@@ -2010,19 +2024,19 @@ async function acceptPhase() {
   phase('Accept')
   let previous = []
   for (let loop = 1; ; loop++) {
-    // A review that does not judge each criterion once is refused and
-    // dispatched again, told why: a judgement it left out is its own slip, not
-    // a gap in the code. The result quotes each criterion from the requirements.
+    // A review that breaks its contract is refused and dispatched again, told
+    // why: a judgement it left out is its own slip, not a gap in the code. The
+    // result quotes each criterion from the requirements.
     let last = null
     const review = await dispatch('reviewer', label('accept', loop), rejected => [
-      rejected ? `A previous review's result was refused: ${judgementProblems(rejected).join('; ')}. Review from scratch.` : ``,
+      rejected ? `A previous review's result was refused: ${reviewProblems(rejected).join('; ')}. Review from scratch.` : ``,
       reviewPrompt(loop, previous),
     ].filter(Boolean).join('\n'), ACCEPTANCE_SCHEMA, 'Accept', ISOLATE, r => {
       last = r
-      return judgementProblems(r).length === 0
+      return reviewProblems(r).length === 0
     })
     if (review === null) {
-      failed('accept', last ? `The acceptance reviewer's result broke its contract: ${judgementProblems(last).join('; ')}` : 'The acceptance reviewer returned nothing: it was skipped or died.')
+      failed('accept', last ? `The acceptance reviewer's result broke its contract: ${reviewProblems(last).join('; ')}` : 'The acceptance reviewer returned nothing: it was skipped or died.')
     }
     const judged = byNumber(review.criteria).entries
     const criteria = requirements.acceptance_criteria.map((c, i) => ({ number: i + 1, criterion: c, status: judged[i][0].status, evidence: judged[i][0].evidence }))
