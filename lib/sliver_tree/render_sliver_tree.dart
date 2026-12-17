@@ -261,6 +261,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     _bulkCumulativesValid = false;
     _bulkCumulativesCount = 0;
     _lastBulkAnimationGeneration = -1;
+    _lastBulkEstimateGeneration = -1;
     _lastFrameUsedBulkCumulatives = false;
     _admittedSlideBound = 0.0;
     // The out-of-layout findRowAtPaintedY scratch is keyed by the old
@@ -340,10 +341,11 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   // _bulkFullCumulative[i]
   //
   // where i is the node's position in the controller's visible order. The
-  // cumulatives are indexed by visible position (NOT nid), built once when the
-  // bulk group's membership snapshot changes, and remain valid as the
-  // bulk's scalar value ticks. This turns the O(N)-per-frame Pass 1 walk
-  // during expandAll / collapseAll into O(1).
+  // cumulatives are indexed by visible position (NOT nid), built when the
+  // bulk group's membership snapshot or a row's estimated full extent
+  // changes, and remain valid as the bulk's scalar value ticks. This turns
+  // the O(N)-per-frame Pass 1 walk during expandAll / collapseAll into
+  // O(1).
 
   /// Prefix sum of stable (non-bulk-member) extents. Size = n+1 where
   /// n = visible node count at last rebuild. Valid iff [_bulkCumulativesValid].
@@ -365,6 +367,13 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
   /// Last observed [TreeController.bulkAnimationGeneration] at cumulative
   /// rebuild.
   int _lastBulkAnimationGeneration = -1;
+
+  /// Last observed [TreeControllerInternals.estimatedExtentGeneration] at
+  /// cumulative rebuild. The cumulatives sum estimated full extents, so a
+  /// measurement that changes one makes them stale, whichever tree on the
+  /// controller made it, and even when it leaves the row's current extent
+  /// as it was, as measuring a bulk member at value 0 does.
+  int _lastBulkEstimateGeneration = -1;
 
   /// Cached bulk animation value for the current frame, to avoid
   /// repeatedly reading it from the controller during inner loops.
@@ -4228,13 +4237,16 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
       // _nodeOffsetsByNid for nodes outside the cache region, that write
       // is what the per-frame O(N) cost was buying.
       final bulkGen = bulkData.generation;
+      final estimateGen = controller.estimatedExtentGeneration;
       final n = visibleNodes.length;
       if (!_bulkCumulativesValid ||
           _bulkCumulativesCount != n ||
           bulkGen != _lastBulkAnimationGeneration ||
+          estimateGen != _lastBulkEstimateGeneration ||
           _structureChanged) {
         _rebuildBulkCumulatives(visibleNodes, bulkData);
         _lastBulkAnimationGeneration = bulkGen;
+        _lastBulkEstimateGeneration = estimateGen;
         _structureChanged = false;
       }
       _bulkValueCached = bulkData.value;

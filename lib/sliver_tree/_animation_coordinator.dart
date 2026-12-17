@@ -238,6 +238,19 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
   /// Read by every animation-source extent computation.
   Float64List _fullExtentByNid = Float64List(0);
 
+  /// Changes whenever the estimated full extent of some nid changes: its
+  /// stored extent, or the default extent for a nid never measured. Every
+  /// write to [_fullExtentByNid] that changes that estimate moves it, so a
+  /// cache built from estimated full extents is stale once it has moved.
+  int get estimatedExtentGeneration => _estimatedExtentGeneration;
+  int _estimatedExtentGeneration = 0;
+
+  /// The estimated full extent a [_fullExtentByNid] slot holding [stored]
+  /// stands for.
+  double _estimateOf(double stored) {
+    return stored < 0 ? _defaultExtent : stored;
+  }
+
   /// Pending-deletion bit per nid. 1 means the node is mid-exit and
   /// should be purged from structure on completion.
   Uint8List _isPendingDeletionByNid = Uint8List(0);
@@ -448,6 +461,9 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
       _pendingDeletionCount--;
     }
     if (nid >= 0 && nid < _fullExtentByNid.length) {
+      if (_estimateOf(_fullExtentByNid[nid]) != _defaultExtent) {
+        _estimatedExtentGeneration++;
+      }
       _fullExtentByNid[nid] = _kUnmeasuredExtent;
     }
   }
@@ -543,6 +559,9 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     final nid = _nids[key];
     if (nid == null) return null;
     final prev = _fullExtentByNid[nid];
+    if (_estimateOf(prev) != extent) {
+      _estimatedExtentGeneration++;
+    }
     _fullExtentByNid[nid] = extent;
     return prev < 0 ? null : prev;
   }
@@ -555,6 +574,9 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     if (nid == null) return null;
     final prev = _fullExtentByNid[nid];
     if (prev < 0) return null;
+    if (prev != _defaultExtent) {
+      _estimatedExtentGeneration++;
+    }
     _fullExtentByNid[nid] = _kUnmeasuredExtent;
     return prev;
   }

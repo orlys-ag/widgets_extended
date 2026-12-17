@@ -90,6 +90,10 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
     _slide.forEachAdvancedSince(capture, onAdvanced);
   }
 
+  /// Changes whenever [getEstimatedExtentNid] would answer differently for
+  /// some row, by [AnimationCoordinator.estimatedExtentGeneration].
+  int get estimatedExtentGeneration => _anim.estimatedExtentGeneration;
+
   /// The extent animations running on the rows at [indices] of the visible
   /// order now, or null when none of them animates, by
   /// [AnimationCoordinator.captureExtentSources].
