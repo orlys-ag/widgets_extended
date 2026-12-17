@@ -1,0 +1,369 @@
+/// Where a tree draws a row that slides out to a viewport edge when a move
+/// reaches it mid-slide, alone or in the same frame as a scroll: the row
+/// starts where it is drawn and slides on from there, whether the move
+/// reveals it, brings it back on screen or leaves it sliding out, and a row
+/// revealed from a folded parent below the viewport enters from below its
+/// edge.
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:widgets_extended/sliver_tree/sliver_tree.dart';
+
+import 'folded_move_harness.dart';
+
+final Duration _eighth = const Duration(milliseconds: 250) ~/ 8;
+
+/// The roots `c[from]` to `c[to - 1]`, leaves.
+List<Node> _rows(int from, int to) {
+  return [for (var i = from; i < to; i++) Node("c$i")];
+}
+
+/// A [foldedTree] on [scroll], holding the controller it creates.
+class _Tree {
+  _Tree(
+    this.scroll, {
+    this.folded = const <String>{},
+    this.indentWidth = 0,
+    this.leadingSpacers = 0,
+  });
+
+  final ScrollController scroll;
+  final Set<String> folded;
+  final double indentWidth;
+  final int leadingSpacers;
+  late TreeController<String, Node> controller;
+
+  Widget build(List<Node> roots) {
+    return foldedTree(
+      roots: roots,
+      folded: folded,
+      indentWidth: indentWidth,
+      leadingSpacers: leadingSpacers,
+      scrollController: scroll,
+      onControllerCreated: (controller) {
+        this.controller = controller;
+      },
+    );
+  }
+}
+
+/// Pumps a fresh tree of [from], syncs it to [to] and pumps [eighths]
+/// eighths of the slide that follows.
+Future<_Tree> _midSlide(
+  WidgetTester tester, {
+  required List<Node> from,
+  required List<Node> to,
+  Set<String> folded = const <String>{},
+  double indentWidth = 0,
+  int eighths = 3,
+}) async {
+  final scroll = ScrollController();
+  addTearDown(scroll.dispose);
+  final tree = _Tree(scroll, folded: folded, indentWidth: indentWidth);
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree.build(from));
+  await tester.pumpWidget(tree.build(to));
+  await tester.pump();
+  for (var k = 0; k < eighths; k++) {
+    await tester.pump(_eighth);
+  }
+  return tree;
+}
+
+/// The roots of a tree whose row `b`, second, moves to the end of 40 more.
+final List<Node> _bSecond = [const Node("a"), const Node("b"), ..._rows(0, 40)];
+
+/// [_bSecond] after `b` moved to the end: `b` slides out to the bottom
+/// edge as an edge ghost.
+final List<Node> _bLast = [const Node("a"), ..._rows(0, 40), const Node("b")];
+
+/// Asserts that [key] is drawn within 0.01 of the same top in [actual] as
+/// in [expected] at each of [expected]'s samples, or undrawn in both.
+void _expectSameTops(
+  List<FoldedSample> actual,
+  List<FoldedSample> expected,
+  String key,
+) {
+  final mismatches = <String>[];
+  for (final sample in expected) {
+    final want = sample.rows[key]!.top;
+    final got = sampleAt(actual, sample.label).rows[key]!.top;
+    final same = want == null || got == null
+        ? want == got
+        : (want - got).abs() <= 0.01;
+    if (!same) {
+      mismatches.add("${sample.label}: $got, not $want");
+    }
+  }
+  expect(mismatches, isEmpty, reason: "$key's tops");
+}
+
+void main() {
+  testWidgets(
+    "a row revealed while it slides out to the viewport's edge starts where "
+    "it is drawn when the list scrolls in the same frame",
+    (tester) async {
+      // x slides from under a to the bottom edge, b resting off screen.
+      // Two eighths in, x moves back under a as the list scrolls by 30.
+      final tree = await _midSlide(
+        tester,
+        from: [
+          const Node("a", [Node("x")]),
+          ..._rows(0, 40),
+          const Node("b", [Node("z")]),
+        ],
+        to: [
+          const Node("a"),
+          ..._rows(0, 40),
+          const Node("b", [Node("z"), Node("x")]),
+        ],
+        folded: const {"b"},
+        eighths: 2,
+      );
+      expect(
+        foldedRender(tester).debugPhantomExitGhostCount,
+        greaterThan(0),
+        reason: "setup: x slides out as an exit record",
+      );
+      final before = sampleFolded(tester, ["x"], "before");
+      final scrollOffsets = <double>[];
+      final samples = await applyAndSample(
+        tester,
+        ["x"],
+        apply: () {
+          tree.controller.moveNode("x", "a", index: 0, animate: true);
+          tree.scroll.jumpTo(30);
+        },
+        onSample: () {
+          scrollOffsets.add(foldedRender(tester).constraints.scrollOffset);
+        },
+      );
+      expect(
+        scrollOffsets.first,
+        30,
+        reason: "setup: the scroll lands in the applying frame",
+      );
+      for (final label in ["apply", "pump"]) {
+        expectStandsAt(sampleAt(samples, label), "x", before.rows["x"]!.top!);
+      }
+      expectStandsAt(sampleAt(samples, "end"), "x", 10);
+    },
+  );
+
+  testWidgets(
+    "a row sliding out to the viewport's edge whose place a scroll brings "
+    "on screen starts where it is drawn when a move lands in the same frame",
+    (tester) async {
+      final tree = await _midSlide(tester, from: _bSecond, to: _bLast);
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup: b slides out as an edge ghost",
+      );
+      final before = sampleFolded(tester, ["b"], "before");
+      final samples = await applyAndSample(
+        tester,
+        ["b"],
+        apply: () {
+          tree.controller.moveNode("c3", null, index: 5, animate: true);
+          tree.scroll.jumpTo(tree.scroll.position.maxScrollExtent);
+        },
+      );
+      for (final label in ["apply", "pump"]) {
+        expectStandsAt(sampleAt(samples, label), "b", before.rows["b"]!.top!);
+      }
+      expect(
+        sampleAt(samples, "end").rows["b"]!.painted?.height,
+        closeTo(40, 0.01),
+        reason: "setup: b's place is on screen after the scroll",
+      );
+    },
+  );
+
+  testWidgets(
+    "a row sliding out to one viewport edge whose place a scroll carries "
+    "past the other is drawn as it is without a move in the same frame",
+    (tester) async {
+      // b's place, 840, is below the viewport, then above it once the list
+      // scrolls to 1000, so b turns to slide out through the top edge.
+      Future<List<FoldedSample>> run({required bool move}) async {
+        final tree = await _midSlide(
+          tester,
+          from: _bSecond,
+          to: [
+            const Node("a"),
+            ..._rows(0, 20),
+            const Node("b"),
+            ..._rows(20, 40),
+          ],
+        );
+        return applyAndSample(
+          tester,
+          ["b"],
+          apply: () {
+            if (move) {
+              tree.controller.moveNode("c33", null, index: 36, animate: true);
+            }
+            tree.scroll.jumpTo(1000);
+          },
+        );
+      }
+
+      final alone = await run(move: false);
+      final top = sampleAt(alone, "apply").rows["b"]!.top;
+      expect(top, isNotNull, reason: "setup: b is drawn as the list scrolls");
+      expect(
+        sampleAt(alone, "e4").rows["b"]!.top,
+        lessThan(top!),
+        reason: "setup: b turns to slide out through the top edge",
+      );
+      expect(
+        sampleAt(alone, "end").rows["b"]!.top,
+        isNull,
+        reason: "setup: b ends above the viewport",
+      );
+      _expectSameTops(await run(move: true), alone, "b");
+    },
+  );
+
+  testWidgets(
+    "a row sliding out to the viewport's edge whose place stays off screen "
+    "is drawn as it is without a move in the same frame as a scroll",
+    (tester) async {
+      Future<List<FoldedSample>> run({required bool move}) async {
+        final tree = await _midSlide(tester, from: _bSecond, to: _bLast);
+        return applyAndSample(
+          tester,
+          ["b"],
+          apply: () {
+            if (move) {
+              tree.controller.moveNode("c3", null, index: 5, animate: true);
+            }
+            tree.scroll.jumpTo(30);
+          },
+        );
+      }
+
+      final alone = await run(move: false);
+      expect(
+        sampleAt(alone, "apply").rows["b"]!.top,
+        isNotNull,
+        reason: "setup: b is drawn as the list scrolls",
+      );
+      expect(
+        sampleAt(alone, "end").rows["b"]!.top,
+        isNull,
+        reason: "setup: b ends below the viewport",
+      );
+      _expectSameTops(await run(move: true), alone, "b");
+    },
+  );
+
+  testWidgets(
+    "a row revealed from a folded parent below the viewport enters from "
+    "below its edge when the list scrolls in the same frame",
+    (tester) async {
+      // a stands at 200 behind five spacers; x, hidden in b at the end of
+      // the list, moves under a as the list scrolls by 100, more than the
+      // edge's 60 px overhang.
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final tree = _Tree(scroll, folded: const {"b"}, leadingSpacers: 5);
+      await tester.pumpWidget(
+        tree.build([
+          const Node("a", [Node("w")]),
+          ..._rows(0, 40),
+          const Node("b", [Node("z"), Node("x")]),
+        ]),
+      );
+      final scrollOffsets = <double>[];
+      final samples = await applyAndSample(
+        tester,
+        ["x"],
+        apply: () {
+          tree.controller.moveNode("x", "a", index: 0, animate: true);
+          scroll.jumpTo(100);
+        },
+        onSample: () {
+          scrollOffsets.add(foldedRender(tester).constraints.scrollOffset);
+        },
+      );
+      expect(
+        scrollOffsets.first,
+        100,
+        reason: "setup: the scroll lands in the applying frame",
+      );
+      for (final label in ["apply", "pump"]) {
+        expect(
+          sampleAt(samples, label).rows["x"]!.painted,
+          isNull,
+          reason: "x is undrawn at $label",
+        );
+      }
+      expectStandsAt(sampleAt(samples, "end"), "x", 140);
+    },
+  );
+
+  testWidgets(
+    "a row sliding out to the viewport's edge that a move brings back on "
+    "screen a level deeper slides from where it is drawn to its new place",
+    (tester) async {
+      final tree = await _midSlide(
+        tester,
+        from: [
+          const Node("a", [Node("w")]),
+          const Node("b"),
+          ..._rows(0, 40),
+        ],
+        to: [
+          const Node("a", [Node("w")]),
+          ..._rows(0, 40),
+          const Node("b"),
+        ],
+        indentWidth: 24,
+      );
+      expect(
+        foldedRender(tester).debugComposerGhostCount,
+        greaterThan(0),
+        reason: "setup: b slides out as an edge ghost",
+      );
+      final before = sampleFolded(tester, ["b"], "before");
+      final samples = await applyAndSample(
+        tester,
+        ["b"],
+        apply: () {
+          tree.controller.moveNode("b", "a", index: 1, animate: true);
+        },
+      );
+      for (final label in ["apply", "pump"]) {
+        final sample = sampleAt(samples, label);
+        expectStandsAt(sample, "b", before.rows["b"]!.top!);
+        expect(
+          sample.rows["b"]!.painted?.left,
+          before.rows["b"]!.painted!.left,
+          reason: "b's left at $label",
+        );
+      }
+      var previous = before.rows["b"]!.top!;
+      for (final sample in samples) {
+        final top = sample.rows["b"]!.top;
+        expect(top, isNotNull, reason: "b is drawn at ${sample.label}");
+        expect(
+          top,
+          lessThanOrEqualTo(previous + 0.01),
+          reason: "b moves only up at ${sample.label}",
+        );
+        previous = top!;
+      }
+      expect(
+        sampleAt(samples, "e1").rows["b"]!.painted!.left,
+        allOf(greaterThan(0), lessThan(24)),
+        reason: "b slides to its indent",
+      );
+      final end = sampleAt(samples, "end");
+      expectStandsAt(end, "b", 80);
+      expect(end.rows["b"]!.painted!.left, 24, reason: "b's left at end");
+    },
+  );
+}

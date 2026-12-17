@@ -101,10 +101,12 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
 
   /// Render-supplied structural-offset resolver, mapping a visible index
   /// and nid to a structural scroll-space y. When set,
-  /// [_computeTrueStructuralAt] resolves in O(1) from the render layer's
-  /// per-frame offsets instead of a prefix-sum walk, which is worth it
-  /// because [normalizeForViewport] runs per scroll frame while ghosts
-  /// exist. Optional, so the registry stays decoupled and
+  /// [_computeTrueStructuralAt] resolves in O(1) from the offsets the
+  /// render layer's last layout stored instead of a prefix-sum walk,
+  /// which is worth it because [normalizeForViewport] runs per scroll
+  /// frame while ghosts exist. [reEvaluateGhostStatus] is given the
+  /// consume's own tops instead, as a mutation changes the order those
+  /// offsets hold. Optional, so the registry stays decoupled and
   /// standalone-testable.
   double Function(int index, int nid)? structuralYOf;
 
@@ -151,10 +153,9 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
   GhostEntry? entryFor(TKey key) => _entries?[key];
 
   /// Iteration over the active ghost keys, consulted by the render
-  /// layer's consume-time baseline rewrite, its ghost paint pass and its
-  /// hit-test admission. Empty when no ghosts are active. A caller that
-  /// may mutate the registry while iterating must snapshot with
-  /// `toList()` first.
+  /// layer's ghost paint pass and its hit-test admission. Empty when no
+  /// ghosts are active. A caller that may mutate the registry while
+  /// iterating must snapshot with `toList()` first.
   Iterable<TKey> get activeKeys =>
       _entries?.keys ?? const Iterable<Never>.empty();
 
@@ -249,6 +250,10 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
   /// - **Stays-same-edge**: left untouched, because the existing slide
   ///   already targets the right edge. NOT added to
   ///   `ghostKeysTouchedThisCycle`, so Step 6 removes it from the batch.
+  ///
+  /// [structuralTopAt] gives the structural top of a visible index in the
+  /// visible order this consume installs against; the render layer's
+  /// per-nid offsets still hold the last layout's order.
   void reEvaluateGhostStatus({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
@@ -256,14 +261,16 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     required Duration duration,
     required Curve curve,
     required Set<TKey> ghostKeysTouchedThisCycle,
+    required double Function(int index) structuralTopAt,
   }) {
     final exits = _entries;
     if (exits == null) return;
     for (final key in exits.keys.toList()) {
-      final trueStructuralY = _computeTrueStructuralAt(key);
-      if (trueStructuralY < 0) continue; // row left visibleNodes
       final nid = _controller.nidOf(key);
       if (nid < 0) continue;
+      final index = _controller.visibleIndexOfNid(nid);
+      if (index < 0) continue; // row left visibleNodes
+      final trueStructuralY = structuralTopAt(index);
       final slideY = _controller.getSlideDeltaNid(nid);
       final slideX = _controller.getSlideDeltaXNid(nid);
       final indent = _controller.getIndent(key);
@@ -292,10 +299,8 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           ghostKeysTouchedThisCycle.add(key);
         }
         // else: stays-same-edge, so do NOT add it to the touched set.
-        // Step 6 removes it from the batch; the consume-time baseline
-        // rewrite plus snapshotVisibleOffsets()'s live-base ghost rule
-        // leave baseline.y == current.y, so the engine sees no delta and
-        // the slide is left alone.
+        // Step 6 removes it from the batch, and its slide runs on as it
+        // was.
       }
     }
     if (exits.isEmpty) _entries = null;
@@ -500,22 +505,19 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     }
   }
 
-  /// Normalize entries for the supplied [viewport]. For each active
-  /// edge ghost:
+  /// Normalize entries for the supplied [viewport], in a layout that
+  /// consumes no baseline; a consuming layout's [reEvaluateGhostStatus]
+  /// makes the same decisions within its batch. For each active edge
+  /// ghost:
   ///
   ///   1. If its true structural Y now intersects [viewport], remove
-  ///      from the map. When [installStandaloneSlides] is true, also
-  ///      install a re-promotion slide from the live edge base to
-  ///      structural Y; when false, just normalize bookkeeping.
+  ///      from the map and install a re-promotion slide from the live
+  ///      edge base to structural Y.
   ///   2. Else, recompute the side via [viewport.edgeFor]. On change,
-  ///      update the stored side. When [installStandaloneSlides] is
-  ///      true, install a fresh slide from old-edge live base to
-  ///      new-edge live base.
+  ///      update the stored side and install a fresh slide from old-edge
+  ///      live base to new-edge live base.
   ///   3. Else (stays-same edge), do nothing.
-  void normalizeForViewport({
-    required ViewportSnapshot viewport,
-    required bool installStandaloneSlides,
-  }) {
+  void normalizeForViewport({required ViewportSnapshot viewport}) {
     final exits = _entries;
     if (exits == null) return;
     final keys = exits.keys.toList();
@@ -541,43 +543,36 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
         extent: _controller.getCurrentExtentNid(nid),
       );
       if (structVisible) {
-        if (installStandaloneSlides) {
-          final groupKey = (entry.duration, entry.curve);
-          final group = groups.putIfAbsent(
-            groupKey,
-            () => (
-              baseline: <TKey, ({double y, double x})>{},
-              current: <TKey, ({double y, double x})>{},
-            ),
-          );
-          group.baseline[key] = (
-            y: viewport.baseForEdge(entry.edge) + slideY,
-            x: indent + slideX,
-          );
-          group.current[key] = (
-            y: trueStructuralY + slideY,
-            x: indent + slideX,
-          );
-        }
+        final groupKey = (entry.duration, entry.curve);
+        final group = groups.putIfAbsent(
+          groupKey,
+          () => (
+            baseline: <TKey, ({double y, double x})>{},
+            current: <TKey, ({double y, double x})>{},
+          ),
+        );
+        group.baseline[key] = (
+          y: viewport.baseForEdge(entry.edge) + slideY,
+          x: indent + slideX,
+        );
+        group.current[key] = (y: trueStructuralY + slideY, x: indent + slideX);
         exits.remove(key);
         continue;
       }
       final newEdge = viewport.edgeFor(trueStructuralY);
       if (newEdge != entry.edge) {
-        if (installStandaloneSlides) {
-          final groupKey = (entry.duration, entry.curve);
-          final group = groups.putIfAbsent(
-            groupKey,
-            () => (
-              baseline: <TKey, ({double y, double x})>{},
-              current: <TKey, ({double y, double x})>{},
-            ),
-          );
-          final oldBaseY = viewport.baseForEdge(entry.edge);
-          final newBaseY = viewport.baseForEdge(newEdge);
-          group.baseline[key] = (y: oldBaseY + slideY, x: indent + slideX);
-          group.current[key] = (y: newBaseY + slideY, x: indent + slideX);
-        }
+        final groupKey = (entry.duration, entry.curve);
+        final group = groups.putIfAbsent(
+          groupKey,
+          () => (
+            baseline: <TKey, ({double y, double x})>{},
+            current: <TKey, ({double y, double x})>{},
+          ),
+        );
+        final oldBaseY = viewport.baseForEdge(entry.edge);
+        final newBaseY = viewport.baseForEdge(newEdge);
+        group.baseline[key] = (y: oldBaseY + slideY, x: indent + slideX);
+        group.current[key] = (y: newBaseY + slideY, x: indent + slideX);
         exits[key] = (
           edge: newEdge,
           duration: entry.duration,
@@ -589,7 +584,6 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
     }
     if (exits.isEmpty) _entries = null;
 
-    if (!installStandaloneSlides) return;
     for (final entry in groups.entries) {
       _controller.animateSlideFromOffsets(
         entry.value.baseline,

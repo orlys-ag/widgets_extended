@@ -1436,6 +1436,19 @@ stood, and slides out to the edge, covered by its parent where the two meet.
 and which the drag's make-room offset moved back onto the screen, was missed
 by a tap there and placed lower than it was drawn by the drop-target lookup,
 until the tree next laid out.
+- Fix: when the list scrolled in the frame that applied a move, rows sliding
+out to the viewport's edge did not start where they were drawn. A row that the
+move took back out of a collapsed parent jumped by the scroll distance; with
+any move in that frame, a row whose place the scroll brought on screen jumped
+to the viewport's top edge, and one whose place the scroll carried past the
+other edge disappeared; and a row that the move revealed from a collapsed
+parent below the viewport appeared part of the way up the screen instead of
+sliding in from below it. Each now starts where it is drawn, or below the
+edge, and slides on from there.
+- Fix: a row sliding out to the viewport's edge that a move brought back on
+screen kept sliding out, was not drawn until that slide ended, and then
+appeared at its new place. It now slides from where it is drawn to its new
+place, and to its new indent when the move changes its depth.
 - Added `CalendarSchedule`, the schedule a form edits for any kind of entry:
 its civil days and wall minutes, its length kept by a new start time and both
 wall times by a new start day, all-day turned on and back, and its times on a
