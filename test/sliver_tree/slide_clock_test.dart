@@ -2,7 +2,8 @@
 /// outside any build, so that the slides tick once more before the layout
 /// that applies the move: a row the move leaves where it is slides on as
 /// if no move were made, and a row the move takes elsewhere starts from
-/// where its slide has brought it in that frame. A move that changes both
+/// where its slide has brought it in that frame; a row below a parent that
+/// expands keeps to the expand's course. A move that changes both
 /// directions of a sliding row restarts them on one clock, so the row
 /// slides in a straight line, an instant move included.
 library;
@@ -82,6 +83,132 @@ _slideWithMoveBetweenFrames(
     later.add(_spotOf(tester, key));
   }
   return (atMove: atMove, later: later, controller: controller);
+}
+
+/// The roots of a tree whose folded parent `p` holds two rows, with four
+/// rows after it.
+const List<Node> _pFolded = [
+  Node("p", [Node("p1"), Node("p2")]),
+  Node("b"),
+  Node("c"),
+  Node("d"),
+  Node("e"),
+];
+
+/// How [_expandWithMoveBetweenFrames] animates the extent of a row above
+/// `b`: by expanding or collapsing `p`, by expanding every parent, or by
+/// inserting or removing the root `n` after `p`, so that `p1` or `n` grows
+/// or shrinks on an operation group, the bulk group or a standalone
+/// animation.
+enum _Growth { expand, collapse, expandAll, insert, remove }
+
+/// Pumps a fresh tree of [_pFolded], `p` expanded for a collapse and `n`
+/// after `p` for a removal, starts [growth] and pumps [eighths] eighths of
+/// it, calls [betweenFrames], when given, outside any frame, and pumps a
+/// frame [applyEighths] eighths long, then seven more eighths. Returns
+/// `b`'s painted top after eighth [eighths], `atMove`, and after each later
+/// frame, `later`, the first of which applies a move [betweenFrames] makes,
+/// with the extent of the row whose extent animates, `p1` or `n`, at each
+/// of those two first samples, 0 once it is gone, and whether it still
+/// animates in the second.
+Future<
+  ({
+    double? atMove,
+    List<double?> later,
+    double p1AtMove,
+    double p1Applied,
+    bool p1AnimatesApplied,
+    TreeController<String, Node> controller,
+  })
+>
+_expandWithMoveBetweenFrames(
+  WidgetTester tester, {
+  required int eighths,
+  int applyEighths = 1,
+  _Growth growth = _Growth.expand,
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  Widget tree(List<Node> roots) {
+    return foldedTree(
+      roots: roots,
+      folded: growth == _Growth.collapse ? const <String>{} : const {"p"},
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    );
+  }
+
+  final withN = [_pFolded.first, const Node("n"), ..._pFolded.skip(1)];
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(tree(growth == _Growth.remove ? withN : _pFolded));
+  switch (growth) {
+    case _Growth.expand:
+      controller.expand(key: "p", animate: true);
+    case _Growth.collapse:
+      controller.collapse(key: "p", animate: true);
+    case _Growth.expandAll:
+      controller.expandAll(animate: true);
+    case _Growth.insert:
+      await tester.pumpWidget(tree(withN));
+    case _Growth.remove:
+      await tester.pumpWidget(tree(_pFolded));
+  }
+  final grower = growth == _Growth.insert || growth == _Growth.remove
+      ? "n"
+      : "p1";
+  double extentOf(String key) {
+    return controller.getNodeData(key) == null
+        ? 0.0
+        : controller.getCurrentExtent(key);
+  }
+
+  await tester.pump();
+  for (var k = 0; k < eighths; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, "b")?.top;
+  final p1AtMove = extentOf(grower);
+  betweenFrames?.call(controller);
+  final later = <double?>[];
+  late double p1Applied;
+  late bool p1AnimatesApplied;
+  for (var k = 0; k < 8; k++) {
+    await tester.pump(k == 0 ? _eighth * applyEighths : _eighth);
+    later.add(_spotOf(tester, "b")?.top);
+    if (k == 0) {
+      p1Applied = extentOf(grower);
+      p1AnimatesApplied =
+          controller.getNodeData(grower) != null &&
+          controller.isAnimating(grower);
+    }
+  }
+  return (
+    atMove: atMove,
+    later: later,
+    p1AtMove: p1AtMove,
+    p1Applied: p1Applied,
+    p1AnimatesApplied: p1AnimatesApplied,
+    controller: controller,
+  );
+}
+
+/// The samples at which [actual] and [expected] differ by more than 0.01,
+/// or in whether the row paints at all, each named by its eighth after the
+/// move.
+List<String> _topDifferences(List<double?> actual, List<double?> expected) {
+  final differences = <String>[];
+  for (var i = 0; i < expected.length; i++) {
+    final a = actual[i];
+    final e = expected[i];
+    final same =
+        (a == null && e == null) ||
+        (a != null && e != null && (a - e).abs() <= 0.01);
+    if (!same) {
+      differences.add("e${i + 1}: $a, expected $e");
+    }
+  }
+  return differences;
 }
 
 /// Syncs a fresh tree from [from] to [to], pumps three eighths of the slide
@@ -509,6 +636,264 @@ void main() {
         );
       },
     );
+
+    for (final growth in [
+      _Growth.expand,
+      _Growth.collapse,
+      _Growth.insert,
+      _Growth.remove,
+    ]) {
+      testWidgets(
+        "starts the rows below rows an expandAll grows where those rows place "
+        "them",
+        (tester) async {
+          final moved = await _expandWithMoveBetweenFrames(
+            tester,
+            eighths: 3,
+            growth: _Growth.expandAll,
+            betweenFrames: (controller) {
+              controller.moveNode("e", null, index: 3);
+            },
+          );
+          expect(
+            moved.p1Applied - moved.p1AtMove,
+            greaterThan(0.5),
+            reason: "setup: p1 grows in the frame that applies the move",
+          );
+          expect(
+            moved.p1AnimatesApplied,
+            isTrue,
+            reason: "setup: the expandAll runs on",
+          );
+          expect(
+            moved.later.first,
+            closeTo(40 + 2 * moved.p1Applied, 0.01),
+            reason:
+                "in the frame that applies the move, b stands below p, p1 and "
+                "p2 as they are drawn",
+          );
+        },
+      );
+
+      testWidgets(
+        "leaves the rows below a row whose extent animates on its course, by "
+        "${growth.name}",
+        (tester) async {
+          final undisturbed = await _expandWithMoveBetweenFrames(
+            tester,
+            eighths: 3,
+            growth: growth,
+          );
+          final moved = await _expandWithMoveBetweenFrames(
+            tester,
+            eighths: 3,
+            growth: growth,
+            betweenFrames: (controller) {
+              controller.moveNode(
+                "e",
+                null,
+                index: growth == _Growth.insert ? 4 : 3,
+              );
+            },
+          );
+          expect(
+            moved.p1AtMove,
+            allOf(greaterThan(0.5), lessThan(39.5)),
+            reason: "setup: the row animates when the move is made",
+          );
+          expect(
+            moved.controller.getIndexInParent("e"),
+            growth == _Growth.insert ? 4 : 3,
+            reason: "setup: the move moves e",
+          );
+          expect(
+            _topDifferences(moved.later, undisturbed.later),
+            isEmpty,
+            reason: "b keeps to the course of the row that animates",
+          );
+        },
+      );
+    }
+
+    for (final growth in [
+      _Growth.expand,
+      _Growth.collapse,
+      _Growth.insert,
+      _Growth.remove,
+    ]) {
+      testWidgets(
+        "leaves the rows below a row whose extent animation ends before the "
+        "frame that applies it on its course, by ${growth.name}",
+        (tester) async {
+          final undisturbed = await _expandWithMoveBetweenFrames(
+            tester,
+            eighths: 7,
+            applyEighths: 2,
+            growth: growth,
+          );
+          final moved = await _expandWithMoveBetweenFrames(
+            tester,
+            eighths: 7,
+            applyEighths: 2,
+            growth: growth,
+            betweenFrames: (controller) {
+              controller.moveNode(
+                "e",
+                null,
+                index: growth == _Growth.insert ? 4 : 3,
+              );
+            },
+          );
+          expect(
+            moved.p1AtMove,
+            allOf(greaterThan(0.5), lessThan(39.5)),
+            reason: "setup: the row animates when the move is made",
+          );
+          expect(
+            moved.p1AnimatesApplied,
+            isFalse,
+            reason:
+                "setup: the row's animation ends before the frame that "
+                "applies the move",
+          );
+          expect(
+            _topDifferences(moved.later, undisturbed.later),
+            isEmpty,
+            reason: "b keeps to the course of the row that animates",
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      "starts the rows below a row whose expand it cancels from where they "
+      "were drawn, moved only by the expand it leaves running",
+      (tester) async {
+        // p2's expand ends where the move takes p2 out from under p, so the
+        // frame that applies the move counts p2 at the extent the move
+        // found, and b stands where it was drawn plus what p1 grew since.
+        final moved = await _expandWithMoveBetweenFrames(
+          tester,
+          eighths: 3,
+          betweenFrames: (controller) {
+            controller.moveNode("p2", null, index: 5);
+          },
+        );
+        expect(
+          moved.controller.isAnimating("p2"),
+          isFalse,
+          reason: "setup: the move cancels p2's expand",
+        );
+        expect(
+          moved.p1Applied - moved.p1AtMove,
+          greaterThan(0.5),
+          reason: "setup: p1 grows in the frame that applies the move",
+        );
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove! + moved.p1Applied - moved.p1AtMove, 0.01),
+          reason:
+              "in the frame that applies the move, b stands where it was "
+              "drawn plus what p1 grew",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a row whose position the caller gave from that position, "
+      "whatever a parent above it grew",
+      (tester) async {
+        final moved = await _expandWithMoveBetweenFrames(
+          tester,
+          eighths: 3,
+          betweenFrames: (controller) {
+            foldedRender(tester).beginSlideBaseline(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.linear,
+              baselineOverrides: const {"b": (y: 300.0, x: null)},
+            );
+            controller.moveNode("e", null, index: 3);
+          },
+        );
+        expect(
+          moved.p1Applied - moved.p1AtMove,
+          greaterThan(0.5),
+          reason: "setup: p1 grows in the frame that applies the move",
+        );
+        expect(
+          moved.later.first,
+          closeTo(300, 0.01),
+          reason:
+              "in the frame that applies the move, b stands where the "
+              "caller gave",
+        );
+      },
+    );
+
+    testWidgets("leaves a row sliding into a folded parent below a parent that "
+        "expands on its course", (tester) async {
+      Future<List<_Spot?>> run({required bool move}) async {
+        late TreeController<String, Node> controller;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          foldedTree(
+            roots: const [
+              Node("p", [Node("p1"), Node("p2")]),
+              Node("b"),
+              Node("c"),
+              Node("f", [Node("f1")]),
+              Node("d"),
+              Node("g"),
+            ],
+            folded: const {"p", "f"},
+            onControllerCreated: (created) {
+              controller = created;
+            },
+          ),
+        );
+        controller.expand(key: "p", animate: true);
+        await tester.pump();
+        await tester.pump(_eighth);
+        controller.moveNode("b", "f", index: 1);
+        for (var k = 0; k < 2; k++) {
+          await tester.pump(_eighth);
+        }
+        expect(
+          controller.isVisible("b"),
+          isFalse,
+          reason: "setup: b slides into folded f",
+        );
+        expect(
+          _spotOf(tester, "b"),
+          isNotNull,
+          reason: "setup: b is drawn as it slides into f",
+        );
+        if (move) {
+          controller.moveNode("g", null, index: 3);
+        }
+        final spots = <_Spot?>[];
+        for (var k = 0; k < 6; k++) {
+          await tester.pump(_eighth);
+          spots.add(_spotOf(tester, "b"));
+        }
+        if (move) {
+          expect(
+            controller.getIndexInParent("g"),
+            3,
+            reason: "setup: the move moves g",
+          );
+        }
+        return spots;
+      }
+
+      final undisturbed = await run(move: false);
+      final moved = await run(move: true);
+      expect(
+        _differences(moved, undisturbed, first: 4),
+        isEmpty,
+        reason: "b slides into f as if no move were made",
+      );
+    });
   });
 
   group("a move that changes one direction of a sliding row", () {

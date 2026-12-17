@@ -16,6 +16,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/animation.dart' show Curve;
 
+import '_animation_coordinator.dart' show ExtentCapture;
 import '_slide_animation_engine.dart' show SlideCapture;
 import '_viewport_snapshot.dart';
 
@@ -28,6 +29,10 @@ import '_viewport_snapshot.dart';
 /// record's painted base and the slide the hidden row's own; otherwise
 /// the base is the visible row's and [slideY] its slide as it paints from
 /// that base.
+///
+/// [order] is the stage's visible index of a visible row, whose base off
+/// any edge is the structural top the stage summed, and -1 for an exit
+/// record, whose base the stage read from its anchor's last layout.
 typedef StagedBase = ({
   double y,
   double x,
@@ -35,6 +40,7 @@ typedef StagedBase = ({
   double slideX,
   ViewportEdge? edge,
   bool exitRecord,
+  int order,
 });
 
 /// Internal record bound to a single staged baseline. Held privately so
@@ -49,6 +55,8 @@ final class _SlideBaseline<TKey> {
     required this.stagedMeasured,
     required this.bases,
     required this.slides,
+    required this.extentAnimations,
+    required this.fixed,
   });
 
   final Map<TKey, ({double y, double x})> offsets;
@@ -58,6 +66,8 @@ final class _SlideBaseline<TKey> {
   final Uint8List stagedMeasured;
   final Map<TKey, StagedBase>? bases;
   final SlideCapture? slides;
+  final ExtentCapture? extentAnimations;
+  final Set<TKey>? fixed;
 }
 
 /// Holds at most one staged baseline, plus a stamp letting a late expiry
@@ -105,6 +115,12 @@ class SlideBaselineSlot<TKey> {
   ///
   /// [slides] holds the FLIP slides running at the stage, null when none
   /// runs.
+  ///
+  /// [extentAnimations] holds the extent animations running on rows of the
+  /// visible order at the stage, null when none runs.
+  ///
+  /// [fixed] holds the keys of [offsets] whose position the caller gave
+  /// rather than the stage measured, null when there are none.
   bool stage({
     required Map<TKey, ({double y, double x})> offsets,
     required Duration duration,
@@ -113,6 +129,8 @@ class SlideBaselineSlot<TKey> {
     required Uint8List stagedMeasured,
     required Map<TKey, StagedBase>? bases,
     required SlideCapture? slides,
+    required ExtentCapture? extentAnimations,
+    required Set<TKey>? fixed,
   }) {
     if (_pending != null) return false;
     _pending = _SlideBaseline<TKey>(
@@ -123,6 +141,8 @@ class SlideBaselineSlot<TKey> {
       stagedMeasured: stagedMeasured,
       bases: bases,
       slides: slides,
+      extentAnimations: extentAnimations,
+      fixed: fixed,
     );
     _pendingStamp = ++_stamp;
     return true;
@@ -153,6 +173,8 @@ class SlideBaselineSlot<TKey> {
     Uint8List stagedMeasured,
     Map<TKey, StagedBase>? bases,
     SlideCapture? slides,
+    ExtentCapture? extentAnimations,
+    Set<TKey>? fixed,
   })?
   consume() {
     final pending = _pending;
@@ -166,6 +188,8 @@ class SlideBaselineSlot<TKey> {
       stagedMeasured: pending.stagedMeasured,
       bases: pending.bases,
       slides: pending.slides,
+      extentAnimations: pending.extentAnimations,
+      fixed: pending.fixed,
     );
   }
 
