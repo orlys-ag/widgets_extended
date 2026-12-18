@@ -3,7 +3,8 @@
 /// that applies the move: a row the move leaves where it is slides on as
 /// if no move were made, and a row the move takes elsewhere starts from
 /// where its slide has brought it in that frame; a row below a parent that
-/// expands keeps to the expand's course. A move that changes both
+/// expands keeps to the expand's course, and a row a make-room gap moves to
+/// the gap's, unless the gap is snapped away. A move that changes both
 /// directions of a sliding row restarts them on one clock, so the row
 /// slides in a straight line, an instant move included.
 library;
@@ -190,6 +191,82 @@ _expandWithMoveBetweenFrames(
     p1Applied: p1Applied,
     p1AnimatesApplied: p1AnimatesApplied,
     controller: controller,
+  );
+}
+
+/// Pumps a fresh tree of the roots `a` to `h`, runs [before], when given,
+/// opens a make-room gap for a drag of `a` before visible index [gapIndex]
+/// over [gapDuration], the make-room family's when null ([_openGap]): at
+/// 5, `b` to `e` move up, and at 2, only `b`. Then pumps a frame and three
+/// eighths, calls [betweenFrames], when given, outside any frame, and pumps
+/// seven more eighths. Returns `c`'s painted top after the third eighth,
+/// `atMove`, with its composed slide delta then, `deltaAtMove`, and `b`'s,
+/// `bDeltaAtMove`, and `c`'s painted top after each later eighth, `later`,
+/// the first of which is the frame that applies what [betweenFrames]
+/// does.
+Future<
+  ({
+    double? atMove,
+    double deltaAtMove,
+    double bDeltaAtMove,
+    List<double?> later,
+    TreeController<String, Node> controller,
+  })
+>
+_gapWithMoveBetweenFrames(
+  WidgetTester tester, {
+  Duration? gapDuration,
+  int gapIndex = 5,
+  Future<void> Function(TreeController<String, Node> controller)? before,
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: _leaves(const ["a", "b", "c", "d", "e", "f", "g", "h"]),
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  await before?.call(controller);
+  _openGap(controller, gapIndex: gapIndex, duration: gapDuration);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, "c")?.top;
+  final deltaAtMove = controller.getSlideDelta("c");
+  final bDeltaAtMove = controller.getSlideDelta("b");
+  betweenFrames?.call(controller);
+  final later = <double?>[];
+  for (var k = 0; k < 7; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "c")?.top);
+  }
+  controller.clearReorderPreview(animate: false);
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    atMove: atMove,
+    deltaAtMove: deltaAtMove,
+    bDeltaAtMove: bDeltaAtMove,
+    later: later,
+    controller: controller,
+  );
+}
+
+/// Opens a make-room gap for a drag of `a` before visible index
+/// [gapIndex], over [duration], the make-room family's when null.
+void _openGap(
+  TreeController<String, Node> controller, {
+  int gapIndex = 5,
+  Duration? duration,
+}) {
+  controller.setReorderPreviewAtIndex(
+    draggedKey: "a",
+    gapVisibleIndex: gapIndex,
+    duration: duration,
   );
 }
 
@@ -852,6 +929,226 @@ void main() {
         reason: "b slides into f as if no move were made",
       );
     });
+
+    testWidgets("leaves a row a make-room gap moves on the gap's course", (
+      tester,
+    ) async {
+      final undisturbed = await _gapWithMoveBetweenFrames(tester);
+      final moved = await _gapWithMoveBetweenFrames(
+        tester,
+        betweenFrames: (controller) {
+          controller.moveNode("h", null, index: 6);
+        },
+      );
+      expect(
+        moved.deltaAtMove,
+        allOf(greaterThan(-39.5), lessThan(-0.5)),
+        reason: "setup: the gap moves c up when the move is made",
+      );
+      expect(
+        moved.controller.getIndexInParent("h"),
+        6,
+        reason: "setup: the move moves h",
+      );
+      expect(
+        _topDifferences(moved.later, undisturbed.later),
+        isEmpty,
+        reason: "c keeps to the gap's course",
+      );
+    });
+
+    for (final gapFirst in [true, false]) {
+      testWidgets(
+        "leaves a row a make-room gap moves on the gap's course when the gap "
+        "reaches the row between the same frames, "
+        "${gapFirst ? "before" : "after"} the move",
+        (tester) async {
+          final undisturbed = await _gapWithMoveBetweenFrames(
+            tester,
+            gapIndex: 2,
+            betweenFrames: _openGap,
+          );
+          final moved = await _gapWithMoveBetweenFrames(
+            tester,
+            gapIndex: 2,
+            betweenFrames: (controller) {
+              if (gapFirst) {
+                _openGap(controller);
+              }
+              controller.moveNode("h", null, index: 6);
+              if (!gapFirst) {
+                _openGap(controller);
+              }
+            },
+          );
+          expect(
+            moved.deltaAtMove,
+            0.0,
+            reason:
+                "setup: no gap moves c before the frames the move is "
+                "made between",
+          );
+          expect(
+            moved.bDeltaAtMove,
+            allOf(greaterThan(-39.5), lessThan(-0.5)),
+            reason:
+                "setup: the first gap still moves b up, so its ticker "
+                "runs when the gap reaches c",
+          );
+          expect(
+            undisturbed.later.last!,
+            lessThan(undisturbed.atMove! - 5),
+            reason: "setup: the gap moves c up",
+          );
+          expect(
+            moved.controller.getIndexInParent("h"),
+            6,
+            reason: "setup: the move moves h",
+          );
+          expect(
+            _topDifferences(moved.later, undisturbed.later),
+            isEmpty,
+            reason: "c keeps to the gap's course",
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      "leaves a row a make-room gap moves on the gap's course when the gap is "
+      "re-targeted between the same frames",
+      (tester) async {
+        void retarget(TreeController<String, Node> controller) {
+          controller.setReorderPreviewAtIndex(
+            draggedKey: "a",
+            gapVisibleIndex: 2,
+          );
+        }
+
+        final undisturbed = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: retarget,
+        );
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            retarget(controller);
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-39.5), lessThan(-0.5)),
+          reason: "setup: the gap moves c up when the move is made",
+        );
+        expect(
+          undisturbed.later.last! - undisturbed.atMove!,
+          greaterThan(5),
+          reason:
+              "setup: the re-targeted gap releases c, which heads back down",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          _topDifferences(moved.later, undisturbed.later),
+          isEmpty,
+          reason: "c keeps to the re-targeted gap's course",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a row whose gap a snap takes away between the same frames, "
+      "after the move, where it was drawn",
+      (tester) async {
+        double? afterSnap;
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+            _openGap(controller, gapIndex: 2, duration: Duration.zero);
+            afterSnap = controller.getSlideDelta("c");
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-39.5), lessThan(-0.5)),
+          reason: "setup: the gap moves c up when the move is made",
+        );
+        expect(
+          afterSnap,
+          0.0,
+          reason: "setup: the snap takes c's gap away at once",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove!, 0.01),
+          reason:
+              "in the frame that applies the move, c stands where it was "
+              "drawn, and the move's slides carry it down",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a sliding row whose held gap a drop snaps away where its slide "
+      "has brought it, the gap's offset included",
+      (tester) async {
+        Future<void> slideEveryRow(
+          TreeController<String, Node> controller,
+        ) async {
+          controller.moveNode("h", null, index: 0);
+          await tester.pump();
+        }
+
+        final undisturbed = await _gapWithMoveBetweenFrames(
+          tester,
+          gapDuration: Duration.zero,
+          before: slideEveryRow,
+        );
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          gapDuration: Duration.zero,
+          before: slideEveryRow,
+          betweenFrames: (controller) {
+            // A drop's script: stage, snap the gap away, then move.
+            foldedRender(tester).beginSlideBaseline(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOut,
+            );
+            controller.clearReorderPreview(animate: false);
+            controller.moveNode("g", null, index: 6);
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-79.5), lessThan(-40.5)),
+          reason:
+              "setup: c slides down from h's move and is held 40 up by the "
+              "gap when the drop is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("g"),
+          6,
+          reason: "setup: the drop moves g",
+        );
+        expect(
+          moved.later.first,
+          closeTo(undisturbed.later.first!, 0.01),
+          reason:
+              "in the frame that applies the drop, c stands where its slide "
+              "has brought it, 40 up as the gap held it",
+        );
+      },
+    );
   });
 
   group("a move that changes one direction of a sliding row", () {

@@ -1502,6 +1502,12 @@ above other rows animated their height (an expand or collapse, an
 expandAll, an insert or a removal), held the rows below them for a frame,
 so they trailed the animation and arrived late. A row the move leaves where
 it is now keeps to the animation's course.
+- Fix: a move made between frames, such as from a timer or a stream
+listener, while a drag's make-room gap was still opening, closing or moving,
+held the rows the gap moves for a frame, so they trailed the gap and arrived
+late. They now keep to the gap's course. A drop made while a row was still
+sliding from an earlier move no longer makes that row jump by the gap's
+offset: it starts where it was drawn.
 - Fix: during an animated `expandAll`, the rows below the rows it shows
 were placed as if those rows were `TreeController.defaultExtent` tall
 whenever they measured another height, so they overshot and jumped back

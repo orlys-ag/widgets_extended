@@ -17,12 +17,14 @@ import 'dart:typed_data';
 import 'package:flutter/animation.dart' show Curve;
 
 import '_animation_coordinator.dart' show ExtentCapture;
+import '_reorder_preview_engine.dart' show PreviewCapture;
 import '_slide_animation_engine.dart' show SlideCapture;
 import '_viewport_snapshot.dart';
 
 /// How a stage placed a row it did not place at its structural top with
 /// no slide: from a base, [y] and [x] in sliver scroll space, plus the
-/// row's slide as it painted, [slideY] and [slideX].
+/// row's slide as it painted, [slideY] and [slideX]. [slideY] is made of
+/// the row's FLIP delta, [flipY], and its held make-room offset, [heldY].
 ///
 /// With an [edge], the base is that live edge of the stage's viewport, so
 /// the row moves with the edge. With [exitRecord], the base is the exit
@@ -37,6 +39,8 @@ typedef StagedBase = ({
   double y,
   double x,
   double slideY,
+  double flipY,
+  double heldY,
   double slideX,
   ViewportEdge? edge,
   bool exitRecord,
@@ -55,6 +59,7 @@ final class _SlideBaseline<TKey> {
     required this.stagedMeasured,
     required this.bases,
     required this.slides,
+    required this.previews,
     required this.extentAnimations,
     required this.fixed,
   });
@@ -66,6 +71,7 @@ final class _SlideBaseline<TKey> {
   final Uint8List stagedMeasured;
   final Map<TKey, StagedBase>? bases;
   final SlideCapture? slides;
+  final PreviewCapture previews;
   final ExtentCapture? extentAnimations;
   final Set<TKey>? fixed;
 }
@@ -116,6 +122,8 @@ class SlideBaselineSlot<TKey> {
   /// [slides] holds the FLIP slides running at the stage, null when none
   /// runs.
   ///
+  /// [previews] holds the make-room preview as it stood at the stage.
+  ///
   /// [extentAnimations] holds the extent animations running on rows of the
   /// visible order at the stage, null when none runs.
   ///
@@ -129,6 +137,7 @@ class SlideBaselineSlot<TKey> {
     required Uint8List stagedMeasured,
     required Map<TKey, StagedBase>? bases,
     required SlideCapture? slides,
+    required PreviewCapture previews,
     required ExtentCapture? extentAnimations,
     required Set<TKey>? fixed,
   }) {
@@ -141,6 +150,7 @@ class SlideBaselineSlot<TKey> {
       stagedMeasured: stagedMeasured,
       bases: bases,
       slides: slides,
+      previews: previews,
       extentAnimations: extentAnimations,
       fixed: fixed,
     );
@@ -173,6 +183,7 @@ class SlideBaselineSlot<TKey> {
     Uint8List stagedMeasured,
     Map<TKey, StagedBase>? bases,
     SlideCapture? slides,
+    PreviewCapture previews,
     ExtentCapture? extentAnimations,
     Set<TKey>? fixed,
   })?
@@ -188,6 +199,7 @@ class SlideBaselineSlot<TKey> {
       stagedMeasured: pending.stagedMeasured,
       bases: pending.bases,
       slides: pending.slides,
+      previews: pending.previews,
       extentAnimations: pending.extentAnimations,
       fixed: pending.fixed,
     );

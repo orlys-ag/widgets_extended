@@ -16,7 +16,7 @@
 /// (FLIP baselines!), painted-space hit testing and the overreach bound
 /// all read slide deltas through `TreeController.getSlideDeltaNid` /
 /// `hasActiveSlides` / `composedSlideAbsDeltaBound`, and those delegators
-/// compose `slide + preview`. Two carve-outs are named rather than
+/// compose `slide + preview`. Carve-outs are named rather than
 /// accidental. LIFECYCLE decisions (the edge- and exit-ghost prune and
 /// paint gates, stale eviction, and `RenderSliverTree.isNodeRetained`'s
 /// delta clause) read the FLIP-only accessors instead, because a HELD
@@ -25,12 +25,16 @@
 /// `TreeController.getHeldPreviewDeltaNid` directly, because what it needs
 /// is the anchor's SETTLED position, which under a held preview is
 /// structural + preview
-/// (`RenderSliverTree._exitGhostPaintedBaseScrollSpace`). The free consequence is the seamless commit
-/// handoff: a FLIP baseline staged while a preview is held captures the
-/// SHIFTED painted positions; the commit clears the preview and mutates;
-/// the consume-time snapshot reads post-mutation structural positions, so
-/// rows that were previewing at their destination get near-zero FLIP
-/// deltas.
+/// (`RenderSliverTree._exitGhostPaintedBaseScrollSpace`). The free
+/// consequence is the seamless commit handoff: a FLIP baseline staged
+/// while a preview is held captures the SHIFTED painted positions; the
+/// commit clears the preview and mutates; the consume-time snapshot reads
+/// post-mutation structural positions, so rows that were previewing at
+/// their destination get near-zero FLIP deltas. A staged baseline also
+/// records each row's held offset apart from its FLIP slide, with a
+/// [capture] of the engine, so that its consume counts at its value now
+/// every offset no instant change has touched since ([isBrokenSince]),
+/// and one the commit's snap cleared as the stage saw it.
 ///
 /// Same raw-[Ticker] rationale as the slide engine: ticks are the only
 /// place listeners fire, and [Ticker.start] never fires synchronously, so
@@ -70,6 +74,15 @@ class _PreviewEntry {
   bool done;
 }
 
+/// A moment of a [ReorderPreviewEngine], from
+/// [ReorderPreviewEngine.capture], for
+/// [ReorderPreviewEngine.isBrokenSince].
+final class PreviewCapture {
+  PreviewCapture._(this._breaks);
+
+  final int _breaks;
+}
+
 /// Paint-only held-offset engine. See the library doc for how it composes
 /// with the FLIP engine.
 ///
@@ -92,6 +105,16 @@ class ReorderPreviewEngine {
   /// wiring) is the right storage; reads happen per visible row per paint
   /// only while [hasActive].
   final Map<int, _PreviewEntry> _entries = <int, _PreviewEntry>{};
+
+  /// How many instant changes the offsets have taken: a snap, a clear of
+  /// every offset, or a clear of one nid's. Every other change moves an
+  /// offset on from its current value: a tick, a re-target, a release,
+  /// and an install, which starts from zero.
+  int _breaks = 0;
+
+  /// The value of [_breaks] after the last instant change to each nid's
+  /// offset, for each nid one has changed.
+  final Map<int, int> _brokenAt = <int, int>{};
 
   Ticker? _ticker;
 
@@ -130,6 +153,30 @@ class ReorderPreviewEngine {
   double deltaForNid(int nid) {
     final entry = _entries[nid];
     return entry == null ? 0.0 : entry.current;
+  }
+
+  /// The nids holding an offset now, animating or held, with no copy.
+  /// The caller must not change the offsets while iterating it.
+  Iterable<int> get heldNids => _entries.keys;
+
+  /// The engine as it stands now, for [isBrokenSince].
+  PreviewCapture capture() {
+    return PreviewCapture._(_breaks);
+  }
+
+  /// Whether an instant change has set, removed or replaced [nid]'s
+  /// offset since [capture]. When none has, every change since moved the
+  /// offset on from the value it had then.
+  bool isBrokenSince(PreviewCapture capture, int nid) {
+    return (_brokenAt[nid] ?? 0) > capture._breaks;
+  }
+
+  /// Records one instant change to the offsets of [nids].
+  void _break(Iterable<int> nids) {
+    _breaks++;
+    for (final nid in nids) {
+      _brokenAt[nid] = _breaks;
+    }
   }
 
   /// TERMINAL bound on every offset this engine will produce from now
@@ -180,6 +227,11 @@ class ReorderPreviewEngine {
     required bool snap,
   }) {
     if (snap) {
+      _break([
+        ..._entries.keys,
+        for (final MapEntry(:key, :value) in targets.entries)
+          if (value != 0.0) key,
+      ]);
       _entries.clear();
       for (final entry in targets.entries) {
         if (entry.value == 0.0) {
@@ -293,6 +345,7 @@ class ReorderPreviewEngine {
     if (_entries.isEmpty) {
       return;
     }
+    _break(_entries.keys);
     _entries.clear();
     _ticker?.stop();
     _onTick();
@@ -301,7 +354,9 @@ class ReorderPreviewEngine {
   /// Defensive slot reset mirroring the other per-nid stores: a nid freed
   /// or re-adopted mid-preview must not keep a stale offset.
   void clearForNid(int nid) {
-    _entries.remove(nid);
+    if (_entries.remove(nid) != null) {
+      _break([nid]);
+    }
     if (nid == _liftedNid) {
       _liftedNid = -1;
     }
@@ -311,6 +366,9 @@ class ReorderPreviewEngine {
   void clearAll() {
     _ticker?.dispose();
     _ticker = null;
+    if (_entries.isNotEmpty) {
+      _break(_entries.keys);
+    }
     _entries.clear();
     _liftedNid = -1;
     _lastTickElapsed = Duration.zero;
