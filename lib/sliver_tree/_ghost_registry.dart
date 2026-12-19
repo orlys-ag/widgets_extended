@@ -401,6 +401,13 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
   /// record already aimed it at its anchor or at the viewport edge, and
   /// the exit ghost pass paints it from that same base, so an entry would
   /// paint the row a second time, from another base.
+  ///
+  /// A row whose top the batch leaves where its slide draws it (its
+  /// baseline and current Y equal) keeps its vertical course: the clamp
+  /// neither starts it at an edge nor makes it an edge ghost, and the
+  /// engine restarts only the sideways clock of a row whose indent the
+  /// batch changes. Of those rows, only one the clamp drops, off screen at
+  /// both ends with no slide in flight, leaves the batch.
   void applyClampAndInstallNewGhosts({
     required Map<TKey, ({double y, double x})> baseline,
     required Map<TKey, ({double y, double x})> current,
@@ -478,13 +485,13 @@ class GhostRegistry<TKey, TData> implements GhostBaseResolver<TKey> {
           baseline.remove(key);
           current.remove(key);
           continue;
+        case ClampClass.slideIn || ClampClass.ghost when prior.y == curr.y:
+          // The batch leaves the row's top where its slide draws it, so
+          // the engine restarts no vertical clock and the slide runs on;
+          // starting it at an edge or aiming it at one would restart it
+          // from there.
+          continue;
         case ClampClass.slideIn:
-          if (prior.y == curr.y && prior.x == curr.x) {
-            // The batch leaves the row where its slide draws it, so the
-            // engine composes nothing for it and its slide runs on.
-            // Starting it inside the edge would restart it from there.
-            continue;
-          }
           baseline[key] = (y: clamp.startY, x: prior.x);
           continue;
         case ClampClass.ghost:

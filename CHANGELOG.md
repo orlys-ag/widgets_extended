@@ -1495,8 +1495,11 @@ frame. It now slides into its indent on its way out, and its slide ends when
 it leaves the screen, as it would without the move.
 - Fix: a row sliding in from below the viewport's edge, still drawn below
 it, restarted its slide from just inside the edge when a sync or a move
-changed only other rows, so it trailed its path and arrived late. A row the
-sync or move leaves where it is now slides on as it was.
+changed only other rows or only its indent, so it trailed its path and
+arrived late; and a row a scroll left sliding out past the viewport's edge,
+still drawn on screen, was turned back to stop at the edge when a sync or a
+move changed only other rows. A row whose top the sync or move leaves where
+it is now slides on as it was, and slides into a new indent on the way.
 - Fix: a move made between frames, such as from a tap handler, while rows
 above other rows animated their height (an expand or collapse, an
 expandAll, an insert or a removal), held the rows below them for a frame,
