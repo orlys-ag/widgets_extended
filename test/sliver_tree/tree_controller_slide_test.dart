@@ -157,7 +157,7 @@ void main() {
 
       // Compose a restart that says "the node is now at offset 30 but should
       // be at 0" — prior=30, current=0 → rawDelta=30. Composition:
-      // existing.currentDelta (≈50) + 30 = ≈80.
+      // the existing delta (≈50) + 30 = ≈80.
       controller.animateSlideFromOffsets(
         {"a": (y: 30.0, x: 0.0)},
         {"a": (y: 0.0, x: 0.0)},

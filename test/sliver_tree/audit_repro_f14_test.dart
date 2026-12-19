@@ -99,7 +99,7 @@ void main() {
       // FIRST move: Y -> B (collapsed). Y becomes an exit ghost anchored to
       // B. After mutation the visible order is [A, Y2, B, C, c1], so B's
       // structural (settled) y is 96 and B itself slides 144 -> 96
-      // (startDelta +48).
+      // (start delta +48).
       controller.moveNode(
         "Y",
         "B",
