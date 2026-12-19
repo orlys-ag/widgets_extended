@@ -270,6 +270,79 @@ void _openGap(
   );
 }
 
+/// Pumps a fresh tree whose folded parent `p` holds rows of uneven,
+/// fractional heights, moves `b` below `c` so that `c` slides, expands `p`
+/// and pumps three eighths of the expand, calls [betweenFrames], when
+/// given, outside any frame, and pumps six more eighths. Returns the slide
+/// deltas of `c` and `p1` when [betweenFrames] runs, `cDeltaAtMove` and
+/// `p1Animates`, the slide deltas of the rows with no slide then, `p1` to
+/// `p3` and `d` to `f`, in the next frame, `stillDeltas`, and `c`'s painted
+/// top after each later eighth, `later`.
+Future<
+  ({
+    double cDeltaAtMove,
+    bool p1Animates,
+    Map<String, double> stillDeltas,
+    List<double?> later,
+    TreeController<String, Node> controller,
+  })
+>
+_unevenExpandWithMoveBetweenFrames(
+  WidgetTester tester, {
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: const [
+        Node("p", [Node("p1"), Node("p2"), Node("p3")]),
+        Node("b"),
+        Node("c"),
+        Node("d"),
+        Node("e"),
+        Node("f"),
+        Node("g"),
+        Node("h"),
+      ],
+      folded: const {"p"},
+      rowHeights: const {"p1": 17.1, "p2": 23.3, "p3": 61.7, "b": 37.9},
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  controller.moveNode("b", null, index: 2);
+  await tester.pump();
+  controller.expand(key: "p", animate: true);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final cDeltaAtMove = controller.getSlideDelta("c");
+  final p1Animates = controller.isAnimating("p1");
+  betweenFrames?.call(controller);
+  final later = <double?>[];
+  final stillDeltas = <String, double>{};
+  for (var k = 0; k < 6; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "c")?.top);
+    if (k == 0) {
+      for (final key in const ["p1", "p2", "p3", "d", "e", "f"]) {
+        stillDeltas[key] = controller.getSlideDelta(key);
+      }
+    }
+  }
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    cDeltaAtMove: cDeltaAtMove,
+    p1Animates: p1Animates,
+    stillDeltas: stillDeltas,
+    later: later,
+    controller: controller,
+  );
+}
+
 /// The samples at which [actual] and [expected] differ by more than 0.01,
 /// or in whether the row paints at all, each named by its eighth after the
 /// move.
@@ -1146,6 +1219,71 @@ void main() {
           reason:
               "in the frame that applies the drop, c stands where its slide "
               "has brought it, 40 up as the gap held it",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves a sliding row on its course while rows of uneven heights grow "
+      "above it",
+      (tester) async {
+        final undisturbed = await _unevenExpandWithMoveBetweenFrames(tester);
+        final moved = await _unevenExpandWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.cDeltaAtMove.abs(),
+          greaterThan(0.5),
+          reason: "setup: c slides when the move is made",
+        );
+        expect(
+          moved.p1Animates,
+          isTrue,
+          reason: "setup: p expands when the move is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          _topDifferences(moved.later, undisturbed.later),
+          isEmpty,
+          reason: "c keeps to its slide's course",
+        );
+      },
+    );
+
+    testWidgets(
+      "gives no slide to a row it leaves where it is while rows of uneven "
+      "heights grow above it",
+      (tester) async {
+        final moved = await _unevenExpandWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.p1Animates,
+          isTrue,
+          reason: "setup: p expands when the move is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          {
+            for (final MapEntry(:key, :value) in moved.stillDeltas.entries)
+              if (value != 0.0) key: value,
+          },
+          isEmpty,
+          reason: "a row the move leaves where it is gets no slide",
         );
       },
     );

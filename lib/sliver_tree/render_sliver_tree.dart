@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
+import '_animation_coordinator.dart' show ExtentCapture;
 import '_ghost_registry.dart';
 import '_layout_admission_policy.dart';
 import '_slide_baseline_slot.dart' show StagedBase;
@@ -45,50 +46,6 @@ import 'types.dart';
 ///   Pass A.7 covers EDGE-painted ghosts only, and Pass B repaints a
 ///   sticky anchor for its own reasons, not for this clip.
 enum PhantomClipRole { entry, exit }
-
-/// What the rows a slide baseline's stage placed above each visible index
-/// grew from the extent animations the ticker alone moved between that
-/// stage and its consume.
-final class _GrowthAbove {
-  _GrowthAbove._(this._indices, this._prefix);
-
-  /// The growth by stage index of [grown], which lists each row's stage
-  /// index, in ascending order, with what it grew; null when nothing grew.
-  static _GrowthAbove? of(List<(int, double)> grown) {
-    final indices = <int>[];
-    final prefix = <double>[0.0];
-    for (final (index, growth) in grown) {
-      if (growth == 0.0) {
-        continue;
-      }
-      indices.add(index);
-      prefix.add(prefix.last + growth);
-    }
-    return indices.isEmpty ? null : _GrowthAbove._(indices, prefix);
-  }
-
-  /// Ascending stage indices of the rows that grew.
-  final List<int> _indices;
-
-  /// `_prefix[k]` is what the first `k` rows of [_indices] grew together.
-  final List<double> _prefix;
-
-  /// What the rows the stage placed above visible index [index] grew; 0
-  /// for a negative [index].
-  double above(int index) {
-    var low = 0;
-    var high = _indices.length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (_indices[mid] < index) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return _prefix[low];
-  }
-}
 
 /// What a baseline consume hands the end of the same layout, which
 /// re-bases the slides it installed once the layout has measured the rows
@@ -1143,6 +1100,40 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     });
   }
 
+  /// The structural top of each row a slide baseline's stage placed, by
+  /// visible index, from [stagedExtents], with each row an extent
+  /// animation of [animations] that only the ticker has moved since the
+  /// stage runs on (to its end included) taken at its extent now; null
+  /// when no such row's extent changed. The tops are summed as
+  /// [_snapshotVisibleOffsetsWithExtent] sums them, from 0 in visible
+  /// order, so a row with the same rows above it, at the same extents,
+  /// gets exactly the top this layout gives it.
+  Float64List? _stagedTopsAfterTicks(
+    Float64List stagedExtents,
+    ExtentCapture? animations,
+  ) {
+    if (animations == null) {
+      return null;
+    }
+    Float64List? tops;
+    controller.forEachExtentAnimationTickedSince(animations, (index, extent) {
+      if (extent != stagedExtents[index]) {
+        (tops ??= Float64List.fromList(stagedExtents))[index] = extent;
+      }
+    });
+    final result = tops;
+    if (result == null) {
+      return null;
+    }
+    var top = 0.0;
+    for (var i = 0; i < result.length; i++) {
+      final extent = result[i];
+      result[i] = top;
+      top += extent;
+    }
+    return result;
+  }
+
   /// Consumes a pending baseline (if any) by snapshotting post-mutation
   /// offsets and installing the FLIP slide. Safe to call when none is
   /// pending, returns null at once.
@@ -1257,37 +1248,31 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
     // any other slide, one the mutation cancelled included, and any offset
     // a snap or a clear has set since, as a drop's does, counts as the
     // stage saw it. An extent animation is
-    // counted the same way: what one the ticker alone has moved since the
-    // stage grew moves every structural top the stage summed below it, a
+    // counted the same way: the structural tops the stage summed are
+    // summed again with each row one the ticker alone has moved since the
+    // stage runs on at its extent now (_stagedTopsAfterTicks), and every
+    // row the stage placed at its structural top takes its new one, a
     // position the caller fixed excepted. An exit record's base is not
     // moved: both snapshots read it from its anchor's last layout. After
     // this, the baseline is in this layout's frame, and every viewport
     // question below asks currentViewport.
     final bases = pending.bases;
-    final grown = <(int, double)>[];
-    final extentAnimations = pending.extentAnimations;
-    if (extentAnimations != null) {
-      controller.forEachExtentAnimationTickedSince(extentAnimations, (
-        index,
-        extent,
-      ) {
-        grown.add((index, extent - pending.stagedExtents[index]));
-      });
-    }
-    final growth = _GrowthAbove.of(grown);
-    if (growth != null) {
-      final visibleCount = pending.stagedExtents.length;
+    final tops = _stagedTopsAfterTicks(
+      pending.stagedExtents,
+      pending.extentAnimations,
+    );
+    if (tops != null) {
       final fixed = pending.fixed;
       var order = 0;
       baseline.updateAll((key, value) {
         final index = order++;
-        if (index >= visibleCount ||
+        if (index >= tops.length ||
             (bases?.containsKey(key) ?? false) ||
             (fixed?.contains(key) ?? false)) {
           return value;
         }
-        final shift = growth.above(index);
-        return shift == 0.0 ? value : (y: value.y + shift, x: value.x);
+        final top = tops[index];
+        return top == value.y ? value : (y: top, x: value.x);
       });
     }
     if (bases != null) {
@@ -1303,16 +1288,17 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
           continue;
         }
         final edge = base.edge;
-        final baseY = edge == null
-            ? base.y + (growth?.above(base.order) ?? 0.0)
-            : currentViewport.baseForEdge(edge);
+        final baseY = edge != null
+            ? currentViewport.baseForEdge(edge)
+            : tops != null && base.order >= 0
+            ? tops[base.order]
+            : base.y;
         var slideY = base.slideY;
         var slideX = base.slideX;
         final nid = controller.nidOf(key);
         if (nid >= 0) {
           final flipAdvanced = advanced?.contains(nid) ?? false;
-          final heldY =
-              controller.heldPreviewBrokenSince(pending.previews, nid)
+          final heldY = controller.heldPreviewBrokenSince(pending.previews, nid)
               ? base.heldY
               : controller.getHeldPreviewDeltaNid(nid);
           if (flipAdvanced || heldY != base.heldY) {
@@ -2789,10 +2775,7 @@ class RenderSliverTree<TKey, TData> extends RenderSliver
             ? controller.getHeldPreviewDeltaNid(nid)
             : 0.0;
         if (recordBases &&
-            (edge != null ||
-                slideY != 0.0 ||
-                slideX != 0.0 ||
-                heldY != 0.0)) {
+            (edge != null || slideY != 0.0 || slideX != 0.0 || heldY != 0.0)) {
           (bases ??= <TKey, StagedBase>{})[key] = (
             y: base,
             x: indent,
