@@ -3,7 +3,8 @@
 /// that applies the move: a row the move leaves where it is slides on as
 /// if no move were made, and a row the move takes elsewhere starts from
 /// where its slide has brought it in that frame; a row below a parent that
-/// expands keeps to the expand's course. A move that changes both
+/// expands keeps to the expand's course, and a row a make-room gap moves to
+/// the gap's, unless the gap is snapped away. A move that changes both
 /// directions of a sliding row restarts them on one clock, so the row
 /// slides in a straight line, an instant move included.
 library;
@@ -189,6 +190,225 @@ _expandWithMoveBetweenFrames(
     p1AtMove: p1AtMove,
     p1Applied: p1Applied,
     p1AnimatesApplied: p1AnimatesApplied,
+    controller: controller,
+  );
+}
+
+/// Pumps a fresh tree of the roots `a` to `h`, runs [before], when given,
+/// opens a make-room gap for a drag of `a` before visible index [gapIndex]
+/// over [gapDuration], the make-room family's when null ([_openGap]): at
+/// 5, `b` to `e` move up, and at 2, only `b`. Then pumps a frame and three
+/// eighths, calls [betweenFrames], when given, outside any frame, and pumps
+/// seven more eighths. Returns `c`'s painted top after the third eighth,
+/// `atMove`, with its composed slide delta then, `deltaAtMove`, and `b`'s,
+/// `bDeltaAtMove`, and `c`'s painted top after each later eighth, `later`,
+/// the first of which is the frame that applies what [betweenFrames]
+/// does.
+Future<
+  ({
+    double? atMove,
+    double deltaAtMove,
+    double bDeltaAtMove,
+    List<double?> later,
+    TreeController<String, Node> controller,
+  })
+>
+_gapWithMoveBetweenFrames(
+  WidgetTester tester, {
+  Duration? gapDuration,
+  int gapIndex = 5,
+  Future<void> Function(TreeController<String, Node> controller)? before,
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: _leaves(const ["a", "b", "c", "d", "e", "f", "g", "h"]),
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  await before?.call(controller);
+  _openGap(controller, gapIndex: gapIndex, duration: gapDuration);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, "c")?.top;
+  final deltaAtMove = controller.getSlideDelta("c");
+  final bDeltaAtMove = controller.getSlideDelta("b");
+  betweenFrames?.call(controller);
+  final later = <double?>[];
+  for (var k = 0; k < 7; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "c")?.top);
+  }
+  controller.clearReorderPreview(animate: false);
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    atMove: atMove,
+    deltaAtMove: deltaAtMove,
+    bDeltaAtMove: bDeltaAtMove,
+    later: later,
+    controller: controller,
+  );
+}
+
+/// Opens a make-room gap for a drag of `a` before visible index
+/// [gapIndex], over [duration], the make-room family's when null.
+void _openGap(
+  TreeController<String, Node> controller, {
+  int gapIndex = 5,
+  Duration? duration,
+}) {
+  controller.setReorderPreviewAtIndex(
+    draggedKey: "a",
+    gapVisibleIndex: gapIndex,
+    duration: duration,
+  );
+}
+
+/// Pumps a fresh tree whose folded parent `p` holds rows of uneven,
+/// fractional heights, moves `b` below `c` so that `c` slides, expands `p`
+/// and pumps three eighths of the expand, calls [betweenFrames], when
+/// given, outside any frame, and pumps six more eighths. Returns the slide
+/// deltas of `c` and `p1` when [betweenFrames] runs, `cDeltaAtMove` and
+/// `p1Animates`, the slide deltas of the rows with no slide then, `p1` to
+/// `p3` and `d` to `f`, in the next frame, `stillDeltas`, and `c`'s painted
+/// top after each later eighth, `later`.
+Future<
+  ({
+    double cDeltaAtMove,
+    bool p1Animates,
+    Map<String, double> stillDeltas,
+    List<double?> later,
+    TreeController<String, Node> controller,
+  })
+>
+_unevenExpandWithMoveBetweenFrames(
+  WidgetTester tester, {
+  void Function(TreeController<String, Node> controller)? betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: const [
+        Node("p", [Node("p1"), Node("p2"), Node("p3")]),
+        Node("b"),
+        Node("c"),
+        Node("d"),
+        Node("e"),
+        Node("f"),
+        Node("g"),
+        Node("h"),
+      ],
+      folded: const {"p"},
+      rowHeights: const {"p1": 17.1, "p2": 23.3, "p3": 61.7, "b": 37.9},
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  controller.moveNode("b", null, index: 2);
+  await tester.pump();
+  controller.expand(key: "p", animate: true);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final cDeltaAtMove = controller.getSlideDelta("c");
+  final p1Animates = controller.isAnimating("p1");
+  betweenFrames?.call(controller);
+  final later = <double?>[];
+  final stillDeltas = <String, double>{};
+  for (var k = 0; k < 6; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "c")?.top);
+    if (k == 0) {
+      for (final key in const ["p1", "p2", "p3", "d", "e", "f"]) {
+        stillDeltas[key] = controller.getSlideDelta(key);
+      }
+    }
+  }
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    cDeltaAtMove: cDeltaAtMove,
+    p1Animates: p1Animates,
+    stillDeltas: stillDeltas,
+    later: later,
+    controller: controller,
+  );
+}
+
+/// Pumps a fresh tree of the roots `a`, `y`, `b` to `h`, inserts the root
+/// `x` first, so that it enters on a standalone animation, and pumps three
+/// eighths of it, calls [betweenFrames] outside any frame, and pumps six
+/// more eighths. Returns `b`'s painted top after the third eighth,
+/// `atMove`, and after each later eighth, `later`, the first of which
+/// applies what [betweenFrames] does, with `x`'s extent at each of those
+/// two first samples, and the rows of `x`, `y` and `c` that animate in the
+/// second, `animatingApplied`.
+Future<
+  ({
+    double? atMove,
+    List<double?> later,
+    double xAtMove,
+    double xApplied,
+    Set<String> animatingApplied,
+    TreeController<String, Node> controller,
+  })
+>
+_enterWithCallsBetweenFrames(
+  WidgetTester tester, {
+  required void Function(TreeController<String, Node> controller) betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: [
+        for (final key in ["a", "y", "b", "c", "d", "e", "f", "g", "h"])
+          Node(key),
+      ],
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  controller.insertRoot(const TreeNode(key: "x", data: Node("x")), index: 0);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, "b")?.top;
+  final xAtMove = controller.getCurrentExtent("x");
+  betweenFrames(controller);
+  final later = <double?>[];
+  late double xApplied;
+  late Set<String> animatingApplied;
+  for (var k = 0; k < 6; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "b")?.top);
+    if (k == 0) {
+      xApplied = controller.getCurrentExtent("x");
+      animatingApplied = {
+        for (final key in const ["x", "y", "c"])
+          if (controller.getNodeData(key) != null &&
+              controller.isAnimating(key))
+            key,
+      };
+    }
+  }
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    atMove: atMove,
+    later: later,
+    xAtMove: xAtMove,
+    xApplied: xApplied,
+    animatingApplied: animatingApplied,
     controller: controller,
   );
 }
@@ -852,6 +1072,449 @@ void main() {
         reason: "b slides into f as if no move were made",
       );
     });
+
+    testWidgets("leaves a row a make-room gap moves on the gap's course", (
+      tester,
+    ) async {
+      final undisturbed = await _gapWithMoveBetweenFrames(tester);
+      final moved = await _gapWithMoveBetweenFrames(
+        tester,
+        betweenFrames: (controller) {
+          controller.moveNode("h", null, index: 6);
+        },
+      );
+      expect(
+        moved.deltaAtMove,
+        allOf(greaterThan(-39.5), lessThan(-0.5)),
+        reason: "setup: the gap moves c up when the move is made",
+      );
+      expect(
+        moved.controller.getIndexInParent("h"),
+        6,
+        reason: "setup: the move moves h",
+      );
+      expect(
+        _topDifferences(moved.later, undisturbed.later),
+        isEmpty,
+        reason: "c keeps to the gap's course",
+      );
+    });
+
+    for (final gapFirst in [true, false]) {
+      testWidgets(
+        "leaves a row a make-room gap moves on the gap's course when the gap "
+        "reaches the row between the same frames, "
+        "${gapFirst ? "before" : "after"} the move",
+        (tester) async {
+          final undisturbed = await _gapWithMoveBetweenFrames(
+            tester,
+            gapIndex: 2,
+            betweenFrames: _openGap,
+          );
+          final moved = await _gapWithMoveBetweenFrames(
+            tester,
+            gapIndex: 2,
+            betweenFrames: (controller) {
+              if (gapFirst) {
+                _openGap(controller);
+              }
+              controller.moveNode("h", null, index: 6);
+              if (!gapFirst) {
+                _openGap(controller);
+              }
+            },
+          );
+          expect(
+            moved.deltaAtMove,
+            0.0,
+            reason:
+                "setup: no gap moves c before the frames the move is "
+                "made between",
+          );
+          expect(
+            moved.bDeltaAtMove,
+            allOf(greaterThan(-39.5), lessThan(-0.5)),
+            reason:
+                "setup: the first gap still moves b up, so its ticker "
+                "runs when the gap reaches c",
+          );
+          expect(
+            undisturbed.later.last!,
+            lessThan(undisturbed.atMove! - 5),
+            reason: "setup: the gap moves c up",
+          );
+          expect(
+            moved.controller.getIndexInParent("h"),
+            6,
+            reason: "setup: the move moves h",
+          );
+          expect(
+            _topDifferences(moved.later, undisturbed.later),
+            isEmpty,
+            reason: "c keeps to the gap's course",
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      "leaves a row a make-room gap moves on the gap's course when the gap is "
+      "re-targeted between the same frames",
+      (tester) async {
+        void retarget(TreeController<String, Node> controller) {
+          controller.setReorderPreviewAtIndex(
+            draggedKey: "a",
+            gapVisibleIndex: 2,
+          );
+        }
+
+        final undisturbed = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: retarget,
+        );
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            retarget(controller);
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-39.5), lessThan(-0.5)),
+          reason: "setup: the gap moves c up when the move is made",
+        );
+        expect(
+          undisturbed.later.last! - undisturbed.atMove!,
+          greaterThan(5),
+          reason:
+              "setup: the re-targeted gap releases c, which heads back down",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          _topDifferences(moved.later, undisturbed.later),
+          isEmpty,
+          reason: "c keeps to the re-targeted gap's course",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a row whose gap a snap takes away between the same frames, "
+      "after the move, where it was drawn",
+      (tester) async {
+        double? afterSnap;
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+            _openGap(controller, gapIndex: 2, duration: Duration.zero);
+            afterSnap = controller.getSlideDelta("c");
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-39.5), lessThan(-0.5)),
+          reason: "setup: the gap moves c up when the move is made",
+        );
+        expect(
+          afterSnap,
+          0.0,
+          reason: "setup: the snap takes c's gap away at once",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove!, 0.01),
+          reason:
+              "in the frame that applies the move, c stands where it was "
+              "drawn, and the move's slides carry it down",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a sliding row whose held gap a drop snaps away where its slide "
+      "has brought it, the gap's offset included",
+      (tester) async {
+        Future<void> slideEveryRow(
+          TreeController<String, Node> controller,
+        ) async {
+          controller.moveNode("h", null, index: 0);
+          await tester.pump();
+        }
+
+        final undisturbed = await _gapWithMoveBetweenFrames(
+          tester,
+          gapDuration: Duration.zero,
+          before: slideEveryRow,
+        );
+        final moved = await _gapWithMoveBetweenFrames(
+          tester,
+          gapDuration: Duration.zero,
+          before: slideEveryRow,
+          betweenFrames: (controller) {
+            // A drop's script: stage, snap the gap away, then move.
+            foldedRender(tester).beginSlideBaseline(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOut,
+            );
+            controller.clearReorderPreview(animate: false);
+            controller.moveNode("g", null, index: 6);
+          },
+        );
+        expect(
+          moved.deltaAtMove,
+          allOf(greaterThan(-79.5), lessThan(-40.5)),
+          reason:
+              "setup: c slides down from h's move and is held 40 up by the "
+              "gap when the drop is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("g"),
+          6,
+          reason: "setup: the drop moves g",
+        );
+        expect(
+          moved.later.first,
+          closeTo(undisturbed.later.first!, 0.01),
+          reason:
+              "in the frame that applies the drop, c stands where its slide "
+              "has brought it, 40 up as the gap held it",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves a sliding row on its course while rows of uneven heights grow "
+      "above it",
+      (tester) async {
+        final undisturbed = await _unevenExpandWithMoveBetweenFrames(tester);
+        final moved = await _unevenExpandWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.cDeltaAtMove.abs(),
+          greaterThan(0.5),
+          reason: "setup: c slides when the move is made",
+        );
+        expect(
+          moved.p1Animates,
+          isTrue,
+          reason: "setup: p expands when the move is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          _topDifferences(moved.later, undisturbed.later),
+          isEmpty,
+          reason: "c keeps to its slide's course",
+        );
+      },
+    );
+
+    testWidgets(
+      "gives no slide to a row it leaves where it is while rows of uneven "
+      "heights grow above it",
+      (tester) async {
+        final moved = await _unevenExpandWithMoveBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 6);
+          },
+        );
+        expect(
+          moved.p1Animates,
+          isTrue,
+          reason: "setup: p expands when the move is made",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          6,
+          reason: "setup: the move moves h",
+        );
+        expect(
+          {
+            for (final MapEntry(:key, :value) in moved.stillDeltas.entries)
+              if (value != 0.0) key: value,
+          },
+          isEmpty,
+          reason: "a row the move leaves where it is gets no slide",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves the rows below a row a later call starts removing on their "
+      "course, as the remove made alone does",
+      (tester) async {
+        final alone = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.remove(key: "y");
+          },
+        );
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "y");
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x enters on a running standalone animation",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("y"),
+          reason: "setup: y exits in the frame that applies the calls",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          lessThan(moved.controller.getIndexInParent("g")),
+          reason: "setup: the move puts h before g",
+        );
+        expect(
+          _topDifferences(moved.later, alone.later),
+          isEmpty,
+          reason: "b keeps to the course of y's exit",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves the rows below a row whose enter a later call reverses on "
+      "their course, as the remove made alone does",
+      (tester) async {
+        final alone = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.remove(key: "x");
+          },
+        );
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "x");
+          },
+        );
+        expect(
+          moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x is entering when the calls are made",
+        );
+        expect(
+          moved.xApplied,
+          lessThan(moved.xAtMove - 0.5),
+          reason: "setup: x's enter turns into an exit",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          lessThan(moved.controller.getIndexInParent("g")),
+          reason: "setup: the move puts h before g",
+        );
+        expect(
+          _topDifferences(moved.later, alone.later),
+          isEmpty,
+          reason: "b keeps to the course of x's exit",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a row a moved row passes, which a later call starts removing, "
+      "from where it was drawn, moved only by the animation it leaves "
+      "running",
+      (tester) async {
+        // c moves up past y and b to the place of y, whose staged extent is
+        // the one c's exit starts from.
+        int? cMovedTo;
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("c", null, index: 2);
+            cMovedTo = controller.getIndexInParent("c");
+            controller.remove(key: "c");
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x grows in the frame that applies the calls",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("c"),
+          reason: "setup: c exits in the frame that applies the calls",
+        );
+        expect(cMovedTo, 2, reason: "setup: the move takes c above y and b");
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove! + moved.xApplied - moved.xAtMove, 0.01),
+          reason:
+              "in the frame that applies the calls, b stands where it was "
+              "drawn plus what x grew",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts the rows below a row removed and inserted again at its place "
+      "from where they were drawn, moved only by the animation it leaves "
+      "running",
+      (tester) async {
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "y", animate: false);
+            controller.insertRoot(
+              const TreeNode(key: "y", data: Node("y")),
+              index: 2,
+            );
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x grows in the frame that applies the calls",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("y"),
+          reason: "setup: y enters again in the frame that applies the calls",
+        );
+        expect(
+          moved.controller.getIndexInParent("y"),
+          2,
+          reason: "setup: y is back at its place",
+        );
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove! + moved.xApplied - moved.xAtMove, 0.01),
+          reason:
+              "in the frame that applies the calls, b stands where it was "
+              "drawn plus what x grew",
+        );
+      },
+    );
   });
 
   group("a move that changes one direction of a sliding row", () {
@@ -990,6 +1653,37 @@ void main() {
               ]),
             );
           },
+        );
+        _expectStraightLine(deltas);
+      },
+    );
+
+    testWidgets(
+      "restarts them on one clock adapted to their deltas, so the row "
+      "slides in a straight line",
+      (tester) async {
+        // The sync puts b a level deeper, under c, close to where its
+        // slide has brought it, so neither delta is large enough to keep
+        // the full duration.
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            await tester.pumpWidget(
+              tree([
+                const Node("a"),
+                const Node("c", [Node("b")]),
+                const Node("d"),
+                const Node("e", [Node("e1")]),
+              ]),
+            );
+          },
+        );
+        expect(
+          deltas[7].y,
+          0.0,
+          reason:
+              "setup: b's vertical slide ends within seven eighths, short of "
+              "the full duration, so the move adapted its clock",
         );
         _expectStraightLine(deltas);
       },

@@ -603,7 +603,7 @@ void main() {
         // paint / hit-test. Setup: 30 roots (50 px each, total 1500 px) in a
         // 500 px viewport (cacheExtent defaults to 250 px, so the normal
         // build band is y≈0–750). Moving the first root to the last position
-        // creates a slide entry with startDelta=-1450 (new structural
+        // creates a slide entry with a start delta of -1450 (new structural
         // y=1450, prior painted y=0). That row's structural y is well
         // outside the 750 px-wide cache region, so the pre-fix build loop
         // would not create a child for it — the viewport would show blank
@@ -698,7 +698,7 @@ void main() {
         // At this point a slide is in flight. Without the overreach fix, r0
         // (structural y=1450) would not be built because the build range is
         // computed from scrollOffset alone (0 to 500 + cacheExtent). With
-        // the fix, the build range widens by |startDelta|=1450 so r0 is
+        // the fix, the build range widens by the start delta's 1450 so r0 is
         // created, and its painted y sits at its prior position (y=0).
         expect(
           tree.hasActiveSlides,

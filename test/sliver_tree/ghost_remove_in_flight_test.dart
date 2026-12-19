@@ -100,13 +100,13 @@ void main() {
     expect(initialDelta, closeTo(-48.0, 1.0));
 
     // Tick part-way through the ghost slide. Linear curve, 1000ms duration:
-    // pump 200ms → progress ≈ 20% → currentDelta ≈ -38.4.
+    // pump 200ms → progress ≈ 20% → its delta ≈ -38.4.
     await tester.pump(const Duration(milliseconds: 200));
     final midGhostDelta = controller.getSlideDelta("Y");
     expect(
       midGhostDelta,
       lessThan(0.0),
-      reason: "Y is mid-exit-slide — currentDelta is still negative",
+      reason: "Y is mid-exit-slide — its delta is still negative",
     );
     expect(
       midGhostDelta,

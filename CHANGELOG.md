@@ -1495,13 +1495,25 @@ frame. It now slides into its indent on its way out, and its slide ends when
 it leaves the screen, as it would without the move.
 - Fix: a row sliding in from below the viewport's edge, still drawn below
 it, restarted its slide from just inside the edge when a sync or a move
-changed only other rows, so it trailed its path and arrived late. A row the
-sync or move leaves where it is now slides on as it was.
+changed only other rows or only its indent, so it trailed its path and
+arrived late; and a row a scroll left sliding out past the viewport's edge,
+still drawn on screen, was turned back to stop at the edge when a sync or a
+move changed only other rows. A row whose top the sync or move leaves where
+it is now slides on as it was, and slides into a new indent on the way.
 - Fix: a move made between frames, such as from a tap handler, while rows
 above other rows animated their height (an expand or collapse, an
 expandAll, an insert or a removal), held the rows below them for a frame,
-so they trailed the animation and arrived late. A row the move leaves where
-it is now keeps to the animation's course.
+so they trailed the animation and arrived late, as did the rows below a row
+whose height a remove or an insert made after the move, in the same gap
+between frames, started or reversed while another such animation ran. A
+row the move leaves where it is now keeps to the animation's course,
+whatever order the calls are made in.
+- Fix: a move made between frames, such as from a timer or a stream
+listener, while a drag's make-room gap was still opening, closing or moving,
+held the rows the gap moves for a frame, so they trailed the gap and arrived
+late. They now keep to the gap's course. A drop made while a row was still
+sliding from an earlier move no longer makes that row jump by the gap's
+offset: it starts where it was drawn.
 - Fix: during an animated `expandAll`, the rows below the rows it shows
 were placed as if those rows were `TreeController.defaultExtent` tall
 whenever they measured another height, so they overshot and jumped back

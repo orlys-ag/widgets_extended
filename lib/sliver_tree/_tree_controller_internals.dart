@@ -90,6 +90,26 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
     _slide.forEachAdvancedSince(capture, onAdvanced);
   }
 
+  /// The nids holding a make-room offset now, with no copy, by
+  /// [ReorderPreviewEngine.heldNids]. The caller must not change the
+  /// offsets while iterating it.
+  Iterable<int> get heldPreviewNids {
+    return _preview.heldNids;
+  }
+
+  /// The make-room preview as it stands now, by
+  /// [ReorderPreviewEngine.capture].
+  PreviewCapture captureHeldPreviews() {
+    return _preview.capture();
+  }
+
+  /// Whether an instant change has set, removed or replaced [nid]'s
+  /// make-room offset since [capture], by
+  /// [ReorderPreviewEngine.isBrokenSince].
+  bool heldPreviewBrokenSince(PreviewCapture capture, int nid) {
+    return _preview.isBrokenSince(capture, nid);
+  }
+
   /// Changes whenever [getEstimatedExtentNid] would answer differently for
   /// some row, by [AnimationCoordinator.estimatedExtentGeneration].
   int get estimatedExtentGeneration => _anim.estimatedExtentGeneration;
@@ -99,6 +119,15 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
   /// [AnimationCoordinator.captureExtentSources].
   ExtentCapture? captureExtentAnimations(List<int> indices) {
     return _anim.captureExtentSources(indices, orderNidsView);
+  }
+
+  /// Calls [onRow] with each row whose extent a standalone animation
+  /// governs, and the extent that animation started from, by
+  /// [AnimationCoordinator.forEachStandaloneExtentStart].
+  void forEachStandaloneExtentStart(
+    void Function(int nid, double startExtent) onRow,
+  ) {
+    _anim.forEachStandaloneExtentStart(onRow);
   }
 
   /// Calls [onTicked], in the order of [capture], with the stage index and

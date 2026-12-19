@@ -57,7 +57,7 @@ void main() {
         await tester.pump();
         controller.markSlidePreserveProgress("a");
 
-        // Pump 200ms — a should be ~20% done (currentDelta ~800).
+        // Pump 200ms — a should be ~20% done (its delta ~800).
         await tester.pump(const Duration(milliseconds: 200));
         final aMid = controller.getSlideDelta("a");
         expect(aMid, lessThan(900.0));
@@ -75,15 +75,15 @@ void main() {
         await tester.pump();
 
         // Pump another 200ms — total 400ms elapsed for a's slide.
-        // Expected: a should be ~40% done (currentDelta ~600).
+        // Expected: a should be ~40% done (its delta ~600).
         // If re-baselined: a would be ~20% done starting from 800,
-        // so currentDelta ~640 (close to 600, hard to distinguish).
+        // so its delta ~640 (close to 600, hard to distinguish).
         // Better test: pump to near completion and verify a settles
         // at the original time.
         await tester.pump(const Duration(milliseconds: 700));
         final aLate = controller.getSlideDelta("a");
         // After ~900ms total (200+700), a (preserved) should be near
-        // settled (~10% remaining → currentDelta ~100).
+        // settled (~10% remaining → its delta ~100).
         expect(
           aLate,
           lessThan(200.0),
@@ -92,7 +92,7 @@ void main() {
               "~900ms (originally installed at 1000ms duration). "
               "If re-baselined, a would have only progressed "
               "~700ms after the b-install reset → ~30% done → "
-              "currentDelta ~560. Got $aLate.",
+              "a delta of ~560. Got $aLate.",
         );
 
         await tester.pumpAndSettle();
@@ -138,13 +138,13 @@ void main() {
         );
         await tester.pump();
 
-        // Visually continuous: aAfter ≈ aMid (re-baseline preserves
-        // currentDelta).
+        // Visually continuous: aAfter ≈ aMid (re-baseline preserves its
+        // delta).
         final aAfter = controller.getSlideDelta("a");
         expect(aAfter, closeTo(aMid, 30.0));
 
         // After ~900ms (200+700), a (re-baselined) is only ~70% through
-        // its restarted 1000ms clock from aMid → currentDelta ~aMid*0.3
+        // its restarted 1000ms clock from aMid → its delta ~aMid*0.3
         // ≈ 240. Significantly larger than the preserved case.
         await tester.pump(const Duration(milliseconds: 700));
         final aLate = controller.getSlideDelta("a");
@@ -222,7 +222,7 @@ void main() {
       expect(
         aAfter,
         closeTo(aBefore, 30.0),
-        reason: "Re-baseline preserves currentDelta visually.",
+        reason: "Re-baseline preserves the delta visually.",
       );
 
       await tester.pumpAndSettle();

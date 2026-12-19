@@ -1324,10 +1324,11 @@ class TreeController<TKey, TData> extends ChangeNotifier {
   /// via composition). The render layer should never need to clear the
   /// flag explicitly.
   ///
-  /// Used by the render layer for active edge-ghost and exit-phantom
-  /// slides so concurrent mutations (e.g. autoscroll commits) don't
-  /// restart the ghost's progress clock. Tolerant of unregistered keys
-  /// and inactive slides (no-op).
+  /// Used by the render layer for every slide it installs, composes or
+  /// re-aims, and for the slides of active edge ghosts and exit-phantom
+  /// anchors, so concurrent mutations (e.g. autoscroll commits) don't
+  /// restart their progress clocks. Tolerant of unregistered keys and
+  /// inactive slides (no-op).
   void markSlidePreserveProgress(TKey key) => _slide.markPreserveProgress(key);
 
   /// Gets the horizontal indent for the given node.

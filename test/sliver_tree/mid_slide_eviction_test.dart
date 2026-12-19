@@ -123,7 +123,7 @@ void main() {
 
       // Move r0 to position 44 (structural y = 2200, inside viewport).
       // Slide-IN: baseline clamped to top edgeY = 1950. Initial
-      // currentDelta = 1950 - 2200 = -250. Painted at t=0 ≈ 1950
+      // its delta = 1950 - 2200 = -250. Painted at t=0 ≈ 1950
       // (just past top edge — `priorOn` will be false on the next
       // re-move snapshot).
       controller.moveNode(

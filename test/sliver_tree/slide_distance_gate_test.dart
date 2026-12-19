@@ -140,7 +140,7 @@ void main() {
       addTearDown(controller.dispose);
       controller.setRoots([const TreeNode(key: "a", data: "A")]);
 
-      // First install: delta 80, long duration so currentDelta stays high.
+      // First install: delta 80, long duration so its delta stays high.
       // Within gate of 100.
       controller.animateSlideFromOffsets(
         const {"a": (y: 80.0, x: 0.0)},
@@ -150,7 +150,7 @@ void main() {
       );
       expect(controller.hasActiveSlides, true);
 
-      // Single pump records ticker start with elapsed=0 → currentDelta still 80.
+      // Single pump records ticker start with elapsed=0 → its delta still 80.
       await tester.pump();
       final preDelta = controller.getSlideDelta("a");
 
