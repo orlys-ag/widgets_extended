@@ -343,6 +343,76 @@ _unevenExpandWithMoveBetweenFrames(
   );
 }
 
+/// Pumps a fresh tree of the roots `a`, `y`, `b` to `h`, inserts the root
+/// `x` first, so that it enters on a standalone animation, and pumps three
+/// eighths of it, calls [betweenFrames] outside any frame, and pumps six
+/// more eighths. Returns `b`'s painted top after the third eighth,
+/// `atMove`, and after each later eighth, `later`, the first of which
+/// applies what [betweenFrames] does, with `x`'s extent at each of those
+/// two first samples, and the rows of `x`, `y` and `c` that animate in the
+/// second, `animatingApplied`.
+Future<
+  ({
+    double? atMove,
+    List<double?> later,
+    double xAtMove,
+    double xApplied,
+    Set<String> animatingApplied,
+    TreeController<String, Node> controller,
+  })
+>
+_enterWithCallsBetweenFrames(
+  WidgetTester tester, {
+  required void Function(TreeController<String, Node> controller) betweenFrames,
+}) async {
+  late TreeController<String, Node> controller;
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    foldedTree(
+      roots: [
+        for (final key in ["a", "y", "b", "c", "d", "e", "f", "g", "h"])
+          Node(key),
+      ],
+      onControllerCreated: (created) {
+        controller = created;
+      },
+    ),
+  );
+  controller.insertRoot(const TreeNode(key: "x", data: Node("x")), index: 0);
+  await tester.pump();
+  for (var k = 0; k < 3; k++) {
+    await tester.pump(_eighth);
+  }
+  final atMove = _spotOf(tester, "b")?.top;
+  final xAtMove = controller.getCurrentExtent("x");
+  betweenFrames(controller);
+  final later = <double?>[];
+  late double xApplied;
+  late Set<String> animatingApplied;
+  for (var k = 0; k < 6; k++) {
+    await tester.pump(_eighth);
+    later.add(_spotOf(tester, "b")?.top);
+    if (k == 0) {
+      xApplied = controller.getCurrentExtent("x");
+      animatingApplied = {
+        for (final key in const ["x", "y", "c"])
+          if (controller.getNodeData(key) != null &&
+              controller.isAnimating(key))
+            key,
+      };
+    }
+  }
+  await tester.pump(const Duration(seconds: 1));
+  return (
+    atMove: atMove,
+    later: later,
+    xAtMove: xAtMove,
+    xApplied: xApplied,
+    animatingApplied: animatingApplied,
+    controller: controller,
+  );
+}
+
 /// The samples at which [actual] and [expected] differ by more than 0.01,
 /// or in whether the row paints at all, each named by its eighth after the
 /// move.
@@ -1284,6 +1354,164 @@ void main() {
           },
           isEmpty,
           reason: "a row the move leaves where it is gets no slide",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves the rows below a row a later call starts removing on their "
+      "course, as the remove made alone does",
+      (tester) async {
+        final alone = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.remove(key: "y");
+          },
+        );
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "y");
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x enters on a running standalone animation",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("y"),
+          reason: "setup: y exits in the frame that applies the calls",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          lessThan(moved.controller.getIndexInParent("g")),
+          reason: "setup: the move puts h before g",
+        );
+        expect(
+          _topDifferences(moved.later, alone.later),
+          isEmpty,
+          reason: "b keeps to the course of y's exit",
+        );
+      },
+    );
+
+    testWidgets(
+      "leaves the rows below a row whose enter a later call reverses on "
+      "their course, as the remove made alone does",
+      (tester) async {
+        final alone = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.remove(key: "x");
+          },
+        );
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "x");
+          },
+        );
+        expect(
+          moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x is entering when the calls are made",
+        );
+        expect(
+          moved.xApplied,
+          lessThan(moved.xAtMove - 0.5),
+          reason: "setup: x's enter turns into an exit",
+        );
+        expect(
+          moved.controller.getIndexInParent("h"),
+          lessThan(moved.controller.getIndexInParent("g")),
+          reason: "setup: the move puts h before g",
+        );
+        expect(
+          _topDifferences(moved.later, alone.later),
+          isEmpty,
+          reason: "b keeps to the course of x's exit",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts a row a moved row passes, which a later call starts removing, "
+      "from where it was drawn, moved only by the animation it leaves "
+      "running",
+      (tester) async {
+        // c moves up past y and b to the place of y, whose staged extent is
+        // the one c's exit starts from.
+        int? cMovedTo;
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("c", null, index: 2);
+            cMovedTo = controller.getIndexInParent("c");
+            controller.remove(key: "c");
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x grows in the frame that applies the calls",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("c"),
+          reason: "setup: c exits in the frame that applies the calls",
+        );
+        expect(cMovedTo, 2, reason: "setup: the move takes c above y and b");
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove! + moved.xApplied - moved.xAtMove, 0.01),
+          reason:
+              "in the frame that applies the calls, b stands where it was "
+              "drawn plus what x grew",
+        );
+      },
+    );
+
+    testWidgets(
+      "starts the rows below a row removed and inserted again at its place "
+      "from where they were drawn, moved only by the animation it leaves "
+      "running",
+      (tester) async {
+        final moved = await _enterWithCallsBetweenFrames(
+          tester,
+          betweenFrames: (controller) {
+            controller.moveNode("h", null, index: 8);
+            controller.remove(key: "y", animate: false);
+            controller.insertRoot(
+              const TreeNode(key: "y", data: Node("y")),
+              index: 2,
+            );
+          },
+        );
+        expect(
+          moved.xApplied - moved.xAtMove,
+          greaterThan(0.5),
+          reason: "setup: x grows in the frame that applies the calls",
+        );
+        expect(
+          moved.animatingApplied,
+          contains("y"),
+          reason: "setup: y enters again in the frame that applies the calls",
+        );
+        expect(
+          moved.controller.getIndexInParent("y"),
+          2,
+          reason: "setup: y is back at its place",
+        );
+        expect(
+          moved.later.first,
+          closeTo(moved.atMove! + moved.xApplied - moved.xAtMove, 0.01),
+          reason:
+              "in the frame that applies the calls, b stands where it was "
+              "drawn plus what x grew",
         );
       },
     );

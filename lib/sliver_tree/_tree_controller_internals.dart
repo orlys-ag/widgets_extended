@@ -121,6 +121,15 @@ extension TreeControllerInternals<TKey, TData> on TreeController<TKey, TData> {
     return _anim.captureExtentSources(indices, orderNidsView);
   }
 
+  /// Calls [onRow] with each row whose extent a standalone animation
+  /// governs, and the extent that animation started from, by
+  /// [AnimationCoordinator.forEachStandaloneExtentStart].
+  void forEachStandaloneExtentStart(
+    void Function(int nid, double startExtent) onRow,
+  ) {
+    _anim.forEachStandaloneExtentStart(onRow);
+  }
+
   /// Calls [onTicked], in the order of [capture], with the stage index and
   /// the extent now of each row whose extent animation only the ticker has
   /// moved since the capture, to its end included: 0 for a row its end

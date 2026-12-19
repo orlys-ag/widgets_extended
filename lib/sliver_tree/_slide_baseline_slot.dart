@@ -7,9 +7,9 @@
 /// captured the truly-painted positions, while a later one would read
 /// already-mutated state.
 ///
-/// This class owns the slot and its (offsets, duration, curve,
-/// stagedExtents, stagedMeasured, bases, slides) tuple. It is one of the two
-/// collaborators `SlideComposer` holds, the other being `GhostRegistry`.
+/// This class owns the slot and the staged baseline it holds. It is one of
+/// the two collaborators `SlideComposer` holds, the other being
+/// `GhostRegistry`.
 library;
 
 import 'dart:typed_data';
@@ -56,6 +56,7 @@ final class _SlideBaseline<TKey> {
     required this.duration,
     required this.curve,
     required this.stagedExtents,
+    required this.stagedNids,
     required this.stagedMeasured,
     required this.bases,
     required this.slides,
@@ -68,6 +69,7 @@ final class _SlideBaseline<TKey> {
   final Duration duration;
   final Curve curve;
   final Float64List stagedExtents;
+  final Int32List stagedNids;
   final Uint8List stagedMeasured;
   final Map<TKey, StagedBase>? bases;
   final SlideCapture? slides;
@@ -111,6 +113,8 @@ class SlideBaselineSlot<TKey> {
   /// count, and the first that many keys of [offsets] are those rows in
   /// visible order.
   ///
+  /// [stagedNids] holds, by the same index, the nid of each of those rows.
+  ///
   /// [stagedMeasured] holds, by the same index, 1 for each row whose
   /// extent at the stage was its measured extent, with no extent
   /// animation running on it, and 0 for every other row.
@@ -134,6 +138,7 @@ class SlideBaselineSlot<TKey> {
     required Duration duration,
     required Curve curve,
     required Float64List stagedExtents,
+    required Int32List stagedNids,
     required Uint8List stagedMeasured,
     required Map<TKey, StagedBase>? bases,
     required SlideCapture? slides,
@@ -147,6 +152,7 @@ class SlideBaselineSlot<TKey> {
       duration: duration,
       curve: curve,
       stagedExtents: stagedExtents,
+      stagedNids: stagedNids,
       stagedMeasured: stagedMeasured,
       bases: bases,
       slides: slides,
@@ -180,6 +186,7 @@ class SlideBaselineSlot<TKey> {
     Duration duration,
     Curve curve,
     Float64List stagedExtents,
+    Int32List stagedNids,
     Uint8List stagedMeasured,
     Map<TKey, StagedBase>? bases,
     SlideCapture? slides,
@@ -196,6 +203,7 @@ class SlideBaselineSlot<TKey> {
       duration: pending.duration,
       curve: pending.curve,
       stagedExtents: pending.stagedExtents,
+      stagedNids: pending.stagedNids,
       stagedMeasured: pending.stagedMeasured,
       bases: pending.bases,
       slides: pending.slides,

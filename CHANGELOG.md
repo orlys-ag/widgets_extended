@@ -1503,8 +1503,11 @@ it is now slides on as it was, and slides into a new indent on the way.
 - Fix: a move made between frames, such as from a tap handler, while rows
 above other rows animated their height (an expand or collapse, an
 expandAll, an insert or a removal), held the rows below them for a frame,
-so they trailed the animation and arrived late. A row the move leaves where
-it is now keeps to the animation's course.
+so they trailed the animation and arrived late, as did the rows below a row
+whose height a remove or an insert made after the move, in the same gap
+between frames, started or reversed while another such animation ran. A
+row the move leaves where it is now keeps to the animation's course,
+whatever order the calls are made in.
 - Fix: a move made between frames, such as from a timer or a stream
 listener, while a drag's make-room gap was still opening, closing or moving,
 held the rows the gap moves for a frame, so they trailed the gap and arrived

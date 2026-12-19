@@ -952,6 +952,16 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
     final t = _styleGetter().specFor(animation.family).curve.transform(
       animation.progress.clamp(0.0, 1.0),
     );
+    return _standaloneExtentAt(animation, full, t);
+  }
+
+  /// The extent a standalone [animation] gives its row, whose full extent
+  /// is [full], at curved progress [t].
+  static double _standaloneExtentAt(
+    AnimationState animation,
+    double full,
+    double t,
+  ) {
     if (animation.targetExtent == _kUnknownExtent) {
       return animation.type == AnimationType.entering
           ? full * t
@@ -1091,6 +1101,23 @@ class AnimationCoordinator<TKey> implements AnimationReader<TKey> {
       if (_endedWithRow(row)) {
         onTicked(row.index, freed ? null : row.nid);
       }
+    }
+  }
+
+  /// Calls [onRow] with each row whose extent a standalone animation
+  /// governs now, by the precedence of [getCurrentExtentNid], and the
+  /// extent that animation started from: its extent at progress 0.
+  void forEachStandaloneExtentStart(
+    void Function(int nid, double startExtent) onRow,
+  ) {
+    for (final nid in standalone.activeNids) {
+      final state = _extentSourceOf(nid)?.source;
+      if (state is! AnimationState) {
+        continue;
+      }
+      final fullRaw = _fullExtentByNid[nid];
+      final full = fullRaw < 0 ? _defaultExtent : fullRaw;
+      onRow(nid, _standaloneExtentAt(state, full, 0.0));
     }
   }
 
