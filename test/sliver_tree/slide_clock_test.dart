@@ -1293,6 +1293,37 @@ void main() {
     );
 
     testWidgets(
+      "restarts them on one clock adapted to their deltas, so the row "
+      "slides in a straight line",
+      (tester) async {
+        // The sync puts b a level deeper, under c, close to where its
+        // slide has brought it, so neither delta is large enough to keep
+        // the full duration.
+        final deltas = await _deltasAfter(
+          tester,
+          move: (controller, tree) async {
+            await tester.pumpWidget(
+              tree([
+                const Node("a"),
+                const Node("c", [Node("b")]),
+                const Node("d"),
+                const Node("e", [Node("e1")]),
+              ]),
+            );
+          },
+        );
+        expect(
+          deltas[7].y,
+          0.0,
+          reason:
+              "setup: b's vertical slide ends within seven eighths, short of "
+              "the full duration, so the move adapted its clock",
+        );
+        _expectStraightLine(deltas);
+      },
+    );
+
+    testWidgets(
       "with a zero duration re-bases them on one clock, so the row slides "
       "in a straight line",
       (tester) async {

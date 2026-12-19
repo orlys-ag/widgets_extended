@@ -40,9 +40,10 @@
 /// `(elapsed - clock.startElapsed) / clock.duration`. This lets concurrent
 /// slides with different durations progress at their own rates, and lets
 /// slides marked `_Slide.preserveProgressOnRebatch` continue uninterrupted
-/// across un-touching batches (used by the render layer for active
-/// edge-ghost and exit-phantom slides). An extent-debt term eases on the
-/// same kind of clock.
+/// across un-touching batches (the render layer marks every slide it
+/// installs, composes or re-aims, and the slides of active edge ghosts and
+/// exit-phantom anchors). An extent-debt term eases on the same kind of
+/// clock.
 ///
 /// Not exported from the package barrel; used only by [TreeController].
 library;
@@ -958,11 +959,12 @@ class SlideAnimationEngine<TKey> {
   /// elapsed reset and lerp each delta back to its ORIGINAL
   /// start (visible jump).
   ///
-  /// Slides marked `_Slide.preserveProgressOnRebatch` (set by the render
-  /// layer for active edge-ghost and exit-phantom slides) are skipped, so
-  /// their progress continues uninterrupted across batches so concurrent
-  /// mutations (e.g. autoscroll commits) don't reset ghost slides that
-  /// should be settling smoothly. Un-touched entries keep each clock's
+  /// Slides marked `_Slide.preserveProgressOnRebatch` (which the render
+  /// layer sets for every slide it installs, composes or re-aims, and for
+  /// the slides of active edge ghosts and exit-phantom anchors) are
+  /// skipped, so their progress continues uninterrupted across batches and
+  /// concurrent mutations (e.g. autoscroll commits) don't reset slides
+  /// that should be settling smoothly. Un-touched entries keep each clock's
   /// curve and duration.
   void _rebaselineUntouched(Set<int> touched) {
     if (_activeSlideNids.length == touched.length) return;
@@ -1123,9 +1125,10 @@ final class _Slide {
   final _DeltaClock x;
 
   /// When true, [SlideAnimationEngine]'s re-baseline of the slides a
-  /// batch leaves untouched skips this one. Set by the render layer for
-  /// active edge-ghost and exit-phantom slides through
-  /// `TreeController.markSlidePreserveProgress`; cleared by composition.
+  /// batch leaves untouched skips this one. Set by the render layer,
+  /// through `TreeController.markSlidePreserveProgress`, for every slide
+  /// it installs, composes or re-aims, and for the slides of active edge
+  /// ghosts and exit-phantom anchors; cleared by composition.
   bool preserveProgressOnRebatch = false;
 
   /// Bumped by every in-place restart of a clock that composition or a
